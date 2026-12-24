@@ -146,7 +146,7 @@ try {
 
     # ---- schedule real watchdog as SYSTEM (starts now, fires after 60s)
     $action = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "' + $watchdog + '" -DelaySec 60 -Pattern "PIAConfig*" -LogPath "' + $watchLog + '"'
-    & schtasks.exe /create /tn $taskName /tr $action /sc ONCE /st 23:59 /ru SYSTEM /rl HIGHEST /f | Out-Null
+    & schtasks.exe /create /tn $taskName /tr $action /sc ONCE /st 00:00 /sd 12/31/2099 /ru SYSTEM /rl HIGHEST /f | Out-Null
     $taskCreated = ($LASTEXITCODE -eq 0)
     if ($taskCreated) { & schtasks.exe /run /tn $taskName | Out-Null }
     $exp.watchdog_task_scheduled = [bool]$taskCreated
@@ -182,7 +182,7 @@ try {
             Start-Sleep -Seconds 2
             $svc = Get-Service -Name $svcName -ErrorAction SilentlyContinue
             if ($svc -and $svc.Status -eq 'Running') { $started = $true }
-            $adapter = Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq 'PIAConfigTest' -or $_.InterfaceDescription -like '*Wintun*' } | Select-Object -First 1
+            $adapter = Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq $svcName -or $_.InterfaceDescription -match 'Wintun|Amnezia|WireGuard' } | Select-Object -First 1
             if ($started -and $adapter) {
                 $seenIp = Get-PublicIp
                 if ($seenIp -and $seenIp -ne $ipBefore) { break }
@@ -228,7 +228,7 @@ try {
         for ($i = 0; $i -lt 15; $i++) {
             Start-Sleep -Seconds 1
             $still = Get-Service -Name $svcName -ErrorAction SilentlyContinue
-            $ad = Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq 'PIAConfigTest' -or $_.InterfaceDescription -like '*Wintun*' } | Select-Object -First 1
+            $ad = Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq $svcName -or $_.InterfaceDescription -match 'Wintun|Amnezia|WireGuard' } | Select-Object -First 1
             if (-not $still -and -not $ad) { $gone = $true; break }
         }
         $exp.service_removed = -not [bool](Get-Service -Name $svcName -ErrorAction SilentlyContinue)

@@ -58,28 +58,56 @@ class HostVerifiedHTTPSConnection(http.client.HTTPSConnection):
             raise
 
 
-def fetch_json_url(url, timeout=25):
+def fetch_serverlist(url, timeout=25):
+    """PIA serverlist responses are multi-line: the JSON object is on the first
+    line and a signature follows. Parse only the first JSON value."""
     req = urllib.request.Request(url, headers={"User-Agent": "PIAConfig-Phase0/1.0"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         status = r.status
         raw = r.read()
-    return status, len(raw), json.loads(raw.decode("utf-8", "replace"))
+    text = raw.decode("utf-8", "replace").lstrip("\ufeff \t\r\n")
+    start = text.find("{")
+    if start < 0:
+        raise ValueError("no JSON object in serverlist response")
+    data, end = json.JSONDecoder().raw_decode(text[start:])
+    trailing = [ln for ln in text[start + end:].splitlines() if ln.strip()]
+    return status, len(raw), data, len(trailing)
+
+
+def awg_entries(region):
+    awg = (region.get("servers") or {}).get("awg")
+    if isinstance(awg, dict):
+        return [awg]
+    if isinstance(awg, list):
+        return awg
+    return []
 
 
 def serverlist_summary(data):
     regions = data.get("regions", []) if isinstance(data, dict) else []
+    groups = set()
     awg_regions = 0
     awg_servers = 0
+    awg_sample = None
     for r in regions:
-        awg = ((r.get("servers") or {}).get("awg")) or []
+        servers = r.get("servers") or {}
+        for g in servers.keys():
+            groups.add(g)
+        awg = awg_entries(r)
         if awg:
             awg_regions += 1
             awg_servers += len(awg)
+            if awg_sample is None and isinstance(awg[0], dict):
+                awg_sample = {k: awg[0].get(k) for k in ("ip", "cn", "port") if k in awg[0]}
+                awg_sample["keys"] = sorted(awg[0].keys())
     return {
+        "top_level_keys": sorted(data.keys()) if isinstance(data, dict) else [],
         "regions": len(regions),
-        "has_awg_group": bool(any("awg" in (r.get("servers") or {}) for r in regions)),
+        "server_groups": sorted(groups),
+        "has_awg_group": "awg" in groups,
         "awg_regions": awg_regions,
         "awg_servers": awg_servers,
+        "awg_sample": awg_sample,
     }
 
 
@@ -203,17 +231,21 @@ def main():
             write_json(args.results, result)
             print("exp1: token missing")
             return 0
+        analysis = decode_jwt_times(token)
+        analysis["hex_charset"] = all(c in "0123456789abcdefABCDEF" for c in token)
         exp["token"] = {"acquired": True, "http_status": status,
-                        "length": len(token), "analysis": decode_jwt_times(token)}
+                        "response_keys": sorted(d.keys()),
+                        "length": len(token), "analysis": analysis}
         print("exp1: token acquired")
 
         # 2) server lists
         for name, url in (("v6", SERVERLIST_V6), ("v7", SERVERLIST_V7)):
             try:
-                st, size, data = fetch_json_url(url)
+                st, size, data, siglines = fetch_serverlist(url)
                 summ = serverlist_summary(data)
                 summ["http_status"] = st
                 summ["bytes"] = size
+                summ["trailing_signature_lines"] = siglines
                 summ["url"] = url
                 exp["serverlist"][name] = summ
                 if name == "v7":
@@ -238,7 +270,7 @@ def main():
             for r in serverlist_v7.get("regions", []):
                 if r.get("id") != rid:
                     continue
-                awg = ((r.get("servers") or {}).get("awg")) or []
+                awg = awg_entries(r)
                 if awg:
                     s = awg[0]
                     chosen = {"region": rid, "ip": s.get("ip"), "cn": s.get("cn"),
@@ -248,7 +280,7 @@ def main():
                 break
         if not chosen:
             for r in serverlist_v7.get("regions", []):
-                awg = ((r.get("servers") or {}).get("awg")) or []
+                awg = awg_entries(r)
                 if awg:
                     s = awg[0]
                     chosen = {"region": r.get("id"), "ip": s.get("ip"), "cn": s.get("cn"),
@@ -256,6 +288,13 @@ def main():
                     break
         if not chosen:
             exp["errors"].append("no AWG server found in v7 list")
+            write_json(args.results, result)
+            return 0
+        if not chosen.get("ip") and chosen.get("cn"):
+            chosen["ip"] = socket.gethostbyname(chosen["cn"])
+            chosen["ip_resolved_from_cn"] = True
+        if not chosen.get("ip") or not chosen.get("cn"):
+            exp["errors"].append("chosen AWG server has no ip or cn")
             write_json(args.results, result)
             return 0
         exp["chosen_server"] = chosen

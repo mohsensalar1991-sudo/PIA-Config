@@ -19,7 +19,10 @@ class Program
         }
         try
         {
-            bool ok = WireGuardTunnelService(args[1], args[2]);
+            // amneziawg-windows WireGuardTunnelService(confString, tunnelName)
+            // expects the config text, not its path.
+            string confText = System.IO.File.ReadAllText(args[1], System.Text.Encoding.UTF8);
+            bool ok = WireGuardTunnelService(confText, args[2]);
             return ok ? 0 : 1;
         }
         catch (Exception e)
