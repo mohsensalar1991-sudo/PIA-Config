@@ -43,6 +43,7 @@ public sealed class ConnectionManager
     private static readonly string[] PublicIpUrls =
     {
         "https://api.ipify.org",
+        "https://1.1.1.1/cdn-cgi/trace",
         "https://ipv4.icanhazip.com",
         "https://checkip.amazonaws.com",
         "https://api.ip.sb/ip",
@@ -96,7 +97,7 @@ public sealed class ConnectionManager
             var remaining = (int)(deadline - DateTime.UtcNow).TotalMilliseconds;
             if (remaining <= 200) break;
             int idx = (start + i) % PublicIpUrls.Length;
-            int perTry = Math.Min(remaining, 2200);
+            int perTry = Math.Min(remaining, 1800);
             var ip = await TryGetIpv4Async(PublicIpUrls[idx], perTry);
             if (ip is not null)
             {
@@ -104,6 +105,9 @@ public sealed class ConnectionManager
                 return ip;
             }
         }
+        // Rotate the starting provider on failure so the next attempt does not keep spending its whole
+        // timeout on the same blocked provider.
+        Volatile.Write(ref _preferredIpUrl, (start + 1) % PublicIpUrls.Length);
         return null;
     }
 
@@ -113,8 +117,14 @@ public sealed class ConnectionManager
         {
             using var client = NewHttpClient();
             using var cts = new CancellationTokenSource(timeoutMs);
-            var s = (await client.GetStringAsync(url, cts.Token)).Trim();
-            if (IPAddress.TryParse(s, out var ip) && ip.AddressFamily == AddressFamily.InterNetwork) return s;
+            var text = (await client.GetStringAsync(url, cts.Token)).Trim();
+            foreach (var line in text.Split('\n'))
+            {
+                var candidate = line.Trim();
+                if (candidate.StartsWith("ip=", StringComparison.OrdinalIgnoreCase)) candidate = candidate.Substring(3).Trim();
+                if (IPAddress.TryParse(candidate, out var ip) && ip.AddressFamily == AddressFamily.InterNetwork) return candidate;
+                if (!candidate.Contains('=') && IPAddress.TryParse(candidate, out var plain) && plain.AddressFamily == AddressFamily.InterNetwork) return candidate;
+            }
             return null;
         }
         catch
