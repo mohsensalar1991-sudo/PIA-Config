@@ -317,7 +317,6 @@ public static class PiaApi
                     TargetHost = server.Cn,
                     EnabledSslProtocols = SslProtocols.None,
                     CertificateRevocationCheckMode = X509RevocationMode.NoCheck,
-                    ClientCertificateRequired = false,
                 }, authCts.Token);
             }
             catch (Exception ex)
