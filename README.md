@@ -1,2 +1,72 @@
 # PIA-Config
-PIA VPN on Windows via AmneziaWG (AWG): config builder, Persian RTL web GUI control panel, one-click cmd presets, docs. Uses the user's own PIA account; secrets stay out of git.
+
+ابزار و مستندات اتصال به **PIA VPN** روی ویندوز با روش **AmneziaWG (AWG)** — با همان اکانت PIA و بدون نیاز به باز بودن برنامه PIA.
+
+- مخزن: `https://github.com/mohsensalar1991-sudo/PIA-Config` (خصوصی)
+- نسخه: **1.0.0** (فایل `VERSION`) · تاریخچه: [CHANGELOG.md](CHANGELOG.md)
+- زبان: Python 3.12 (فقط stdlib) + PowerShell + `.cmd` · پلتفرم: Windows 10/11 x64
+- وضعیت: ✅ کار می‌کند — تست موفق US-Texas (Dallas)، US-California (Los Angeles)، Greenland (Tasiilaq)
+
+---
+
+## شروع سریع (ویندوز جدید)
+
+1. **PIA را نصب و یک بار لاگین کنید** (توکن اکانت در `C:\Program Files\Private Internet Access\data\account.json` ذخیره می‌شود).
+2. `Setup.cmd` را دابل‌کلیک کنید (UAC → Yes): نصب‌کننده AmneziaWG را نصب/دانلود می‌کند، کانفیگ‌های همه‌ی مناطق را می‌سازد و presets را آماده می‌کند.
+3. `PIA-GUI.cmd` را دابل‌کلیک کنید: پنل فارسی در `http://127.0.0.1:8765` باز می‌شود → منطقه را انتخاب کنید → **اتصال**.
+
+بدون پنل: `AWG-US-Texas.cmd` · `AWG-US-California.cmd` · `AWG-Greenland.cmd` · `AWG-Disconnect.cmd`
+
+> ⚠️ فایل‌های `.conf` (کلید خصوصی) و `account.json` هرگز در گیت ذخیره نمی‌شوند — `SECURITY.md` و `.gitignore`.
+
+## مستندات
+
+| فایل | برای چه کسی |
+|---|---|
+| [Guide.html](Guide.html) | راهنمای کاربر (فارسی، راست‌چین، بخش‌بندی‌شده: چه بکنم / چه نکنم) |
+| [TECHNICAL-MANIFEST.md](TECHNICAL-MANIFEST.md) | سند فنی کامل — برای ایجنت بعدی یا بازسازی از صفر |
+| [PROGRESS.md](PROGRESS.md) | چک‌پوینت مرحله‌به‌مرحله‌ی کارها |
+| [CHANGELOG.md](CHANGELOG.md) | تاریخچه‌ی نسخه‌ها |
+| [SECURITY.md](SECURITY.md) | قواعد امنیتی و مدیریت کلیدها |
+
+## ساختار مخزن
+
+```
+PIA-Config/
+├─ PIA-GUI.cmd / GUI\PIA-GUI.py / GUI\ui.html   پنل گرافیکی (pythonw، سرور محلی 127.0.0.1:8765)
+├─ AWG-*.cmd / AWG-Connect.ps1 / AWG-Disconnect.ps1   اتصال/قطع سریع (PowerShell)
+├─ Setup.cmd / Setup-AWG.ps1                    نصب و راه‌اندازی خودکار روی ویندوز جدید
+├─ AWG\example.conf.template                    قالب کانفیگ AWG (بدون کلید واقعی)
+├─ AWG\configs\README.md                        کانفیگ‌ها چطور ساخته می‌شوند (در گیت نیستند)
+├─ AWG\presets\README.md                        سه presets تست‌شده (در گیت نیستند)
+├─ tools\awg_build_all.py                       ساخت کانفیگ برای ۲۱۵ منطقه / ۵۴۲ سرور
+├─ tools\finalize_manifest.py                   اعمال نتایج TESTED روی manifest
+├─ installer\README.md + SHA256SUMS.txt         مشخصات نصب‌کننده AmneziaWG 3.1.0
+├─ legacy-pia-client\                           روش قدیمی (PIA client + Shadowsocks) + ریست PIA
+├─ docs\github-workflows\                       قالب workflowهای CI و Release (کپی دستی به .github\workflows)
+├─ .gitignore / .gitattributes                  جلوگیری از ذخیره‌ی کلیدها و مدیریت خط پایان فایل‌ها
+└─ docs: README.md, Guide.html, TECHNICAL-MANIFEST.md, PROGRESS.md, CHANGELOG.md, SECURITY.md, VERSION, LICENSE
+```
+
+## نسخه‌بندی، ریلیز و برگشت به نسخه‌ی قبل
+
+- **نسخه‌بندی معنایی** (`MAJOR.MINOR.PATCH`): فایل `VERSION` + تگ git با پیشوند `v` (مثل `v1.0.0`) + GitHub Release.
+- **ساخت ریلیز جدید:** نسخه را در `VERSION` و `CHANGELOG.md` به‌روز کنید و تگ `vX.Y.Z` را push کنید؛
+  ورک‌فلو `release.yml` خودش زیپ سورس (بدون `.conf`) را به Release ضمیمه می‌کند.
+  (از API گیت‌هاب هم می‌شود: ایجاد Release با `tag_name=vX.Y.Z` روی `main`.)
+- **برگشت به نسخه‌ی قبل:**
+  - در گیت: `git checkout v1.0.0` (یا `git reset --hard v1.0.0` / `git revert <commit>`),
+  - یا از صفحه‌ی Releases همان نسخه را دانلود کنید: `Source code (zip)`.
+- **فایل‌های محرمانه در تاریخچه نیستند؛** بعد از checkout/دانلود کافی است `Setup.cmd` را اجرا کنید تا کانفیگ‌ها دوباره ساخته شوند.
+
+## چرا AWG؟
+
+کلاینت PIA ویندوز 3.8.0 نسخه‌ی ساده‌ی WireGuard-NT دارد و AmneziaWG ندارد؛ روی این اینترنت WireGuard/OpenVPN ساده بلاک‌اند و
+OpenVPN روی Shadowsocks هم ناپایدار بود. اما سرورهای PIA در ۲۱۵ منطقه سرور AWG روی UDP/1338 دارند و با توکن اکانت
+می‌شود از `https://<server>:1338/add-awg-key` کلید و پارامترهای مبهم‌سازی گرفت → کلاینت رسمی AmneziaWG ویندوز 3.1.0 → اتصال پایدار.
+
+## امنیت
+
+- `.conf`ها کلید خصوصی دارند؛ در گیت نیستند و باید در `AWG\configs\` و `AWG\presets\` محلی بمانند.
+- `account.json` (توکن PIA) بیرون از مخزن است و هرگز کپی نشود.
+- گواهی TLS سرورهای PIA (self-signed) در `awg_build_all.py` بدون verify است؛ فقط کلید عمومی تازه + توکن ارسال می‌شود.
