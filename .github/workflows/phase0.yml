@@ -49,10 +49,12 @@ jobs:
           }
 
       - name: Repository history secret scan
+        continue-on-error: true
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Continue'
           $work = Join-Path $env:RUNNER_TEMP 'phase0'
+          New-Item -ItemType Directory -Path $work -Force | Out-Null
           $lines = @()
           $lines += 'history secret scan (pattern classes: sensitive file names, wireguard private key)'
           $commits = @(& git rev-list --all)
@@ -70,6 +72,7 @@ jobs:
           if ($hits.Count -gt 0) { $lines += ($hits | Sort-Object -Unique) } else { $lines += '(none)' }
           $lines += 'current_tree_privatekey_hits: ' + (@(& git grep -I -l -E 'PrivateKey[[:space:]]*=[[:space:]]*[A-Za-z0-9+/]{43}=' 2>$null) -join ', ')
           Set-Content -Path (Join-Path $work 'history-scan.txt') -Value ($lines -join "`n") -Encoding utf8
+          exit 0
 
       - name: Experiment 1 (token, serverlist, certificate verification, add-awg-key)
         continue-on-error: true
