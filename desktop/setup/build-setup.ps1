@@ -9,6 +9,10 @@ $ErrorActionPreference = 'Stop'
 $setupDir = $PSScriptRoot
 $repoRoot = Split-Path -Parent (Split-Path -Parent $setupDir)
 
+function Get-Sha256([string]$path) {
+    return (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+}
+
 if (-not $Version) {
     $csproj = Join-Path $repoRoot 'desktop\src\PiaConfig\PiaConfig.csproj'
     [xml]$proj = Get-Content -LiteralPath $csproj -Raw
@@ -22,6 +26,23 @@ $publishFull = (Resolve-Path -LiteralPath $PublishDir).Path
 $required = @('PiaConfig.exe', 'tunnel.dll', 'wintun.dll', 'wireproxy-awg.exe', 'ca.rsa.4096.crt')
 foreach ($f in $required) {
     if (-not (Test-Path -LiteralPath (Join-Path $publishFull $f))) { throw ('missing in publish dir: ' + $f) }
+}
+
+$expectedThirdParty = [ordered]@{
+    'tunnel.dll' = 'e1ea685c311bb62f72b2a9a1974fd64925b92fd89f76b0f5759c688ff14cc552'
+    'wintun.dll' = 'e5da8447dc2c320edc0fc52fa01885c103de8c118481f683643cacc3220dafce'
+    'wireproxy-awg.exe' = '3e59b2c518cf2402f8d858caf977205dfa9277703eddb266a34395c93674bbec'
+}
+foreach ($name in $expectedThirdParty.Keys) {
+    $got = Get-Sha256 (Join-Path $publishFull $name)
+    if ($got -ne $expectedThirdParty[$name]) {
+        throw ('third-party hash mismatch for ' + $name + ': got ' + $got + ', expected ' + $expectedThirdParty[$name])
+    }
+}
+$caRepo = Join-Path $repoRoot 'desktop\phase0\ca.rsa.4096.crt'
+if (-not (Test-Path -LiteralPath $caRepo)) { throw 'repository CA certificate is missing' }
+if ((Get-Sha256 (Join-Path $publishFull 'ca.rsa.4096.crt')) -ne (Get-Sha256 $caRepo)) {
+    throw 'publish ca.rsa.4096.crt does not match desktop/phase0/ca.rsa.4096.crt'
 }
 
 $pdb = @(Get-ChildItem -LiteralPath $publishFull -Recurse -File -Filter '*.pdb' -ErrorAction SilentlyContinue)
@@ -56,10 +77,6 @@ if ($LASTEXITCODE -ne 0) { throw ('ISCC failed with exit code ' + $LASTEXITCODE)
 $setup = Join-Path $outFull 'Setup.exe'
 if (-not (Test-Path -LiteralPath $setup)) { throw 'Setup.exe was not produced' }
 Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
-
-function Get-Sha256([string]$path) {
-    return (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
-}
 
 $binHashes = [ordered]@{}
 foreach ($f in $required) { $binHashes[$f] = Get-Sha256 (Join-Path $publishFull $f) }

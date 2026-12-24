@@ -133,7 +133,7 @@ public sealed class ConnectionManager
         _out("  WARNING " + code + ": " + message);
     }
 
-    public async Task<int> ConnectAsync(string regionId)
+    public async Task<int> ConnectAsync(string regionId, IReadOnlyCollection<string>? excludeServerIps = null)
     {
         AppPaths.EnsureDataDir();
         if (!AppPaths.IsAdministrator())
@@ -205,7 +205,12 @@ public sealed class ConnectionManager
         var (privB64, pubB64) = X25519.GenerateKeyPair();
         using (piaRoot)
         {
-            var candidates = region.AwgServers.Take(3).ToList();
+            var candidates = TunnelLogic.SelectConnectCandidates(region.AwgServers, excludeServerIps, 3);
+            if (candidates.Count == 0)
+            {
+                _err("ERROR PC-2002: region '" + region.Id + "' has no usable AWG server candidates.");
+                return 1;
+            }
             for (int i = 0; i < candidates.Count; i++)
             {
                 var server = candidates[i];
@@ -216,7 +221,7 @@ public sealed class ConnectionManager
                 if (outcome == AttemptOutcome.Abort) return 1;
             }
         }
-        _err("ERROR PC-3010: connection failed on all 3 servers and the tunnel was removed.");
+        _err($"ERROR PC-3010: connection failed on all {TunnelLogic.SelectConnectCandidates(region.AwgServers, excludeServerIps, 3).Count} candidate servers and the tunnel was removed.");
         return 1;
     }
 

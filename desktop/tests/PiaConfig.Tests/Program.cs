@@ -37,6 +37,7 @@ internal static class Program
         TestNativeServiceQuery();
         TestSettingsStore();
         TestTrayLogic();
+        TestTunnelMonitorLogic();
         TestTrayIconFactory();
         TestMainLogic();
         TestMainWindowConstruction();
@@ -230,6 +231,37 @@ internal static class Program
         Check(TrayLogic.ConnectMenuLabel(new UiSettings { LastRegion = "greenland" }).Contains("greenland"), "TrayLogic connect label with last region");
         Check(TrayLogic.LastErrorOrDefault(new[] { "first", "last error" }, "fallback") == "last error", "TrayLogic last error picks last line");
         Check(TrayLogic.LastErrorOrDefault(Array.Empty<string>(), "fallback") == "fallback", "TrayLogic last error fallback");
+    }
+
+    private static void TestTunnelMonitorLogic()
+    {
+        Check(TunnelLogic.IsTunnelHealthy("147.90.21.111", "13.83.42.96", "147.90.21.111"), "Tunnel monitor healthy when exit IP matches");
+        Check(!TunnelLogic.IsTunnelHealthy("13.83.42.96", "13.83.42.96", "147.90.21.111"), "Tunnel monitor unhealthy when public IP is baseline (leak)");
+        Check(!TunnelLogic.IsTunnelHealthy(null, "13.83.42.96", "147.90.21.111"), "Tunnel monitor unhealthy when probe fails");
+        Check(!TunnelLogic.IsTunnelHealthy("5.6.7.8", "13.83.42.96", "147.90.21.111"), "Tunnel monitor unhealthy when exit IP changed unexpectedly");
+        Check(TunnelLogic.IsTunnelHealthy("5.6.7.8", "13.83.42.96", ""), "Tunnel monitor accepts any non-baseline IP when exit IP unknown");
+        Check(TunnelLogic.IsTunnelHealthy("5.6.7.8", "", ""), "Tunnel monitor accepts any IP when baselines unknown");
+
+        var servers = new List<ServerEntry>
+        {
+            new("1.1.1.1", "a", 1338),
+            new("2.2.2.2", "b", 1338),
+            new("3.3.3.3", "c", 1338),
+            new("4.4.4.4", "d", 1338),
+        };
+        var excluded = TunnelLogic.SelectConnectCandidates(servers, new[] { "1.1.1.1" }, 3);
+        Check(excluded.Count == 3 && excluded.All(s => s.Ip != "1.1.1.1") && excluded[0].Ip == "2.2.2.2", "Tunnel monitor excludes previous server and picks other candidates");
+        var onlyOne = new List<ServerEntry> { new("1.1.1.1", "a", 1338) };
+        var fallback = TunnelLogic.SelectConnectCandidates(onlyOne, new[] { "1.1.1.1" }, 3);
+        Check(fallback.Count == 1 && fallback[0].Ip == "1.1.1.1", "Tunnel monitor falls back to same server in single-server region");
+        var twoServers = new List<ServerEntry> { new("1.1.1.1", "a", 1338), new("2.2.2.2", "b", 1338) };
+        var otherFirst = TunnelLogic.SelectConnectCandidates(twoServers, new[] { "1.1.1.1" }, 3);
+        Check(otherFirst.Count == 2 && otherFirst[0].Ip == "2.2.2.2" && otherFirst[1].Ip == "1.1.1.1", "Tunnel monitor tries other server first and previous only as last resort");
+        var noExclude = TunnelLogic.SelectConnectCandidates(servers, null, 3);
+        Check(noExclude.Count == 3 && noExclude[0].Ip == "1.1.1.1", "Tunnel monitor default candidates unchanged without exclusions");
+        Check(TunnelLogic.PickReconnectRegion("us_california", "greenland") == "us_california", "Tunnel monitor prefers status region");
+        Check(TunnelLogic.PickReconnectRegion("", "greenland") == "greenland", "Tunnel monitor falls back to remembered region");
+        Check(TunnelLogic.PickReconnectRegion(" ", "") == "", "Tunnel monitor returns empty when no region known");
     }
 
     private static void TestTrayIconFactory()

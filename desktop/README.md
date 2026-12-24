@@ -56,6 +56,29 @@ Connect/disconnect run on a background task with clear error dialogs and tray no
 menu and icon are disabled/busy while an operation runs. CLI commands below remain available for
 scripting and diagnostics.
 
+## Tunnel monitoring
+
+While the tray app is running and a tunnel is connected, it is monitored continuously:
+
+- every 4 seconds the tray checks that the tunnel service and connection state are still up;
+- every ~12 seconds (and immediately after a network change or resume from Sleep) a public-IP
+  probe through the default route checks that traffic really goes through the tunnel (an IP equal
+  to the pre-connect baseline, an unexpected exit IP, or a failed request counts as a failure; two
+  consecutive failures trigger recovery);
+- `NetworkChange` events and `PowerModeChanged` resume from sleep schedule an immediate check;
+- on a detected drop the app logs it, notifies the user, removes the dead tunnel and reconnects to
+  another server of the same region (the previous server is excluded from the first 3 candidates;
+  a single-server region falls back to that server);
+- if reconnecting fails, the app runs the full disconnect cleanup so the routes, DNS and normal
+  internet are restored, turns monitoring off, and tells the user (tray notification and message)
+  whether the cleanup succeeded completely or something remains to check with `diagnose`.
+
+Monitoring starts for connections made from the tray, for a tunnel already connected when the app
+starts, and for a connection made by the CLI while the tray is running. It does not run when the
+tray app is closed. Real-tunnel auto-reconnect could not be re-tested after the PIA test secrets
+were removed; the decision logic and candidate selection are covered by unit tests and the build
+and Setup smoke tests.
+
 ## Main window
 
 The tray menu's «باز کردن پنجرهٔ اصلی» opens the main window (Persian RTL):
@@ -137,7 +160,8 @@ and the temporary config; ACL restricted to Administrators and SYSTEM.
 
 ```powershell
 dotnet publish desktop/src/PiaConfig/PiaConfig.csproj -c Release -r win-x64 --self-contained true -o publish
-# tunnel.dll + wintun.dll are built and wireproxy-awg.exe is downloaded by desktop/phase0/prepare_binaries.ps1; copy all three to publish/
+# tunnel.dll + wintun.dll are built and wireproxy-awg.exe is downloaded by desktop/phase0/prepare_binaries.ps1;
+# it pins Go 1.25.0 (official zip SHA-256 verified) and fails unless tunnel.dll, wintun.dll and wireproxy hashes match desktop/THIRDPARTY.md
 dotnet run --project desktop/tests/PiaConfig.Tests/PiaConfig.Tests.csproj -c Release
 ```
 
