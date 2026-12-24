@@ -28,6 +28,7 @@
 | [PROGRESS.md](PROGRESS.md) | چک‌پوینت مرحله‌به‌مرحله‌ی کارها |
 | [CHANGELOG.md](CHANGELOG.md) | تاریخچه‌ی نسخه‌ها |
 | [SECURITY.md](SECURITY.md) | قواعد امنیتی و مدیریت کلیدها |
+| [DEVELOPMENT_WORKFLOW.md](DEVELOPMENT_WORKFLOW.md) | سیاست دائمی توسعه، بکاپ، برنچ‌ها و انتشار (برای ایجنت/توسعه‌دهنده) |
 
 ## ساختار مخزن
 
@@ -45,7 +46,7 @@ PIA-Config/
 ├─ legacy-pia-client\                           روش قدیمی (PIA client + Shadowsocks) + ریست PIA
 ├─ docs\github-workflows\                       قالب workflowهای CI و Release (کپی دستی به .github\workflows)
 ├─ .gitignore / .gitattributes                  جلوگیری از ذخیره‌ی کلیدها و مدیریت خط پایان فایل‌ها
-└─ docs: README.md, Guide.html, TECHNICAL-MANIFEST.md, PROGRESS.md, CHANGELOG.md, SECURITY.md, VERSION, LICENSE
+└─ docs: README.md, Guide.html, TECHNICAL-MANIFEST.md, PROGRESS.md, CHANGELOG.md, SECURITY.md, DEVELOPMENT_WORKFLOW.md, AGENTS.md, VERSION, LICENSE
 ```
 
 ## نسخه‌بندی، ریلیز و برگشت به نسخه‌ی قبل
