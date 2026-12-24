@@ -52,13 +52,23 @@ try {
     }
 
     # --- 3. Python
-    $py = 'C:\Users\MoEtE\AppData\Local\Programs\Python\Python312\python.exe'
-    if (-not (Test-Path -LiteralPath $py)) {
-        $cmd = Get-Command python.exe -ErrorAction SilentlyContinue
-        if ($cmd) { $py = $cmd.Source } else {
-            Say 'Python 3 not found. Install Python 3.12 (python.org) and run Setup again.'
-            exit 1
+    $py = $null
+    foreach ($name in @('python.exe', 'python3.exe')) {
+        $cmd = Get-Command $name -ErrorAction SilentlyContinue
+        if ($cmd) { $py = $cmd.Source; break }
+    }
+    if (-not $py) {
+        $pyLauncher = Get-Command py.exe -ErrorAction SilentlyContinue
+        if ($pyLauncher) {
+            try {
+                $resolved = & $pyLauncher.Source -3 -c 'import sys; print(sys.executable)' 2>$null
+                if ($LASTEXITCODE -eq 0 -and $resolved) { $py = ($resolved | Select-Object -First 1).ToString().Trim() }
+            } catch { $py = $null }
         }
+    }
+    if (-not $py) {
+        Say 'Python 3 not found. Install Python 3.12 (python.org) and run Setup again.'
+        exit 1
     }
     Say ('Python: ' + $py)
 

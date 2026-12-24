@@ -7,6 +7,11 @@ AWG/manifest.json
 AWG/manifest.csv
 *.local.conf
 
+# safety net: any stray key/config file or binary installer (see SECURITY.md)
+*.conf
+*.msi
+account.json
+
 # --- python ---
 __pycache__/
 *.pyc

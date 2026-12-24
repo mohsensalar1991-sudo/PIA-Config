@@ -221,7 +221,7 @@ PIA-Config\
 6. **قطع**: دکمه‌ی «قطع اتصال و برگشت به حالت عادی» یا `AWG-Disconnect.cmd`.
 
 نیازمندی‌ها: Windows 10/11 x64، Python 3.12 (فقط برای tools/GUI؛ بدون پکیج خارجی)، اتصال اینترنت.
-(Python فعلی: `C:\Users\MoEtE\AppData\Local\Programs\Python\Python312\python.exe` و `pythonw.exe`.)
+(نصب‌کننده‌ها Python را از `PATH` یا `py.exe` پیدا می‌کنند؛ Python 3.12 از python.org کافی است.)
 
 ---
 

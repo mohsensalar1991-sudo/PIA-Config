@@ -5,7 +5,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $gui = 'C:\Program Files\AmneziaWG\amneziawg.exe'
-$base = 'C:\Users\MoEtE\OneDrive\Desktop\ChannelList\PIA-Config\AWG\presets'
+$base = Join-Path $PSScriptRoot 'AWG\presets'
 $resultFile = Join-Path $env:TEMP 'awg-connect-result.txt'
 
 function Save-Result([string]$text) {
