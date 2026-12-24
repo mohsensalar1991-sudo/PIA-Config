@@ -35,6 +35,11 @@ $res = [ordered]@{
         routes_restored = $false
         dns_restored = $false
         ip_restored = $false
+        service_statuses_seen = @()
+        adapters_seen = @()
+        stub_process_seen = $false
+        tunnel_log_found = $false
+        tunnel_log_tail = ''
         errors = @()
     }
 }
@@ -48,7 +53,7 @@ function Write-Results {
 
 function Get-PublicIp {
     try {
-        $out = & curl.exe -sS --max-time 15 https://api.ipify.org 2>$null
+        $out = & curl.exe -sS --max-time 6 https://api.ipify.org 2>$null
         if ($LASTEXITCODE -eq 0 -and $out) { return ($out | Out-String).Trim() }
     } catch { }
     return $null
@@ -76,8 +81,10 @@ function Get-DnsSnapshot {
 function Remove-TestService([string]$name) {
     $svc = Get-Service -Name $name -ErrorAction SilentlyContinue
     if ($svc) {
-        & sc.exe stop $name | Out-Null
-        Start-Sleep -Seconds 2
+        if ($svc.Status -ne 'Stopped') {
+            & sc.exe stop $name | Out-Null
+            Start-Sleep -Seconds 2
+        }
         & sc.exe delete $name | Out-Null
         Start-Sleep -Seconds 1
     }
@@ -112,7 +119,6 @@ try {
     try {
         & sc.exe delete $dummyName 2>$null | Out-Null
         New-Service -Name $dummyName -BinaryPathName 'cmd.exe /c ping -n 120 127.0.0.1' -StartupType Manual | Out-Null
-        Start-Service -Name $dummyName -ErrorAction SilentlyContinue
         $dummyBefore = [bool](Get-Service -Name $dummyName -ErrorAction SilentlyContinue)
         $dnsBefore = [bool](Get-Service -Name 'Dnscache' -ErrorAction SilentlyContinue)
         & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $watchdog -DelaySec 3 -Pattern $dummyName -LogPath $watchLog
@@ -165,7 +171,7 @@ try {
         New-Service -Name $svcName -BinaryPathName $binPath -DisplayName 'PIAConfig Phase0 Test Tunnel' -StartupType Manual | Out-Null
         & sc.exe sidtype $svcName unrestricted | Out-Null
         & sc.exe config $svcName depend= Nsi/TcpIp | Out-Null
-        & sc.exe start $svcName | Out-Null
+        Start-Process -FilePath 'sc.exe' -ArgumentList @('start', $svcName) -WindowStyle Hidden | Out-Null
 
         $dnsWanted = @()
         $confText = [IO.File]::ReadAllText($conf)
@@ -178,18 +184,41 @@ try {
         $started = $false
         $seenIp = $null
         $adapter = $null
-        for ($i = 0; $i -lt 25; $i++) {
-            Start-Sleep -Seconds 2
+        $adapterSeen = $false
+        $seenStatuses = @()
+        $seenAdapters = @()
+        $stubProcSeen = $false
+        $deadline = (Get-Date).AddSeconds(25)
+        while ((Get-Date) -lt $deadline) {
+            Start-Sleep -Milliseconds 800
             $svc = Get-Service -Name $svcName -ErrorAction SilentlyContinue
-            if ($svc -and $svc.Status -eq 'Running') { $started = $true }
-            $adapter = Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq $svcName -or $_.InterfaceDescription -match 'Wintun|Amnezia|WireGuard' } | Select-Object -First 1
-            if ($started -and $adapter) {
+            if ($svc) {
+                $st = [string]$svc.Status
+                if ($seenStatuses -notcontains $st) { $seenStatuses += $st }
+                if ($st -eq 'Running') { $started = $true }
+            }
+            $allAdapters = @(Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue)
+            foreach ($a in $allAdapters) {
+                $label = ('{0}|{1}' -f $a.Name, $a.InterfaceDescription)
+                if ($label.Length -gt 80) { $label = $label.Substring(0, 80) }
+                if ($seenAdapters.Count -lt 30 -and $seenAdapters -notcontains $label) { $seenAdapters += $label }
+            }
+            $match = $allAdapters | Where-Object { $_.Name -eq $svcName -or $_.Name -like 'PIAConfig*' -or $_.InterfaceDescription -match 'Wintun|Amnezia|WireGuard' } | Select-Object -First 1
+            if ($match) {
+                $adapter = $match
+                $adapterSeen = $true
+                if (-not $stubProcSeen) { $stubProcSeen = [bool](Get-Process -Name 'PIAConfigTunnelStub' -ErrorAction SilentlyContinue) }
+            }
+            if ($started -and $adapterSeen) {
                 $seenIp = Get-PublicIp
                 if ($seenIp -and $seenIp -ne $ipBefore) { break }
             }
         }
+        $exp.service_statuses_seen = @($seenStatuses)
+        $exp.adapters_seen = @($seenAdapters)
+        $exp.stub_process_seen = $stubProcSeen
         $exp.service_started = $started
-        $exp.tunnel_adapter_seen = [bool]$adapter
+        $exp.tunnel_adapter_seen = $adapterSeen
         $exp.ip_after = $seenIp
         $exp.traffic_ok = [bool]($seenIp -and $ipBefore -and ($seenIp -ne $ipBefore))
         if (-not $exp.traffic_ok) { $exp.errors += 'tunnel traffic check did not show a changed public IP' }
@@ -206,29 +235,37 @@ try {
             $exp.tunnel_dns_seen = ($dnsWanted.Count -gt 0 -and $dnsMatch)
         }
 
-        $httpCode = (& curl.exe -sS --max-time 20 -o NUL -w '%{http_code}' http://example.com 2>$null | Out-String).Trim()
-        $exp.http_ok = ($httpCode -match '^[23][0-9][0-9]$')
-        $exp.http_code = $httpCode
+        if ($adapter -or $exp.traffic_ok) {
+            $httpCode = (& curl.exe -sS --max-time 8 -o NUL -w '%{http_code}' http://example.com 2>$null | Out-String).Trim()
+            $exp.http_ok = ($httpCode -match '^[23][0-9][0-9]$')
+            $exp.http_code = $httpCode
 
-        & ipconfig.exe /flushdns | Out-Null
-        try {
-            $dnr = Resolve-DnsName -Name 'example.com' -Type A -ErrorAction Stop
-            $exp.dns_resolution_ok = (@($dnr).Count -gt 0)
-        } catch {
-            $exp.dns_resolution_ok = $false
+            & ipconfig.exe /flushdns | Out-Null
+            try {
+                $dnr = Resolve-DnsName -Name 'example.com' -Type A -QuickTimeout -ErrorAction Stop
+                $exp.dns_resolution_ok = (@($dnr).Count -gt 0)
+            } catch {
+                $exp.dns_resolution_ok = $false
+            }
+        } else {
+            $exp.errors += 'http/dns checks skipped: tunnel interface not detected'
         }
         Write-Host ('exp2: started=' + $started + ' adapter=' + [bool]$adapter + ' traffic=' + $exp.traffic_ok)
 
         # ---- stop and delete the tunnel
         & sc.exe stop $svcName | Out-Null
-        Start-Sleep -Seconds 4
+        for ($i = 0; $i -lt 12; $i++) {
+            Start-Sleep -Milliseconds 500
+            $s = Get-Service -Name $svcName -ErrorAction SilentlyContinue
+            if (-not $s -or $s.Status -eq 'Stopped') { break }
+        }
         & sc.exe delete $svcName | Out-Null
 
         $gone = $false
         for ($i = 0; $i -lt 15; $i++) {
             Start-Sleep -Seconds 1
             $still = Get-Service -Name $svcName -ErrorAction SilentlyContinue
-            $ad = Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq $svcName -or $_.InterfaceDescription -match 'Wintun|Amnezia|WireGuard' } | Select-Object -First 1
+            $ad = Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq $svcName -or $_.Name -like 'PIAConfig*' -or $_.InterfaceDescription -match 'Wintun|Amnezia|WireGuard' } | Select-Object -First 1
             if (-not $still -and -not $ad) { $gone = $true; break }
         }
         $exp.service_removed = -not [bool](Get-Service -Name $svcName -ErrorAction SilentlyContinue)
@@ -261,6 +298,17 @@ try {
     if (Test-Path -LiteralPath $watchLog) {
         $exp.watchdog_log_tail = ((Get-Content -LiteralPath $watchLog -ErrorAction SilentlyContinue | Select-Object -Last 6) -join ' | ')
     }
+    try {
+        $ringLog = Join-Path (Join-Path $env:ProgramFiles 'AmneziaWG') 'Data\log.bin'
+        $exp.tunnel_log_found = [bool](Test-Path -LiteralPath $ringLog)
+        if ($exp.tunnel_log_found) {
+            $logOut = Join-Path $WorkDir 'tunnel-log.txt'
+            & python (Join-Path $PSScriptRoot 'read_tunnel_log.py') --path $ringLog --out $logOut --max-lines 60 | Out-Null
+            if (Test-Path -LiteralPath $logOut) {
+                $exp.tunnel_log_tail = ((Get-Content -LiteralPath $logOut -ErrorAction SilentlyContinue | Select-Object -Last 30) -join ' | ')
+            }
+        }
+    } catch { }
     Write-Host ('exp2: status=' + $exp.status)
 } catch {
     $exp.errors += ('fatal: ' + $_.Exception.Message)
