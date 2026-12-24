@@ -1,15 +1,13 @@
-# GitHub Actions workflows (templates)
+# GitHub Actions workflows
 
-The Composio GitHub connection used to create this repo has **no `workflow` scope**, so files cannot be
-written into `.github/workflows/` through the API (GitHub answers 404 for that path).
+Active copies live in `.github/workflows/ci.yml` and `.github/workflows/release.yml`.
+The files in this folder are the reference copies — update both when changing a workflow.
 
-Templates are kept here instead:
-- `ci.yml` — on push to `main` / PR: python syntax check, PowerShell syntax check, required files check, secret-leak check.
-- `release.yml` — on tag push `v*`: builds a source zip (no `.conf`) and attaches it to a GitHub Release.
+- `ci.yml` — on push to `main` / `dev/**` and on PRs: Python syntax check, offline unit tests
+  (`tools/test_awg_build_all.py`: X25519 vectors + config format), PowerShell syntax check,
+  required-files check, secret-leak check (`*.conf`, `*.msi`, `account.json`, manifests).
+- `release.yml` — on tag push `v*`: builds a source zip (no `.conf` / `.msi` / `account.json` /
+  manifests) and attaches it to the GitHub Release.
 
-## Enable them (30 seconds, from the GitHub web UI)
-1. Repo → **Add file → Create new file**
-2. Filename: `.github/workflows/ci.yml` → paste `docs/github-workflows/ci.yml` → Commit.
-3. Repeat for `.github/workflows/release.yml` with `docs/github-workflows/release.yml`.
-
-(Or push from a local clone with a Personal Access Token that has the `workflow` scope.)
+If a connector token cannot write `.github/workflows/`, create or update the files from the GitHub
+web UI (Repo → Add file → Create new file, path `.github/workflows/<name>.yml`).

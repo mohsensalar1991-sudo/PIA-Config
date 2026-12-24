@@ -17,7 +17,7 @@ How it works
 * Writes manifest.json + manifest.csv (resume-friendly: skips regions in build-progress.json)
 
 Run elevated (Administrator) because account.json is admin-only.
-Usage: python awg_build_all.py [--force] [--workers 16] [--accept-new-certs] [--reset-pins]
+Usage: python awg_build_all.py [--force] [--workers 16] [--retry-failed] [--accept-new-certs] [--reset-pins]
 """
 import base64, csv, hashlib, http.client, json, os, ssl, sys, time, traceback
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -45,6 +45,7 @@ TESTED = {
     ("us_south_west", "181.214.93.24"): ("ok", "2026-12-24 handshake OK after server list refresh (Dallas)"),
     ("us_south_west", "181.214.93.23"): ("ok", "2026-12-24 handshake OK, Dallas 181.214.93.34"),
     ("us_south_west", "181.214.93.3"): ("ok", "2026-12-24 handshake OK, Dallas"),
+    ("hk", "69.33.198.13"): ("failed", "2026-12-24 add-awg-key HTTP 408, no config"),
 }
 
 P = 2**255 - 19
@@ -103,7 +104,7 @@ def write_json(path, obj):
     os.replace(tmp, path)
 
 
-def make_conf(priv, pub, data):
+def make_conf(priv, data):
     obf = data.get("obfuscation") or {}
     dns = data.get("dns_servers") or ["10.0.0.243", "10.0.0.242"]
     lines = [
@@ -179,12 +180,18 @@ def fetch_server(rid, ip, port, token, pins, accept_new):
             sr["new_pin"] = new_pin
             if d.get("status") == "OK" and d.get("server_key") and d.get("peer_ip"):
                 fname = "%s-%s.conf" % (rid, ip.replace(".", "_"))
-                with open(os.path.join(CONFDIR, fname), "w", encoding="utf-8", newline="") as f:
-                    f.write(make_conf(priv, None, d))
+                conf_path = os.path.join(CONFDIR, fname)
+                tmp = conf_path + ".tmp"
+                with open(tmp, "w", encoding="utf-8", newline="") as f:
+                    f.write(make_conf(priv, d))
+                os.replace(tmp, conf_path)
                 sr.update({"api_ok": True, "peer_ip": d.get("peer_ip"), "pubkey": pub_b64,
                            "conf": "configs/" + fname})
-            else:
-                sr["error"] = "unexpected response: " + json.dumps(d)[:200]
+                break
+            sr["error"] = "unexpected response: " + json.dumps(d)[:200]
+            if attempt < 3:
+                time.sleep(1.0 * attempt)
+                continue
             break
         except CertPinError as e:
             sr["error"] = str(e)
@@ -205,6 +212,7 @@ def fetch_server(rid, ip, port, token, pins, accept_new):
 def main():
     args = sys.argv[1:]
     force = "--force" in args
+    retry_failed = "--retry-failed" in args
     accept_new = "--accept-new-certs" in args
     reset_pins = "--reset-pins" in args
     workers = 16
@@ -241,6 +249,27 @@ def main():
     for r in todo_regions:
         for s in (r.get("servers") or {}).get("awg") or []:
             tasks.append((r["id"], s.get("ip"), int(s.get("port") or 1338)))
+
+    retry_rids = set()
+    if retry_failed and not force:
+        for r in regions:
+            rid = r["id"]
+            if rid not in progress:
+                continue
+            have = {x.get("ip"): x for x in progress[rid].get("servers", [])}
+            need = []
+            for s in (r.get("servers") or {}).get("awg") or []:
+                ip = s.get("ip")
+                known = have.get(ip)
+                conf_file = None
+                if known and known.get("conf"):
+                    conf_file = os.path.join(OUTDIR, known["conf"].replace("/", os.sep))
+                if known and known.get("api_ok") and conf_file and os.path.exists(conf_file):
+                    continue
+                need.append((rid, ip, int(s.get("port") or 1338)))
+            if need:
+                retry_rids.add(rid)
+                tasks.extend(need)
 
     results = {}
     start = time.time()
@@ -288,6 +317,40 @@ def main():
             rec["region_tested"] = None
         progress[rid] = rec
 
+    for rid in retry_rids:
+        rec = progress.get(rid)
+        if not rec:
+            continue
+        by_ip = {x.get("ip"): x for x in rec.get("servers", [])}
+        for (rrid, ip), sr in results.items():
+            if rrid != rid:
+                continue
+            t = TESTED.get((rid, ip))
+            sr["tested"] = t[0] if t else None
+            sr["test_note"] = t[1] if t else None
+            by_ip[ip] = sr
+        merged = []
+        seen = set()
+        for x in rec.get("servers", []):
+            ip = x.get("ip")
+            merged.append(by_ip.get(ip, x))
+            seen.add(ip)
+        for ip, x in by_ip.items():
+            if ip not in seen:
+                merged.append(x)
+        rec["servers"] = merged
+        ok_servers = [x for x in merged if x.get("api_ok")]
+        tested_ok = [x for x in merged if x.get("tested") == "ok"]
+        if tested_ok:
+            rec["primary"] = tested_ok[0]["ip"]
+        elif ok_servers:
+            rec["primary"] = ok_servers[0]["ip"]
+        else:
+            rec["primary"] = None
+        rec["region_tested"] = "ok" if tested_ok else (
+            "failed" if any(x.get("tested") == "failed" for x in merged) else None)
+        progress[rid] = rec
+
     pins_changed = False
     for sr in results.values():
         fp = sr.get("cert_fp")
@@ -316,6 +379,22 @@ def main():
         "regions": out_regions,
     }
     write_json(MANIFEST, manifest)
+    if force:
+        keep = set()
+        for x in out_regions:
+            for s in x["servers"]:
+                if s.get("conf"):
+                    keep.add(os.path.basename(s["conf"]))
+        removed = 0
+        for fname in os.listdir(CONFDIR):
+            if fname.lower().endswith(".conf") and fname not in keep:
+                try:
+                    os.remove(os.path.join(CONFDIR, fname))
+                    removed += 1
+                except OSError:
+                    pass
+        if removed:
+            print("removed %d orphan config file(s)" % removed)
     with open(CSVFILE, "w", encoding="utf-8-sig", newline="") as f:
         w = csv.writer(f)
         w.writerow(["region_id", "region_name", "country", "server_ip", "port", "api_status", "peer_ip",

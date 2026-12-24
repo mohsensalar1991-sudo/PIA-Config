@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'dev/**']
   pull_request:
 
 jobs:
@@ -15,7 +15,11 @@ jobs:
           python-version: '3.12'
       - name: Python syntax check
         shell: pwsh
-        run: python -m py_compile tools/awg_build_all.py tools/finalize_manifest.py GUI/PIA-GUI.py
+        run: python -m py_compile tools/awg_build_all.py tools/finalize_manifest.py tools/test_awg_build_all.py GUI/PIA-GUI.py
+      - name: Unit tests
+        shell: pwsh
+        run: |
+          python -m unittest discover -s tools -p "test_*.py" -v
       - name: PowerShell syntax check
         shell: pwsh
         run: |
@@ -27,13 +31,20 @@ jobs:
       - name: Required files check
         shell: pwsh
         run: |
-          $need = @('README.md','Guide.html','TECHNICAL-MANIFEST.md','PROGRESS.md','CHANGELOG.md','VERSION','SECURITY.md',
-                    'PIA-GUI.cmd','GUI/PIA-GUI.py','GUI/ui.html','tools/awg_build_all.py','tools/finalize_manifest.py',
+          $need = @('README.md','Guide.html','TECHNICAL-MANIFEST.md','DEVELOPMENT_WORKFLOW.md','AGENTS.md','PROGRESS.md','CHANGELOG.md','VERSION','SECURITY.md',
+                    'PIA-GUI.cmd','GUI/PIA-GUI.py','GUI/ui.html','tools/awg_build_all.py','tools/finalize_manifest.py','tools/test_awg_build_all.py',
                     'AWG/example.conf.template','AWG/configs/README.md','AWG/presets/README.md',
                     'Setup.cmd','Setup-AWG.ps1','AWG-Connect.ps1','AWG-Disconnect.ps1')
           foreach ($n in $need) { if (-not (Test-Path $n)) { throw "missing $n" } }
-      - name: Secret leak check (no .conf besides template)
+      - name: Secret leak check (no .conf/.msi/account.json/manifests)
         shell: pwsh
         run: |
-          $bad = Get-ChildItem -Recurse -File -Filter *.conf
-          if ($bad) { throw ("Unexpected .conf files committed: " + ($bad.FullName -join ', ')) }
+          $bad = @()
+          $bad += Get-ChildItem -Recurse -File -Filter *.conf
+          $bad += Get-ChildItem -Recurse -File -Filter *.msi
+          $bad += Get-ChildItem -Recurse -File -Filter account.json
+          $bad += Get-ChildItem -Recurse -File -Filter manifest.json
+          $bad += Get-ChildItem -Recurse -File -Filter manifest.csv
+          $bad += Get-ChildItem -Recurse -File -Filter build-progress.json
+          $bad += Get-ChildItem -Recurse -File -Filter cert-pins.json
+          if ($bad.Count -gt 0) { throw ("Unexpected secret/generated files committed: " + ($bad.FullName -join ', ')) }

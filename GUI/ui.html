@@ -124,6 +124,8 @@ function toast(msg, ms=3500){
   clearTimeout(t._h); t._h = setTimeout(()=>t.classList.remove('show'), ms);
 }
 
+function esc(v){ return String(v==null?'':v).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
 async function jget(u){ const r = await fetch(u); return await r.json(); }
 async function jpost(u, body){ const r = await fetch(u, {method:'POST', headers:{'Content-Type':'application/json','X-PIA-Token':TOKEN}, body: JSON.stringify(body||{})}); return await r.json(); }
 
@@ -152,11 +154,11 @@ function render(){
   document.getElementById('tbody').innerHTML = rows.map(r=>{
     const srv = r.servers.find(s=>s.ip===r.primary) || r.servers[0] || {};
     return '<tr>'+
-      '<td>'+ (r.name || r.id) +'</td>'+
-      '<td><span class="mono">'+ (r.id||'') +'</span></td>'+
-      '<td><span class="mono">'+ (srv.ip||'—') +'</span></td>'+
+      '<td>'+ esc(r.name || r.id) +'</td>'+
+      '<td><span class="mono">'+ esc(r.id||'') +'</span></td>'+
+      '<td><span class="mono">'+ esc(srv.ip||'—') +'</span></td>'+
       '<td>'+ badge(r.tested) +'</td>'+
-      '<td><button class="small primary" '+ (BUSY?'disabled':'') +' onclick="connectRegion(\''+r.id+'\')">اتصال</button></td>'+
+      '<td><button class="small primary" '+ (BUSY?'disabled':'') +' onclick="connectRegion(\''+esc(r.id)+'\')">اتصال</button></td>'+
     '</tr>';
   }).join('') || '<tr><td colspan="5" class="muted">موردی یافت نشد</td></tr>';
 }
@@ -170,10 +172,10 @@ async function refresh(){
     pill.className = 'pill ' + (on?'on':'off');
     document.getElementById('statusText').textContent = on ? 'متصل' : (running ? 'در انتظار هندشیک' : 'قطع');
     const kv = [];
-    if(s.tunnels && s.tunnels.length) kv.push('<span>تونل: <b class="mono">'+ s.tunnels.map(t=>t.name+' ('+t.state+')').join(', ') +'</b></span>');
-    if(s.ip) kv.push('<span>IP: <b class="mono">'+s.ip.ip+'</b></span>', '<span>موقعیت: <b>'+ [s.ip.city,s.ip.country].filter(Boolean).join(', ') +'</b></span>', '<span>ISP: <b>'+ (s.ip.isp||'—') +'</b></span>');
+    if(s.tunnels && s.tunnels.length) kv.push('<span>تونل: <b class="mono">'+ esc(s.tunnels.map(t=>t.name+' ('+t.state+')').join(', ')) +'</b></span>');
+    if(s.ip) kv.push('<span>IP: <b class="mono">'+esc(s.ip.ip)+'</b></span>', '<span>موقعیت: <b>'+ esc([s.ip.city,s.ip.country].filter(Boolean).join(', ')) +'</b></span>', '<span>ISP: <b>'+ esc(s.ip.isp||'—') +'</b></span>');
     else kv.push('<span>IP: <b>—</b></span>');
-    if(s.pia_state) kv.push('<span>برنامه PIA: <b>'+ s.pia_state +'</b></span>');
+    if(s.pia_state) kv.push('<span>برنامه PIA: <b>'+ esc(s.pia_state) +'</b></span>');
     document.getElementById('statusKV').innerHTML = kv.join('');
     document.getElementById('adminBadge').textContent = s.admin ? 'دسترسی: ادمین ✔' : 'دسترسی: محدود (غیرادمین)';
   }catch(e){

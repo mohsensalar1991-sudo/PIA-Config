@@ -44,7 +44,7 @@ PIA-Config/
 ├─ tools\finalize_manifest.py                   اعمال نتایج TESTED روی manifest
 ├─ installer\README.md + SHA256SUMS.txt         مشخصات نصب‌کننده AmneziaWG 3.1.0
 ├─ legacy-pia-client\                           روش قدیمی (PIA client + Shadowsocks) + ریست PIA
-├─ docs\github-workflows\                       قالب workflowهای CI و Release (کپی دستی به .github\workflows)
+├─ .github\workflows\ + docs\github-workflows\   ورک‌فلوهای CI و Release (فعال) + نسخهٔ مرجع
 ├─ .gitignore / .gitattributes                  جلوگیری از ذخیره‌ی کلیدها و مدیریت خط پایان فایل‌ها
 └─ docs: README.md, Guide.html, TECHNICAL-MANIFEST.md, PROGRESS.md, CHANGELOG.md, SECURITY.md, DEVELOPMENT_WORKFLOW.md, AGENTS.md, VERSION, LICENSE
 ```

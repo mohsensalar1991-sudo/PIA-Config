@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """Re-apply the TESTED map (from awg_build_all.py) to AWG\\manifest.json, manifest.csv and build-progress.json."""
-import csv, json, os
+import csv, json, os, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -32,13 +32,22 @@ def apply(regions):
     return regions
 
 
+def _write_json(path, obj):
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(obj, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, path)
+
+
 def main():
     prog_path = os.path.join(OUT, "build-progress.json")
     man_path = os.path.join(OUT, "manifest.json")
+    if not os.path.exists(prog_path) or not os.path.exists(man_path):
+        print("ERROR: run tools\\awg_build_all.py first (manifest.json / build-progress.json missing)")
+        return 1
     progress = json.load(open(prog_path, "r", encoding="utf-8"))
     apply(list(progress.values()))
-    with open(prog_path, "w", encoding="utf-8") as f:
-        json.dump(progress, f, ensure_ascii=False, indent=1)
+    _write_json(prog_path, progress)
     man = json.load(open(man_path, "r", encoding="utf-8"))
     regions = apply(man["regions"])
     man["counts"] = {
@@ -48,8 +57,8 @@ def main():
         "tested_ok_servers": sum(1 for x in regions for s in x["servers"] if s.get("tested") == "ok"),
         "tested_failed_servers": sum(1 for x in regions for s in x["servers"] if s.get("tested") == "failed"),
     }
-    with open(man_path, "w", encoding="utf-8") as f:
-        json.dump(man, f, ensure_ascii=False, indent=1)
+    man["generated"] = time.strftime("%Y-%m-%d %H:%M:%S")
+    _write_json(man_path, man)
     with open(os.path.join(OUT, "manifest.csv"), "w", encoding="utf-8-sig", newline="") as f:
         w = csv.writer(f)
         w.writerow(["region_id", "region_name", "country", "server_ip", "port", "api_status", "peer_ip",
@@ -61,7 +70,8 @@ def main():
                             s.get("peer_ip") or "", s.get("conf") or "",
                             s.get("tested") or "", s.get("test_note") or ""])
     print("finalized:", json.dumps(man["counts"]))
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

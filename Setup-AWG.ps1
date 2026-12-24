@@ -74,10 +74,10 @@ try {
 
     # --- 4. Build configs
     $build = Join-Path $root 'tools\awg_build_all.py'
-    $args = @($build, '--workers', '16')
-    if ($Rebuild) { $args += '--force' }
+    $buildArgs = @($build, '--workers', '16')
+    if ($Rebuild) { $buildArgs += '--force' }
     Say 'Building AWG configs (this can take 1-3 minutes) ...'
-    & $py @args
+    & $py @buildArgs
     if ($LASTEXITCODE -ne 0) { Say ('build exit=' + $LASTEXITCODE) }
 
     $fin = Join-Path $root 'tools\finalize_manifest.py'

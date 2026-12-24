@@ -40,7 +40,7 @@ which never uses AmneziaWG») ولی سرورهای PIA (همه‌ی ۲۱۵ من
 
 | فایل | نکته |
 |---|---|
-| `C:\Program Files\Private Internet Access\data\data.json` | لیست کش‌شده‌ی مناطق: `cachedModernRegionsList.regions[]` با `id`, `name`, `country`, `servers.{awg,wg,ovpntcp,ovpnudp,ikev2,meta}`. هر AWG سرور: `{ip, port:1338}`. هنگام کار: ۲۱۵ منطقه / ۵۴۳ سرور AWG |
+| `C:\Program Files\Private Internet Access\data\data.json` | لیست کش‌شده‌ی مناطق: `cachedModernRegionsList.regions[]` با `id`, `name`, `country`, `servers.{awg,wg,ovpntcp,ovpnudp,ikev2,meta}`. هر AWG سرور: `{ip, port:1338}`. هنگام کار: ۲۱۵ منطقه / ۵۴۳ سرور AWG (۵۴۲ کانفیگ ساخته شد؛ لیست وسط کار رفرش شد) |
 | `...\data\account.json` | فقط ادمین/SYSTEM خواندنی است. فیلدها: `token` (۱۲۸ کاراکتر — همان `pt`)، `openvpnUsername/openvpnPassword`، `username`، `loggedIn`، `plan`، ... |
 | `...\data\settings.json` | تنظیمات کلاینت PIA (method/protocol/location/proxy...) |
 | `...\data\daemon.log` | لاگ دیمن؛ در آن درخواست‌های `https://<server>:1337/addKey?pubkey=...&pt=...` هم دیده شد |
@@ -153,9 +153,9 @@ PIA-Config\
 │  ├─ manifest.csv        همان به‌صورت جدول (UTF-8 BOM)
 │  ├─ build-progress.json چک‌پوینت ساخت (resume)
 │  └─ example.conf.template  قالب کانفیگ (بدون کلید)
-├─ tools\  awg_build_all.py · finalize_manifest.py
+├─ tools\  awg_build_all.py · finalize_manifest.py · test_awg_build_all.py (تست‌های آفلاین)
 ├─ installer\  README.md · SHA256SUMS.txt  (msi با Setup دانلود می‌شود؛ در گیت نیست)
-├─ docs\github-workflows\  ci.yml · release.yml · README.md (کپی دستی به .github/workflows)
+├─ .github\workflows\  ci.yml · release.yml (فعال)  |  docs\github-workflows\  نسخهٔ مرجع + README.md
 └─ legacy-pia-client\  Japan/Netherlands/US/Reset-Defaults .cmd + Apply-PIA-Config.ps1 + Reset-PIA-Defaults.ps1
 ```
 
@@ -166,13 +166,15 @@ PIA-Config\
 ### 5.1 `tools\awg_build_all.py` (ساخت همه‌ی کانفیگ‌ها)
 
 - اجرا: باید Administrator باشد (خواندن `account.json`).
-  `python tools\awg_build_all.py [--workers 16] [--force] [--accept-new-certs] [--reset-pins]`
+  `python tools\awg_build_all.py [--workers 16] [--force] [--retry-failed] [--accept-new-certs] [--reset-pins]`
 - ورودی: `data.json` (مناطق/سرورهای AWG) + `account.json` (توکن).
 - برای هر سرور AWG: کلید تازه → `add-awg-key` → اگر 200: `AWG\configs\<region>-<ip با _>.conf`.
 - خروجی‌ها: `AWG\manifest.json`, `AWG\manifest.csv`, `AWG\build-progress.json`, `AWG\cert-pins.json`.
 - گواهی TLS: fingerprint هر سرور (`ip:port`) در `AWG\cert-pins.json` ذخیره/چک می‌شود؛ mismatch → خطای آن سرور
   (توکن ارسال نمی‌شود) مگر با `--accept-new-certs`؛ `--reset-pins` لیست pins را از صفر می‌گیرد.
-- Resume: منطقه‌های موجود در `build-progress.json` رد می‌شوند؛ `--force` از صفر.
+- Resume: منطقه‌های موجود در `build-progress.json` رد می‌شوند؛ `--force` از صفر (و فایل‌های `.conf` یتیمِ خارج از manifest را پاک می‌کند).
+- `--retry-failed`: فقط سرورهای خطادار یا بدون conf در منطقه‌های ثبت‌شده را دوباره می‌سازد (بدون از صفر کردن همه)؛ نوشتن `.conf` اتمیک است.
+- تست‌ها: `python -m unittest discover -s tools -p "test_*.py" -v` (بردارهای RFC 7748 برای X25519 + قالب `make_conf`).
 - ThreadPool (پیش‌فرض ۱۶ worker)؛ با ۵۱۹ سرور ≈ ۱۴۴ ثانیه. خطاهای 429 با بک‌آف، بقیه با ۳ تلاش.
 - نقشه‌ی `TESTED` داخل اسکریپت = نتایج تست دستی (بخش ۳.۵)؛ بعد از هر تست جدید این نقشه را به‌روز کنید و
   `tools\finalize_manifest.py` را اجرا کنید.
@@ -197,11 +199,11 @@ PIA-Config\
   - `GET /api/regions` → خلاصه‌ی `manifest.json`
   - `POST /api/connect {region, server?}` → حذف تونل‌های قبلی + گرفتن IP قبل + نصب conf (اولویت: تست‌شده‌ی ok → primary → اول) + پولینگ تأیید با هندشیک `awg.exe show` (یا تغییر IP اگر awg نبود)؛ `ok` فقط در صورت تأیید واقعی true است
   - `POST /api/disconnect` → حذف همه‌ی تونل‌ها
-  - `POST /api/reset-pia` → اجرای `legacy-pia-client\Reset-PIA-Defaults.ps1 -NoPause`
+  - `POST /api/reset-pia` → اجرای `legacy-pia-client\Reset-PIA-Defaults.ps1 -NoPause -NoLaunch`
   - `POST /api/quit` → خروج پنل؛ همچنین خاموشی خودکار بعد از ۴۵ دقیقه بی‌کاری
 - UI: کارت وضعیت (متصل / در انتظار هندشیک / قطع + IP + موقعیت + ISP + وضعیت برنامه PIA)، دکمه‌های قطع/ریست/خروج،
   دکمه‌های اتصال سریع (تگزاس/کالیفرنیا/گرینلند)، جدول ۲۱۵ منطقه با جستجو و فیلتر (همه/تست‌شده/ناموفق/تست‌نشده).
-- `list_tunnels()` خروجی `sc.exe query state= all` را پارس می‌کند (STATE مثل `4 RUNNING` → `RUNNING`).
+- `list_tunnels()` نام سرویس‌های `AmneziaWGTunnel$*` را از رجیستری (`winreg`) می‌خواند و وضعیت را با `Get-Service` (نام enum مستقل از زبان) می‌گیرد؛ دیگر به خروجی زبان‌دار `sc.exe` وابسته نیست.
 - **نکته‌ی مهم:** همه‌ی `subprocess.run/Popen`ها `creationflags=CREATE_NO_WINDOW` دارند؛ بدون آن، هر ۵ ثانیه پولینگ
   یک پنجره‌ی CMD فلش می‌زد (چون `pythonw` کنسول ندارد و `sc.exe`/`piactl.exe` کنسولی‌اند).
 - `ip_info()`: کش ۸ ثانیه‌ای + provider اول `https://ipinfo.io/json` (HTTPS) و در صورت خطا `http://ip-api.com/json` (free tier بدون HTTPS).
@@ -211,8 +213,8 @@ PIA-Config\
 ### 5.4 `legacy-pia-client\` (روش قبلی — توصیه نمی‌شود)
 
 - ایده: کلاینت PIA → OpenVPN TCP + پروکسی Shadowsocks (ژاپن/هلند/آمریکای‌جنوب‌غربی). نتیجه: ناپایدار/عمدتاً ناموفق.
-- `Reset-PIA-Defaults.ps1`: settings.json را به `method=wireguard, protocol=udp, proxyEnabled=false, wireguardObfuscation=false,
-  remotePortTCP/UDP=0, location=us_washington_dc, splitTunnelEnabled=false, killswitch=auto` برمی‌گرداند و سرویس/GUI را ری‌استارت می‌کند.
+- `Reset-PIA-Defaults.ps1`: settings.json را (پس از کپی پشتیبان به `settings.json.bak`) به `method=wireguard, protocol=udp, proxyEnabled=false, wireguardObfuscation=false,
+  remotePortTCP/UDP=0, location=us_washington_dc, splitTunnelEnabled=false, killswitch=auto` برمی‌گرداند و سرویس را ری‌استارت می‌کند؛ PIA GUI فقط اگر قبلاً باز بوده (و با `-NoLaunch` نه) دوباره باز می‌شود. پنل این اسکریپت را با `-NoPause -NoLaunch` صدا می‌زند.
 - `Apply-PIA-Config.ps1 -Region <id> -SS <relay>` برای تست‌های آینده‌ی همان روش.
 
 ---
@@ -279,8 +281,8 @@ PIA-Config\
 - چه چیزی در مخزن نیست (طبق `.gitignore` و `SECURITY.md`): همه‌ی `*.conf` (کلید خصوصی)، `AWG\manifest.json|csv`،
   `AWG\build-progress.json`، `installer\*.msi` (باینری؛ با `Setup-AWG.ps1` دانلود و SHA-256 چک می‌شود)، `account.json`.
 - بازسازی بعد از clone: PIA لاگین → `Setup.cmd` → `PIA-GUI.cmd`.
-- نسخه‌بندی: `VERSION` + `CHANGELOG.md` + تگ `vX.Y.Z`؛ برای فعال‌کردن ورک‌فلوها، فایل‌های `docs\github-workflows\*.yml`
-  را دستی به `.github/workflows/` کپی کنید (توکن GitHub متصل اسکوپ `workflow` نداشت).
+- نسخه‌بندی: `VERSION` + `CHANGELOG.md` + تگ `vX.Y.Z`؛ ورک‌فلوهای CI و Release در `.github/workflows/` فعال‌اند
+  (نسخهٔ مرجع در `docs\github-workflows\`). اگر توکن متصل اسکوپ `workflow` نداشت، فایل‌ها را از UI گیت‌هاب بسازید/به‌روز کنید.
 - برگشت به نسخه‌ی قبل: checkout تگ (`git checkout v1.0.0`) یا دانلود zip از Releases؛ سپس `Setup.cmd`.
 
 ---

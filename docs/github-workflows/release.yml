@@ -15,7 +15,9 @@ jobs:
       - name: Build source zip (no secrets)
         run: |
           VERSION="${GITHUB_REF_NAME}"
-          zip -r "PIA-Config-${VERSION}.zip" . -x ".git/*" -x "*.conf" -x "__pycache__/*"
+          zip -r "PIA-Config-${VERSION}.zip" . \
+            -x ".git/*" -x "*.conf" -x "*.msi" -x "__pycache__/*" \
+            -x "account.json" -x "AWG/manifest.*" -x "AWG/build-progress.json" -x "AWG/cert-pins.json"
       - name: Create / update GitHub release
         uses: softprops/action-gh-release@v2
         with:

@@ -14,7 +14,7 @@
 | # | کار | وضعیت | خروجی/نکته |
 |---|---|---|---|
 | 1 | ساخت کانفیگ برای همه‌ی سرورهای AWG | ✅ انجام شد | `tools\awg_build_all.py` (ادمین) → `AWG\configs\` (542 فایل) + `AWG\manifest.json|csv` + `AWG\build-progress.json` |
-| 2 | علامت‌گذاری تست‌شده‌ها | ✅ | `TESTED` در `awg_build_all.py` + `tools\finalize_manifest.py` → `tested_ok=4`, `tested_failed=3`, بقیه null (تست‌نشده) |
+| 2 | علامت‌گذاری تست‌شده‌ها | ✅ | `TESTED` در `awg_build_all.py` + `tools\finalize_manifest.py` → `tested_ok=6`, `tested_failed=3`, بقیه null (تست‌نشده) |
 | 3 | سند فنی | ✅ | `TECHNICAL-MANIFEST.md` |
 | 4 | راهنمای HTML راست‌چین | ✅ | `Guide.html` |
 | 5 | مرتب‌سازی پوشه‌ها | ✅ | `AWG\` (جدید) / `legacy-pia-client\` (روش قدیمی) / `GUI\` / `tools\` / `installer\` |

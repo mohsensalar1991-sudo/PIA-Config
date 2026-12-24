@@ -30,7 +30,6 @@ PIACTL = r"C:\Program Files\Private Internet Access\piactl.exe"
 SERVICE_PREFIX = "AmneziaWGTunnel$"
 IDLE_EXIT_SEC = 45 * 60
 
-START_TIME = time.time()
 LAST_REQ = time.time()
 STATE_LOCK = threading.Lock()
 TOKEN = secrets.token_hex(16)
@@ -41,6 +40,13 @@ def is_admin():
         return bool(ctypes.windll.shell32.IsUserAnAdmin())
     except Exception:
         return False
+
+
+def msgbox(text, flags=0x30):
+    try:
+        ctypes.windll.user32.MessageBoxW(None, text, "PIA VPN - AWG", flags)
+    except Exception:
+        pass
 
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -55,22 +61,38 @@ def run_cmd(args, timeout=60):
 
 
 def list_tunnels():
-    """Returns list of {name, state} for installed AmneziaWG tunnel services."""
-    rc, out = run_cmd(["sc.exe", "query", "state=", "all"], timeout=30)
-    res = []
-    cur = None
+    """Returns list of {name, state} for installed AmneziaWG tunnel services (locale-independent)."""
+    names = []
+    try:
+        import winreg
+        root = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Services")
+        try:
+            i = 0
+            while True:
+                try:
+                    nm = winreg.EnumKey(root, i)
+                except OSError:
+                    break
+                if nm.startswith(SERVICE_PREFIX):
+                    names.append(nm[len(SERVICE_PREFIX):])
+                i += 1
+        finally:
+            winreg.CloseKey(root)
+    except Exception:
+        return []
+    if not names:
+        return []
+    ps = ("Get-Service -Name " + ",".join("'AmneziaWGTunnel$%s'" % n.replace("'", "''") for n in names)
+          + " -ErrorAction SilentlyContinue | ForEach-Object { $_.Name + '|' + $_.Status }")
+    rc, out = run_cmd(["powershell.exe", "-NoProfile", "-Command", ps], timeout=30)
+    states = {}
     for line in (out or "").splitlines():
-        s = line.strip()
-        if s.startswith("SERVICE_NAME:"):
-            nm = s.split(":", 1)[1].strip()
-            cur = nm if nm.startswith(SERVICE_PREFIX) else None
-        elif cur and s.startswith("STATE"):
-            raw_state = s.split(":", 1)[1].strip() if ":" in s else s
-            toks = raw_state.split()
-            state = toks[-1] if toks else ""
-            res.append({"name": cur[len(SERVICE_PREFIX):], "state": state})
-            cur = None
-    return res
+        if "|" in line:
+            nm, st = line.split("|", 1)
+            nm = nm.strip()
+            if nm.startswith(SERVICE_PREFIX):
+                states[nm[len(SERVICE_PREFIX):]] = st.strip().upper()
+    return [{"name": n, "state": states.get(n, "UNKNOWN")} for n in names]
 
 
 def tunnel_handshake():
@@ -318,14 +340,15 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, res)
                 return
             if path == "/api/disconnect":
-                removed = disconnect_all()
+                with STATE_LOCK:
+                    removed = disconnect_all()
                 self._send(200, {"ok": True, "removed": removed, "tunnels": list_tunnels(), "ip": ip_info()})
                 return
             if path == "/api/reset-pia":
                 if not os.path.exists(LEGACY_RESET):
                     self._send(200, {"ok": False, "message": "اسکریپت ریست PIA پیدا نشد"})
                     return
-                rc, out = run_cmd(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", LEGACY_RESET, "-NoPause"], timeout=60)
+                rc, out = run_cmd(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", LEGACY_RESET, "-NoPause", "-NoLaunch"], timeout=60)
                 self._send(200, {"ok": rc == 0, "message": "تنظیمات PIA ریست شد" if rc == 0 else "خطا در ریست PIA", "out": out[-600:]})
                 return
             if path == "/api/quit":
@@ -347,10 +370,13 @@ def idle_watchdog():
 
 def main():
     if not is_admin():
+        rc = 0
         try:
-            ctypes.windll.shell32.ShellExecuteW(None, "runas", sys.executable, '"%s"' % os.path.abspath(__file__), None, 1)
+            rc = ctypes.windll.shell32.ShellExecuteW(None, "runas", sys.executable, '"%s"' % os.path.abspath(__file__), None, 1)
         except Exception:
-            pass
+            rc = 0
+        if not rc or int(rc) <= 32:
+            msgbox("Administrator permission is required to run the panel (accept the UAC prompt).")
         return
     port = 8765
     httpd = None
@@ -362,6 +388,7 @@ def main():
         except OSError:
             continue
     if httpd is None:
+        msgbox("No free port found (8765-8789) for the local panel.")
         return
     threading.Thread(target=idle_watchdog, daemon=True).start()
     url = "http://127.0.0.1:%d/" % port

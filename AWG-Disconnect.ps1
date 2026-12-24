@@ -17,7 +17,13 @@ try {
   }
 
   $existing = Get-Service -ErrorAction SilentlyContinue | Where-Object { $_.Name -like 'AmneziaWGTunnel$*' }
-  if (-not $existing) { Write-Host 'No AWG tunnel is installed.' }
+  if (-not $existing) {
+    Write-Host 'No AWG tunnel is installed.'
+  } elseif (-not (Test-Path -LiteralPath $gui)) {
+    Write-Host 'AmneziaWG client not found at C:\Program Files\AmneziaWG'
+    Save-Result "state=NoClient"
+    exit 1
+  }
   foreach ($s in $existing) {
     $n = $s.Name.Substring('AmneziaWGTunnel$'.Length)
     Write-Host "Disconnecting tunnel: $n"
