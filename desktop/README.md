@@ -71,7 +71,13 @@ While the tray app is running and a tunnel is connected, it is monitored continu
   a single-server region falls back to that server);
 - if reconnecting fails, the app runs the full disconnect cleanup so the routes, DNS and normal
   internet are restored, turns monitoring off, and tells the user (tray notification and message)
-  whether the cleanup succeeded completely or something remains to check with `diagnose`.
+  whether the cleanup succeeded completely or something remains to check with `diagnose`;
+- a clean external disconnect (for example `PiaConfig.exe disconnect` while the tray is open)
+  removes the state file and stops monitoring instead of reconnecting behind the user's back;
+- at app startup, if a tunnel state, service or temporary config remains from a crash or reboot
+  while the tunnel is not actually up, the app cleans it up automatically; leftover health-test
+  temporary configs (which contain generated private keys) are also deleted at startup and before
+  each health-test run.
 
 Monitoring starts for connections made from the tray, for a tunnel already connected when the app
 starts, and for a connection made by the CLI while the tray is running. It does not run when the
@@ -154,7 +160,9 @@ say so. PIA has no IPv6; an existing IPv6 default route is reported as a possibl
 
 Secrets: password in DPAPI, temp `session.conf` readable only by Administrators and SYSTEM and
 deleted on disconnect. `%ProgramData%\PiaConfig` holds credentials, state, cache, logs (rotating)
-and the temporary config; ACL restricted to Administrators and SYSTEM.
+and the temporary config; ACL restricted to Administrators and SYSTEM (re-applied even if the
+directory already existed). Health-test temporary configs under `%ProgramData%\PiaConfig\health`
+have the same ACL and are deleted after each run and on startup/uninstall.
 
 ## Build and test
 

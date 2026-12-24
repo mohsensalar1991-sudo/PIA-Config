@@ -38,6 +38,7 @@ internal static class Program
         TestSettingsStore();
         TestTrayLogic();
         TestTunnelMonitorLogic();
+        TestAuditHardening();
         TestTrayIconFactory();
         TestMainLogic();
         TestMainWindowConstruction();
@@ -262,6 +263,72 @@ internal static class Program
         Check(TunnelLogic.PickReconnectRegion("us_california", "greenland") == "us_california", "Tunnel monitor prefers status region");
         Check(TunnelLogic.PickReconnectRegion("", "greenland") == "greenland", "Tunnel monitor falls back to remembered region");
         Check(TunnelLogic.PickReconnectRegion(" ", "") == "", "Tunnel monitor returns empty when no region known");
+        Check(TunnelLogic.ShouldReconnectAfterLoss(new QuickStatus { StateExists = true, StateStatus = "connected" }), "Tunnel monitor reconnects when connected state remains but tunnel is down");
+        Check(!TunnelLogic.ShouldReconnectAfterLoss(new QuickStatus { StateExists = false, StateStatus = "" }), "Tunnel monitor stops after clean external disconnect");
+        Check(!TunnelLogic.ShouldReconnectAfterLoss(new QuickStatus { StateExists = true, StateStatus = "connecting" }), "Tunnel monitor ignores non-connected leftover state");
+    }
+
+    private static void TestAuditHardening()
+    {
+        var inject = new AwgKeyResponse
+        {
+            PeerIp = "10.107.4.142\r\nPostUp = evil",
+            ServerKey = "a2V5",
+            ServerIp = "147.90.21.29\n",
+            ServerPort = 1338,
+            DnsServers = new List<string> { "10.0.0.243\nPostUp = dns" },
+            Obfuscation = new Dictionary<string, string> { ["jc"] = "5\r\nTable = on", ["i1"] = "x\nPostUp = y" },
+        };
+        var built = ConfigBuilder.Build(inject, "cHJpdmF0ZWtleQ==");
+        var confLines = built.Text.Split("\r\n");
+        Check(!confLines.Any(l => l.StartsWith("PostUp =", StringComparison.Ordinal)), "Config strips newline injection from server values");
+        Check(!confLines.Any(l => l.StartsWith("Table = on", StringComparison.Ordinal)), "Config strips newline injection from obfuscation values");
+        Check(confLines.Contains("Address = 10.107.4.142PostUp = evil/32"), "Config keeps injected text on the same line");
+
+        var state = new PiaState
+        {
+            TunnelIfIndex = 12,
+            EndpointIp = "147.90.21.29",
+            EndpointIfIndex = 5,
+            EndpointNextHop = "10.1.0.1",
+        };
+        var clean = new SystemState
+        {
+            Routes = new List<string> { "0.0.0.0/0|10.1.0.1|5|0", "192.168.1.0/24|0.0.0.0|5|256" },
+            Dns = new List<string> { "5|10.1.0.2" },
+        };
+        Check(!NetworkOps.HasTunnelRouteResidue(clean, state), "NetworkOps no route residue when tunnel routes and endpoint route are gone");
+        Check(!NetworkOps.HasTunnelDnsResidue(clean, state), "NetworkOps no DNS residue when tunnel adapter is gone");
+        var tunnelRouteLeft = new SystemState
+        {
+            Routes = new List<string> { "0.0.0.0/1|0.0.0.0|12|0" },
+            Dns = new List<string> { "5|10.1.0.2" },
+        };
+        Check(NetworkOps.HasTunnelRouteResidue(tunnelRouteLeft, state), "NetworkOps detects leftover tunnel route by ifIndex");
+        var endpointLeft = new SystemState
+        {
+            Routes = new List<string> { "147.90.21.29/32|10.1.0.1|5|1" },
+            Dns = new List<string> { "12|10.0.0.243,10.0.0.242" },
+        };
+        Check(NetworkOps.HasTunnelRouteResidue(endpointLeft, state), "NetworkOps detects leftover endpoint route");
+        Check(NetworkOps.HasTunnelDnsResidue(endpointLeft, state), "NetworkOps detects leftover tunnel DNS");
+
+        var dir = Path.Combine(Path.GetTempPath(), "PiaConfigHealthCleanup-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var stale = Path.Combine(dir, "health-old.conf");
+            var keep = Path.Combine(dir, "other.txt");
+            File.WriteAllText(stale, "PrivateKey = dummy");
+            File.WriteAllText(keep, "keep");
+            HealthTester.CleanupStaleTempFiles(dir);
+            Check(!File.Exists(stale), "HealthTester removes stale health-*.conf files");
+            Check(File.Exists(keep), "HealthTester leaves unrelated files intact");
+        }
+        finally
+        {
+            try { Directory.Delete(dir, true); } catch { }
+        }
     }
 
     private static void TestTrayIconFactory()

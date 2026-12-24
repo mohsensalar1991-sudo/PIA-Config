@@ -101,6 +101,10 @@ begin
   if FileExists(DataDir + '\session.conf') then
     if not DeleteFile(DataDir + '\session.conf') then
       Log('could not delete session.conf');
+  // Health-test temporary configs also contain generated private keys.
+  if DirExists(DataDir + '\health') then
+    if not DelTree(DataDir + '\health', True, True, True) then
+      Log('could not delete health temp dir');
   // Fallback: remove only our own PIAConfigTunnel service if anything remains.
   for I := 0 to 1 do
   begin

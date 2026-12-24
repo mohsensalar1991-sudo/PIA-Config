@@ -383,7 +383,18 @@ public sealed class TrayController : IDisposable
         if (_disposed || _busy || _reconnecting || !_monitorActive) return;
         if (!_status.Connected)
         {
-            await TriggerAutoReconnectAsync("tunnel service or adapter is no longer connected");
+            if (TunnelLogic.ShouldReconnectAfterLoss(_status))
+            {
+                await TriggerAutoReconnectAsync("tunnel service or adapter is no longer connected");
+            }
+            else
+            {
+                // A clean external disconnect (for example the CLI disconnect command) removes the state file;
+                // stop monitoring instead of reconnecting behind the user's back.
+                AppLog.Info("PC-8113", "tunnel monitor: tunnel was disconnected externally; stopping monitor");
+                _monitorActive = false;
+                _consecutiveProbeFailures = 0;
+            }
             return;
         }
         if (_probing || DateTime.UtcNow < _nextProbeUtc) return;

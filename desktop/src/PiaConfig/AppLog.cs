@@ -18,7 +18,7 @@ public static class AppLog
         {
             lock (Gate)
             {
-                Directory.CreateDirectory(AppPaths.LogDir);
+                AppPaths.EnsureDataDir();
                 var path = AppPaths.LogFile;
                 Rotate(path);
                 var line = string.Format(

@@ -203,10 +203,12 @@ public sealed class ConnectionManager
         try { piaRoot = PiaApi.LoadPiaRoot(); }
         catch (PiaStepException ex) { return Fail(ex); }
         var (privB64, pubB64) = X25519.GenerateKeyPair();
+        int candidateCount = 0;
         using (piaRoot)
         {
             var candidates = TunnelLogic.SelectConnectCandidates(region.AwgServers, excludeServerIps, 3);
-            if (candidates.Count == 0)
+            candidateCount = candidates.Count;
+            if (candidateCount == 0)
             {
                 _err("ERROR PC-2002: region '" + region.Id + "' has no usable AWG server candidates.");
                 return 1;
@@ -221,7 +223,7 @@ public sealed class ConnectionManager
                 if (outcome == AttemptOutcome.Abort) return 1;
             }
         }
-        _err($"ERROR PC-3010: connection failed on all {TunnelLogic.SelectConnectCandidates(region.AwgServers, excludeServerIps, 3).Count} candidate servers and the tunnel was removed.");
+        _err($"ERROR PC-3010: connection failed on all {candidateCount} candidate servers and the tunnel was removed.");
         return 1;
     }
 
@@ -457,8 +459,10 @@ public sealed class ConnectionManager
             var now = NetworkOps.CaptureState();
             bool serviceGone = !ServiceManager.Exists();
             bool adapterGone = !now.Adapters.Any(a => string.Equals(a.Name, ServiceManager.TunnelName, StringComparison.OrdinalIgnoreCase));
-            bool routesOk = NetworkOps.SnapshotsEqual(now.Routes, state.BaselineRoutes);
-            bool dnsOk = NetworkOps.SnapshotsEqual(now.Dns, state.BaselineDns);
+            bool routesOk = NetworkOps.SnapshotsEqual(now.Routes, state.BaselineRoutes) ||
+                            !NetworkOps.HasTunnelRouteResidue(now, state);
+            bool dnsOk = NetworkOps.SnapshotsEqual(now.Dns, state.BaselineDns) ||
+                         !NetworkOps.HasTunnelDnsResidue(now, state);
             bool restored = serviceGone && adapterGone && routesOk && dnsOk;
             if (restored)
             {
@@ -540,13 +544,16 @@ public sealed class ConnectionManager
         try { now = NetworkOps.CaptureState(); } catch { now = new SystemState(); }
         bool serviceGone = !ServiceManager.Exists();
         bool adapterGone = !now.Adapters.Any(a => string.Equals(a.Name, ServiceManager.TunnelName, StringComparison.OrdinalIgnoreCase));
-        bool routesOk = state is null || NetworkOps.SnapshotsEqual(now.Routes, state.BaselineRoutes);
-        bool dnsOk = state is null || NetworkOps.SnapshotsEqual(now.Dns, state.BaselineDns);
+        bool routesOk = state is null || NetworkOps.SnapshotsEqual(now.Routes, state.BaselineRoutes) || !NetworkOps.HasTunnelRouteResidue(now, state);
+        bool dnsOk = state is null || NetworkOps.SnapshotsEqual(now.Dns, state.BaselineDns) || !NetworkOps.HasTunnelDnsResidue(now, state);
         bool? ipOk = null;
         if (state != null && !string.IsNullOrEmpty(state.BaselinePublicIp))
         {
             var ip = await GetPublicIpAsync(5000);
-            ipOk = ip != null && string.Equals(ip, state.BaselinePublicIp, StringComparison.Ordinal);
+            if (ip != null)
+            {
+                ipOk = string.Equals(ip, state.BaselinePublicIp, StringComparison.Ordinal);
+            }
         }
         bool fully = serviceGone && adapterGone && routesOk && dnsOk && (ipOk ?? true);
         if (fully) StateStore.Delete();

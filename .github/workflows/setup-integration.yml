@@ -7,7 +7,7 @@ on:
       - 'desktop/setup/run-trigger.txt'
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -105,6 +105,8 @@ jobs:
     needs: [build, smoke, integration]
     if: always()
     runs-on: windows-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
         with:

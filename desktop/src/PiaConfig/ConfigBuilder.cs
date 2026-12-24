@@ -43,10 +43,10 @@ public static class ConfigBuilder
         var lines = new List<string>
         {
             "[Interface]",
-            "PrivateKey = " + privateKeyBase64,
-            "Address = " + resp.PeerIp + "/32",
+            "PrivateKey = " + Clean(privateKeyBase64),
+            "Address = " + Clean(resp.PeerIp) + "/32",
         };
-        var dns = resp.DnsServers.Count > 0 ? resp.DnsServers : new List<string> { "10.0.0.243", "10.0.0.242" };
+        var dns = CleanDns(resp.DnsServers);
         lines.Add("DNS = " + string.Join(", ", dns));
         lines.Add("MTU = 1380");
 
@@ -57,8 +57,8 @@ public static class ConfigBuilder
         lines.Add("Table = off");
         lines.Add("");
         lines.Add("[Peer]");
-        lines.Add("PublicKey = " + resp.ServerKey);
-        var endpoint = overrideEndpoint ?? (resp.ServerIp + ":" + resp.ServerPort.ToString(CultureInfo.InvariantCulture));
+        lines.Add("PublicKey = " + Clean(resp.ServerKey));
+        var endpoint = Clean(overrideEndpoint ?? (Clean(resp.ServerIp) + ":" + resp.ServerPort.ToString(CultureInfo.InvariantCulture)));
         lines.Add("Endpoint = " + endpoint);
         lines.Add("AllowedIPs = 0.0.0.0/1, 128.0.0.0/1");
         lines.Add("PersistentKeepalive = 25");
@@ -76,17 +76,17 @@ public static class ConfigBuilder
         var lines = new List<string>
         {
             "[Interface]",
-            "PrivateKey = " + privateKeyBase64,
-            "Address = " + resp.PeerIp + "/32",
+            "PrivateKey = " + Clean(privateKeyBase64),
+            "Address = " + Clean(resp.PeerIp) + "/32",
         };
-        var dns = resp.DnsServers.Count > 0 ? resp.DnsServers : new List<string> { "10.0.0.243", "10.0.0.242" };
+        var dns = CleanDns(resp.DnsServers);
         lines.Add("DNS = " + string.Join(", ", dns));
         lines.Add("MTU = 1380");
         var unexpected = AppendObfuscation(lines, resp.Obfuscation);
         lines.Add("");
         lines.Add("[Peer]");
-        lines.Add("PublicKey = " + resp.ServerKey);
-        lines.Add("Endpoint = " + resp.ServerIp + ":" + resp.ServerPort.ToString(CultureInfo.InvariantCulture));
+        lines.Add("PublicKey = " + Clean(resp.ServerKey));
+        lines.Add("Endpoint = " + Clean(resp.ServerIp) + ":" + resp.ServerPort.ToString(CultureInfo.InvariantCulture));
         lines.Add("AllowedIPs = 0.0.0.0/0");
         lines.Add("PersistentKeepalive = 25");
         lines.Add("");
@@ -99,24 +99,36 @@ public static class ConfigBuilder
         };
     }
 
+    private static string Clean(string? value)
+    {
+        return (value ?? "").Replace("\r", "").Replace("\n", "").Trim();
+    }
+
+    private static List<string> CleanDns(List<string> servers)
+    {
+        var cleaned = servers.Select(Clean).Where(s => s.Length > 0).ToList();
+        if (cleaned.Count == 0) cleaned.AddRange(new[] { "10.0.0.243", "10.0.0.242" });
+        return cleaned;
+    }
+
     private static List<string> AppendObfuscation(List<string> lines, Dictionary<string, string> obf)
     {
         var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var (key, confKey) in NumericMap)
         {
-            if (obf.TryGetValue(key, out var v)) { lines.Add(confKey + " = " + v); used.Add(key); }
+            if (obf.TryGetValue(key, out var v)) { lines.Add(confKey + " = " + Clean(v)); used.Add(key); }
         }
         foreach (var (key, confKey) in HeaderMap)
         {
-            if (obf.TryGetValue(key, out var v)) { lines.Add(confKey + " = " + v); used.Add(key); }
+            if (obf.TryGetValue(key, out var v)) { lines.Add(confKey + " = " + Clean(v)); used.Add(key); }
         }
         foreach (var (key, confKey) in StringMap)
         {
-            if (obf.TryGetValue(key, out var v)) { lines.Add(confKey + " = " + v); used.Add(key); }
+            if (obf.TryGetValue(key, out var v)) { lines.Add(confKey + " = " + Clean(v)); used.Add(key); }
         }
         foreach (var (key, confKey) in BoolMap)
         {
-            if (obf.TryGetValue(key, out var v)) { lines.Add(confKey + " = " + NormalizeBool(v)); used.Add(key); }
+            if (obf.TryGetValue(key, out var v)) { lines.Add(confKey + " = " + NormalizeBool(Clean(v))); used.Add(key); }
         }
         return obf.Keys.Where(k => !used.Contains(k)).OrderBy(k => k, StringComparer.OrdinalIgnoreCase).ToList();
     }

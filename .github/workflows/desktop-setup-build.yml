@@ -14,6 +14,9 @@ on:
       - '!desktop/setup/run-trigger.txt'
       - '!desktop/setup/results/**'
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: windows-latest

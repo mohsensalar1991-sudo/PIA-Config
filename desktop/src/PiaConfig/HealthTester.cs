@@ -40,6 +40,23 @@ public sealed class HealthTester
         _tempDir = string.IsNullOrWhiteSpace(tempDir) ? Path.Combine(AppPaths.DataDir, "health") : tempDir!;
     }
 
+    /// <summary>Removes temporary configs (which contain generated private keys) left behind by a crash.</summary>
+    public static void CleanupStaleTempFiles(string? tempDir = null)
+    {
+        try
+        {
+            var dir = string.IsNullOrWhiteSpace(tempDir) ? Path.Combine(AppPaths.DataDir, "health") : tempDir!;
+            if (!Directory.Exists(dir)) return;
+            foreach (var file in Directory.GetFiles(dir, "health-*.conf"))
+            {
+                try { File.Delete(file); } catch { }
+            }
+        }
+        catch
+        {
+        }
+    }
+
     public async Task<List<HealthTestResult>> RunAsync(
         IReadOnlyList<ServerTarget> targets,
         IProgress<HealthProgress>? progress,
@@ -57,7 +74,9 @@ public sealed class HealthTester
         }
         string token = await PiaSession.GetTokenAsync(creds.Username, creds.Password, forceRefresh: false, ct);
         AppPaths.EnsureDataDir();
+        CleanupStaleTempFiles(_tempDir);
         Directory.CreateDirectory(_tempDir);
+        AppPaths.RestrictAcl(_tempDir, directory: true);
 
         var results = new List<HealthTestResult>();
         int completed = 0;

@@ -36,7 +36,8 @@
      service exists, so the service, Wintun adapter, routes and DNS are removed with the app's
      tested cleanup; then falls back to `sc stop/delete PIAConfigTunnel` and removing only the
      `PIAConfigTunnel` adapter if anything is left,
-  3. always deletes the temporary `session.conf`,
+  3. always deletes the temporary `session.conf` and the health-test temporary configs directory
+     (`%ProgramData%\PiaConfig\health`, which holds generated private keys),
   4. in the interactive uninstaller asks whether to delete or keep `%ProgramData%\PiaConfig`
      (username, DPAPI-encrypted password/token, settings, server list cache, logs): Yes deletes
      it, No keeps it (default), Cancel aborts the uninstall,

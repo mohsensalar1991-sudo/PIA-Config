@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Text.Json;
 
@@ -150,6 +151,33 @@ public static class NetworkOps
             }
         }
         return result;
+    }
+
+    public static bool HasTunnelRouteResidue(SystemState now, PiaState state)
+    {
+        if (state.TunnelIfIndex > 0)
+        {
+            foreach (var r in now.Routes)
+            {
+                var parts = r.Split('|');
+                if (parts.Length >= 3 && int.TryParse(parts[2], out var idx) && idx == state.TunnelIfIndex) return true;
+            }
+        }
+        if (!string.IsNullOrWhiteSpace(state.EndpointIp) && state.EndpointIfIndex > 0)
+        {
+            var nextHop = string.IsNullOrWhiteSpace(state.EndpointNextHop) ? "0.0.0.0" : state.EndpointNextHop;
+            var prefix = state.EndpointIp + "/32|" + nextHop + "|" + state.EndpointIfIndex.ToString(CultureInfo.InvariantCulture) + "|";
+            foreach (var r in now.Routes)
+            {
+                if (r.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return true;
+            }
+        }
+        return false;
+    }
+
+    public static bool HasTunnelDnsResidue(SystemState now, PiaState state)
+    {
+        return state.TunnelIfIndex > 0 && DnsForInterface(now, state.TunnelIfIndex).Count > 0;
     }
 
     public static bool SnapshotsEqual(IReadOnlyList<string> a, IReadOnlyList<string> b)

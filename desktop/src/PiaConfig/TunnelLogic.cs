@@ -55,4 +55,15 @@ public static class TunnelLogic
         if (!string.IsNullOrWhiteSpace(statusRegion)) return statusRegion.Trim();
         return string.IsNullOrWhiteSpace(lastRegion) ? "" : lastRegion.Trim();
     }
+
+    /// <summary>
+    /// True when a previously connected tunnel was lost (the state file still records a connected
+    /// session but the service/adapter is no longer connected). A clean external disconnect deletes
+    /// the state file and must not trigger an automatic reconnect.
+    /// </summary>
+    public static bool ShouldReconnectAfterLoss(QuickStatus status)
+    {
+        return status.StateExists &&
+               string.Equals(status.StateStatus, "connected", StringComparison.OrdinalIgnoreCase);
+    }
 }

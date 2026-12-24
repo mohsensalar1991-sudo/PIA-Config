@@ -9,6 +9,9 @@ on:
       - 'desktop/phase1/integration-test.ps1'
       - '.github/workflows/desktop-build.yml'
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: windows-latest

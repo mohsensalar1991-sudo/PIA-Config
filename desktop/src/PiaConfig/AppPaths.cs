@@ -8,6 +8,10 @@ namespace PiaConfig;
 
 public static class AppPaths
 {
+    private static readonly object AclGate = new();
+    private static bool _dataDirAclDone;
+    private static bool _logDirAclDone;
+
     public static string DataDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "PiaConfig");
     public static string LogDir => Path.Combine(DataDir, "logs");
     public static string CredentialsFile => Path.Combine(DataDir, "credentials.dat");
@@ -57,14 +61,33 @@ public static class AppPaths
     {
         try
         {
-            bool created = false;
-            if (!Directory.Exists(DataDir))
+            lock (AclGate)
             {
-                Directory.CreateDirectory(DataDir);
-                created = true;
+                bool createdData = false;
+                if (!Directory.Exists(DataDir))
+                {
+                    Directory.CreateDirectory(DataDir);
+                    createdData = true;
+                }
+                // Harden the ACL even if the directory already existed (for example pre-created by another user).
+                // Try once per process; a fresh process retries if a previous attempt failed.
+                if (createdData || !_dataDirAclDone)
+                {
+                    RestrictAcl(DataDir, directory: true);
+                    _dataDirAclDone = true;
+                }
+                bool createdLog = false;
+                if (!Directory.Exists(LogDir))
+                {
+                    Directory.CreateDirectory(LogDir);
+                    createdLog = true;
+                }
+                if (createdLog || !_logDirAclDone)
+                {
+                    RestrictAcl(LogDir, directory: true);
+                    _logDirAclDone = true;
+                }
             }
-            if (created) RestrictAcl(DataDir, directory: true);
-            if (!Directory.Exists(LogDir)) Directory.CreateDirectory(LogDir);
         }
         catch
         {
@@ -72,7 +95,7 @@ public static class AppPaths
         }
     }
 
-    public static void RestrictAcl(string path, bool directory)
+    public static bool RestrictAcl(string path, bool directory)
     {
         try
         {
@@ -90,14 +113,18 @@ public static class AppPaths
             psi.ArgumentList.Add("*S-1-5-18:" + perm);
             psi.ArgumentList.Add("*S-1-5-32-544:" + perm);
             using var p = Process.Start(psi);
-            if (p != null)
+            if (p == null) return false;
+            if (!p.WaitForExit(10000))
             {
-                p.WaitForExit(10000);
+                try { p.Kill(); } catch { }
+                return false;
             }
+            p.WaitForExit();
+            return p.ExitCode == 0;
         }
         catch
         {
-            // ACL hardening is best effort; failures are visible in logs/tests
+            return false;
         }
     }
 }
