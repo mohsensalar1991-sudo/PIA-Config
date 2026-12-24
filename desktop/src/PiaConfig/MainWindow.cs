@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 
@@ -18,6 +19,7 @@ public sealed class MainWindow : Window
     private static readonly Brush LineBrush = new SolidColorBrush(Color.FromRgb(229, 231, 235));
     private static readonly Brush ErrorBrush = new SolidColorBrush(Color.FromRgb(185, 28, 28));
     private static readonly Brush SuccessBrush = new SolidColorBrush(Color.FromRgb(22, 101, 52));
+    private static readonly Brush SelectionBrush = new SolidColorBrush(Color.FromRgb(219, 234, 254));
 
     private readonly TextBlock _statusText;
     private readonly TextBlock _ipText;
@@ -34,11 +36,16 @@ public sealed class MainWindow : Window
     private readonly Button _cancelTestButton;
     private readonly ProgressBar _testProgress;
     private readonly TextBlock _testStatusText;
+    private readonly Button _speedTestButton;
+    private readonly Button _cancelSpeedButton;
+    private readonly ProgressBar _speedProgress;
+    private readonly TextBlock _speedStatusText;
     private readonly TextBlock _footerText;
     private readonly StackPanel _rowsPanel;
     private readonly DispatcherTimer _statusTimer;
     private readonly DispatcherTimer _ipTimer;
     private readonly ServerHealthStore _healthStore;
+    private readonly Dictionary<string, Border> _rowBorders = new(StringComparer.OrdinalIgnoreCase);
 
     private List<ServerTarget> _allTargets = new();
     private string _publicIp = "";
@@ -46,6 +53,10 @@ public sealed class MainWindow : Window
     private bool _loadingIp;
     private bool _testing;
     private CancellationTokenSource? _testCts;
+    private ServerTarget? _selectedTarget;
+    private bool _speedTesting;
+    private CancellationTokenSource? _speedCts;
+    private string _lastSpeedResult = "";
 
     public MainWindow()
     {
@@ -63,6 +74,7 @@ public sealed class MainWindow : Window
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // login
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // search/filter
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // tests
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // speed test
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }); // list
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // footer
 
@@ -156,6 +168,21 @@ public sealed class MainWindow : Window
         Grid.SetRow(testRow, 3);
         root.Children.Add(testRow);
 
+        // --- speed test toolbar (selected server, connected tunnel)
+        var speedRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
+        _speedTestButton = new Button { Content = "تست سرعت سرور انتخاب‌شده", Padding = new Thickness(10, 4, 10, 4) };
+        _speedTestButton.Click += SpeedTestButton_Click;
+        speedRow.Children.Add(_speedTestButton);
+        _cancelSpeedButton = new Button { Content = "لغو تست سرعت", Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(8, 0, 0, 0), IsEnabled = false };
+        _cancelSpeedButton.Click += CancelSpeedButton_Click;
+        speedRow.Children.Add(_cancelSpeedButton);
+        _speedProgress = new ProgressBar { Width = 200, Height = 14, Minimum = 0, Maximum = 1, Value = 0, Margin = new Thickness(14, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        speedRow.Children.Add(_speedProgress);
+        _speedStatusText = new TextBlock { Foreground = MutedBrush, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 0), Text = "برای تست سرعت یک سرور را از فهرست انتخاب کنید." };
+        speedRow.Children.Add(_speedStatusText);
+        Grid.SetRow(speedRow, 4);
+        root.Children.Add(speedRow);
+
         // --- server list
         var listBorder = new Border
         {
@@ -183,12 +210,12 @@ public sealed class MainWindow : Window
         Grid.SetRow(scroll, 1);
         listGrid.Children.Add(scroll);
         listBorder.Child = listGrid;
-        Grid.SetRow(listBorder, 4);
+        Grid.SetRow(listBorder, 5);
         root.Children.Add(listBorder);
 
         // --- footer
         _footerText = new TextBlock { Foreground = MutedBrush, FontSize = 12, Margin = new Thickness(0, 8, 0, 0) };
-        Grid.SetRow(_footerText, 5);
+        Grid.SetRow(_footerText, 6);
         root.Children.Add(_footerText);
 
         Content = root;
@@ -206,12 +233,14 @@ public sealed class MainWindow : Window
             _ipTimer.Start();
             await LoadServersAsync();
             await RefreshPublicIpAsync();
+            UpdateSpeedUi();
         };
         Closed += (_, _) =>
         {
             _statusTimer.Stop();
             _ipTimer.Stop();
             try { _testCts?.Cancel(); } catch { }
+            try { _speedCts?.Cancel(); } catch { }
         };
         Activated += (_, _) => UpdateStatus();
     }
@@ -309,6 +338,7 @@ public sealed class MainWindow : Window
         var filtered = MainLogic.FilterServerTargets(_allTargets, _searchBox.Text, favOnly, settings.Favorites);
         var ordered = ServerHealthLogic.SortForDisplay(filtered, _healthStore.Records, now, ServerHealthLogic.FailureCooldown);
         _rowsPanel.Children.Clear();
+        _rowBorders.Clear();
         foreach (var target in ordered)
         {
             _healthStore.Records.TryGetValue(target.Key, out var record);
@@ -317,6 +347,7 @@ public sealed class MainWindow : Window
         _footerText.Text = "نمایش " + ordered.Count.ToString(CultureInfo.InvariantCulture) + " سرور از " +
                            _allTargets.Count.ToString(CultureInfo.InvariantCulture) + " | علاقه‌مندی‌ها: " +
                            settings.Favorites.Count.ToString(CultureInfo.InvariantCulture);
+        UpdateSpeedUi();
     }
 
     private FrameworkElement BuildRow(ServerTarget target, bool favorite, ServerHealthRecord? record, DateTimeOffset now)
@@ -371,7 +402,18 @@ public sealed class MainWindow : Window
             ? record.TestedAtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)
             : "—";
         AddCell(grid, 5, lastTest);
-        return grid;
+
+        bool selected = _selectedTarget != null && string.Equals(_selectedTarget.Key, target.Key, StringComparison.OrdinalIgnoreCase);
+        var rowBorder = new Border
+        {
+            Background = selected ? SelectionBrush : Brushes.Transparent,
+            CornerRadius = new CornerRadius(4),
+            Child = grid,
+            Cursor = Cursors.Hand,
+        };
+        rowBorder.MouseLeftButtonDown += (_, _) => SelectTarget(target);
+        _rowBorders[target.Key] = rowBorder;
+        return rowBorder;
     }
 
     private static Grid BuildGridRow()
@@ -459,6 +501,7 @@ public sealed class MainWindow : Window
         _testDefaultButton.IsEnabled = false;
         _testAllButton.IsEnabled = false;
         _cancelTestButton.IsEnabled = true;
+        UpdateSpeedUi();
         _testProgress.Maximum = targets.Count;
         _testProgress.Value = 0;
         _testStatusText.Text = label + ": 0 از " + targets.Count.ToString(CultureInfo.InvariantCulture);
@@ -492,6 +535,7 @@ public sealed class MainWindow : Window
             _testDefaultButton.IsEnabled = true;
             _testAllButton.IsEnabled = true;
             _cancelTestButton.IsEnabled = false;
+            UpdateSpeedUi();
         }
         var now = DateTimeOffset.UtcNow;
         foreach (var result in results)
@@ -541,6 +585,161 @@ public sealed class MainWindow : Window
         {
             _statusText.Text = "وضعیت اتصال: نامشخص (" + ex.GetType().Name + ")";
         }
+        UpdateSpeedUi();
+    }
+
+    private QuickStatus GetStatusSafe()
+    {
+        try
+        {
+            return new ConnectionManager().GetQuickStatus();
+        }
+        catch
+        {
+            return new QuickStatus();
+        }
+    }
+
+    private void SelectTarget(ServerTarget target)
+    {
+        if (_speedTesting) return;
+        _selectedTarget = target;
+        _lastSpeedResult = "";
+        UpdateSelectionVisuals();
+        UpdateSpeedUi();
+    }
+
+    private void UpdateSelectionVisuals()
+    {
+        foreach (var kv in _rowBorders)
+        {
+            bool selected = _selectedTarget != null && string.Equals(_selectedTarget.Key, kv.Key, StringComparison.OrdinalIgnoreCase);
+            kv.Value.Background = selected ? SelectionBrush : Brushes.Transparent;
+        }
+    }
+
+    private void UpdateSpeedUi()
+    {
+        if (_speedTesting)
+        {
+            _speedTestButton.IsEnabled = false;
+            _cancelSpeedButton.IsEnabled = true;
+            return;
+        }
+        var status = GetStatusSafe();
+        bool canRun = false;
+        string readiness;
+        if (_selectedTarget is null)
+        {
+            readiness = "برای تست سرعت یک سرور را از فهرست انتخاب کنید.";
+        }
+        else if (!MainLogic.MatchesConnectedServer(_selectedTarget, status))
+        {
+            if (!status.Connected)
+                readiness = "برای تست سرعت ابتدا به سرور انتخاب‌شده وصل شوید.";
+            else
+                readiness = "سرور انتخاب‌شده با سرور متصل یکی نیست (متصل: " + status.Region + " / " + status.ServerIp + ").";
+        }
+        else
+        {
+            readiness = "آماده برای تست سرعت " + _selectedTarget.RegionId + " (" + _selectedTarget.Server.Ip + ").";
+            canRun = true;
+        }
+        _speedTestButton.IsEnabled = canRun && !_testing;
+        _cancelSpeedButton.IsEnabled = false;
+        _speedStatusText.Text = string.IsNullOrEmpty(_lastSpeedResult) ? readiness : readiness + " | " + _lastSpeedResult;
+    }
+
+    private static string FormatMb(long bytes)
+    {
+        return (bytes / (1024.0 * 1024.0)).ToString("0.0", CultureInfo.InvariantCulture);
+    }
+
+    private async void SpeedTestButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_speedTesting || _testing) return;
+        var target = _selectedTarget;
+        if (target is null) return;
+        if (!MainLogic.MatchesConnectedServer(target, GetStatusSafe()))
+        {
+            UpdateSpeedUi();
+            return;
+        }
+        _speedTesting = true;
+        _lastSpeedResult = "";
+        _speedCts = new CancellationTokenSource();
+        _speedTestButton.IsEnabled = false;
+        _cancelSpeedButton.IsEnabled = true;
+        _testDefaultButton.IsEnabled = false;
+        _testAllButton.IsEnabled = false;
+        _speedProgress.Maximum = SpeedTester.DefaultDownloadBytes;
+        _speedProgress.Value = 0;
+        _speedStatusText.Text = "در حال تست سرعت " + target.RegionId + " (" + target.Server.Ip + ")…";
+        var progress = new Progress<SpeedTestProgress>(p =>
+        {
+            if (p.Phase == "download" && p.TotalBytes > 0)
+            {
+                _speedProgress.Maximum = p.TotalBytes;
+                _speedProgress.Value = Math.Min(p.BytesRead, p.TotalBytes);
+                _speedStatusText.Text = "در حال دانلود: " + FormatMb(p.BytesRead) + " / " + FormatMb(p.TotalBytes) +
+                                        " مگابایت — " + p.Mbps.ToString("0.0", CultureInfo.InvariantCulture) + " Mbps";
+            }
+            else if (p.Phase == "connect")
+            {
+                _speedStatusText.Text = "در حال اتصال به سرور تست سرعت…";
+            }
+        });
+        SpeedTestResult result;
+        try
+        {
+            var cts = _speedCts;
+            result = await Task.Run(() => new SpeedTester().RunAsync(progress, cts.Token));
+        }
+        catch (Exception ex)
+        {
+            result = new SpeedTestResult { Ok = false, Error = ex.GetType().Name + ": " + ex.Message };
+        }
+        finally
+        {
+            _speedTesting = false;
+            var oldCts = _speedCts;
+            _speedCts = null;
+            try { oldCts?.Dispose(); } catch { }
+            _cancelSpeedButton.IsEnabled = false;
+            _testDefaultButton.IsEnabled = !_testing;
+            _testAllButton.IsEnabled = !_testing;
+        }
+        if (result.Canceled)
+        {
+            _lastSpeedResult = "تست سرعت لغو شد.";
+        }
+        else if (!result.Ok)
+        {
+            _lastSpeedResult = "تست سرعت ناموفق بود: " + result.Error;
+        }
+        else
+        {
+            _lastSpeedResult = "نتیجه: دانلود " + result.DownloadMbps.ToString("0.00", CultureInfo.InvariantCulture) +
+                               " Mbps — تأخیر " + result.LatencyMs.ToString(CultureInfo.InvariantCulture) +
+                               " ms — " + FormatMb(result.BytesTransferred) + " مگابایت در " +
+                               (result.ElapsedMs / 1000.0).ToString("0.0", CultureInfo.InvariantCulture) + " ثانیه";
+            if (result.BytesTransferred > 0)
+            {
+                _speedProgress.Maximum = Math.Max(result.BytesTransferred, _speedProgress.Maximum);
+                _speedProgress.Value = result.BytesTransferred;
+            }
+        }
+        UpdateSpeedUi();
+    }
+
+    private void CancelSpeedButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_speedTesting) return;
+        var cts = _speedCts;
+        if (cts is null) return;
+        _cancelSpeedButton.IsEnabled = false;
+        _speedStatusText.Text = "در حال لغو تست سرعت…";
+        try { cts.Cancel(); } catch { }
     }
 
     private async Task RefreshPublicIpAsync()

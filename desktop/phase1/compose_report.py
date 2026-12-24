@@ -27,14 +27,23 @@ def main():
                 health = json.load(f)
         except Exception as e:
             health = {"error": "invalid health.json: %s" % e}
+    speed_path = os.path.join(args.work, "speed.json")
+    speed = None
+    if os.path.exists(speed_path):
+        try:
+            with open(speed_path, "r", encoding="utf-8") as f:
+                speed = json.load(f)
+        except Exception as e:
+            speed = {"error": "invalid speed.json: %s" % e}
     if isinstance(data, dict):
-        data["health_integration"] = health
+        data["speed_integration"] = speed
 
     with open(os.path.join(args.out_dir, "phase1-results.json"), "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2, ensure_ascii=False)
 
     p = data.get("phase1", {}) if isinstance(data, dict) else {}
     h = health if isinstance(health, dict) else {}
+    sp = speed if isinstance(speed, dict) else {}
 
     def g(*keys, default="unknown"):
         cur = p
@@ -66,6 +75,9 @@ def main():
             h.get("healthy", "?"), h.get("failed", "?"), json.dumps(h.get("latenciesMs", [])),
             h.get("routesUnchanged"), h.get("dnsUnchanged"), h.get("tempClean"), h.get("processesClean"),
             json.dumps(h.get("errors", []))),
+        "- speed test integration (connected tunnel): status `%s`, download `%s Mbps`, latency `%s ms`, bytes `%s`, elapsed `%s ms`, error `%s`" % (
+            sp.get("status", "missing"), sp.get("downloadMbps", "?"), sp.get("latencyMs", "?"),
+            sp.get("bytesTransferred", "?"), sp.get("elapsedMs", "?"), sp.get("error", "")),
         "- errors: %s" % json.dumps(g("errors", default=[])),
         "",
     ]

@@ -57,6 +57,12 @@ The tray menu's «باز کردن پنجرهٔ اصلی» opens the main window 
   kept in `server-health.json`; a failed server becomes testable again (untested) after 30 minutes
   and is then included in the default test set again. The test configs are temporary files in
   `%ProgramData%\PiaConfig\health` and are deleted after each test.
+- **Speed test:** click a server row to select it; when the tunnel is connected to that same
+  server, «تست سرعت سرور انتخاب‌شده» runs an on-demand download throughput and connection-latency
+  test through the connected tunnel (HTTPS download of 10 MB with progress bar, live Mbps,
+  in-tunnel latency; «لغو تست سرعت» cancels it). It works only for the selected server and only
+  while connected to it; nothing is measured when disconnected or when the selected server is not
+  the connected one. Results show download Mbps, latency and transferred size/time.
 
 ## Commands
 

@@ -52,6 +52,14 @@ public static class MainLogic
         return result;
     }
 
+    public static bool MatchesConnectedServer(ServerTarget target, QuickStatus status)
+    {
+        if (!status.Connected) return false;
+        if (!string.Equals(target.RegionId, status.Region, StringComparison.OrdinalIgnoreCase)) return false;
+        if (string.IsNullOrEmpty(status.ServerIp)) return false;
+        return string.Equals(target.Server.Ip, status.ServerIp, StringComparison.OrdinalIgnoreCase);
+    }
+
     public static bool ToggleFavorite(UiSettings settings, string regionId)
     {
         if (settings.Favorites is null) settings.Favorites = new List<string>();

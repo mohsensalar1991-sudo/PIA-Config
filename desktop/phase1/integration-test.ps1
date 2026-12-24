@@ -8,6 +8,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $exe = Join-Path $PublishDir 'PiaConfig.exe'
+$repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$testsExe = Join-Path $repoRoot 'desktop\tests\PiaConfig.Tests\bin\Release\net10.0-windows\PiaConfig.Tests.exe'
 $watchdog = Join-Path (Split-Path -Parent $PSScriptRoot) 'phase0\watchdog.ps1'
 $taskName = 'PIAConfigPhase1Watchdog'
 $dummyName = 'PIAConfigPhase1Dummy'
@@ -25,6 +27,7 @@ $res = [ordered]@{
         login_ok = $false
         basic_connect = $false
         basic_exit_ip = ''
+        speed_test = $false
         basic_ip_before = ''
         cycles_requested = 20
         cycles_passed = 0
@@ -171,6 +174,22 @@ try {
     if ($diag.state.status -ne 'connected') { throw 'diagnose after connect: state not connected' }
     if (-not $diag.publicIp -or $diag.publicIp -eq $ip0) { throw 'diagnose after connect: public IP did not change' }
     $exp.basic_exit_ip = [string]$diag.publicIp
+
+    # ---- speed test on the connected tunnel (selected server = the connected one)
+    if (-not (Test-Path -LiteralPath $testsExe)) { Stop-Watchdog; throw ('speed test: missing test executable ' + $testsExe) }
+    $speedResultPath = Join-Path (Split-Path -Parent $ResultsPath) 'speed.json'
+    $env:PIACONFIG_RUN_SPEED_INTEGRATION = '1'
+    $env:PIACONFIG_SPEED_RESULT_PATH = $speedResultPath
+    $env:PIACONFIG_TEST_SPEED_BYTES = '2000000'
+    try {
+        $speedOut = & $testsExe 2>&1
+        $speedCode = $LASTEXITCODE
+    } finally {
+        Remove-Item Env:PIACONFIG_RUN_SPEED_INTEGRATION, Env:PIACONFIG_SPEED_RESULT_PATH, Env:PIACONFIG_TEST_SPEED_BYTES -ErrorAction SilentlyContinue
+    }
+    if ($speedCode -ne 0) { Stop-Watchdog; throw ('speed test failed: ' + (Short-Text (($speedOut | Out-String)))) }
+    $exp.speed_test = $true
+
     $d = Invoke-App @('disconnect')
     Stop-Watchdog
     if ($d.exit -ne 0) { throw ('basic disconnect failed: ' + (Short-Text ($d.err + ' ' + $d.out))) }
@@ -309,7 +328,7 @@ try {
     if ((Get-ExtIp) -ne $ip0) { throw 'final public IP is not restored' }
     $exp.final_clean = $true
 
-    $allOk = $exp.login_ok -and $exp.basic_connect -and ($exp.cycles_passed -eq $exp.cycles_requested) -and
+    $allOk = $exp.login_ok -and $exp.basic_connect -and $exp.speed_test -and ($exp.cycles_passed -eq $exp.cycles_requested) -and
              $exp.dead_endpoint_test -and $exp.forced_kill_test -and $exp.reconnect_after_kill_test -and
              $exp.secret_leak_check -and $exp.final_clean
     if ($allOk) { $exp.status = 'passed' } else { $exp.status = 'failed' }

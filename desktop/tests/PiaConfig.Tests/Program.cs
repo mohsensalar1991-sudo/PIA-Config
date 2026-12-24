@@ -41,9 +41,14 @@ internal static class Program
         TestMainLogic();
         TestMainWindowConstruction();
         TestHealthLogic();
+        TestSpeedLogic();
         if (Environment.GetEnvironmentVariable("PIACONFIG_RUN_HEALTH_INTEGRATION") == "1")
         {
             RunHealthIntegration();
+        }
+        if (Environment.GetEnvironmentVariable("PIACONFIG_RUN_SPEED_INTEGRATION") == "1")
+        {
+            RunSpeedIntegration();
         }
 
         Console.WriteLine($"Tests: {_passed} passed, {_failed} failed");
@@ -462,6 +467,83 @@ internal static class Program
         {
             errors.Add(ex.GetType().Name + ": " + ex.Message);
             Check(false, "health integration exception: " + ex.GetType().Name);
+            ok = false;
+        }
+        output["status"] = ok ? "passed" : "failed";
+        if (!string.IsNullOrEmpty(resultPath))
+        {
+            try
+            {
+                var dir = Path.GetDirectoryName(resultPath);
+                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                File.WriteAllText(resultPath, System.Text.Json.JsonSerializer.Serialize(output, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }), new UTF8Encoding(false));
+            }
+            catch
+            {
+            }
+        }
+    }
+
+    private static void TestSpeedLogic()
+    {
+        Check(Math.Abs(SpeedTester.ComputeMbps(1_000_000, 1000) - 8.0) < 0.001, "SpeedTester 1 MB in 1s = 8 Mbps");
+        Check(Math.Abs(SpeedTester.ComputeMbps(10_000_000, 5000) - 16.0) < 0.001, "SpeedTester 10 MB in 5s = 16 Mbps");
+        Check(SpeedTester.ComputeMbps(0, 100) == 0, "SpeedTester zero bytes -> 0 Mbps");
+        Check(SpeedTester.ComputeMbps(1000, 0) == 0, "SpeedTester zero elapsed -> 0 Mbps");
+        var urls = SpeedTester.BuildDownloadUrls(2_000_000);
+        Check(urls.Count >= 2 && urls[0].Contains("speed.cloudflare.com") && urls[0].Contains("2000000"), "SpeedTester primary URL has requested size");
+        Check(urls.Any(u => u.Contains("proof.ovh.net")), "SpeedTester has fallback URL");
+
+        var target = new ServerTarget
+        {
+            Region = new RegionInfo { Id = "us_california", Name = "US California", Country = "US" },
+            Server = new ServerEntry("1.2.3.4", "cn", 1338),
+        };
+        var connected = new QuickStatus { Connected = true, Region = "us_california", ServerIp = "1.2.3.4" };
+        Check(MainLogic.MatchesConnectedServer(target, connected), "SpeedTest selected matches connected server");
+        Check(!MainLogic.MatchesConnectedServer(target, new QuickStatus { Connected = false, Region = "us_california", ServerIp = "1.2.3.4" }), "SpeedTest requires connected state");
+        Check(!MainLogic.MatchesConnectedServer(target, new QuickStatus { Connected = true, Region = "greenland", ServerIp = "1.2.3.4" }), "SpeedTest region mismatch");
+        Check(!MainLogic.MatchesConnectedServer(target, new QuickStatus { Connected = true, Region = "us_california", ServerIp = "9.9.9.9" }), "SpeedTest server IP mismatch");
+    }
+
+    private static void RunSpeedIntegration()
+    {
+        var resultPath = Environment.GetEnvironmentVariable("PIACONFIG_SPEED_RESULT_PATH");
+        var output = new Dictionary<string, object?>
+        {
+            ["ran"] = true,
+            ["status"] = "failed",
+            ["connected"] = false,
+            ["downloadMbps"] = 0.0,
+            ["latencyMs"] = 0,
+            ["bytesTransferred"] = 0,
+            ["elapsedMs"] = 0,
+            ["error"] = "",
+        };
+        bool ok = false;
+        try
+        {
+            var status = new ConnectionManager().GetQuickStatus();
+            output["connected"] = status.Connected;
+            Check(status.Connected, "speed integration: tunnel is connected");
+            long bytes = SpeedTester.DefaultDownloadBytes;
+            var bytesEnv = Environment.GetEnvironmentVariable("PIACONFIG_TEST_SPEED_BYTES");
+            if (long.TryParse(bytesEnv, out var parsed) && parsed > 0) bytes = parsed;
+            var result = new SpeedTester(bytes).RunAsync(null, CancellationToken.None).GetAwaiter().GetResult();
+            output["downloadMbps"] = result.DownloadMbps;
+            output["latencyMs"] = result.LatencyMs;
+            output["bytesTransferred"] = result.BytesTransferred;
+            output["elapsedMs"] = result.ElapsedMs;
+            output["error"] = result.Error;
+            Check(result.Ok, "speed integration: speed test succeeded" + (result.Ok ? "" : " (" + result.Error + ")"));
+            Check(result.DownloadMbps > 0 && result.BytesTransferred > 0, "speed integration: positive download speed and bytes");
+            Check(result.LatencyMs >= 0 && result.ElapsedMs > 0, "speed integration: latency and elapsed measured");
+            ok = status.Connected && result.Ok && result.DownloadMbps > 0 && result.BytesTransferred > 0 && result.ElapsedMs > 0;
+        }
+        catch (Exception ex)
+        {
+            output["error"] = ex.GetType().Name + ": " + ex.Message;
+            Check(false, "speed integration exception: " + ex.GetType().Name);
             ok = false;
         }
         output["status"] = ok ? "passed" : "failed";
