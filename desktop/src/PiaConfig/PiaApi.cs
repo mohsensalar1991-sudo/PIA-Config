@@ -94,7 +94,11 @@ public static class PiaApi
         {
             if (!resp.IsSuccessStatusCode)
             {
-                throw new PiaStepException("PC-2003", "token endpoint returned HTTP " + ((int)resp.StatusCode).ToString(CultureInfo.InvariantCulture));
+                var code = (int)resp.StatusCode;
+                var detail = code == 429
+                    ? "token endpoint returned HTTP 429 (rate limited; wait a minute and try again)"
+                    : "token endpoint returned HTTP " + code.ToString(CultureInfo.InvariantCulture);
+                throw new PiaStepException("PC-2003", detail);
             }
             var text = await resp.Content.ReadAsStringAsync(ct);
             try

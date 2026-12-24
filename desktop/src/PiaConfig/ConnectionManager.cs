@@ -194,8 +194,8 @@ public sealed class ConnectionManager
             return 1;
         }
 
-        string token;
-        try { token = await PiaApi.GetTokenAsync(creds.Username, creds.Password); }
+        var tokenBox = new TokenBox();
+        try { tokenBox.Value = await PiaSession.GetTokenAsync(creds.Username, creds.Password); }
         catch (PiaStepException ex) { return Fail(ex); }
         AppLog.Info("PC-2010", "token acquired");
 
@@ -211,7 +211,7 @@ public sealed class ConnectionManager
                 var server = candidates[i];
                 AppLog.Info("PC-3000", $"attempt {i + 1}/{candidates.Count} server={server.Ip} cn={server.Cn} port={server.Port}");
                 _out($"Connecting (attempt {i + 1}/{candidates.Count}) to {server.Ip} ({server.Cn}:{server.Port})...");
-                var outcome = await TryConnectCandidateAsync(region.Id, server, pubB64, privB64, token, piaRoot, baseline, baselineIp);
+                var outcome = await TryConnectCandidateAsync(region.Id, server, pubB64, privB64, tokenBox, piaRoot, baseline, baselineIp);
                 if (outcome == AttemptOutcome.Connected) return 0;
                 if (outcome == AttemptOutcome.Abort) return 1;
             }
@@ -227,14 +227,35 @@ public sealed class ConnectionManager
         return 1;
     }
 
+    private sealed class TokenBox
+    {
+        public string Value = "";
+    }
+
+    private static async Task<AwgKeyResponse> TryAddKeyAsync(ServerEntry server, string pubB64, TokenBox tokenBox, X509Certificate2 piaRoot)
+    {
+        try
+        {
+            return await PiaApi.AddAwgKeyAsync(server, pubB64, tokenBox.Value, piaRoot);
+        }
+        catch (PiaStepException ex) when (ex.Message.Contains("HTTP 401") || ex.Message.Contains("HTTP 403"))
+        {
+            var creds = CredentialStore.Load();
+            if (creds is null) throw;
+            var fresh = await PiaSession.GetTokenAsync(creds.Username, creds.Password, forceRefresh: true);
+            tokenBox.Value = fresh;
+            return await PiaApi.AddAwgKeyAsync(server, pubB64, fresh, piaRoot);
+        }
+    }
+
     private async Task<AttemptOutcome> TryConnectCandidateAsync(
-        string regionId, ServerEntry server, string pubB64, string privB64, string token,
+        string regionId, ServerEntry server, string pubB64, string privB64, TokenBox tokenBox,
         X509Certificate2 piaRoot, SystemState baseline, string? baselineIp)
     {
         AwgKeyResponse key;
         try
         {
-            key = await PiaApi.AddAwgKeyAsync(server, pubB64, token, piaRoot);
+            key = await TryAddKeyAsync(server, pubB64, tokenBox, piaRoot);
         }
         catch (PiaStepException ex)
         {

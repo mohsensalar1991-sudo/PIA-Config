@@ -99,7 +99,7 @@ public static class Cli
         }
         try
         {
-            await PiaApi.GetTokenAsync(user, pass);
+            await PiaSession.GetTokenAsync(user, pass, forceRefresh: true);
         }
         catch (PiaStepException ex)
         {

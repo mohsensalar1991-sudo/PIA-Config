@@ -229,7 +229,7 @@ public sealed class MainWindow : Window
         SetLoginMessage("در حال بررسی نام کاربری و رمز عبور…", false);
         try
         {
-            await PiaApi.GetTokenAsync(user, pass);
+            await PiaSession.GetTokenAsync(user, pass, forceRefresh: true);
             CredentialStore.Save(user, pass);
             _passBox.Clear();
             UpdateLoginState();

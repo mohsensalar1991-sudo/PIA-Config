@@ -341,6 +341,13 @@ internal static class Program
             store.Save();
             var loaded = ServerHealthStore.Load(healthPath);
             Check(loaded.Records.ContainsKey(keyA) && loaded.Records[keyA].Healthy && loaded.Records[keyA].LatencyMs == 90, "HealthStore round trip");
+
+            var tokenPath = Path.Combine(dir, "token.dat");
+            TokenStore.Save("user1", "tok-secret-abc", tokenPath);
+            Check(TokenStore.TryLoad("user1", TimeSpan.FromHours(1), tokenPath) == "tok-secret-abc", "TokenStore round trip");
+            Check(TokenStore.TryLoad("other", TimeSpan.FromHours(1), tokenPath) == null, "TokenStore ignores other username");
+            var tokenRaw = File.ReadAllText(tokenPath);
+            Check(!tokenRaw.Contains("tok-secret-abc"), "TokenStore stores encrypted token (no plaintext)");
         }
         finally
         {

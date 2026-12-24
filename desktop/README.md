@@ -65,7 +65,8 @@ Run elevated (Administrator):
 - `PiaConfig.exe` (no arguments) — run the tray interface.
 - `PiaConfig.exe login` — asks for PIA username and password, checks them against the PIA token
   endpoint, and stores the password encrypted with Windows DPAPI (current-user scope). The token
-  itself is never stored.
+  is also cached encrypted with DPAPI (for up to 20 hours) and reused to avoid PIA's token
+  endpoint rate limit; it is never printed or logged.
 - `PiaConfig.exe servers` — lists regions that have AWG servers (serverlist v7, with the last
   good copy cached).
 - `PiaConfig.exe connect <region>` — connects to the first working AWG server of `<region>`

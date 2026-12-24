@@ -55,7 +55,7 @@ public sealed class HealthTester
         {
             throw new PiaStepException("PC-1001", "not logged in; run login first");
         }
-        string token = await PiaApi.GetTokenAsync(creds.Username, creds.Password, ct);
+        string token = await PiaSession.GetTokenAsync(creds.Username, creds.Password, forceRefresh: false, ct);
         AppPaths.EnsureDataDir();
         Directory.CreateDirectory(_tempDir);
 
