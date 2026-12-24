@@ -1,3 +1,4 @@
+using System.Windows;
 using System.Windows.Threading;
 using WF = System.Windows.Forms;
 using Drawing = System.Drawing;
