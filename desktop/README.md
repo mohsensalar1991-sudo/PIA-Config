@@ -1,0 +1,64 @@
+# PIA-Config desktop app (Windows) — Phase 1 core (CLI)
+
+The Windows desktop app is built phase by phase from `PIA-Config/AGENT-BRIEF-desktop-app.md` on
+branch `dev/desktop-app`. Phase 1 is the core (command line); the WPF interface comes in Phase 2.
+
+## Layout
+
+- `desktop/src/PiaConfig/` — the app (C#, .NET 10 LTS, self-contained win-x64 publish). The same
+  EXE hosts the tunnel service with `/service <conf> <name>`.
+- `desktop/tests/PiaConfig.Tests/` — offline unit tests (no NuGet packages).
+- `desktop/phase0/` — Phase 0 feasibility harness and results (kept for reference).
+- `desktop/phase1/` — Phase 1 integration test harness, workflow trigger and results.
+- `desktop/THIRDPARTY.md` — third-party binaries, pinned versions and hashes.
+
+## Commands
+
+Run elevated (Administrator):
+
+- `PiaConfig.exe login` — asks for PIA username and password, checks them against the PIA token
+  endpoint, and stores the password encrypted with Windows DPAPI (current-user scope). The token
+  itself is never stored.
+- `PiaConfig.exe servers` — lists regions that have AWG servers (serverlist v7, with the last
+  good copy cached).
+- `PiaConfig.exe connect <region>` — connects to the first working AWG server of `<region>`
+  (up to 3 tries). Builds the config at connect time, installs the manual-start service
+  `PIAConfigTunnel`, verifies handshake/traffic, and restores everything on failure.
+- `PiaConfig.exe disconnect` — stops and deletes the tunnel, removes the routes/DNS/temp config
+  it added, verifies the baseline is restored, and says explicitly if anything remains.
+- `PiaConfig.exe status` — shows connection state (exit code 0 when connected, 2 when not).
+- `PiaConfig.exe diagnose` — prints a JSON diagnostic report (versions, binaries/hashes, service,
+  adapter, routes, DNS, other VPN adapters, IPv6 routes, state, last errors). No secrets.
+
+Exit codes: `0` success; `1` error; `2` usage error or `status` when disconnected.
+
+## Design (Phase 0 findings, option B)
+
+The embeddable `tunnel.dll` service in `amneziawg-windows` does not bind its UDP socket to the
+physical default route and does not apply `DNS =` from the config. The app therefore writes the
+config with `Table = off` and manages the network itself:
+
+- endpoint `/32` route via the current physical gateway,
+- `0.0.0.0/1` and `128.0.0.0/1` routes via the Wintun adapter (no `0.0.0.0/0`, so the tunnel
+  service does not enable its kill-switch firewall rules),
+- DNS servers on the tunnel adapter, with interface metric 1,
+- full cleanup and baseline verification on disconnect and crash recovery.
+
+Without a kill-switch, if the tunnel drops, traffic may go out directly; `connect` and `status`
+say so. PIA has no IPv6; an existing IPv6 default route is reported as a possible leak.
+
+Secrets: password in DPAPI, temp `session.conf` readable only by Administrators and SYSTEM and
+deleted on disconnect. `%ProgramData%\PiaConfig` holds credentials, state, cache, logs (rotating)
+and the temporary config; ACL restricted to Administrators and SYSTEM.
+
+## Build and test
+
+```powershell
+dotnet publish desktop/src/PiaConfig/PiaConfig.csproj -c Release -r win-x64 --self-contained true -o publish
+# tunnel.dll + wintun.dll are built by desktop/phase0/prepare_binaries.ps1 and copied to publish/
+dotnet run --project desktop/tests/PiaConfig.Tests/PiaConfig.Tests.csproj -c Release
+```
+
+CI: `.github/workflows/desktop-build.yml` (build + unit tests) and `.github/workflows/phase1.yml`
+(online integration tests on a real Windows tunnel with a SYSTEM watchdog; triggered by changing
+`desktop/phase1/run-trigger.txt`).

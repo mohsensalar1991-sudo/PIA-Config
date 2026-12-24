@@ -1,0 +1,164 @@
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
+
+namespace PiaConfig.Tests;
+
+internal static class Program
+{
+    private static int _passed;
+    private static int _failed;
+
+    private static void Check(bool condition, string name)
+    {
+        if (condition)
+        {
+            _passed++;
+            Console.WriteLine("PASS " + name);
+        }
+        else
+        {
+            _failed++;
+            Console.WriteLine("FAIL " + name);
+        }
+    }
+
+    private static int Main()
+    {
+        TestX25519();
+        TestConfigBuilder();
+        TestServerListParsing();
+        TestDpapi();
+        TestPsQuote();
+        TestCertHostMatch();
+
+        Console.WriteLine($"Tests: {_passed} passed, {_failed} failed");
+        if (_failed == 0) Console.WriteLine("ALL TESTS PASSED");
+        return _failed == 0 ? 0 : 1;
+    }
+
+    private static void TestX25519()
+    {
+        var alicePriv = Convert.FromHexString("77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a");
+        var alicePubExpected = "8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a";
+        var bobPriv = Convert.FromHexString("5dab087e624a8a4b79e17f8b83800ee66f3bb1292618b6fd1c2f8b27ff88e0eb");
+        var bobPubExpected = "de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f";
+        var sharedExpected = "4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742";
+
+        var alicePub = X25519.ScalarMult(alicePriv, X25519.BasePoint());
+        var bobPub = X25519.ScalarMult(bobPriv, X25519.BasePoint());
+        Check(Convert.ToHexString(alicePub).ToLowerInvariant() == alicePubExpected, "X25519 Alice public key (RFC 7748)");
+        Check(Convert.ToHexString(bobPub).ToLowerInvariant() == bobPubExpected, "X25519 Bob public key (RFC 7748)");
+        var s1 = X25519.ScalarMult(alicePriv, bobPub);
+        var s2 = X25519.ScalarMult(bobPriv, alicePub);
+        Check(Convert.ToHexString(s1).ToLowerInvariant() == sharedExpected, "X25519 shared secret (Alice)");
+        Check(Convert.ToHexString(s2).ToLowerInvariant() == sharedExpected, "X25519 shared secret (Bob)");
+
+        var pair = X25519.GenerateKeyPair();
+        var pubFromPriv = X25519.PublicKeyFromPrivateBase64(pair.PrivateKeyBase64);
+        Check(pubFromPriv == pair.PublicKeyBase64, "X25519 generated keypair public matches private");
+        Check(Convert.FromBase64String(pair.PrivateKeyBase64).Length == 32, "X25519 private key is 32 bytes");
+        Check(Convert.FromBase64String(pair.PublicKeyBase64).Length == 32, "X25519 public key is 32 bytes");
+    }
+
+    private static void TestConfigBuilder()
+    {
+        var resp = new AwgKeyResponse
+        {
+            PeerIp = "10.107.4.142",
+            ServerKey = "c2VydmVyS2V5c2VydmVyS2V5c2VydmVyS2V5c2VydmVyS2V5MQ==",
+            ServerIp = "147.90.21.29",
+            ServerPort = 1338,
+            DnsServers = new List<string> { "10.0.0.243", "10.0.0.242" },
+            Obfuscation = new Dictionary<string, string>
+            {
+                ["jc"] = "5", ["jmin"] = "25", ["jmax"] = "100",
+                ["s1"] = "5", ["s2"] = "3",
+                ["h1"] = "1234567891", ["h2"] = "1234567892", ["h3"] = "1234567893", ["h4"] = "1234567894",
+            },
+        };
+        var built = ConfigBuilder.Build(resp, "cHJpdmF0ZWtleXByaXZhdGVrZXlwcml2YXRla2V5cHJpdmF0ZTE=");
+        var t = built.Text;
+        Check(t.Contains("PrivateKey = cHJpdmF0ZWtleXByaXZhdGVrZXlwcml2YXRla2V5cHJpdmF0ZTE="), "Config contains private key");
+        Check(t.Contains("Address = 10.107.4.142/32"), "Config Address from peer_ip");
+        Check(t.Contains("DNS = 10.0.0.243, 10.0.0.242"), "Config DNS servers");
+        Check(t.Contains("Jc = 5") && t.Contains("Jmin = 25") && t.Contains("Jmax = 100"), "Config junk packet parameters");
+        Check(t.Contains("S1 = 5") && t.Contains("S2 = 3"), "Config S1/S2 parameters");
+        Check(t.Contains("H1 = 1234567891") && t.Contains("H4 = 1234567894"), "Config H1..H4 parameters");
+        Check(t.Contains("Table = off"), "Config uses Table = off (option B)");
+        Check(t.Contains("AllowedIPs = 0.0.0.0/1, 128.0.0.0/1"), "Config uses split /1 routes (no kill-switch)");
+        Check(t.Contains("Endpoint = 147.90.21.29:1338"), "Config Endpoint");
+        Check(t.Contains("PersistentKeepalive = 25"), "Config PersistentKeepalive");
+        Check(built.UnexpectedObfuscationKeys.Count == 0, "Config has no unexpected AWG keys for known response");
+
+        var withExtra = new AwgKeyResponse
+        {
+            PeerIp = resp.PeerIp, ServerKey = resp.ServerKey, ServerIp = resp.ServerIp, ServerPort = resp.ServerPort,
+            DnsServers = resp.DnsServers,
+            Obfuscation = new Dictionary<string, string>(resp.Obfuscation) { ["future_param"] = "zzz" },
+        };
+        var built2 = ConfigBuilder.Build(withExtra, "cHJpdmF0ZWtleXByaXZhdGVrZXlwcml2YXRla2V5cHJpdmF0ZTE=");
+        Check(built2.UnexpectedObfuscationKeys.Contains("future_param"), "Config reports unknown AWG parameter");
+        Check(!built2.Text.Contains("zzz"), "Config does not write unknown AWG parameter into conf");
+    }
+
+    private static void TestServerListParsing()
+    {
+        var sample = "{\"regions\":[" +
+                     "{\"id\":\"us_california\",\"name\":\"US California\",\"country\":\"US\",\"geo\":false,\"servers\":{\"wg\":[{\"ip\":\"1.1.1.1\",\"cn\":\"wg-cn\"}],\"awg\":[{\"ip\":\"147.90.21.29\",\"cn\":\"Server-11338-4a\",\"port\":1338},{\"ip\":\"147.90.21.30\",\"cn\":\"Server-11338-4b\"}]}}," +
+                     "{\"id\":\"no_awg\",\"name\":\"No AWG\",\"country\":\"NL\",\"geo\":true,\"servers\":{\"wg\":[{\"ip\":\"2.2.2.2\",\"cn\":\"wg2\"}]}}" +
+                     "]}\nSIGNATURELINE1\nSIGNATURELINE2";
+        var regions = PiaApi.ParseServerList(sample);
+        Check(regions.Count == 2, "Serverlist parses all regions");
+        var ca = regions.FirstOrDefault(r => r.Id == "us_california");
+        Check(ca != null && ca.AwgServers.Count == 2, "Serverlist parses AWG servers");
+        Check(ca != null && ca.AwgServers[0].Ip == "147.90.21.29" && ca.AwgServers[0].Cn == "Server-11338-4a" && ca.AwgServers[0].Port == 1338, "Serverlist AWG entry fields");
+        Check(ca != null && ca.AwgServers[1].Port == 1338, "Serverlist AWG entry default port");
+        var noAwg = regions.FirstOrDefault(r => r.Id == "no_awg");
+        Check(noAwg != null && noAwg.AwgServers.Count == 0 && noAwg.Geo, "Serverlist region without AWG");
+    }
+
+    private static void TestDpapi()
+    {
+        try
+        {
+            var secret = Encoding.UTF8.GetBytes("test-secret-123-!@#");
+            var enc = Dpapi.Protect(secret);
+            var dec = Dpapi.Unprotect(enc);
+            Check(dec.SequenceEqual(secret), "DPAPI round trip");
+            Check(!enc.SequenceEqual(secret), "DPAPI output differs from plaintext");
+        }
+        catch (Exception ex)
+        {
+            Check(false, "DPAPI round trip threw " + ex.GetType().Name);
+        }
+    }
+
+    private static void TestPsQuote()
+    {
+        Check(Ps.Quote("abc") == "'abc'", "Ps.Quote plain");
+        Check(Ps.Quote("a'b") == "'a''b'", "Ps.Quote escapes single quote");
+    }
+
+    private static void TestCertHostMatch()
+    {
+        try
+        {
+            using var rsa = RSA.Create(2048);
+            var req = new CertificateRequest("CN=ignored", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+            var san = new SubjectAlternativeNameBuilder();
+            san.AddDnsName("Server-123-abc");
+            san.AddDnsName("*.wild.example");
+            req.CertificateExtensions.Add(san.Build());
+            using var cert = req.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+            Check(PiaApi.CertMatchesHost(cert, "Server-123-abc"), "CertMatchesHost exact SAN match");
+            Check(!PiaApi.CertMatchesHost(cert, "server-999-xyz"), "CertMatchesHost mismatch");
+            Check(PiaApi.CertMatchesHost(cert, "a.wild.example"), "CertMatchesHost wildcard");
+            Check(!PiaApi.CertMatchesHost(cert, "a.b.wild.example"), "CertMatchesHost wildcard single label");
+        }
+        catch (Exception ex)
+        {
+            Check(false, "CertMatchesHost test threw " + ex.GetType().Name);
+        }
+    }
+}

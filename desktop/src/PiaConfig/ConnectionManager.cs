@@ -1,0 +1,629 @@
+using System.Net;
+using System.Net.Http;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
+using System.Text.Json;
+
+namespace PiaConfig;
+
+public sealed class DisconnectResult
+{
+    public bool Fully { get; set; }
+    public bool HadAnything { get; set; }
+    public bool StateExisted { get; set; }
+    public bool ServiceGone { get; set; }
+    public bool AdapterGone { get; set; }
+    public bool RoutesOk { get; set; }
+    public bool DnsOk { get; set; }
+    public bool? IpOk { get; set; }
+}
+
+public sealed class ConnectionManager
+{
+    private enum AttemptOutcome { Connected, Retry, Abort }
+
+    private static readonly JsonSerializerOptions ReadOpts = new() { PropertyNameCaseInsensitive = true };
+
+    private static HttpClient NewHttpClient()
+    {
+        var handler = new SocketsHttpHandler
+        {
+            UseProxy = false,
+            AllowAutoRedirect = false,
+            ConnectTimeout = TimeSpan.FromSeconds(4),
+        };
+        var client = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("PiaConfig-Desktop/0.1");
+        return client;
+    }
+
+    private static async Task<string?> GetPublicIpAsync(int timeoutMs)
+    {
+        try
+        {
+            using var client = NewHttpClient();
+            using var cts = new CancellationTokenSource(timeoutMs);
+            var s = await client.GetStringAsync("https://api.ipify.org", cts.Token);
+            s = s.Trim();
+            return s.Length > 0 ? s : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static async Task<bool> HttpExampleOkAsync(int timeoutMs)
+    {
+        try
+        {
+            using var client = NewHttpClient();
+            using var cts = new CancellationTokenSource(timeoutMs);
+            using var resp = await client.GetAsync("http://example.com", HttpCompletionOption.ResponseHeadersRead, cts.Token);
+            return (int)resp.StatusCode >= 200 && (int)resp.StatusCode < 400;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static async Task<bool> DnsResolveOkAsync(string host, int timeoutMs)
+    {
+        var task = Dns.GetHostAddressesAsync(host);
+        var done = await Task.WhenAny(task, Task.Delay(timeoutMs));
+        if (done != task) return false;
+        try
+        {
+            return task.Result.Length > 0;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static void ShowWarning(string code, string message)
+    {
+        AppLog.Warn(code, message);
+        Console.WriteLine("  WARNING " + code + ": " + message);
+    }
+
+    public async Task<int> ConnectAsync(string regionId)
+    {
+        AppPaths.EnsureDataDir();
+        if (!AppPaths.IsAdministrator())
+        {
+            Console.Error.WriteLine("ERROR PC-1005: connect must be run as Administrator.");
+            return 1;
+        }
+
+        var preState = StateStore.Load();
+        bool preLeftovers = preState != null || ServiceManager.Exists() || File.Exists(AppPaths.SessionConf);
+        var recovered = await DisconnectCoreAsync();
+        if (!recovered.Fully)
+        {
+            Console.Error.WriteLine("ERROR PC-4001: previous tunnel leftovers could not be fully removed; run 'disconnect' and check 'diagnose'.");
+            return 1;
+        }
+        if (preLeftovers) Console.WriteLine("Recovered previous tunnel leftovers before connecting.");
+
+        var creds = CredentialStore.Load();
+        if (creds is null)
+        {
+            Console.Error.WriteLine("ERROR PC-1001: not logged in. Run 'login' first.");
+            AppLog.Error("PC-1001", "connect attempted without stored credentials");
+            return 1;
+        }
+
+        ServerListResult serverList;
+        try { serverList = await PiaApi.GetServerListAsync(); }
+        catch (PiaStepException ex) { return Fail(ex); }
+        var region = serverList.Regions.FirstOrDefault(r => string.Equals(r.Id, regionId, StringComparison.OrdinalIgnoreCase));
+        if (region is null)
+        {
+            Console.Error.WriteLine($"ERROR PC-2002: region '{regionId}' not found. Run 'servers' to list region ids.");
+            return 1;
+        }
+        if (region.AwgServers.Count == 0)
+        {
+            Console.Error.WriteLine($"ERROR PC-2002: region '{regionId}' has no AWG servers.");
+            return 1;
+        }
+        if (serverList.FromCache) ShowWarning("PC-2002", "server list loaded from cache (network fetch failed)");
+        AppLog.Info("PC-1010", $"connect requested region={region.Id}");
+        Console.WriteLine($"Region: {region.Id} ({region.Name}, {region.Country}) - {region.AwgServers.Count} AWG servers");
+
+        SystemState baseline;
+        try { baseline = NetworkOps.CaptureState(); }
+        catch (PiaStepException ex) { return Fail(ex); }
+        var baselineIp = await GetPublicIpAsync(5000);
+        if (baselineIp is null) ShowWarning("PC-3006", "could not determine the pre-connect public IP; continuing without IP comparison");
+        var others = NetworkOps.OtherTunnels(baseline.Adapters);
+        if (others.Count > 0)
+        {
+            ShowWarning("PC-1020", "another VPN/TUN adapter is active: " + string.Join(", ", others.Select(a => a.Name)));
+        }
+        if (baseline.DefaultRoute is null || baseline.DefaultRoute.IfIndex <= 0)
+        {
+            Console.Error.WriteLine("ERROR PC-3004: no IPv4 default route found; cannot route the endpoint via the physical gateway.");
+            return 1;
+        }
+
+        string token;
+        try { token = await PiaApi.GetTokenAsync(creds.Username, creds.Password); }
+        catch (PiaStepException ex) { return Fail(ex); }
+        AppLog.Info("PC-2010", "token acquired");
+
+        X509Certificate2 piaRoot;
+        try { piaRoot = PiaApi.LoadPiaRoot(); }
+        catch (PiaStepException ex) { return Fail(ex); }
+        var (privB64, pubB64) = X25519.GenerateKeyPair();
+        using (piaRoot)
+        {
+            var candidates = region.AwgServers.Take(3).ToList();
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                var server = candidates[i];
+                AppLog.Info("PC-3000", $"attempt {i + 1}/{candidates.Count} server={server.Ip} cn={server.Cn} port={server.Port}");
+                Console.WriteLine($"Connecting (attempt {i + 1}/{candidates.Count}) to {server.Ip} ({server.Cn}:{server.Port})...");
+                var outcome = await TryConnectCandidateAsync(region.Id, server, pubB64, privB64, token, piaRoot, baseline, baselineIp);
+                if (outcome == AttemptOutcome.Connected) return 0;
+                if (outcome == AttemptOutcome.Abort) return 1;
+            }
+        }
+        Console.Error.WriteLine("ERROR PC-3010: connection failed on all 3 servers and the tunnel was removed.");
+        return 1;
+    }
+
+    private int Fail(PiaStepException ex)
+    {
+        AppLog.Error(ex.Code, ex.Message);
+        Console.Error.WriteLine("ERROR " + ex.Code + ": " + ex.Message);
+        return 1;
+    }
+
+    private async Task<AttemptOutcome> TryConnectCandidateAsync(
+        string regionId, ServerEntry server, string pubB64, string privB64, string token,
+        X509Certificate2 piaRoot, SystemState baseline, string? baselineIp)
+    {
+        AwgKeyResponse key;
+        try
+        {
+            key = await PiaApi.AddAwgKeyAsync(server, pubB64, token, piaRoot);
+        }
+        catch (PiaStepException ex)
+        {
+            AppLog.Error(ex.Code, "server " + server.Ip + ": " + ex.Message);
+            Console.WriteLine("  ERROR " + ex.Code + ": " + ex.Message);
+            return AttemptOutcome.Retry;
+        }
+        AppLog.Info("PC-2020", $"add-awg-key ok server={key.ServerIp}:{key.ServerPort} peer_ip={key.PeerIp} cert_cn={key.CertSubjectCn} cert_issuer={key.CertIssuer}");
+        var built = ConfigBuilder.Build(key, privB64);
+        if (built.UnexpectedObfuscationKeys.Count > 0)
+        {
+            ShowWarning("PC-2021", "PIA returned AWG parameters not written to the config: " + string.Join(", ", built.UnexpectedObfuscationKeys));
+        }
+        var dnsServers = key.DnsServers.Count > 0 ? key.DnsServers : new List<string> { "10.0.0.243", "10.0.0.242" };
+
+        try
+        {
+            File.WriteAllText(AppPaths.SessionConf, built.Text, new UTF8Encoding(false));
+            AppPaths.RestrictAcl(AppPaths.SessionConf, directory: false);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("PC-2030", "writing temporary config failed: " + ex.GetType().Name);
+            Console.WriteLine("  ERROR PC-2030: writing temporary config failed (" + ex.GetType().Name + ")");
+            return AttemptOutcome.Abort;
+        }
+
+        var state = new PiaState
+        {
+            Status = "connecting",
+            Region = regionId,
+            ServerIp = key.ServerIp,
+            ServerCn = server.Cn,
+            ServerPort = key.ServerPort,
+            PeerIp = key.PeerIp,
+            DnsServers = dnsServers,
+            EndpointIp = key.ServerIp,
+            EndpointIfIndex = baseline.DefaultRoute!.IfIndex,
+            EndpointNextHop = baseline.DefaultRoute.NextHop,
+            BaselinePublicIp = baselineIp ?? "",
+            BaselineRoutes = baseline.Routes,
+            BaselineDns = baseline.Dns,
+            StartedAtUtc = DateTimeOffset.UtcNow,
+        };
+        StateStore.Save(state);
+
+        try
+        {
+            try
+            {
+                ServiceManager.Install(AppPaths.ExePath, AppPaths.SessionConf, ServiceManager.TunnelName);
+                ServiceManager.Start();
+            }
+            catch (PiaStepException ex)
+            {
+                AppLog.Error(ex.Code, ex.Message);
+                Console.WriteLine("  ERROR " + ex.Code + ": " + ex.Message);
+                return await CleanupAndOutcomeAsync(state);
+            }
+            AppLog.Info("PC-3001", "tunnel service started");
+
+            AdapterWaitResult adapter;
+            try
+            {
+                adapter = ServiceManager.WaitForAdapter(12000);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("PC-3003", "waiting for tunnel adapter failed: " + ex.Message);
+                Console.WriteLine("  ERROR PC-3003: waiting for tunnel adapter failed");
+                return await CleanupAndOutcomeAsync(state);
+            }
+            if (!adapter.Found || !adapter.Up || !adapter.HasIp)
+            {
+                AppLog.Error("PC-3003", $"tunnel adapter did not come up (found={adapter.Found} up={adapter.Up} hasIp={adapter.HasIp})");
+                Console.WriteLine("  ERROR PC-3003: tunnel adapter did not come up");
+                return await CleanupAndOutcomeAsync(state);
+            }
+            state.TunnelIfIndex = adapter.IfIndex;
+            StateStore.Save(state);
+            AppLog.Info("PC-3002", $"tunnel adapter up ifIndex={adapter.IfIndex}");
+
+            try
+            {
+                NetworkOps.ApplyTunnelNetwork(adapter.IfIndex, key.ServerIp, state.EndpointIfIndex, state.EndpointNextHop, dnsServers);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("PC-3004", "applying tunnel routes/DNS failed: " + ex.Message);
+                Console.WriteLine("  ERROR PC-3004: applying tunnel routes/DNS failed");
+                return await CleanupAndOutcomeAsync(state);
+            }
+            AppLog.Info("PC-3004", "tunnel routes and DNS applied");
+
+            string? exitIp = null;
+            bool httpOk = false;
+            bool dnsOk = false;
+            var deadline = DateTime.UtcNow.AddSeconds(12);
+            while (DateTime.UtcNow < deadline)
+            {
+                var ip = await GetPublicIpAsync(2500);
+                if (ip != null && (string.IsNullOrEmpty(baselineIp) || !string.Equals(ip, baselineIp, StringComparison.Ordinal)))
+                {
+                    httpOk = await HttpExampleOkAsync(3000);
+                    dnsOk = await DnsResolveOkAsync("example.com", 3000);
+                    if (httpOk && dnsOk)
+                    {
+                        exitIp = ip;
+                        break;
+                    }
+                }
+                await Task.Delay(700);
+            }
+            if (exitIp is null)
+            {
+                AppLog.Error("PC-3006", "tunnel verification timed out (no handshake/traffic within 12s)");
+                Console.WriteLine("  ERROR PC-3006: tunnel verification timed out");
+                return await CleanupAndOutcomeAsync(state);
+            }
+
+            state.Status = "connected";
+            state.ExitPublicIp = exitIp;
+            StateStore.Save(state);
+            AppLog.Info("PC-3100", $"connected exit_ip={exitIp}");
+
+            SystemState after;
+            try { after = NetworkOps.CaptureState(); } catch { after = baseline; }
+            Console.WriteLine("Connected.");
+            Console.WriteLine("  Region: " + regionId);
+            Console.WriteLine($"  Server: {key.ServerIp} ({server.Cn}:{key.ServerPort})");
+            Console.WriteLine("  Exit IP: " + exitIp + (baselineIp != null ? $" (was {baselineIp})" : ""));
+            Console.WriteLine($"  Adapter: {ServiceManager.TunnelName} ifIndex={adapter.IfIndex}");
+            Console.WriteLine($"  Routes: 0.0.0.0/1, 128.0.0.0/1 via tunnel; {key.ServerIp}/32 via physical gateway");
+            Console.WriteLine("  DNS: " + string.Join(", ", dnsServers) + " (on tunnel adapter)");
+            Console.WriteLine("  Checks: HTTP ok, DNS ok");
+            Console.WriteLine("  Kill-switch: off (0.0.0.0/1 + 128.0.0.0/1); if the tunnel drops, traffic may go direct.");
+            if (after.Ipv6DefaultRoutes.Count > 0)
+            {
+                ShowWarning("PC-3101", "IPv6 default route exists outside the tunnel (possible IPv6 leak): " + string.Join("; ", after.Ipv6DefaultRoutes));
+            }
+            if (DnsLeakRisk(after, adapter.IfIndex))
+            {
+                ShowWarning("PC-3102", "another active adapter has DNS with a metric lower than or equal to the tunnel adapter (possible DNS leak).");
+            }
+            return AttemptOutcome.Connected;
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("PC-3099", "unexpected error during connect: " + ex.GetType().Name + ": " + ex.Message);
+            Console.WriteLine("  ERROR PC-3099: " + ex.Message);
+            return await CleanupAndOutcomeAsync(state);
+        }
+    }
+
+    private async Task<AttemptOutcome> CleanupAndOutcomeAsync(PiaState state)
+    {
+        bool restored = await CleanupAttemptAsync(state);
+        if (restored) return AttemptOutcome.Retry;
+        Console.Error.WriteLine("ERROR PC-4012: cleanup after the failed attempt did not restore the baseline; stopping.");
+        return AttemptOutcome.Abort;
+    }
+
+    private async Task<bool> CleanupAttemptAsync(PiaState state)
+    {
+        try
+        {
+            ServiceManager.Stop();
+            ServiceManager.WaitStopped(8000);
+            ServiceManager.Delete();
+            ServiceManager.WaitGone(12000);
+            try
+            {
+                NetworkOps.CleanupTunnelNetwork(state.EndpointIp, state.EndpointIfIndex, state.EndpointNextHop, state.TunnelIfIndex);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("PC-4010", "route cleanup warning: " + ex.Message);
+            }
+            try
+            {
+                if (File.Exists(AppPaths.SessionConf)) File.Delete(AppPaths.SessionConf);
+            }
+            catch
+            {
+            }
+            var now = NetworkOps.CaptureState();
+            bool serviceGone = !ServiceManager.Exists();
+            bool adapterGone = !now.Adapters.Any(a => string.Equals(a.Name, ServiceManager.TunnelName, StringComparison.OrdinalIgnoreCase));
+            bool routesOk = NetworkOps.SnapshotsEqual(now.Routes, state.BaselineRoutes);
+            bool dnsOk = NetworkOps.SnapshotsEqual(now.Dns, state.BaselineDns);
+            bool restored = serviceGone && adapterGone && routesOk && dnsOk;
+            if (restored)
+            {
+                StateStore.Delete();
+                AppLog.Info("PC-4011", "failed attempt cleaned up and baseline restored");
+            }
+            else
+            {
+                AppLog.Error("PC-4012", $"cleanup incomplete: serviceGone={serviceGone} adapterGone={adapterGone} routesOk={routesOk} dnsOk={dnsOk}");
+            }
+            return restored;
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("PC-4013", "cleanup attempt failed: " + ex.GetType().Name + ": " + ex.Message);
+            return false;
+        }
+    }
+
+    private static bool DnsLeakRisk(SystemState state, int tunnelIfIndex)
+    {
+        int tunMetric = state.IpInterfaces.FirstOrDefault(i => i.IfIndex == tunnelIfIndex)?.Metric ?? int.MaxValue;
+        var otherIfs = new HashSet<int>();
+        foreach (var d in state.Dns)
+        {
+            int sep = d.IndexOf('|');
+            if (sep <= 0) continue;
+            if (!int.TryParse(d.Substring(0, sep), out var idx)) continue;
+            if (idx == tunnelIfIndex) continue;
+            if (d.Substring(sep + 1).Trim().Length == 0) continue;
+            otherIfs.Add(idx);
+        }
+        foreach (var idx in otherIfs)
+        {
+            var iface = state.Adapters.FirstOrDefault(a => a.IfIndex == idx && string.Equals(a.Status, "Up", StringComparison.OrdinalIgnoreCase));
+            if (iface == null) continue;
+            var metric = state.IpInterfaces.FirstOrDefault(i => i.IfIndex == idx)?.Metric ?? 0;
+            if (metric <= tunMetric) return true;
+        }
+        return false;
+    }
+
+    private async Task<DisconnectResult> DisconnectCoreAsync()
+    {
+        var state = StateStore.Load();
+        bool hadState = state != null;
+        bool hadConf = File.Exists(AppPaths.SessionConf);
+        bool hadService = ServiceManager.Exists();
+        SystemState before;
+        try { before = NetworkOps.CaptureState(); } catch { before = new SystemState(); }
+        bool hadAdapter = before.Adapters.Any(a => string.Equals(a.Name, ServiceManager.TunnelName, StringComparison.OrdinalIgnoreCase));
+        bool hadAnything = hadState || hadConf || hadService || hadAdapter;
+
+        ServiceManager.Stop();
+        ServiceManager.WaitStopped(8000);
+        ServiceManager.Delete();
+        ServiceManager.WaitGone(15000);
+
+        if (state != null)
+        {
+            try
+            {
+                NetworkOps.CleanupTunnelNetwork(state.EndpointIp, state.EndpointIfIndex, state.EndpointNextHop, state.TunnelIfIndex);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("PC-4010", "route cleanup warning: " + ex.Message);
+            }
+        }
+        try
+        {
+            if (File.Exists(AppPaths.SessionConf)) File.Delete(AppPaths.SessionConf);
+        }
+        catch
+        {
+        }
+
+        SystemState now;
+        try { now = NetworkOps.CaptureState(); } catch { now = new SystemState(); }
+        bool serviceGone = !ServiceManager.Exists();
+        bool adapterGone = !now.Adapters.Any(a => string.Equals(a.Name, ServiceManager.TunnelName, StringComparison.OrdinalIgnoreCase));
+        bool routesOk = state is null || NetworkOps.SnapshotsEqual(now.Routes, state.BaselineRoutes);
+        bool dnsOk = state is null || NetworkOps.SnapshotsEqual(now.Dns, state.BaselineDns);
+        bool? ipOk = null;
+        if (state != null && !string.IsNullOrEmpty(state.BaselinePublicIp))
+        {
+            var ip = await GetPublicIpAsync(5000);
+            ipOk = ip != null && string.Equals(ip, state.BaselinePublicIp, StringComparison.Ordinal);
+        }
+        bool fully = serviceGone && adapterGone && routesOk && dnsOk && (ipOk ?? true);
+        if (fully) StateStore.Delete();
+        return new DisconnectResult
+        {
+            Fully = fully,
+            HadAnything = hadAnything,
+            StateExisted = hadState,
+            ServiceGone = serviceGone,
+            AdapterGone = adapterGone,
+            RoutesOk = routesOk,
+            DnsOk = dnsOk,
+            IpOk = ipOk,
+        };
+    }
+
+    public async Task<int> DisconnectAsync()
+    {
+        AppPaths.EnsureDataDir();
+        if (!AppPaths.IsAdministrator())
+        {
+            Console.Error.WriteLine("ERROR PC-1005: disconnect must be run as Administrator.");
+            return 1;
+        }
+        var res = await DisconnectCoreAsync();
+        if (!res.HadAnything)
+        {
+            Console.WriteLine("Already disconnected.");
+            AppLog.Info("PC-4000", "disconnect: nothing to remove");
+            return 0;
+        }
+        var ipText = res.IpOk.HasValue ? (res.IpOk.Value ? "true" : "false") : "unknown";
+        if (res.Fully)
+        {
+            Console.WriteLine("Disconnected.");
+            Console.WriteLine($"  Service removed: {res.ServiceGone}; adapter removed: {res.AdapterGone}; routes restored: {res.RoutesOk}; DNS restored: {res.DnsOk}; public IP restored: {ipText}");
+            AppLog.Info("PC-4000", "disconnect complete fully=true");
+            return 0;
+        }
+        Console.Error.WriteLine("WARNING PC-4020: not fully disconnected; remnants remain:");
+        Console.Error.WriteLine($"  Service removed: {res.ServiceGone}; adapter removed: {res.AdapterGone}; routes restored: {res.RoutesOk}; DNS restored: {res.DnsOk}; public IP restored: {ipText}");
+        AppLog.Error("PC-4020", $"disconnect incomplete serviceGone={res.ServiceGone} adapterGone={res.AdapterGone} routesOk={res.RoutesOk} dnsOk={res.DnsOk}");
+        return 1;
+    }
+
+    public async Task<int> StatusAsync()
+    {
+        AppPaths.EnsureDataDir();
+        var state = StateStore.Load();
+        var svc = ServiceManager.Status();
+        SystemState now;
+        try { now = NetworkOps.CaptureState(); }
+        catch (PiaStepException ex) { return Fail(ex); }
+        var adapter = now.Adapters.FirstOrDefault(a => string.Equals(a.Name, ServiceManager.TunnelName, StringComparison.OrdinalIgnoreCase));
+        bool connected = svc.Exists && string.Equals(svc.Status, "Running", StringComparison.OrdinalIgnoreCase) &&
+                         adapter != null && string.Equals(adapter.Status, "Up", StringComparison.OrdinalIgnoreCase);
+        Console.WriteLine("Status: " + (connected ? "CONNECTED" : "DISCONNECTED"));
+        Console.WriteLine("  Service: " + (svc.Exists ? ServiceManager.TunnelName + " (" + svc.Status + ")" : ServiceManager.TunnelName + " (not installed)"));
+        Console.WriteLine("  Adapter: " + (adapter != null ? adapter.Name + " (" + adapter.Status + ", ifIndex " + adapter.IfIndex + ")" : "not present"));
+        if (state != null)
+        {
+            Console.WriteLine("  Session: region=" + state.Region + " server=" + state.ServerIp + " cn=" + state.ServerCn + " status=" + state.Status);
+            if (!string.IsNullOrEmpty(state.ExitPublicIp)) Console.WriteLine("  Last exit IP: " + state.ExitPublicIp);
+        }
+        if (adapter != null)
+        {
+            var routes = NetworkOps.TunnelRouteDestinations(now, adapter.IfIndex);
+            Console.WriteLine("  Tunnel routes: " + (routes.Count > 0 ? string.Join(", ", routes) : "(none)"));
+            var dns = NetworkOps.DnsForInterface(now, adapter.IfIndex);
+            Console.WriteLine("  Tunnel DNS: " + (dns.Count > 0 ? string.Join(", ", dns) : "(none)"));
+        }
+        var others = NetworkOps.OtherTunnels(now.Adapters);
+        if (others.Count > 0) Console.WriteLine("  Other VPN/TUN adapters: " + string.Join(", ", others.Select(a => a.Name)));
+        if (connected)
+        {
+            var ip = await GetPublicIpAsync(4000);
+            if (ip != null) Console.WriteLine("  Public IP: " + ip);
+            Console.WriteLine("  Kill-switch: off (0.0.0.0/1 + 128.0.0.0/1)");
+        }
+        else if (state != null || svc.Exists || adapter != null)
+        {
+            Console.WriteLine("  WARNING PC-4002: leftovers from an unfinished connection are present; run 'disconnect'.");
+        }
+        return connected ? 0 : 2;
+    }
+
+    public async Task<int> DiagnoseAsync()
+    {
+        AppPaths.EnsureDataDir();
+        var state = StateStore.Load();
+        var svc = ServiceManager.Status();
+        SystemState now;
+        try { now = NetworkOps.CaptureState(); } catch { now = new SystemState(); }
+        var adapter = now.Adapters.FirstOrDefault(a => string.Equals(a.Name, ServiceManager.TunnelName, StringComparison.OrdinalIgnoreCase));
+        var others = NetworkOps.OtherTunnels(now.Adapters);
+        var pubIp = await GetPublicIpAsync(4000);
+        var tunnelDll = Path.Combine(AppPaths.BaseDir, "tunnel.dll");
+        var wintunDll = Path.Combine(AppPaths.BaseDir, "wintun.dll");
+        var report = new Dictionary<string, object?>
+        {
+            ["app"] = new Dictionary<string, object?>
+            {
+                ["version"] = "0.1.0",
+                ["exe"] = AppPaths.ExePath,
+                ["baseDir"] = AppPaths.BaseDir,
+                ["isAdmin"] = AppPaths.IsAdministrator(),
+                ["os"] = Environment.OSVersion.VersionString,
+            },
+            ["binaries"] = new Dictionary<string, object?>
+            {
+                ["tunnelDllPresent"] = File.Exists(tunnelDll),
+                ["tunnelDllSha256"] = FileSha256OrNull(tunnelDll),
+                ["wintunDllPresent"] = File.Exists(wintunDll),
+                ["wintunDllSha256"] = FileSha256OrNull(wintunDll),
+                ["caPresent"] = File.Exists(AppPaths.PiaCaFile),
+            },
+            ["service"] = new Dictionary<string, object?>
+            {
+                ["name"] = ServiceManager.TunnelName,
+                ["exists"] = svc.Exists,
+                ["status"] = svc.Status,
+            },
+            ["adapter"] = adapter is null ? null : new Dictionary<string, object?>
+            {
+                ["name"] = adapter.Name,
+                ["description"] = adapter.Description,
+                ["status"] = adapter.Status,
+                ["ifIndex"] = adapter.IfIndex,
+                ["routes"] = NetworkOps.TunnelRouteDestinations(now, adapter.IfIndex),
+                ["dns"] = NetworkOps.DnsForInterface(now, adapter.IfIndex),
+            },
+            ["state"] = state,
+            ["routes"] = now.Routes,
+            ["dns"] = now.Dns,
+            ["ipInterfaces"] = now.IpInterfaces,
+            ["ipv6DefaultRoutes"] = now.Ipv6DefaultRoutes,
+            ["otherVpnAdapters"] = others.Select(a => new Dictionary<string, object?> { ["name"] = a.Name, ["description"] = a.Description }).ToList(),
+            ["publicIp"] = pubIp,
+            ["lastErrors"] = AppLog.GetRecentErrors(AppPaths.LogFile, 12),
+        };
+        Console.WriteLine(JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
+        return 0;
+    }
+
+    private static string? FileSha256OrNull(string path)
+    {
+        try
+        {
+            if (!File.Exists(path)) return null;
+            return Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))).ToLowerInvariant();
+        }
+        catch
+        {
+            return null;
+        }
+    }
+}

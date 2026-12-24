@@ -1,0 +1,84 @@
+name: Phase1 core
+
+on:
+  push:
+    branches: [dev/desktop-app]
+    paths:
+      - 'desktop/phase1/run-trigger.txt'
+
+permissions:
+  contents: write
+
+jobs:
+  phase1:
+    runs-on: windows-latest
+    env:
+      PIA_USER: "${{ secrets.PIA_USER }}"
+      PIA_PASS: "${{ secrets.PIA_PASS }}"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Prepare results directory and binaries
+        shell: pwsh
+        run: |
+          $work = Join-Path $env:RUNNER_TEMP 'phase1'
+          New-Item -ItemType Directory -Path $work -Force | Out-Null
+          & desktop/phase0/prepare_binaries.ps1 -WorkDir $work
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Build and publish desktop app (self-contained win-x64)
+        shell: pwsh
+        run: |
+          $work = Join-Path $env:RUNNER_TEMP 'phase1'
+          $pub = Join-Path $work 'publish'
+          dotnet publish desktop/src/PiaConfig/PiaConfig.csproj -c Release -r win-x64 --self-contained true -o $pub --nologo
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Copy-Item (Join-Path $work 'bin\tunnel.dll') $pub -Force
+          Copy-Item (Join-Path $work 'bin\wintun.dll') $pub -Force
+          if (-not (Test-Path (Join-Path $pub 'PiaConfig.exe'))) { throw 'PiaConfig.exe missing in publish output' }
+          if (-not (Test-Path (Join-Path $pub 'tunnel.dll'))) { throw 'tunnel.dll missing in publish output' }
+          if (-not (Test-Path (Join-Path $pub 'wintun.dll'))) { throw 'wintun.dll missing in publish output' }
+          Get-FileHash (Join-Path $pub 'tunnel.dll') -Algorithm SHA256
+          Get-FileHash (Join-Path $pub 'wintun.dll') -Algorithm SHA256
+
+      - name: Unit tests
+        shell: pwsh
+        run: |
+          dotnet run --project desktop/tests/PiaConfig.Tests/PiaConfig.Tests.csproj -c Release
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Integration tests (real tunnel, watchdog protected)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $work = Join-Path $env:RUNNER_TEMP 'phase1'
+          & desktop/phase1/integration-test.ps1 -PublishDir (Join-Path $work 'publish') -ResultsPath (Join-Path $work 'phase1.json')
+          exit 0
+
+      - name: Compose sanitized results
+        if: always()
+        shell: pwsh
+        run: |
+          $work = Join-Path $env:RUNNER_TEMP 'phase1'
+          & python desktop/phase1/compose_report.py --work $work --out-dir desktop/phase1/results
+
+      - name: Commit results to dev/desktop-app
+        if: always()
+        shell: pwsh
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add desktop/phase1/results
+          git diff --cached --quiet
+          if ($LASTEXITCODE -ne 0) {
+            git commit -m 'chore: update phase1 integration results'
+            git push origin HEAD:refs/heads/dev/desktop-app
+          }

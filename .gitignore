@@ -23,3 +23,9 @@ __pycache__/
 Thumbs.db
 desktop.ini
 .DS_Store
+
+# --- desktop app (.NET) ---
+desktop/**/bin/
+desktop/**/obj/
+desktop/**/.vs/
+desktop/phase1/results/*.local.json

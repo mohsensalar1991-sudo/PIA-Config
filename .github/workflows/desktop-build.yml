@@ -1,0 +1,25 @@
+name: Desktop build
+
+on:
+  push:
+    branches: [dev/desktop-app]
+    paths:
+      - 'desktop/src/**'
+      - 'desktop/tests/**'
+      - 'desktop/phase1/integration-test.ps1'
+      - '.github/workflows/desktop-build.yml'
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build app
+        shell: pwsh
+        run: dotnet build desktop/src/PiaConfig/PiaConfig.csproj -c Release --nologo
+      - name: Unit tests
+        shell: pwsh
+        run: dotnet run --project desktop/tests/PiaConfig.Tests/PiaConfig.Tests.csproj -c Release
