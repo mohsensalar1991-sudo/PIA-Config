@@ -200,7 +200,9 @@ public sealed class ConnectionManager
             return AttemptOutcome.Retry;
         }
         AppLog.Info("PC-2020", $"add-awg-key ok server={key.ServerIp}:{key.ServerPort} peer_ip={key.PeerIp} cert_cn={key.CertSubjectCn} cert_issuer={key.CertIssuer}");
-        var built = ConfigBuilder.Build(key, privB64);
+        // Test hook used by the Phase 1 integration test to simulate a dead endpoint; not a user feature.
+        var overrideEndpoint = Environment.GetEnvironmentVariable("PIACONFIG_TEST_ENDPOINT_OVERRIDE");
+        var built = ConfigBuilder.Build(key, privB64, string.IsNullOrWhiteSpace(overrideEndpoint) ? null : overrideEndpoint.Trim());
         if (built.UnexpectedObfuscationKeys.Count > 0)
         {
             ShowWarning("PC-2021", "PIA returned AWG parameters not written to the config: " + string.Join(", ", built.UnexpectedObfuscationKeys));

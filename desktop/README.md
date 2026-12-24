@@ -62,3 +62,6 @@ dotnet run --project desktop/tests/PiaConfig.Tests/PiaConfig.Tests.csproj -c Rel
 CI: `.github/workflows/desktop-build.yml` (build + unit tests) and `.github/workflows/phase1.yml`
 (online integration tests on a real Windows tunnel with a SYSTEM watchdog; triggered by changing
 `desktop/phase1/run-trigger.txt`).
+
+Test hook: the integration test sets `PIACONFIG_TEST_ENDPOINT_OVERRIDE` (for example
+`192.0.2.1:1338`) to simulate a dead endpoint without changing any user-facing option.

@@ -217,16 +217,16 @@ try {
         $exp.cycles_passed = $i
     }
 
-    # ---- dead endpoint: block UDP 1338 so no handshake can complete; internet must return
-    Remove-FirewallRule
-    New-NetFirewallRule -DisplayName $fwRule -Direction Outbound -Action Block -Protocol UDP -RemotePort 1338 -ErrorAction Stop | Out-Null
+    # ---- dead endpoint: override the peer endpoint to TEST-NET-1 so no handshake can complete;
+    # the tunnel must fail, be removed completely and internet must return
+    $env:PIACONFIG_TEST_ENDPOINT_OVERRIDE = '192.0.2.1:1338'
     Start-Watchdog 60
     $dead = Invoke-App @('connect', $Region) -TimeoutMin 4
+    Remove-Item Env:PIACONFIG_TEST_ENDPOINT_OVERRIDE -ErrorAction SilentlyContinue
     Stop-Watchdog
     if ($dead.exit -eq 0) { throw 'dead endpoint connect unexpectedly succeeded' }
     $dd = Invoke-App @('disconnect')
     if ($dd.exit -ne 0) { throw ('disconnect after dead endpoint failed: ' + (Short-Text ($dd.err + ' ' + $dd.out))) }
-    Remove-FirewallRule
     if (-not (Test-NoTunnel)) { throw 'dead endpoint test left a service or adapter' }
     if ((Get-ExtIp) -ne $ip0) { throw 'dead endpoint test did not restore the public IP' }
     $exp.dead_endpoint_test = $true
@@ -318,6 +318,7 @@ try {
     $exp.status = 'failed'
 } finally {
     Stop-Watchdog
+    Remove-Item Env:PIACONFIG_TEST_ENDPOINT_OVERRIDE -ErrorAction SilentlyContinue
     Remove-FirewallRule
     try { $null = Invoke-App @('disconnect') -TimeoutMin 2 } catch { }
     foreach ($sn in @('PIAConfigTunnel')) {
