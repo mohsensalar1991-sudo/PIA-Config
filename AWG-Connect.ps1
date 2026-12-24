@@ -15,12 +15,18 @@ function Save-Result([string]$text) {
 
 function Get-PublicIpRaw {
   try {
+    $raw = & curl.exe -sS --max-time 10 https://ipinfo.io/json 2>$null | Out-String
+    $t = ($raw -replace '\s+', ' ').Trim()
+    if ($t -match '"ip"\s*:\s*"') { return $t }
+  } catch { }
+  try {
     $raw = & curl.exe -sS --max-time 10 http://ip-api.com/json 2>$null | Out-String
     return ($raw -replace '\s+', ' ').Trim()
   } catch { return '' }
 }
 
 function Get-IpFromRaw([string]$raw) {
+  if ($raw -match '"ip"\s*:\s*"([^"]+)"') { return $Matches[1] }
   if ($raw -match '"status"\s*:\s*"success"' -and $raw -match '"query"\s*:\s*"([^"]+)"') { return $Matches[1] }
   return $null
 }

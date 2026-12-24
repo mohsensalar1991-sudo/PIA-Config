@@ -52,7 +52,9 @@ which never uses AmneziaWG») ولی سرورهای PIA (همه‌ی ۲۱۵ من
 GET https://<awg_server_ip>:1338/add-awg-key?pubkey=<urlencoded base64>&pt=<token>
 Header: User-Agent: PIA/3.8.0   (لازم نیست ولی همین را می‌فرستیم)
 ```
-- گواهی TLS سرورها self-signed است (CN=Server-xxxx) → در اسکریپت‌ها بدون verify می‌زنیم.
+- گواهی TLS سرورها self-signed است (CN=Server-xxxx) → verify زنجیره خاموش است، ولی fingerprint (SHA-256)
+  گواهی هر سرور در `AWG\cert-pins.json` pin می‌شود (TOFU) و **قبل از ارسال توکن** چک می‌شود؛
+  اگر عوض شده باشد، آن سرور خطا می‌دهد تا با `--accept-new-certs` تأیید شود.
 - پاسخ 200 (نمونه):
 ```json
 {"status":"OK","server_key":"<base64 32B>","server_port":1338,"server_ip":"91.90.120.131",
@@ -164,10 +166,12 @@ PIA-Config\
 ### 5.1 `tools\awg_build_all.py` (ساخت همه‌ی کانفیگ‌ها)
 
 - اجرا: باید Administrator باشد (خواندن `account.json`).
-  `python tools\awg_build_all.py [--workers 16] [--force]`
+  `python tools\awg_build_all.py [--workers 16] [--force] [--accept-new-certs] [--reset-pins]`
 - ورودی: `data.json` (مناطق/سرورهای AWG) + `account.json` (توکن).
 - برای هر سرور AWG: کلید تازه → `add-awg-key` → اگر 200: `AWG\configs\<region>-<ip با _>.conf`.
-- خروجی‌ها: `AWG\manifest.json`, `AWG\manifest.csv`, `AWG\build-progress.json`.
+- خروجی‌ها: `AWG\manifest.json`, `AWG\manifest.csv`, `AWG\build-progress.json`, `AWG\cert-pins.json`.
+- گواهی TLS: fingerprint هر سرور (`ip:port`) در `AWG\cert-pins.json` ذخیره/چک می‌شود؛ mismatch → خطای آن سرور
+  (توکن ارسال نمی‌شود) مگر با `--accept-new-certs`؛ `--reset-pins` لیست pins را از صفر می‌گیرد.
 - Resume: منطقه‌های موجود در `build-progress.json` رد می‌شوند؛ `--force` از صفر.
 - ThreadPool (پیش‌فرض ۱۶ worker)؛ با ۵۱۹ سرور ≈ ۱۴۴ ثانیه. خطاهای 429 با بک‌آف، بقیه با ۳ تلاش.
 - نقشه‌ی `TESTED` داخل اسکریپت = نتایج تست دستی (بخش ۳.۵)؛ بعد از هر تست جدید این نقشه را به‌روز کنید و
@@ -200,8 +204,9 @@ PIA-Config\
 - `list_tunnels()` خروجی `sc.exe query state= all` را پارس می‌کند (STATE مثل `4 RUNNING` → `RUNNING`).
 - **نکته‌ی مهم:** همه‌ی `subprocess.run/Popen`ها `creationflags=CREATE_NO_WINDOW` دارند؛ بدون آن، هر ۵ ثانیه پولینگ
   یک پنجره‌ی CMD فلش می‌زد (چون `pythonw` کنسول ندارد و `sc.exe`/`piactl.exe` کنسولی‌اند).
-- `ip_info()`: کش ۸ ثانیه‌ای + provider اول `http://ip-api.com/json` و در صورت خطا `https://ipinfo.io/json`.
+- `ip_info()`: کش ۸ ثانیه‌ای + provider اول `https://ipinfo.io/json` (HTTPS) و در صورت خطا `http://ip-api.com/json` (free tier بدون HTTPS).
 - `tunnel_handshake()`: خروجی `awg.exe show` را پارس می‌کند (`latest handshake` یا `transfer: ... received` غیرصفر)؛ true / false / null (null یعنی `awg.exe` در دسترس نیست یا خطا داد).
+- امنیت پنل: فقط `127.0.0.1`؛ هدر `Host` باید `127.0.0.1:<port>` یا `localhost:<port>` باشد؛ هر POST به `Content-Type: application/json`، `Origin` مجاز و هدر `X-PIA-Token` (توکن تصادفی هر اجرا که داخل `ui.html` سرو‌شده تزریق می‌شود) نیاز دارد.
 
 ### 5.4 `legacy-pia-client\` (روش قبلی — توصیه نمی‌شود)
 

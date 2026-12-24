@@ -113,6 +113,7 @@
 <div class="toast" id="toast"></div>
 
 <script>
+const TOKEN = '__PIA_TOKEN__';
 let REGIONS = [];
 let FILTER = 'all';
 let BUSY = false;
@@ -124,7 +125,7 @@ function toast(msg, ms=3500){
 }
 
 async function jget(u){ const r = await fetch(u); return await r.json(); }
-async function jpost(u, body){ const r = await fetch(u, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body||{})}); return await r.json(); }
+async function jpost(u, body){ const r = await fetch(u, {method:'POST', headers:{'Content-Type':'application/json','X-PIA-Token':TOKEN}, body: JSON.stringify(body||{})}); return await r.json(); }
 
 function badge(tested){
   if(tested === 'ok') return '<span class="badge ok">✅ تست‌شده</span>';

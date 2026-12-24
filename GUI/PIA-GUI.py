@@ -11,6 +11,7 @@ import ctypes
 import json
 import os
 import re
+import secrets
 import subprocess
 import sys
 import threading
@@ -32,6 +33,7 @@ IDLE_EXIT_SEC = 45 * 60
 START_TIME = time.time()
 LAST_REQ = time.time()
 STATE_LOCK = threading.Lock()
+TOKEN = secrets.token_hex(16)
 
 
 def is_admin():
@@ -98,24 +100,25 @@ def ip_info(force=False):
     if not force and (now - IP_CACHE["t"]) < 8:
         return IP_CACHE["v"]
     res = None
-    # provider 1: ip-api.com (http, plain)
+    # provider 1: ipinfo.io (HTTPS)
     try:
-        req = urllib.request.Request("http://ip-api.com/json", headers={"User-Agent": "curl/8"})
+        req = urllib.request.Request("https://ipinfo.io/json", headers={"User-Agent": "curl/8"})
         with urllib.request.urlopen(req, timeout=4) as r:
             d = json.loads(r.read().decode("utf-8", "replace"))
-            if d.get("status") == "success":
-                res = {"ip": d.get("query"), "country": d.get("country"), "cc": d.get("countryCode"),
-                       "region": d.get("regionName"), "city": d.get("city"), "isp": d.get("isp")}
-    except Exception:
-        pass
-    # provider 2: ipinfo.io (https)
-    if res is None:
-        try:
-            req = urllib.request.Request("https://ipinfo.io/json", headers={"User-Agent": "curl/8"})
-            with urllib.request.urlopen(req, timeout=4) as r:
-                d = json.loads(r.read().decode("utf-8", "replace"))
+            if d.get("ip"):
                 res = {"ip": d.get("ip"), "country": d.get("country"), "cc": d.get("country"),
                        "region": d.get("region"), "city": d.get("city"), "isp": d.get("org")}
+    except Exception:
+        pass
+    # provider 2: ip-api.com (plain HTTP fallback; free tier has no HTTPS)
+    if res is None:
+        try:
+            req = urllib.request.Request("http://ip-api.com/json", headers={"User-Agent": "curl/8"})
+            with urllib.request.urlopen(req, timeout=4) as r:
+                d = json.loads(r.read().decode("utf-8", "replace"))
+                if d.get("status") == "success":
+                    res = {"ip": d.get("query"), "country": d.get("country"), "cc": d.get("countryCode"),
+                           "region": d.get("regionName"), "city": d.get("city"), "isp": d.get("isp")}
         except Exception:
             pass
     IP_CACHE["t"] = time.time()
@@ -136,6 +139,11 @@ def load_manifest():
             return json.load(f)
     except Exception:
         return {"regions": []}
+
+
+def load_ui():
+    with open(UI_FILE, "r", encoding="utf-8") as f:
+        return f.read().replace("__PIA_TOKEN__", TOKEN).encode("utf-8")
 
 
 def conf_path(region_id, server_ip=None):
@@ -232,15 +240,29 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _host_ok(self):
+        host = (self.headers.get("Host") or "").strip().lower()
+        port = self.server.server_port
+        return host in ("127.0.0.1:%d" % port, "localhost:%d" % port)
+
+    def _origin_ok(self):
+        origin = self.headers.get("Origin")
+        if origin is None:
+            return True
+        port = self.server.server_port
+        return origin.strip().lower() in ("http://127.0.0.1:%d" % port, "http://localhost:%d" % port)
+
     def do_GET(self):
         global LAST_REQ
+        if not self._host_ok():
+            self._send(403, {"error": "forbidden"})
+            return
         LAST_REQ = time.time()
         path = self.path.split("?")[0]
         if path in ("/", "/index.html"):
             try:
-                with open(UI_FILE, "rb") as f:
-                    self._send(200, f.read(), "text/html; charset=utf-8")
-            except Exception as e:
+                self._send(200, load_ui(), "text/html; charset=utf-8")
+            except Exception:
                 self._send(500, "<h1>ui.html missing</h1>", "text/html; charset=utf-8")
             return
         if path == "/api/status":
@@ -265,6 +287,20 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         global LAST_REQ
+        if not self._host_ok():
+            self._send(403, {"ok": False, "error": "forbidden"})
+            return
+        token = (self.headers.get("X-PIA-Token") or "").strip()
+        if not secrets.compare_digest(token.encode("utf-8", "replace"), TOKEN.encode("ascii")):
+            self._send(403, {"ok": False, "error": "invalid token"})
+            return
+        ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        if ctype != "application/json":
+            self._send(415, {"ok": False, "error": "expected application/json"})
+            return
+        if not self._origin_ok():
+            self._send(403, {"ok": False, "error": "bad origin"})
+            return
         LAST_REQ = time.time()
         path = self.path.split("?")[0]
         n = int(self.headers.get("Content-Length") or 0)

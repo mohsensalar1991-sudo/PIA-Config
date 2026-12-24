@@ -70,4 +70,4 @@ OpenVPN روی Shadowsocks هم ناپایدار بود. اما سرورهای P
 
 - `.conf`ها کلید خصوصی دارند؛ در گیت نیستند و باید در `AWG\configs\` و `AWG\presets\` محلی بمانند.
 - `account.json` (توکن PIA) بیرون از مخزن است و هرگز کپی نشود.
-- گواهی TLS سرورهای PIA (self-signed) در `awg_build_all.py` بدون verify است؛ فقط کلید عمومی تازه + توکن ارسال می‌شود.
+- گواهی TLS سرورهای PIA (self-signed) در `awg_build_all.py` بدون verify زنجیره است، اما fingerprint گواهی هر سرور در `AWG\cert-pins.json` pin و قبل از ارسال توکن چک می‌شود؛ فقط کلید عمومی تازه + توکن ارسال می‌شود.

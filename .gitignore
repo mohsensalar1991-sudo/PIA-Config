@@ -5,6 +5,7 @@ AWG/build-progress.json
 AWG/build-error.txt
 AWG/manifest.json
 AWG/manifest.csv
+AWG/cert-pins.json
 *.local.conf
 
 # safety net: any stray key/config file or binary installer (see SECURITY.md)

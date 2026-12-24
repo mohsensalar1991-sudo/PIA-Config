@@ -12,14 +12,16 @@ How it works
      2) GET https://<server>:<port>/add-awg-key?pubkey=<b64>&pt=<token>
         -> JSON: server_key, server_ip, server_port, peer_ip, dns_servers, obfuscation{jc,jmin,jmax,s1,s2,h1..h4}
      3) write an AmneziaWG config file (configs/<region>-<ip-with-underscores>.conf)
+* Pins each server's self-signed certificate (SHA-256, AWG/cert-pins.json, TOFU) and checks it
+  BEFORE sending the account token
 * Writes manifest.json + manifest.csv (resume-friendly: skips regions in build-progress.json)
 
 Run elevated (Administrator) because account.json is admin-only.
-Usage: python awg_build_all.py [--force] [--workers 16]
+Usage: python awg_build_all.py [--force] [--workers 16] [--accept-new-certs] [--reset-pins]
 """
-import base64, csv, json, os, ssl, sys, time, traceback
+import base64, csv, hashlib, http.client, json, os, ssl, sys, time, traceback
 from concurrent.futures import ThreadPoolExecutor, as_completed
-import urllib.request, urllib.parse, urllib.error
+import urllib.parse, urllib.error
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)                      # ...\PIA-Config
@@ -28,6 +30,7 @@ CONFDIR = os.path.join(OUTDIR, "configs")
 MANIFEST = os.path.join(OUTDIR, "manifest.json")
 CSVFILE = os.path.join(OUTDIR, "manifest.csv")
 PROGRESS = os.path.join(OUTDIR, "build-progress.json")
+PINS = os.path.join(OUTDIR, "cert-pins.json")
 DATA = r"C:\Program Files\Private Internet Access\data\data.json"
 ACCOUNT = r"C:\Program Files\Private Internet Access\data\account.json"
 
@@ -129,18 +132,41 @@ def make_conf(priv, pub, data):
     return "\r\n".join(lines)
 
 
-def request_key(ctx, token, ip, port, pub_b64):
-    url = "https://%s:%d/add-awg-key?pubkey=%s&pt=%s" % (
-        ip, port, urllib.parse.quote(pub_b64, safe=""), urllib.parse.quote(token, safe=""))
-    req = urllib.request.Request(url, headers={"User-Agent": "PIA/3.8.0"})
-    with urllib.request.urlopen(req, timeout=20, context=ctx) as r:
-        return json.loads(r.read().decode("utf-8", "replace"))
+class CertPinError(Exception):
+    pass
 
 
-def fetch_server(rid, ip, port, token):
+def request_key(ctx, token, ip, port, pub_b64, pins, accept_new):
+    """Checks the self-signed cert fingerprint BEFORE sending the token; returns (json, fp, new_pin)."""
+    key = "%s:%d" % (ip, port)
+    conn = http.client.HTTPSConnection(ip, port, timeout=20, context=ctx)
+    try:
+        conn.connect()
+        der = conn.sock.getpeercert(binary_form=True)
+        fp = hashlib.sha256(der).hexdigest()
+        pinned = pins.get(key)
+        if pinned and pinned != fp and not accept_new:
+            raise CertPinError(
+                "certificate changed for %s (pinned %s..., got %s...); run with --accept-new-certs if PIA rotated it"
+                % (key, pinned[:12], fp[:12]))
+        new_pin = (pinned != fp)
+        path = "/add-awg-key?pubkey=%s&pt=%s" % (
+            urllib.parse.quote(pub_b64, safe=""), urllib.parse.quote(token, safe=""))
+        conn.request("GET", path, headers={"User-Agent": "PIA/3.8.0"})
+        r = conn.getresponse()
+        body = r.read().decode("utf-8", "replace")
+        if r.status != 200:
+            raise urllib.error.HTTPError(
+                "https://%s:%d%s" % (ip, port, path), r.status, r.reason, r.headers, None)
+        return json.loads(body), fp, new_pin
+    finally:
+        conn.close()
+
+
+def fetch_server(rid, ip, port, token, pins, accept_new):
     """Runs in worker thread; returns server record dict."""
     sr = {"ip": ip, "port": port, "api_ok": False, "error": None, "peer_ip": None,
-          "conf": None, "pubkey": None}
+          "conf": None, "pubkey": None, "cert_fp": None, "new_pin": False}
     ctx = ssl.create_default_context()
     ctx.check_hostname = False
     ctx.verify_mode = ssl.CERT_NONE
@@ -148,7 +174,9 @@ def fetch_server(rid, ip, port, token):
     pub_b64 = b64(x25519(priv, bytes([9]) + bytes(31)))
     for attempt in (1, 2, 3):
         try:
-            d = request_key(ctx, token, ip, port, pub_b64)
+            d, fp, new_pin = request_key(ctx, token, ip, port, pub_b64, pins, accept_new)
+            sr["cert_fp"] = fp
+            sr["new_pin"] = new_pin
             if d.get("status") == "OK" and d.get("server_key") and d.get("peer_ip"):
                 fname = "%s-%s.conf" % (rid, ip.replace(".", "_"))
                 with open(os.path.join(CONFDIR, fname), "w", encoding="utf-8", newline="") as f:
@@ -157,6 +185,9 @@ def fetch_server(rid, ip, port, token):
                            "conf": "configs/" + fname})
             else:
                 sr["error"] = "unexpected response: " + json.dumps(d)[:200]
+            break
+        except CertPinError as e:
+            sr["error"] = str(e)
             break
         except urllib.error.HTTPError as e:
             sr["error"] = "HTTP %s" % e.code
@@ -174,6 +205,8 @@ def fetch_server(rid, ip, port, token):
 def main():
     args = sys.argv[1:]
     force = "--force" in args
+    accept_new = "--accept-new-certs" in args
+    reset_pins = "--reset-pins" in args
     workers = 16
     if "--workers" in args:
         workers = int(args[args.index("--workers") + 1])
@@ -194,6 +227,15 @@ def main():
         except Exception:
             progress = {}
 
+    pins = {}
+    if os.path.exists(PINS) and not reset_pins:
+        try:
+            pins = json.load(open(PINS, "r", encoding="utf-8"))
+        except Exception:
+            pins = {}
+    if not isinstance(pins, dict):
+        pins = {}
+
     todo_regions = [r for r in regions if r["id"] not in progress]
     tasks = []
     for r in todo_regions:
@@ -204,7 +246,7 @@ def main():
     start = time.time()
     if tasks:
         with ThreadPoolExecutor(max_workers=workers) as ex:
-            futs = {ex.submit(fetch_server, rid, ip, port, token): (rid, ip) for rid, ip, port in tasks}
+            futs = {ex.submit(fetch_server, rid, ip, port, token, pins, accept_new): (rid, ip) for rid, ip, port in tasks}
             done = 0
             for fut in as_completed(futs):
                 key = futs[fut]
@@ -245,6 +287,17 @@ def main():
         else:
             rec["region_tested"] = None
         progress[rid] = rec
+
+    pins_changed = False
+    for sr in results.values():
+        fp = sr.get("cert_fp")
+        if fp and sr.get("new_pin"):
+            key = "%s:%d" % (sr.get("ip"), int(sr.get("port") or 1338))
+            if pins.get(key) != fp:
+                pins[key] = fp
+                pins_changed = True
+    if pins_changed or reset_pins:
+        write_json(PINS, pins)
 
     write_json(PROGRESS, progress)
 
