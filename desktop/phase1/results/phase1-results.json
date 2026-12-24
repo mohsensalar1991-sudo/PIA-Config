@@ -1,7 +1,7 @@
 {
   "phase1": {
-    "status": "failed",
-    "started_at": "2026-12-24T18:29:21.3029110Z",
+    "status": "passed",
+    "started_at": "2026-12-24T18:42:15.9398801Z",
     "region": "us_california",
     "watchdog_self_test": {
       "ran": true,
@@ -10,18 +10,16 @@
     },
     "login_ok": true,
     "basic_connect": true,
-    "basic_exit_ip": "147.90.21.139",
-    "basic_ip_before": "40.116.95.208",
+    "basic_exit_ip": "147.90.21.224",
+    "basic_ip_before": "52.161.201.80",
     "cycles_requested": 20,
     "cycles_passed": 20,
     "cycles_failed_at": 0,
-    "dead_endpoint_test": false,
-    "forced_kill_test": false,
-    "reconnect_after_kill_test": false,
-    "secret_leak_check": false,
-    "final_clean": false,
-    "errors": [
-      "dead endpoint connect unexpectedly succeeded"
-    ]
+    "dead_endpoint_test": true,
+    "forced_kill_test": true,
+    "reconnect_after_kill_test": true,
+    "secret_leak_check": true,
+    "final_clean": true,
+    "errors": []
   }
 }
