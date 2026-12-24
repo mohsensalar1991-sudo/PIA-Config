@@ -158,6 +158,8 @@ function Stop-AllAppProcesses {
 }
 
 try {
+    $resultsDir = Split-Path -Parent $ResultsPath
+    if ($resultsDir -and -not (Test-Path -LiteralPath $resultsDir)) { New-Item -ItemType Directory -Path $resultsDir -Force | Out-Null }
     Write-Host ('setup sha256=' + (Get-FileHash -LiteralPath $setupFull -Algorithm SHA256).Hash.ToLowerInvariant())
     $res.smoke.setup_size_bytes = (Get-Item -LiteralPath $setupFull).Length
 
@@ -303,6 +305,13 @@ try {
 catch {
     if ($res.smoke.errors.Count -eq 0) { $res.smoke.errors += $_.Exception.Message }
     Write-Host ('smoke test error: ' + $_.Exception.Message)
+    try {
+        $logPath = Join-Path (Split-Path -Parent $ResultsPath) 'setup-install.log'
+        if (Test-Path -LiteralPath $logPath) {
+            Write-Host '--- setup log tail ---'
+            Get-Content -LiteralPath $logPath -Tail 20 | ForEach-Object { Write-Host $_ }
+        }
+    } catch { }
 }
 finally {
     try { Stop-AllAppProcesses } catch { }

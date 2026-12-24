@@ -140,6 +140,8 @@ function Wait-Until([scriptblock]$condition, [int]$timeoutSec) {
 
 $exp = $res.integration
 try {
+    $resultsDir = Split-Path -Parent $ResultsPath
+    if ($resultsDir -and -not (Test-Path -LiteralPath $resultsDir)) { New-Item -ItemType Directory -Path $resultsDir -Force | Out-Null }
     if (-not $env:PIA_USER -or -not $env:PIA_PASS) { throw 'PIA_USER / PIA_PASS secrets are not set' }
     if (-not (Test-Path -LiteralPath $setupFull)) { throw 'Setup.exe not found' }
     if (-not (Test-NoTunnel)) { throw 'a tunnel exists before the test' }
@@ -248,6 +250,13 @@ try {
 catch {
     $exp.errors += ($_.Exception.Message -replace '\s+', ' ')
     Write-Host ('integration test error: ' + $_.Exception.Message)
+    try {
+        $logPath = Join-Path (Split-Path -Parent $ResultsPath) 'setup-integration-install.log'
+        if (Test-Path -LiteralPath $logPath) {
+            Write-Host '--- setup log tail ---'
+            Get-Content -LiteralPath $logPath -Tail 20 | ForEach-Object { Write-Host $_ }
+        }
+    } catch { }
 }
 finally {
     try { Stop-Watchdog } catch { }
