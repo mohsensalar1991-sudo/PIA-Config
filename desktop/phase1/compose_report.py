@@ -19,10 +19,22 @@ def main():
     except Exception as e:
         data = {"error": "missing/invalid phase1.json: %s" % e, "phase1": {"status": "failed"}}
 
+    health_path = os.path.join(args.work, "health.json")
+    health = None
+    if os.path.exists(health_path):
+        try:
+            with open(health_path, "r", encoding="utf-8") as f:
+                health = json.load(f)
+        except Exception as e:
+            health = {"error": "invalid health.json: %s" % e}
+    if isinstance(data, dict):
+        data["health_integration"] = health
+
     with open(os.path.join(args.out_dir, "phase1-results.json"), "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2, ensure_ascii=False)
 
     p = data.get("phase1", {}) if isinstance(data, dict) else {}
+    h = health if isinstance(health, dict) else {}
 
     def g(*keys, default="unknown"):
         cur = p
@@ -49,6 +61,11 @@ def main():
         "- reconnect after kill: `%s`" % g("reconnect_after_kill_test"),
         "- secret/leftover leak check: `%s`" % g("secret_leak_check"),
         "- final clean state: `%s`" % g("final_clean"),
+        "- health test integration (wireproxy userspace): status `%s`, tested `%s/%s`, healthy `%s`, failed `%s`, latencies ms `%s`, routes unchanged `%s`, DNS unchanged `%s`, temp clean `%s`, processes clean `%s`, errors %s" % (
+            h.get("status", "missing"), h.get("completed", "?"), h.get("targets", "?"),
+            h.get("healthy", "?"), h.get("failed", "?"), json.dumps(h.get("latenciesMs", [])),
+            h.get("routesUnchanged"), h.get("dnsUnchanged"), h.get("tempClean"), h.get("processesClean"),
+            json.dumps(h.get("errors", []))),
         "- errors: %s" % json.dumps(g("errors", default=[])),
         "",
     ]

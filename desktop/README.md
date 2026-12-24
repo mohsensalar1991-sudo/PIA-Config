@@ -23,7 +23,7 @@ a quick menu in Persian RTL:
 - connection status (region and exit IP when connected),
 - Connect (to the last successfully connected region, remembered in `settings.json`),
 - Disconnect (removes the tunnel and restores routes/DNS),
-- Favorites (regions from `settings.json`; managed by the main window in the next milestone),
+- **Favorites (regions from `settings.json`; edited in the main window),
 - Open main window (login, connection status and public IP, country/server list, search,
   favorites filter and favorite toggles),
 - Exit (asks whether to disconnect the tunnel; if the disconnect is incomplete the app stays open
@@ -42,11 +42,21 @@ The tray menu's «باز کردن پنجرهٔ اصلی» opens the main window 
   the saved username is shown as the login state).
 - **Status:** connection status, current public IP, tunnel exit IP and a reminder that
   kill-switch is off. Refreshes in the background; the window never blocks while refreshing.
-- **Country/server list:** every region that has AWG servers from serverlist v7 (with the cached
-  copy fallback and a note when the cached list is used).
-- **Search, filter and favorites:** search by region id, name or country; a «فقط علاقه‌مندی‌ها»
-  filter; a star button on each row adds/removes the region in `settings.json`, which is also
-  what the tray's Favorites submenu uses.
+- **Server list:** every AWG server of every region from serverlist v7 (with the cached copy
+  fallback and a note when the cached list is used), showing region, server IP, health status
+  (untested / healthy / failed with the last test time), in-tunnel latency and a region favorite star.
+- **Search, filter and favorites:** search by region id, name, country, server IP or cn; a
+  «فقط علاقه‌مندی‌ها» filter; the star adds/removes the region in `settings.json`, also used by the
+  tray's Favorites submenu.
+- **Server health tests:** «تست پیش‌فرض» tests favorites (all their servers) plus one server per
+  country; «تست همه» tests every AWG server after a confirmation. Tests run with a limited
+  concurrency (4) through a per-test userspace `wireproxy-awg.exe` SOCKS5 proxy (no system route or
+  DNS changes), with a progress bar and «لغو تست». A server is healthy when the WireGuard handshake
+  and an HTTP request through the proxy succeed; latency is the in-tunnel HTTP request time (not
+  ICMP ping). Sorting puts healthy servers first by latency, then untested, then failed. Results are
+  kept in `server-health.json`; a failed server becomes testable again (untested) after 30 minutes
+  and is then included in the default test set again. The test configs are temporary files in
+  `%ProgramData%\PiaConfig\health` and are deleted after each test.
 
 ## Commands
 
@@ -92,13 +102,13 @@ and the temporary config; ACL restricted to Administrators and SYSTEM.
 
 ```powershell
 dotnet publish desktop/src/PiaConfig/PiaConfig.csproj -c Release -r win-x64 --self-contained true -o publish
-# tunnel.dll + wintun.dll are built by desktop/phase0/prepare_binaries.ps1 and copied to publish/
+# tunnel.dll + wintun.dll are built and wireproxy-awg.exe is downloaded by desktop/phase0/prepare_binaries.ps1; copy all three to publish/
 dotnet run --project desktop/tests/PiaConfig.Tests/PiaConfig.Tests.csproj -c Release
 ```
 
 CI: `.github/workflows/desktop-build.yml` (build + unit tests) and `.github/workflows/phase1.yml`
-(online integration tests on a real Windows tunnel with a SYSTEM watchdog; triggered by changing
-`desktop/phase1/run-trigger.txt`).
+(online integration tests on a real Windows tunnel with a SYSTEM watchdog, plus a real server
+health-test integration through wireproxy; triggered by changing `desktop/phase1/run-trigger.txt`).
 
 Test hook: the integration test sets `PIACONFIG_TEST_ENDPOINT_OVERRIDE` (for example
 `192.0.2.1:1338`) to simulate a dead endpoint without changing any user-facing option.

@@ -43,11 +43,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           Copy-Item (Join-Path $work 'bin\tunnel.dll') $pub -Force
           Copy-Item (Join-Path $work 'bin\wintun.dll') $pub -Force
+          Copy-Item (Join-Path $work 'bin\wireproxy-awg.exe') $pub -Force
           if (-not (Test-Path (Join-Path $pub 'PiaConfig.exe'))) { throw 'PiaConfig.exe missing in publish output' }
           if (-not (Test-Path (Join-Path $pub 'tunnel.dll'))) { throw 'tunnel.dll missing in publish output' }
           if (-not (Test-Path (Join-Path $pub 'wintun.dll'))) { throw 'wintun.dll missing in publish output' }
+          if (-not (Test-Path (Join-Path $pub 'wireproxy-awg.exe'))) { throw 'wireproxy-awg.exe missing in publish output' }
           Get-FileHash (Join-Path $pub 'tunnel.dll') -Algorithm SHA256
           Get-FileHash (Join-Path $pub 'wintun.dll') -Algorithm SHA256
+          Get-FileHash (Join-Path $pub 'wireproxy-awg.exe') -Algorithm SHA256
 
       - name: Unit tests
         shell: pwsh
@@ -61,6 +64,17 @@ jobs:
         run: |
           $work = Join-Path $env:RUNNER_TEMP 'phase1'
           & desktop/phase1/integration-test.ps1 -PublishDir (Join-Path $work 'publish') -ResultsPath (Join-Path $work 'phase1.json')
+          exit 0
+
+      - name: Health test integration (wireproxy userspace)
+        continue-on-error: true
+        shell: pwsh
+        env:
+          PIACONFIG_RUN_HEALTH_INTEGRATION: '1'
+          PIACONFIG_TEST_WIREPROXY: '${{ runner.temp }}\phase1\bin\wireproxy-awg.exe'
+          PIACONFIG_HEALTH_RESULT_PATH: '${{ runner.temp }}\phase1\health.json'
+        run: |
+          dotnet run --project desktop/tests/PiaConfig.Tests/PiaConfig.Tests.csproj -c Release
           exit 0
 
       - name: Compose sanitized results

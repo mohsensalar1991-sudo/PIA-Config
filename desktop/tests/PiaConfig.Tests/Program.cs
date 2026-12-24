@@ -40,6 +40,11 @@ internal static class Program
         TestTrayIconFactory();
         TestMainLogic();
         TestMainWindowConstruction();
+        TestHealthLogic();
+        if (Environment.GetEnvironmentVariable("PIACONFIG_RUN_HEALTH_INTEGRATION") == "1")
+        {
+            RunHealthIntegration();
+        }
 
         Console.WriteLine($"Tests: {_passed} passed, {_failed} failed");
         if (_failed == 0) Console.WriteLine("ALL TESTS PASSED");
@@ -271,6 +276,199 @@ internal static class Program
         catch (Exception ex)
         {
             Check(false, "MainWindow construction threw " + ex.GetType().Name + ": " + ex.Message);
+        }
+    }
+
+    private static void TestHealthLogic()
+    {
+        var now = new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
+        var cooldown = TimeSpan.FromMinutes(30);
+        var serverA = new ServerEntry("1.1.1.1", "a", 1338);
+        var keyA = ServerHealthLogic.ServerKey("us_california", serverA);
+        Check(ServerHealthLogic.GetStatus(null, now, cooldown) == HealthStatus.Untested, "Health null record is untested");
+        var healthy = new ServerHealthRecord { ServerKey = keyA, Healthy = true, LatencyMs = 90, TestedAtUtc = now.AddMinutes(-5) };
+        Check(ServerHealthLogic.GetStatus(healthy, now, cooldown) == HealthStatus.Healthy, "Health healthy record stays healthy");
+        var failedRecent = new ServerHealthRecord { ServerKey = keyA, Healthy = false, TestedAtUtc = now.AddMinutes(-10) };
+        Check(ServerHealthLogic.GetStatus(failedRecent, now, cooldown) == HealthStatus.Failed, "Health recent failure is failed");
+        var failedOld = new ServerHealthRecord { ServerKey = keyA, Healthy = false, TestedAtUtc = now.AddMinutes(-31) };
+        Check(ServerHealthLogic.GetStatus(failedOld, now, cooldown) == HealthStatus.Untested, "Health expired failure becomes testable/untested");
+
+        var regionUs = new RegionInfo { Id = "us_california", Name = "US California", Country = "US", AwgServers = new List<ServerEntry> { new("1.1.1.1", "a", 1338), new("1.1.1.2", "a2", 1338) } };
+        var regionUs2 = new RegionInfo { Id = "us_texas", Name = "US Texas", Country = "US", AwgServers = new List<ServerEntry> { new("2.2.2.1", "b", 1338) } };
+        var regionGl = new RegionInfo { Id = "greenland", Name = "Greenland", Country = "GL", AwgServers = new List<ServerEntry> { new("3.3.3.1", "c", 1338) } };
+        var targets = ServerHealthLogic.Flatten(new[] { regionUs, regionUs2, regionGl });
+        Check(targets.Count == 4, "Health Flatten returns all AWG servers");
+
+        var records = new Dictionary<string, ServerHealthRecord>(StringComparer.OrdinalIgnoreCase)
+        {
+            [targets[0].Key] = new ServerHealthRecord { ServerKey = targets[0].Key, Healthy = true, LatencyMs = 150, TestedAtUtc = now.AddMinutes(-1) },
+            [targets[1].Key] = new ServerHealthRecord { ServerKey = targets[1].Key, Healthy = true, LatencyMs = 60, TestedAtUtc = now.AddMinutes(-1) },
+            [targets[2].Key] = new ServerHealthRecord { ServerKey = targets[2].Key, Healthy = false, TestedAtUtc = now.AddMinutes(-10), Error = "timeout" },
+        };
+        var sorted = ServerHealthLogic.SortForDisplay(targets, records, now, cooldown);
+        Check(sorted[0].Key == targets[1].Key && sorted[1].Key == targets[0].Key, "Health sort puts healthy servers first by latency");
+        Check(sorted[2].Key == targets[3].Key && sorted[3].Key == targets[2].Key, "Health sort puts untested before failed");
+
+        var defaults = ServerHealthLogic.BuildDefaultTestSet(targets, new[] { "us_california" }, records, now, cooldown);
+        Check(defaults.Count == 3, "Health default set = favorite region servers + one server per other country");
+        Check(defaults.Any(t => t.Key == targets[3].Key), "Health default set picks one server per country");
+        Check(defaults.Any(t => t.Key == targets[0].Key) && defaults.Any(t => t.Key == targets[1].Key), "Health default set includes favorite region servers");
+        Check(defaults.All(t => t.Key != targets[2].Key), "Health default set skips the second US server");
+
+        var recordsGreenlandFailed = new Dictionary<string, ServerHealthRecord>(StringComparer.OrdinalIgnoreCase)
+        {
+            [targets[3].Key] = new ServerHealthRecord { ServerKey = targets[3].Key, Healthy = false, TestedAtUtc = now.AddMinutes(-5) },
+        };
+        var defaultsNoFav = ServerHealthLogic.BuildDefaultTestSet(targets, Array.Empty<string>(), recordsGreenlandFailed, now, cooldown);
+        Check(defaultsNoFav.Count == 1 && defaultsNoFav[0].Key == targets[0].Key, "Health default set skips recently failed servers");
+
+        var recordsGreenlandOld = new Dictionary<string, ServerHealthRecord>(StringComparer.OrdinalIgnoreCase)
+        {
+            [targets[3].Key] = new ServerHealthRecord { ServerKey = targets[3].Key, Healthy = false, TestedAtUtc = now.AddMinutes(-31) },
+        };
+        var defaultsExpired = ServerHealthLogic.BuildDefaultTestSet(targets, Array.Empty<string>(), recordsGreenlandOld, now, cooldown);
+        Check(defaultsExpired.Count == 2 && defaultsExpired.Any(t => t.Key == targets[3].Key), "Health default set retests expired failures");
+
+        Check(ServerHealthLogic.BuildFullTestSet(targets).Count == 4, "Health full set includes all servers");
+
+        var dir = Path.Combine(Path.GetTempPath(), "PiaConfigHealthTests-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var healthPath = Path.Combine(dir, "server-health.json");
+        try
+        {
+            var store = new ServerHealthStore(healthPath);
+            store.Records[keyA] = healthy;
+            store.Save();
+            var loaded = ServerHealthStore.Load(healthPath);
+            Check(loaded.Records.ContainsKey(keyA) && loaded.Records[keyA].Healthy && loaded.Records[keyA].LatencyMs == 90, "HealthStore round trip");
+        }
+        finally
+        {
+            try { Directory.Delete(dir, true); } catch { }
+        }
+
+        Check(MainLogic.FilterServerTargets(targets, "1.1.1.2", false, Array.Empty<string>()).Count == 1, "MainLogic server search by ip");
+        Check(MainLogic.FilterServerTargets(targets, "", true, new[] { "greenland" }).Single().RegionId == "greenland", "MainLogic server favorites filter");
+
+        var resp = new AwgKeyResponse
+        {
+            PeerIp = "10.107.4.142",
+            ServerKey = "c2VydmVyS2V5c2VydmVyS2V5c2VydmVyS2V5c2VydmVyS2V5MQ==",
+            ServerIp = "147.90.21.29",
+            ServerPort = 1338,
+            DnsServers = new List<string> { "10.0.0.243", "10.0.0.242" },
+            Obfuscation = new Dictionary<string, string>
+            {
+                ["jc"] = "5", ["jmin"] = "25", ["jmax"] = "100", ["s1"] = "5", ["s2"] = "3",
+                ["h1"] = "1234567891", ["h2"] = "1234567892", ["h3"] = "1234567893", ["h4"] = "1234567894",
+            },
+        };
+        var wp = ConfigBuilder.BuildWireproxy(resp, "cHJpdmF0ZWtleXByaXZhdGVrZXlwcml2YXRla2V5cHJpdmF0ZTE=", 25344);
+        Check(wp.Text.Contains("[Socks5]") && wp.Text.Contains("BindAddress = 127.0.0.1:25344"), "Wireproxy config has Socks5 BindAddress");
+        Check(!wp.Text.Contains("Table = off") && wp.Text.Contains("AllowedIPs = 0.0.0.0/0"), "Wireproxy config has full AllowedIPs and no Table=off");
+        Check(wp.Text.Contains("Jc = 5") && wp.Text.Contains("H4 = 1234567894") && wp.Text.Contains("Endpoint = 147.90.21.29:1338"), "Wireproxy config includes AWG parameters and endpoint");
+
+        var socksReq = Socks5Http.BuildConnectRequest("example.com", 80);
+        Check(socksReq.Length == 7 + 11 && socksReq[0] == 5 && socksReq[1] == 1 && socksReq[3] == 3 && socksReq[4] == 11 && socksReq[^2] == 0 && socksReq[^1] == 80, "Socks5 connect request encodes domain and port");
+    }
+
+    private static void RunHealthIntegration()
+    {
+        var resultPath = Environment.GetEnvironmentVariable("PIACONFIG_HEALTH_RESULT_PATH");
+        var output = new Dictionary<string, object?>
+        {
+            ["ran"] = true,
+            ["status"] = "failed",
+            ["targets"] = 0,
+            ["completed"] = 0,
+            ["healthy"] = 0,
+            ["failed"] = 0,
+            ["latenciesMs"] = new List<long>(),
+            ["routesUnchanged"] = false,
+            ["dnsUnchanged"] = false,
+            ["tempClean"] = false,
+            ["processesClean"] = false,
+            ["errors"] = new List<string>(),
+        };
+        var errors = (List<string>)output["errors"]!;
+        bool ok = true;
+        try
+        {
+            var wireproxy = Environment.GetEnvironmentVariable("PIACONFIG_TEST_WIREPROXY");
+            if (string.IsNullOrWhiteSpace(wireproxy) || !File.Exists(wireproxy))
+            {
+                errors.Add("PIACONFIG_TEST_WIREPROXY not set or missing");
+                Check(false, "health integration: wireproxy path available");
+                ok = false;
+            }
+            else
+            {
+                var list = PiaApi.GetServerListAsync().GetAwaiter().GetResult();
+                var targets = ServerHealthLogic.Flatten(list.Regions)
+                    .Where(t => string.Equals(t.RegionId, "us_california", StringComparison.OrdinalIgnoreCase))
+                    .Take(2)
+                    .ToList();
+                if (targets.Count == 0) targets = ServerHealthLogic.Flatten(list.Regions).Take(2).ToList();
+                Check(targets.Count > 0, "health integration: server targets available");
+                output["targets"] = targets.Count;
+                if (targets.Count == 0)
+                {
+                    ok = false;
+                }
+                else
+                {
+                    var before = NetworkOps.CaptureState();
+                    var tempDir = Path.Combine(Path.GetTempPath(), "PiaConfigHealthTest-" + Guid.NewGuid().ToString("N"));
+                    var tester = new HealthTester(wireproxy, tempDir);
+                    var results = tester.RunAsync(targets, null, CancellationToken.None, concurrency: 2).GetAwaiter().GetResult();
+                    var after = NetworkOps.CaptureState();
+                    var latencies = results.Where(r => r.Healthy).Select(r => r.LatencyMs).ToList();
+                    output["completed"] = results.Count;
+                    output["healthy"] = latencies.Count;
+                    output["failed"] = results.Count - latencies.Count;
+                    output["latenciesMs"] = latencies;
+                    foreach (var failed in results.Where(r => !r.Healthy)) errors.Add(failed.Target.Key + ": " + failed.Error);
+                    Check(results.Count == targets.Count, "health integration: all targets tested");
+                    Check(latencies.Count >= 1, "health integration: at least one healthy server");
+                    Check(results.Where(r => r.Healthy).All(r => r.LatencyMs > 0), "health integration: healthy latency measured");
+                    bool routesOk = NetworkOps.SnapshotsEqual(before.Routes, after.Routes);
+                    bool dnsOk = NetworkOps.SnapshotsEqual(before.Dns, after.Dns);
+                    output["routesUnchanged"] = routesOk;
+                    output["dnsUnchanged"] = dnsOk;
+                    Check(routesOk, "health integration: system routes unchanged");
+                    Check(dnsOk, "health integration: system DNS unchanged");
+                    bool tempClean = !Directory.Exists(tempDir) || Directory.GetFiles(tempDir, "*.conf").Length == 0;
+                    output["tempClean"] = tempClean;
+                    Check(tempClean, "health integration: no temporary conf left");
+                    System.Threading.Thread.Sleep(300);
+                    bool processesClean = System.Diagnostics.Process.GetProcessesByName("wireproxy-awg").Length == 0;
+                    output["processesClean"] = processesClean;
+                    Check(processesClean, "health integration: no wireproxy process left");
+                    try { Directory.Delete(tempDir, true); } catch { }
+                    ok = results.Count == targets.Count && latencies.Count >= 1 &&
+                         results.Where(r => r.Healthy).All(r => r.LatencyMs > 0) &&
+                         routesOk && dnsOk && tempClean && processesClean;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            errors.Add(ex.GetType().Name + ": " + ex.Message);
+            Check(false, "health integration exception: " + ex.GetType().Name);
+            ok = false;
+        }
+        output["status"] = ok ? "passed" : "failed";
+        if (!string.IsNullOrEmpty(resultPath))
+        {
+            try
+            {
+                var dir = Path.GetDirectoryName(resultPath);
+                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                File.WriteAllText(resultPath, System.Text.Json.JsonSerializer.Serialize(output, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }), new UTF8Encoding(false));
+            }
+            catch
+            {
+            }
         }
     }
 }

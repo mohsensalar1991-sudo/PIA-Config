@@ -6,7 +6,11 @@ using System.Windows.Threading;
 
 namespace PiaConfig;
 
-/// <summary>Main WPF window in Persian RTL: login, connection status/public IP, country list, search, filter and favorites.</summary>
+/// <summary>
+/// Main WPF window in Persian RTL: login, connection status/public IP, server list with search,
+/// favorites filter, per-server health status/latency, sorting, default/full health tests with
+/// progress and cancel.
+/// </summary>
 public sealed class MainWindow : Window
 {
     private static readonly Brush MutedBrush = new SolidColorBrush(Color.FromRgb(107, 114, 128));
@@ -25,32 +29,42 @@ public sealed class MainWindow : Window
     private readonly TextBox _searchBox;
     private readonly CheckBox _favOnlyCheck;
     private readonly TextBlock _listNote;
+    private readonly Button _testDefaultButton;
+    private readonly Button _testAllButton;
+    private readonly Button _cancelTestButton;
+    private readonly ProgressBar _testProgress;
+    private readonly TextBlock _testStatusText;
     private readonly TextBlock _footerText;
     private readonly StackPanel _rowsPanel;
     private readonly DispatcherTimer _statusTimer;
     private readonly DispatcherTimer _ipTimer;
+    private readonly ServerHealthStore _healthStore;
 
-    private List<RegionInfo> _allRegions = new();
+    private List<ServerTarget> _allTargets = new();
     private string _publicIp = "";
     private bool _loadingList;
     private bool _loadingIp;
+    private bool _testing;
+    private CancellationTokenSource? _testCts;
 
     public MainWindow()
     {
+        _healthStore = ServerHealthStore.Load();
         Title = "PIA Config";
-        Width = 840;
-        Height = 660;
-        MinWidth = 680;
-        MinHeight = 520;
+        Width = 960;
+        Height = 700;
+        MinWidth = 760;
+        MinHeight = 560;
         FlowDirection = FlowDirection.RightToLeft;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
 
         var root = new Grid { Margin = new Thickness(16) };
-        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // header
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // login
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // search/filter
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // tests
+        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }); // list
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // footer
 
         // --- header: title + connection status/public IP
         var header = new StackPanel();
@@ -69,7 +83,7 @@ public sealed class MainWindow : Window
         statusStack.Children.Add(_ipText);
         statusStack.Children.Add(new TextBlock
         {
-            Text = "بدون kill-switch: اگر تونل قطع شود ممکن است ترافیک مستقیم برود.",
+            Text = "بدون kill-switch: اگر تونل قطع شود ممکن است ترافیک مستقیم برود. تست سرورها از تونل userspace (wireproxy) استفاده می‌کند و مسیرهای سیستم را تغییر نمی‌دهد.",
             Foreground = MutedBrush,
             FontSize = 11,
             TextWrapping = TextWrapping.Wrap,
@@ -124,7 +138,25 @@ public sealed class MainWindow : Window
         Grid.SetRow(searchRow, 2);
         root.Children.Add(searchRow);
 
-        // --- country/region list
+        // --- health test toolbar
+        var testRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
+        _testDefaultButton = new Button { Content = "تست پیش‌فرض", Padding = new Thickness(10, 4, 10, 4) };
+        _testDefaultButton.Click += TestDefaultButton_Click;
+        testRow.Children.Add(_testDefaultButton);
+        _testAllButton = new Button { Content = "تست همه", Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(8, 0, 0, 0) };
+        _testAllButton.Click += TestAllButton_Click;
+        testRow.Children.Add(_testAllButton);
+        _cancelTestButton = new Button { Content = "لغو تست", Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(8, 0, 0, 0), IsEnabled = false };
+        _cancelTestButton.Click += CancelTestButton_Click;
+        testRow.Children.Add(_cancelTestButton);
+        _testProgress = new ProgressBar { Width = 200, Height = 14, Minimum = 0, Maximum = 1, Value = 0, Margin = new Thickness(14, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        testRow.Children.Add(_testProgress);
+        _testStatusText = new TextBlock { Foreground = MutedBrush, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 0), Text = "برای بررسی سلامت سرورها یکی از دکمه‌های تست را بزنید." };
+        testRow.Children.Add(_testStatusText);
+        Grid.SetRow(testRow, 3);
+        root.Children.Add(testRow);
+
+        // --- server list
         var listBorder = new Border
         {
             BorderBrush = BorderBrush,
@@ -135,13 +167,14 @@ public sealed class MainWindow : Window
         var listGrid = new Grid();
         listGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         listGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        var headerRow = BuildGridRow(44, 190, 0, 110, 90);
+        var headerRow = BuildGridRow();
         headerRow.Background = CardBrush;
         AddCell(headerRow, 0, "علاقه‌مندی", true);
-        AddCell(headerRow, 1, "شناسه", true);
-        AddCell(headerRow, 2, "نام", true);
-        AddCell(headerRow, 3, "کشور", true);
-        AddCell(headerRow, 4, "سرور AWG", true);
+        AddCell(headerRow, 1, "منطقه", true);
+        AddCell(headerRow, 2, "سرور", true);
+        AddCell(headerRow, 3, "وضعیت", true);
+        AddCell(headerRow, 4, "تأخیر", true);
+        AddCell(headerRow, 5, "آخرین تست", true);
         Grid.SetRow(headerRow, 0);
         listGrid.Children.Add(headerRow);
         var scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
@@ -150,12 +183,12 @@ public sealed class MainWindow : Window
         Grid.SetRow(scroll, 1);
         listGrid.Children.Add(scroll);
         listBorder.Child = listGrid;
-        Grid.SetRow(listBorder, 3);
+        Grid.SetRow(listBorder, 4);
         root.Children.Add(listBorder);
 
         // --- footer
         _footerText = new TextBlock { Foreground = MutedBrush, FontSize = 12, Margin = new Thickness(0, 8, 0, 0) };
-        Grid.SetRow(_footerText, 4);
+        Grid.SetRow(_footerText, 5);
         root.Children.Add(_footerText);
 
         Content = root;
@@ -171,13 +204,14 @@ public sealed class MainWindow : Window
             UpdateStatus();
             _statusTimer.Start();
             _ipTimer.Start();
-            await LoadRegionsAsync();
+            await LoadServersAsync();
             await RefreshPublicIpAsync();
         };
         Closed += (_, _) =>
         {
             _statusTimer.Stop();
             _ipTimer.Stop();
+            try { _testCts?.Cancel(); } catch { }
         };
         Activated += (_, _) => UpdateStatus();
     }
@@ -242,7 +276,7 @@ public sealed class MainWindow : Window
         }
     }
 
-    private async Task LoadRegionsAsync()
+    private async Task LoadServersAsync()
     {
         if (_loadingList) return;
         _loadingList = true;
@@ -250,15 +284,15 @@ public sealed class MainWindow : Window
         try
         {
             var list = await PiaApi.GetServerListAsync();
-            _allRegions = list.Regions.Where(r => r.AwgServers.Count > 0).ToList();
+            _allTargets = ServerHealthLogic.Flatten(list.Regions);
             _listNote.Text = list.FromCache ? "فهرست از نسخهٔ ذخیره‌شده بارگذاری شد (دسترسی به لیست آنلاین ممکن نشد)." : "";
             ApplyFilter();
         }
         catch (Exception ex)
         {
-            _allRegions = new List<RegionInfo>();
+            _allTargets = new List<ServerTarget>();
             _rowsPanel.Children.Clear();
-            _footerText.Text = "منطقه‌ای نمایش داده نشد.";
+            _footerText.Text = "سروری نمایش داده نشد.";
             _listNote.Text = "دریافت فهرست سرورها ناموفق بود: " + ex.Message;
         }
         finally
@@ -271,20 +305,23 @@ public sealed class MainWindow : Window
     {
         var settings = SettingsStore.Load();
         bool favOnly = _favOnlyCheck.IsChecked == true;
-        var filtered = MainLogic.FilterRegions(_allRegions, _searchBox.Text, favOnly, settings.Favorites);
+        var now = DateTimeOffset.UtcNow;
+        var filtered = MainLogic.FilterServerTargets(_allTargets, _searchBox.Text, favOnly, settings.Favorites);
+        var ordered = ServerHealthLogic.SortForDisplay(filtered, _healthStore.Records, now, ServerHealthLogic.FailureCooldown);
         _rowsPanel.Children.Clear();
-        foreach (var region in filtered)
+        foreach (var target in ordered)
         {
-            _rowsPanel.Children.Add(BuildRow(region, MainLogic.IsFavorite(settings, region.Id)));
+            _healthStore.Records.TryGetValue(target.Key, out var record);
+            _rowsPanel.Children.Add(BuildRow(target, MainLogic.IsFavorite(settings, target.RegionId), record, now));
         }
-        _footerText.Text = "نمایش " + filtered.Count.ToString(CultureInfo.InvariantCulture) + " منطقه از " +
-                           _allRegions.Count.ToString(CultureInfo.InvariantCulture) + " | علاقه‌مندی‌ها: " +
+        _footerText.Text = "نمایش " + ordered.Count.ToString(CultureInfo.InvariantCulture) + " سرور از " +
+                           _allTargets.Count.ToString(CultureInfo.InvariantCulture) + " | علاقه‌مندی‌ها: " +
                            settings.Favorites.Count.ToString(CultureInfo.InvariantCulture);
     }
 
-    private FrameworkElement BuildRow(RegionInfo region, bool favorite)
+    private FrameworkElement BuildRow(ServerTarget target, bool favorite, ServerHealthRecord? record, DateTimeOffset now)
     {
-        var grid = BuildGridRow(44, 190, 0, 110, 90);
+        var grid = BuildGridRow();
         grid.Margin = new Thickness(4, 3, 4, 3);
 
         var star = new Button
@@ -294,29 +331,58 @@ public sealed class MainWindow : Window
             Height = 24,
             Padding = new Thickness(0),
             Foreground = favorite ? Brushes.Goldenrod : Brushes.Gray,
-            ToolTip = favorite ? "حذف از علاقه‌مندی‌ها" : "افزودن به علاقه‌مندی‌ها",
+            ToolTip = favorite ? "حذف منطقه از علاقه‌مندی‌ها" : "افزودن منطقه به علاقه‌مندی‌ها",
             VerticalAlignment = VerticalAlignment.Center,
         };
-        string regionId = region.Id;
+        string regionId = target.RegionId;
         star.Click += (_, _) => ToggleFavorite(regionId);
         Grid.SetColumn(star, 0);
         grid.Children.Add(star);
 
-        AddCell(grid, 1, region.Id);
-        AddCell(grid, 2, region.Name);
-        AddCell(grid, 3, region.Country);
-        AddCell(grid, 4, region.AwgServers.Count.ToString(CultureInfo.InvariantCulture));
+        AddCell(grid, 1, target.RegionId);
+        AddCell(grid, 2, target.Server.Ip);
+
+        var status = ServerHealthLogic.GetStatus(record, now, ServerHealthLogic.FailureCooldown);
+        var statusText = status switch
+        {
+            HealthStatus.Healthy => "سالم",
+            HealthStatus.Failed => "ناموفق",
+            _ => "تست‌نشده",
+        };
+        var statusColor = status == HealthStatus.Healthy ? SuccessBrush : (status == HealthStatus.Failed ? ErrorBrush : MutedBrush);
+        var statusCell = new TextBlock
+        {
+            Text = statusText,
+            Foreground = statusColor,
+            FontWeight = FontWeights.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(4, 0, 4, 0),
+            ToolTip = record != null && !string.IsNullOrEmpty(record.Error) ? record.Error : null,
+        };
+        Grid.SetColumn(statusCell, 3);
+        grid.Children.Add(statusCell);
+
+        string latency = status == HealthStatus.Healthy && record != null
+            ? record.LatencyMs.ToString(CultureInfo.InvariantCulture) + " ms"
+            : "—";
+        AddCell(grid, 4, latency);
+
+        string lastTest = record != null
+            ? record.TestedAtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)
+            : "—";
+        AddCell(grid, 5, lastTest);
         return grid;
     }
 
-    private static Grid BuildGridRow(double fixed0, double fixed1, double starWidth, double fixed3, double fixed4)
+    private static Grid BuildGridRow()
     {
         var grid = new Grid();
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(fixed0) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(fixed1) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(44) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(170) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(fixed3) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(fixed4) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(100) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(80) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(140) });
         return grid;
     }
 
@@ -339,6 +405,125 @@ public sealed class MainWindow : Window
         var settings = SettingsStore.Load();
         MainLogic.ToggleFavorite(settings, regionId);
         SettingsStore.Save(settings);
+        ApplyFilter();
+    }
+
+    private async void TestDefaultButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_testing) return;
+        var settings = SettingsStore.Load();
+        var targets = ServerHealthLogic.BuildDefaultTestSet(_allTargets, settings.Favorites, _healthStore.Records, DateTimeOffset.UtcNow, ServerHealthLogic.FailureCooldown);
+        if (targets.Count == 0)
+        {
+            _testStatusText.Text = "سروری برای تست پیش‌فرض انتخاب نشد (فهرست خالی است یا همهٔ سرورها اخیراً ناموفق بوده‌اند).";
+            return;
+        }
+        await RunHealthTestsAsync(targets, "تست پیش‌فرض");
+    }
+
+    private async void TestAllButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_testing) return;
+        var targets = ServerHealthLogic.BuildFullTestSet(_allTargets);
+        if (targets.Count == 0)
+        {
+            _testStatusText.Text = "فهرست سرورها خالی است.";
+            return;
+        }
+        var answer = MessageBox.Show(
+            "همهٔ " + targets.Count.ToString(CultureInfo.InvariantCulture) + " سرور AWG تست می‌شوند؛ ممکن است چند دقیقه طول بکشد. ادامه می‌دهید؟",
+            "تست همه",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Question,
+            MessageBoxResult.No,
+            MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign);
+        if (answer != MessageBoxResult.Yes) return;
+        await RunHealthTestsAsync(targets, "تست همه");
+    }
+
+    private void CancelTestButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_testing) return;
+        var cts = _testCts;
+        if (cts is null) return;
+        _cancelTestButton.IsEnabled = false;
+        _testStatusText.Text = "در حال لغو تست…";
+        try { cts.Cancel(); } catch { }
+    }
+
+    private async Task RunHealthTestsAsync(List<ServerTarget> targets, string label)
+    {
+        if (_testing) return;
+        _testing = true;
+        _testCts = new CancellationTokenSource();
+        _testDefaultButton.IsEnabled = false;
+        _testAllButton.IsEnabled = false;
+        _cancelTestButton.IsEnabled = true;
+        _testProgress.Maximum = targets.Count;
+        _testProgress.Value = 0;
+        _testStatusText.Text = label + ": 0 از " + targets.Count.ToString(CultureInfo.InvariantCulture);
+        var progress = new Progress<HealthProgress>(p =>
+        {
+            _testProgress.Value = p.Completed;
+            _testStatusText.Text = label + ": " + p.Completed.ToString(CultureInfo.InvariantCulture) + " از " +
+                                   p.Total.ToString(CultureInfo.InvariantCulture) + " — سالم: " +
+                                   p.HealthyCount.ToString(CultureInfo.InvariantCulture) + "، ناموفق: " +
+                                   p.FailedCount.ToString(CultureInfo.InvariantCulture);
+        });
+        List<HealthTestResult> results = new();
+        string? errorText = null;
+        bool canceled = false;
+        try
+        {
+            var tester = new HealthTester();
+            results = await Task.Run(() => tester.RunAsync(targets, progress, _testCts.Token, 4));
+        }
+        catch (Exception ex)
+        {
+            errorText = ex is PiaStepException p ? p.Code + ": " + p.Message : ex.Message;
+            AppLog.Error("PC-6010", "health test run failed: " + ex.GetType().Name);
+        }
+        finally
+        {
+            canceled = _testCts.IsCancellationRequested;
+            _testCts.Dispose();
+            _testCts = null;
+            _testing = false;
+            _testDefaultButton.IsEnabled = true;
+            _testAllButton.IsEnabled = true;
+            _cancelTestButton.IsEnabled = false;
+        }
+        var now = DateTimeOffset.UtcNow;
+        foreach (var result in results)
+        {
+            _healthStore.Records[result.Target.Key] = new ServerHealthRecord
+            {
+                ServerKey = result.Target.Key,
+                Healthy = result.Healthy,
+                LatencyMs = result.LatencyMs,
+                TestedAtUtc = now,
+                Error = result.Error,
+            };
+        }
+        _healthStore.Save();
+        var healthyCount = results.Count(r => r.Healthy);
+        var failedCount = results.Count - healthyCount;
+        if (errorText != null)
+        {
+            _testStatusText.Text = label + " ناموفق بود: " + errorText;
+        }
+        else if (canceled)
+        {
+            _testStatusText.Text = "تست لغو شد — نتایج تست‌شده ذخیره شد. سالم: " + healthyCount.ToString(CultureInfo.InvariantCulture) +
+                                   "، ناموفق: " + failedCount.ToString(CultureInfo.InvariantCulture);
+        }
+        else
+        {
+            var notRun = targets.Count - results.Count;
+            _testStatusText.Text = label + " پایان یافت — سالم: " + healthyCount.ToString(CultureInfo.InvariantCulture) +
+                                   "، ناموفق: " + failedCount.ToString(CultureInfo.InvariantCulture) +
+                                   (notRun > 0 ? "، انجام‌نشده: " + notRun.ToString(CultureInfo.InvariantCulture) : "");
+        }
         ApplyFilter();
     }
 

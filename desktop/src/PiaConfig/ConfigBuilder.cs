@@ -50,7 +50,57 @@ public static class ConfigBuilder
         lines.Add("DNS = " + string.Join(", ", dns));
         lines.Add("MTU = 1380");
 
-        var obf = resp.Obfuscation;
+        var unexpected = AppendObfuscation(lines, resp.Obfuscation);
+
+        // Option B (Phase 0 finding): the app owns routes and DNS; the tunnel service must not add
+        // its own default route or enable its kill-switch firewall rules.
+        lines.Add("Table = off");
+        lines.Add("");
+        lines.Add("[Peer]");
+        lines.Add("PublicKey = " + resp.ServerKey);
+        var endpoint = overrideEndpoint ?? (resp.ServerIp + ":" + resp.ServerPort.ToString(CultureInfo.InvariantCulture));
+        lines.Add("Endpoint = " + endpoint);
+        lines.Add("AllowedIPs = 0.0.0.0/1, 128.0.0.0/1");
+        lines.Add("PersistentKeepalive = 25");
+
+        return new BuiltConfig
+        {
+            Text = string.Join("\r\n", lines) + "\r\n",
+            UnexpectedObfuscationKeys = unexpected,
+        };
+    }
+
+    /// <summary>Config for the userspace wireproxy-awg used by server health tests (no system routes).</summary>
+    public static BuiltConfig BuildWireproxy(AwgKeyResponse resp, string privateKeyBase64, int socksPort)
+    {
+        var lines = new List<string>
+        {
+            "[Interface]",
+            "PrivateKey = " + privateKeyBase64,
+            "Address = " + resp.PeerIp + "/32",
+        };
+        var dns = resp.DnsServers.Count > 0 ? resp.DnsServers : new List<string> { "10.0.0.243", "10.0.0.242" };
+        lines.Add("DNS = " + string.Join(", ", dns));
+        lines.Add("MTU = 1380");
+        var unexpected = AppendObfuscation(lines, resp.Obfuscation);
+        lines.Add("");
+        lines.Add("[Peer]");
+        lines.Add("PublicKey = " + resp.ServerKey);
+        lines.Add("Endpoint = " + resp.ServerIp + ":" + resp.ServerPort.ToString(CultureInfo.InvariantCulture));
+        lines.Add("AllowedIPs = 0.0.0.0/0");
+        lines.Add("PersistentKeepalive = 25");
+        lines.Add("");
+        lines.Add("[Socks5]");
+        lines.Add("BindAddress = 127.0.0.1:" + socksPort.ToString(CultureInfo.InvariantCulture));
+        return new BuiltConfig
+        {
+            Text = string.Join("\r\n", lines) + "\r\n",
+            UnexpectedObfuscationKeys = unexpected,
+        };
+    }
+
+    private static List<string> AppendObfuscation(List<string> lines, Dictionary<string, string> obf)
+    {
         var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var (key, confKey) in NumericMap)
         {
@@ -68,24 +118,7 @@ public static class ConfigBuilder
         {
             if (obf.TryGetValue(key, out var v)) { lines.Add(confKey + " = " + NormalizeBool(v)); used.Add(key); }
         }
-
-        // Option B (Phase 0 finding): the app owns routes and DNS; the tunnel service must not add
-        // its own default route or enable its kill-switch firewall rules.
-        lines.Add("Table = off");
-        lines.Add("");
-        lines.Add("[Peer]");
-        lines.Add("PublicKey = " + resp.ServerKey);
-        var endpoint = overrideEndpoint ?? (resp.ServerIp + ":" + resp.ServerPort.ToString(CultureInfo.InvariantCulture));
-        lines.Add("Endpoint = " + endpoint);
-        lines.Add("AllowedIPs = 0.0.0.0/1, 128.0.0.0/1");
-        lines.Add("PersistentKeepalive = 25");
-
-        var unexpected = obf.Keys.Where(k => !used.Contains(k)).OrderBy(k => k, StringComparer.OrdinalIgnoreCase).ToList();
-        return new BuiltConfig
-        {
-            Text = string.Join("\r\n", lines) + "\r\n",
-            UnexpectedObfuscationKeys = unexpected,
-        };
+        return obf.Keys.Where(k => !used.Contains(k)).OrderBy(k => k, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
     private static string NormalizeBool(string v)

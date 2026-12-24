@@ -14,6 +14,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\PiaConfig\PiaConfig.csproj" />
+    <None Include="..\..\phase0\ca.rsa.4096.crt" Link="ca.rsa.4096.crt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

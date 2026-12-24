@@ -28,6 +28,30 @@ public static class MainLogic
         return result;
     }
 
+    public static List<ServerTarget> FilterServerTargets(
+        IEnumerable<ServerTarget> targets,
+        string? search,
+        bool favoritesOnly,
+        IReadOnlyCollection<string> favorites)
+    {
+        var favSet = new HashSet<string>(favorites ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase);
+        var term = (search ?? "").Trim();
+        var result = new List<ServerTarget>();
+        foreach (var target in targets)
+        {
+            if (favoritesOnly && !favSet.Contains(target.RegionId)) continue;
+            if (term.Length > 0)
+            {
+                bool match = Contains(target.RegionId, term) || Contains(target.RegionName, term) ||
+                             Contains(target.Country, term) || Contains(target.Server.Ip, term) ||
+                             Contains(target.Server.Cn, term);
+                if (!match) continue;
+            }
+            result.Add(target);
+        }
+        return result;
+    }
+
     public static bool ToggleFavorite(UiSettings settings, string regionId)
     {
         if (settings.Favorites is null) settings.Favorites = new List<string>();
