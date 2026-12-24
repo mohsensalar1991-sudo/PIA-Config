@@ -1,5 +1,5 @@
 {
-  "history_scan": "history secret scan (pattern classes: sensitive file names, wireguard private key)\ncommit_count: 31\nsuspicious_paths_in_history:\n(none)\nblobs_with_privatekey_pattern:\n(none)\ncurrent_tree_privatekey_hits:",
+  "history_scan": "history secret scan (pattern classes: sensitive file names, wireguard private key)\ncommit_count: 33\nsuspicious_paths_in_history:\n(none)\nblobs_with_privatekey_pattern:\n(none)\ncurrent_tree_privatekey_hits:",
   "binaries": {
     "amneziawg_windows_repo": "https://github.com/amnezia-vpn/amneziawg-windows",
     "amneziawg_windows_commit": "e90531d15802cb976773f3b63443bc281f738ca3",
@@ -14,7 +14,7 @@
     "go_version": "go version go1.25.0 windows/amd64",
     "tunnel_dll_sha256": "e1ea685c311bb62f72b2a9a1974fd64925b92fd89f76b0f5759c688ff14cc552",
     "wintun_dll_sha256": "e5da8447dc2c320edc0fc52fa01885c103de8c118481f683643cacc3220dafce",
-    "stub_exe_sha256": "ce142fa95fae084280e41b7df0dc4f00fe37185be9c257de430317f50b5093e9",
+    "stub_exe_sha256": "c6b3ef54e2d415324013d3c98bec9e73c0656b6b8f02df9dfa624a727771a528",
     "wireproxy_sha256": "3e59b2c518cf2402f8d858caf977205dfa9277703eddb266a34395c93674bbec",
     "wireproxy_reported_version": "wireproxy, version 1.0.18",
     "status": "passed"
@@ -54,7 +54,7 @@
           "awg_servers": 0,
           "awg_sample": null,
           "http_status": 200,
-          "bytes": 184525,
+          "bytes": 184415,
           "trailing_signature_lines": 6,
           "url": "https://serverlist.piaservers.net/vpninfo/servers/v6"
         },
@@ -86,23 +86,23 @@
             ]
           },
           "http_status": 200,
-          "bytes": 217728,
+          "bytes": 217727,
           "trailing_signature_lines": 6,
           "url": "https://serverlist.piaservers.net/vpninfo/servers/v7"
         }
       },
       "chosen_server": {
         "region": "us_california",
-        "ip": "136.144.33.60",
-        "cn": "Server-11559-5a",
+        "ip": "147.90.21.29",
+        "cn": "Server-11338-4a",
         "port": 1338
       },
       "cert_verification": {
         "verified": true,
-        "subject_cn": "Server-11559-5a",
+        "subject_cn": "Server-11338-4a",
         "issuer_cn": "Private Internet Access",
-        "not_after": "Oct 26 10:14:36 2027 GMT",
-        "sha256": "1797d0ff94763307d286e04ed0b9aafb670126d82d3633cf6c24a8aafa709c30"
+        "not_after": "Oct 26 10:14:33 2027 GMT",
+        "sha256": "fb70469ad776d648bdd9f40427376bbf32817011dc7318cf20b976885ce050d7"
       },
       "add_awg_key": {
         "http_status": 200,
@@ -120,8 +120,8 @@
           "status"
         ],
         "has_server_key": true,
-        "peer_ip": "10.104.5.122",
-        "server_ip": "136.144.33.60",
+        "peer_ip": "10.107.4.142",
+        "server_ip": "147.90.21.29",
         "server_port": 1338,
         "dns_servers": [
           "10.0.0.243",
@@ -145,7 +145,7 @@
   },
   "experiment2": {
     "experiment2": {
-      "status": "failed",
+      "status": "passed",
       "ran": true,
       "service_name": "PIAConfigTunnelTest",
       "watchdog_self_test": {
@@ -156,13 +156,26 @@
       "watchdog_task_scheduled": true,
       "service_started": true,
       "tunnel_adapter_seen": true,
-      "tunnel_routes_seen": false,
-      "tunnel_dns_seen": false,
-      "traffic_ok": false,
-      "ip_before": "172.182.212.48",
-      "ip_after": null,
-      "http_ok": false,
-      "dns_resolution_ok": false,
+      "tunnel_routes_seen": true,
+      "tunnel_routes_kind": "0.0.0.0/0",
+      "tunnel_routes_detail": [
+        "0.0.0.0/0",
+        "10.107.4.142/32"
+      ],
+      "tunnel_dns_seen": true,
+      "tunnel_dll_set_dns": false,
+      "dns_set_by_test": true,
+      "endpoint_ip": "147.90.21.29",
+      "endpoint_port": 1338,
+      "endpoint_route_added": true,
+      "endpoint_route_via": "if 14 nh 10.1.0.1",
+      "endpoint_route_removed": true,
+      "endpoint_route_error": "",
+      "traffic_ok": true,
+      "ip_before": "172.206.31.208",
+      "ip_after": "147.90.21.111",
+      "http_ok": true,
+      "dns_resolution_ok": true,
       "service_removed": true,
       "adapter_removed": true,
       "routes_restored": true,
@@ -173,26 +186,22 @@
         "Running"
       ],
       "adapters_seen": [
-        "Ethernet 4|Mellanox ConnectX-4 Lx Virtual Ethernet Adapter",
         "Ethernet (Kernel Debugger)|Microsoft Kernel Debug Network Adapter",
-        "vSwitch (nat)|Hyper-V Virtual Switch Extension Adapter",
         "Teredo Tunneling Pseudo-Interface|",
-        "vEthernet (nat)|Hyper-V Virtual Ethernet Adapter",
-        "Microsoft IP-HTTPS Platform Interface|",
         "Ethernet 3|Microsoft Hyper-V Network Adapter #3",
+        "Ethernet 4|Microsoft Azure Network Adapter",
+        "Microsoft IP-HTTPS Platform Interface|",
         "PIAConfigTunnelTest|WireGuard Tunnel",
         "6to4 Adapter|"
       ],
       "stub_process_seen": true,
       "tunnel_log_found": true,
-      "tunnel_log_tail": "[TUN] [PIAConfigTunnelTest] peer(88Wi…i1ms) - Sending handshake initiation | [TUN] [PIAConfigTunnelTest] peer(88Wi…i1ms) - Handshake did not complete after 5 seconds, retrying (try 3) | [TUN] [PIAConfigTunnelTest] peer(88Wi…i1ms) - Sending handshake initiation | [TUN] [PIAConfigTunnelTest] peer(88Wi…i1ms) - Retrying handshake because we stopped hearing back after 15 seconds | [TUN] [PIAConfigTunnelTest] peer(88Wi…i1ms) - Handshake did not complete after 5 seconds, retrying (try 2) | [TUN] [PIAConfigTunnelTest] peer(88Wi…i1ms) - Sending handshake initiation | [TUN] [PIAConfigTunnelTest] peer(88Wi…i1ms) - Handshake did not complete after 5 seconds, retrying (try 3) | [TUN] [PIAConfigTunnelTest] peer(88Wi…i1ms) - Sending handshake initiation | [TUN] [PIAConfigTunnelTest] Device closing | [TUN] [PIAConfigTunnelTest] Routine: TUN reader - stopped | [TUN] [PIAConfigTunnelTest] Routine: event worker - stopped | [TUN] [PIAConfigTunnelTest] Routine: receive incoming v4 - stopped | [TUN] [PIAConfigTunnelTest] Routine: receive incoming v6 - stopped | [TUN] [PIAConfigTunnelTest] peer(88Wi…i1ms) - Stopping | [TUN] [PIAConfigTunnelTest] peer(88Wi…i1ms) - Routine: sequential sender - stopped | [TUN] [PIAConfigTunnelTest] peer(88Wi…i1ms) - Routine: sequential receiver - stopped | [TUN] [PIAConfigTunnelTest] Device closed | [TUN] [PIAConfigTunnelTest] Shutting down | [TUN] [PIAConfigTunnelTest] Routine: decryption worker 1 - stopped | [TUN] [PIAConfigTunnelTest] Routine: decryption worker 3 - stopped | [TUN] [PIAConfigTunnelTest] Routine: decryption worker 4 - stopped | [TUN] [PIAConfigTunnelTest] Routine: decryption worker 2 - stopped | [TUN] [PIAConfigTunnelTest] Routine: handshake worker 1 - stopped | [TUN] [PIAConfigTunnelTest] Routine: handshake worker 4 - stopped | [TUN] [PIAConfigTunnelTest] Routine: handshake worker 3 - stopped | [TUN] [PIAConfigTunnelTest] Routine: handshake worker 2 - stopped | [TUN] [PIAConfigTunnelTest] Routine: encryption worker 2 - stopped | [TUN] [PIAConfigTunnelTest] Routine: encryption worker 3 - stopped | [TUN] [PIAConfigTunnelTest] Routine: encryption worker 4 - stopped | [TUN] [PIAConfigTunnelTest] Routine: encryption worker 1 - stopped",
-      "errors": [
-        "tunnel traffic check did not show a changed public IP"
-      ],
-      "routes_before_count": 12,
-      "http_code": "000",
-      "ip_after_cleanup": "172.182.212.48",
-      "watchdog_log_tail": "watchdog 2026-12-24T17:07:20.5668943+00:00 delay=3 pattern=PIAConfigWatchdogDummy | stop PIAConfigWatchdogDummy (Stopped) | delete PIAConfigWatchdogDummy"
+      "tunnel_log_tail": "[TUN] [PIAConfigTunnelTest] Interface state was Down, requested Up, now Up | [TUN] [PIAConfigTunnelTest] Setting device v4 addresses | [TUN] [PIAConfigTunnelTest] Setting device v6 addresses | [TUN] [PIAConfigTunnelTest] Listening for UAPI requests | [TUN] [PIAConfigTunnelTest] Startup complete | [TUN] [PIAConfigTunnelTest] MTU updated: 1380 | [TUN] [PIAConfigTunnelTest] peer(Ey5w…fXG4) - Routine: sequential sender - started | [TUN] [PIAConfigTunnelTest] peer(Ey5w…fXG4) - Received handshake response | [TUN] [PIAConfigTunnelTest] Device closing | [TUN] [PIAConfigTunnelTest] Routine: TUN reader - stopped | [TUN] [PIAConfigTunnelTest] Routine: event worker - stopped | [TUN] [PIAConfigTunnelTest] Routine: receive incoming v4 - stopped | [TUN] [PIAConfigTunnelTest] Routine: receive incoming v6 - stopped | [TUN] [PIAConfigTunnelTest] peer(Ey5w…fXG4) - Stopping | [TUN] [PIAConfigTunnelTest] peer(Ey5w…fXG4) - Routine: sequential sender - stopped | [TUN] [PIAConfigTunnelTest] peer(Ey5w…fXG4) - Routine: sequential receiver - stopped | [TUN] [PIAConfigTunnelTest] Device closed | [TUN] [PIAConfigTunnelTest] Shutting down | [TUN] [PIAConfigTunnelTest] Routine: handshake worker 1 - stopped | [TUN] [PIAConfigTunnelTest] Routine: decryption worker 2 - stopped | [TUN] [PIAConfigTunnelTest] Routine: handshake worker 2 - stopped | [TUN] [PIAConfigTunnelTest] Routine: handshake worker 4 - stopped | [TUN] [PIAConfigTunnelTest] Routine: handshake worker 3 - stopped | [TUN] [PIAConfigTunnelTest] Routine: encryption worker 3 - stopped | [TUN] [PIAConfigTunnelTest] Routine: decryption worker 1 - stopped | [TUN] [PIAConfigTunnelTest] Routine: decryption worker 3 - stopped | [TUN] [PIAConfigTunnelTest] Routine: decryption worker 4 - stopped | [TUN] [PIAConfigTunnelTest] Routine: encryption worker 2 - stopped | [TUN] [PIAConfigTunnelTest] Routine: encryption worker 4 - stopped | [TUN] [PIAConfigTunnelTest] Routine: encryption worker 1 - stopped",
+      "errors": [],
+      "routes_before_count": 9,
+      "http_code": "200",
+      "ip_after_cleanup": "172.206.31.208",
+      "watchdog_log_tail": "watchdog 2026-12-24T17:17:23.1584152+00:00 delay=3 pattern=PIAConfigWatchdogDummy | stop PIAConfigWatchdogDummy (Stopped) | delete PIAConfigWatchdogDummy"
     }
   },
   "experiment3": {
@@ -202,16 +211,16 @@
       "proxy": "socks5-hostname 127.0.0.1:25344",
       "configtest_ok": true,
       "proxy_port_up": true,
-      "proxy_ip": "136.144.33.220",
-      "direct_ip_before": "172.182.212.48",
-      "direct_ip_after": "172.182.212.48",
+      "proxy_ip": "147.90.21.111",
+      "direct_ip_before": "172.206.31.208",
+      "direct_ip_after": "172.206.31.208",
       "proxy_ip_changed": true,
       "proxy_http_code": "200",
       "proxy_http_ok": true,
       "routes_unchanged": true,
       "dns_unchanged": true,
       "errors": [],
-      "direct_ip_during": "172.182.212.48"
+      "direct_ip_during": "172.206.31.208"
     }
   }
 }
