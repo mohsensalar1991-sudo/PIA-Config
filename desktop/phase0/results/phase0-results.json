@@ -1,0 +1,15 @@
+{
+  "history_scan": "history secret scan (pattern classes: sensitive file names, wireguard private key)\ncommit_count: 25\nsuspicious_paths_in_history:\n(none)\nblobs_with_privatekey_pattern:\n(none)\ncurrent_tree_privatekey_hits:",
+  "binaries": {
+    "error": "missing/invalid: [Errno 2] No such file or directory: 'D:\\\\a\\\\_temp\\\\phase0\\\\binaries.json'"
+  },
+  "experiment1": {
+    "error": "missing/invalid: [Errno 2] No such file or directory: 'D:\\\\a\\\\_temp\\\\phase0\\\\exp1.json'"
+  },
+  "experiment2": {
+    "error": "missing/invalid: [Errno 2] No such file or directory: 'D:\\\\a\\\\_temp\\\\phase0\\\\exp2.json'"
+  },
+  "experiment3": {
+    "error": "missing/invalid: [Errno 2] No such file or directory: 'D:\\\\a\\\\_temp\\\\phase0\\\\exp3.json'"
+  }
+}
