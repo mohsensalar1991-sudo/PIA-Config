@@ -31,10 +31,10 @@ if ($conf.Count -gt 0) { throw ('publish dir contains credential-like files: ' +
 
 $candidates = @()
 if ($IsccPath) { $candidates += $IsccPath }
-$cmd = Get-Command 'ISCC.exe' -ErrorAction SilentlyContinue
-if ($cmd) { $candidates += $cmd.Source }
 $candidates += (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe')
 $candidates += (Join-Path $env:ProgramFiles 'Inno Setup 6\ISCC.exe')
+$cmd = Get-Command 'ISCC.exe' -ErrorAction SilentlyContinue
+if ($cmd) { $candidates += $cmd.Source }
 $iscc = $candidates | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
 if (-not $iscc) { throw 'ISCC.exe (Inno Setup 6) was not found' }
 
@@ -64,13 +64,16 @@ function Get-Sha256([string]$path) {
 $binHashes = [ordered]@{}
 foreach ($f in $required) { $binHashes[$f] = Get-Sha256 (Join-Path $publishFull $f) }
 
+$innoVer = ([string](Get-Item -LiteralPath $iscc).VersionInfo.FileVersion).Trim()
+if (-not $innoVer -or $innoVer -eq '0.0.0.0') { $innoVer = 'unknown' }
+
 $info = [ordered]@{
     status = 'passed'
     version = $Version
     setup_file = 'Setup.exe'
     setup_sha256 = Get-Sha256 $setup
     setup_size_bytes = (Get-Item -LiteralPath $setup).Length
-    inno_setup_version = (Get-Item -LiteralPath $iscc).VersionInfo.FileVersion
+    inno_setup_version = $innoVer
     built_at_utc = (Get-Date).ToUniversalTime().ToString('o')
     publish_file_count = @(Get-ChildItem -LiteralPath $publishFull -Recurse -File).Count
     binary_sha256 = $binHashes

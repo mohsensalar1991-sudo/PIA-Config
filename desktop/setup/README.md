@@ -81,9 +81,10 @@ desktop/setup/build-setup.ps1 -PublishDir C:\work\setup\publish -OutputDir C:\wo
   keeping data, reinstall preserving data, uninstall closing the running tray and deleting data.
 - `.github/workflows/setup-integration.yml` — triggered by `desktop/setup/run-trigger.txt`; builds
   `Setup.exe`, runs the same clean-runner smoke test, then installs, logs in with the repository
-  secrets `PIA_USER`/`PIA_PASS`, connects a real tunnel under a SYSTEM watchdog (self-tested
-  first), uninstalls while connected with `/DELETEDATA=1`, and verifies the service, adapter,
-  files, data, registry entry, shortcut and processes are gone and the internet/DNS/public IP
-  are restored. Sanitized results are committed to `desktop/setup/results/`.
+  secrets `PIA_USER`/`PIA_PASS` (removed after the final verification at the user's request;
+  re-add them before re-running this workflow), connects a real tunnel under a SYSTEM watchdog
+  (self-tested first), uninstalls while connected with `/DELETEDATA=1`, and verifies the service,
+  adapter, files, data, registry entry, shortcut and processes are gone and the internet/DNS/
+  public IP are restored. Sanitized results are committed to `desktop/setup/results/`.
 - The interactive uninstall data question is not clicked by the automated tests; the silent
   default (keep) and `/DELETEDATA=1` paths are what CI exercises.

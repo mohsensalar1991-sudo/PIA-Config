@@ -148,7 +148,8 @@ uninstall integration; triggered by changing `desktop/setup/run-trigger.txt`) an
 `.github/workflows/phase1.yml` (online integration tests on a real Windows tunnel with a SYSTEM
 watchdog, plus a real server health-test integration through wireproxy; triggered by changing
 `desktop/phase1/run-trigger.txt`). The real-tunnel workflows need the repository secrets
-`PIA_USER` and `PIA_PASS`.
+`PIA_USER` and `PIA_PASS`; these secrets were removed after the final verification at the user's
+request, so re-add them before running those workflows again.
 
 Test hook: the integration test sets `PIACONFIG_TEST_ENDPOINT_OVERRIDE` (for example
 `192.0.2.1:1338`) to simulate a dead endpoint without changing any user-facing option.
