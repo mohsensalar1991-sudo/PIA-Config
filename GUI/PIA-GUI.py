@@ -10,6 +10,7 @@ PIA VPN / AWG control panel - local web GUI (stdlib only).
 import ctypes
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -21,6 +22,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 MANIFEST = os.path.join(ROOT, "AWG", "manifest.json")
 GUI_EXE = r"C:\Program Files\AmneziaWG\amneziawg.exe"
+AWG_EXE = r"C:\Program Files\AmneziaWG\awg.exe"
 UI_FILE = os.path.join(HERE, "ui.html")
 LEGACY_RESET = os.path.join(ROOT, "legacy-pia-client", "Reset-PIA-Defaults.ps1")
 PIACTL = r"C:\Program Files\Private Internet Access\piactl.exe"
@@ -67,6 +69,25 @@ def list_tunnels():
             res.append({"name": cur[len(SERVICE_PREFIX):], "state": state})
             cur = None
     return res
+
+
+def tunnel_handshake():
+    """True = AWG handshake present, False = none, None = cannot tell (awg.exe missing or failed)."""
+    if not os.path.exists(AWG_EXE):
+        return None
+    rc, out = run_cmd([AWG_EXE, "show"], timeout=15)
+    if rc != 0:
+        return None
+    for line in (out or "").splitlines():
+        s = line.strip().lower()
+        if s.startswith("latest handshake:"):
+            if "none" not in s:
+                return True
+        if s.startswith("transfer:"):
+            m = re.search(r"transfer:\s*([0-9]+(?:\.[0-9]+)?)\s*[a-z]*\s*received", s)
+            if m and float(m.group(1)) > 0:
+                return True
+    return False
 
 
 IP_CACHE = {"t": 0.0, "v": None}
@@ -158,18 +179,39 @@ def do_connect(region_id, server_ip=None):
         if not conf or not os.path.exists(conf):
             return {"ok": False, "message": "کانفیگی برای این منطقه ساخته نشده است"}
         old = disconnect_all()
+        before = ip_info(True)
+        before_ip = (before or {}).get("ip")
         rc, out = run_cmd([GUI_EXE, "/installtunnelservice", conf], timeout=40)
-        time.sleep(6)
-        tunnels = list_tunnels()
+        connected = False
+        handshake = None
         info = None
-        for _ in range(4):
-            info = ip_info(True)
-            if info:
-                break
+        tunnels = []
+        reason = ""
+        for _ in range(12):
             time.sleep(2)
-        msg = "اتصال برقرار شد" if (info and any(t["state"] == "RUNNING" for t in tunnels)) else "اتصال برقرار نشد یا هنوز کامل نشده"
-        return {"ok": True, "message": msg, "server": srv, "replaced": old,
-                "tunnels": tunnels, "ip": info, "install_rc": rc}
+            tunnels = list_tunnels()
+            running = any(t["state"] == "RUNNING" for t in tunnels)
+            handshake = tunnel_handshake() if running else None
+            info = ip_info(True)
+            after_ip = (info or {}).get("ip")
+            ip_changed = bool(before_ip and after_ip and before_ip != after_ip)
+            if running:
+                connected = handshake if handshake is not None else ip_changed
+            else:
+                connected = False
+            if connected:
+                break
+            if not running:
+                reason = "سرویس تونل اجرا نشد"
+            elif handshake is False:
+                reason = "هندشیک انجام نشد (سرور جواب نداد)"
+            elif handshake is None and not ip_changed:
+                reason = "ترافیک از تونل عبور نکرد"
+        msg = "اتصال برقرار شد" if connected else (
+            "اتصال برقرار نشد" + (" — " + reason if reason else " یا هنوز کامل نشده"))
+        return {"ok": bool(connected), "message": msg, "server": srv, "replaced": old,
+                "tunnels": tunnels, "ip": info, "install_rc": rc,
+                "handshake": handshake, "ip_before": before_ip}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -203,7 +245,10 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/status":
             info = ip_info()
-            self._send(200, {"admin": is_admin(), "tunnels": list_tunnels(), "ip": info,
+            tunnels = list_tunnels()
+            running = any(t["state"] == "RUNNING" for t in tunnels)
+            self._send(200, {"admin": is_admin(), "tunnels": tunnels, "ip": info,
+                             "handshake": tunnel_handshake() if running else False,
                              "pia_state": pia_state(), "gui_ok": os.path.exists(GUI_EXE)})
             return
         if path == "/api/regions":

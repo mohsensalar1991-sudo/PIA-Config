@@ -176,9 +176,11 @@ PIA-Config\
 ### 5.2 `AWG-Connect.ps1` و `.cmd`ها
 
 - `AWG-Connect.ps1 -Name "US-Texas"`:
-  1. چک ادمین؛ ۲. حذف همه‌ی `AmneziaWGTunnel$*` موجود؛ ۳. `/installtunnelservice "AWG\presets\<Name>.conf"`;
-  4. ۸ ثانیه صبر؛ ۵. `curl http://ip-api.com/json` → چاپ CONNECTED + کشور/شهر/IP یا NOT CONNECTED.
-  نتیجه در `%TEMP%\awg-connect-result.txt`.
+  1. چک ادمین؛ ۲. حذف همه‌ی `AmneziaWGTunnel$*` موجود؛ ۳. گرفتن IP عمومی قبل از اتصال؛
+  ۴. `/installtunnelservice "AWG\presets\<Name>.conf"`؛ ۵. پولینگ تا ۲۴ ثانیه: سرویس RUNNING +
+  هندشیک واقعی با `awg.exe show` (خط `latest handshake` یا `transfer: ... received` غیرصفر)؛
+  اگر `awg.exe` نبود، تغییر IP عمومی (قبل/بعد) ملاک است؛ ۶. چاپ CONNECTED + IP/کشور/شهر یا
+  NOT CONNECTED + دلیل. نتیجه در `%TEMP%\awg-connect-result.txt`.
 - `AWG-Disconnect.ps1`: همه‌ی تونل‌های `AmneziaWGTunnel$*` را uninstall می‌کند و وضعیت گوگل را چاپ می‌کند.
 - فایل‌های `.cmd` بالا فقط `Start-Process powershell -Verb RunAs ... -File <ps1> -Name <...>` هستند.
 
@@ -187,18 +189,19 @@ PIA-Config\
 - `PIA-GUI.cmd` → `pythonw.exe GUI\PIA-GUI.py` → اگر ادمین نباشد خودش با UAC دوباره اجرا می‌شود →
   سرور محلی روی `http://127.0.0.1:8765` (اگر اشغال بود 8766..8789) → مرورگر پیش‌فرض را باز می‌کند.
 - APIها (همه روی 127.0.0.1):
-  - `GET /api/status` → `{admin, tunnels:[{name,state}], ip:{ip,country,city,isp,...}, pia_state, gui_ok}`
+  - `GET /api/status` → `{admin, tunnels:[{name,state}], ip:{ip,country,city,isp,...}, handshake, pia_state, gui_ok}` (`handshake`: true/false/null — هندشیک AWG با `awg.exe show`)
   - `GET /api/regions` → خلاصه‌ی `manifest.json`
-  - `POST /api/connect {region, server?}` → حذف تونل‌های قبلی + نصب conf (اولویت: تست‌شده‌ی ok → primary → اول) + تأیید با ip-api
+  - `POST /api/connect {region, server?}` → حذف تونل‌های قبلی + گرفتن IP قبل + نصب conf (اولویت: تست‌شده‌ی ok → primary → اول) + پولینگ تأیید با هندشیک `awg.exe show` (یا تغییر IP اگر awg نبود)؛ `ok` فقط در صورت تأیید واقعی true است
   - `POST /api/disconnect` → حذف همه‌ی تونل‌ها
   - `POST /api/reset-pia` → اجرای `legacy-pia-client\Reset-PIA-Defaults.ps1 -NoPause`
   - `POST /api/quit` → خروج پنل؛ همچنین خاموشی خودکار بعد از ۴۵ دقیقه بی‌کاری
-- UI: کارت وضعیت (متصل/قطع + IP + موقعیت + ISP + وضعیت برنامه PIA)، دکمه‌های قطع/ریست/خروج،
+- UI: کارت وضعیت (متصل / در انتظار هندشیک / قطع + IP + موقعیت + ISP + وضعیت برنامه PIA)، دکمه‌های قطع/ریست/خروج،
   دکمه‌های اتصال سریع (تگزاس/کالیفرنیا/گرینلند)، جدول ۲۱۵ منطقه با جستجو و فیلتر (همه/تست‌شده/ناموفق/تست‌نشده).
 - `list_tunnels()` خروجی `sc.exe query state= all` را پارس می‌کند (STATE مثل `4 RUNNING` → `RUNNING`).
 - **نکته‌ی مهم:** همه‌ی `subprocess.run/Popen`ها `creationflags=CREATE_NO_WINDOW` دارند؛ بدون آن، هر ۵ ثانیه پولینگ
   یک پنجره‌ی CMD فلش می‌زد (چون `pythonw` کنسول ندارد و `sc.exe`/`piactl.exe` کنسولی‌اند).
 - `ip_info()`: کش ۸ ثانیه‌ای + provider اول `http://ip-api.com/json` و در صورت خطا `https://ipinfo.io/json`.
+- `tunnel_handshake()`: خروجی `awg.exe show` را پارس می‌کند (`latest handshake` یا `transfer: ... received` غیرصفر)؛ true / false / null (null یعنی `awg.exe` در دسترس نیست یا خطا داد).
 
 ### 5.4 `legacy-pia-client\` (روش قبلی — توصیه نمی‌شود)
 

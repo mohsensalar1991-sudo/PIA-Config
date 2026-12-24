@@ -163,10 +163,11 @@ function render(){
 async function refresh(){
   try{
     const s = await jget('/api/status');
-    const on = (s.tunnels||[]).some(t=>t.state==='RUNNING');
+    const running = (s.tunnels||[]).some(t=>t.state==='RUNNING');
+    const on = running && s.handshake !== false;
     const pill = document.getElementById('statusPill');
     pill.className = 'pill ' + (on?'on':'off');
-    document.getElementById('statusText').textContent = on ? 'متصل' : 'قطع';
+    document.getElementById('statusText').textContent = on ? 'متصل' : (running ? 'در انتظار هندشیک' : 'قطع');
     const kv = [];
     if(s.tunnels && s.tunnels.length) kv.push('<span>تونل: <b class="mono">'+ s.tunnels.map(t=>t.name+' ('+t.state+')').join(', ') +'</b></span>');
     if(s.ip) kv.push('<span>IP: <b class="mono">'+s.ip.ip+'</b></span>', '<span>موقعیت: <b>'+ [s.ip.city,s.ip.country].filter(Boolean).join(', ') +'</b></span>', '<span>ISP: <b>'+ (s.ip.isp||'—') +'</b></span>');
