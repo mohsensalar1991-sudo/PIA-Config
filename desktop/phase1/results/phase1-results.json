@@ -1,27 +1,27 @@
 {
   "phase1": {
     "status": "failed",
-    "started_at": "2026-12-24T19:57:54.3239056Z",
+    "started_at": "2026-12-24T20:14:26.7259163Z",
     "region": "us_california",
     "watchdog_self_test": {
       "ran": true,
       "removed_dummy": true,
       "other_service_untouched": true
     },
-    "login_ok": true,
-    "basic_connect": true,
-    "basic_exit_ip": "136.144.33.238",
-    "basic_ip_before": "134.138.59.192",
+    "login_ok": false,
+    "basic_connect": false,
+    "basic_exit_ip": "",
+    "basic_ip_before": "",
     "cycles_requested": 20,
-    "cycles_passed": 5,
-    "cycles_failed_at": 6,
+    "cycles_passed": 0,
+    "cycles_failed_at": 0,
     "dead_endpoint_test": false,
     "forced_kill_test": false,
     "reconnect_after_kill_test": false,
     "secret_leak_check": false,
     "final_clean": false,
     "errors": [
-      "cycle 6 connect failed: ERROR PC-2003: token endpoint returned HTTP 429 Region: us_california (US California, US) - 3 AWG servers"
+      "login failed: ERROR PC-2003: login failed: token endpoint returned HTTP 429 (rate limited; wait a minute and try again)"
     ]
   },
   "health_integration": {
@@ -37,7 +37,7 @@
     "tempClean": false,
     "processesClean": false,
     "errors": [
-      "PiaStepException: token endpoint returned HTTP 429"
+      "PiaStepException: not logged in; run login first"
     ]
   }
 }
