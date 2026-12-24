@@ -226,11 +226,17 @@ try {
     $setupVi = (Get-Item -LiteralPath $setupFull).VersionInfo
     $appExe = Join-Path $installDir 'PiaConfig.exe'
     $appVi = (Get-Item -LiteralPath $appExe).VersionInfo
-    $viDetail = 'setupCompany=[' + $setupVi.CompanyName + '] setupProduct=[' + $setupVi.ProductName + '] appCompany=[' + $appVi.CompanyName + '] appProduct=[' + $appVi.ProductName + '] appProductVersion=[' + $appVi.ProductVersion + '] appFileVersion=[' + $appVi.FileVersion + '] expected=[' + $version + ']'
+    $setupCompany = ([string]$setupVi.CompanyName).Trim()
+    $setupProduct = ([string]$setupVi.ProductName).Trim()
+    $appCompany = ([string]$appVi.CompanyName).Trim()
+    $appProduct = ([string]$appVi.ProductName).Trim()
+    $appProductVersion = ([string]$appVi.ProductVersion).Trim()
+    $appFileVersion = ([string]$appVi.FileVersion).Trim()
+    $viDetail = 'setupCompany=[' + $setupCompany + '] setupProduct=[' + $setupProduct + '] appCompany=[' + $appCompany + '] appProduct=[' + $appProduct + '] appProductVersion=[' + $appProductVersion + '] appFileVersion=[' + $appFileVersion + '] expected=[' + $version + ']'
     $res.smoke['version_info_detail'] = $viDetail
-    $viOk = ($setupVi.CompanyName -eq 'PiaConfig') -and ($setupVi.ProductName -eq 'PiaConfig') -and
-            ($appVi.CompanyName -eq 'PiaConfig') -and ($appVi.ProductName -eq 'PiaConfig') -and
-            ([string]$appVi.ProductVersion).StartsWith($version)
+    $viOk = ($setupCompany -eq 'PiaConfig') -and ($setupProduct -eq 'PiaConfig') -and
+            ($appCompany -eq 'PiaConfig') -and ($appProduct -eq 'PiaConfig') -and
+            $appProductVersion.StartsWith($version)
     $res.smoke.version_info_ok = $viOk
     Assert $viOk ('file version info is missing neutral PiaConfig values or version mismatch: ' + $viDetail)
 
