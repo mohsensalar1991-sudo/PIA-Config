@@ -1,0 +1,86 @@
+{
+  "setup": {
+    "status": "failed",
+    "version": "0.3.0",
+    "setup_file": "Setup.exe",
+    "setup_sha256": "dc6cd43e091e8642adf73f8d143fd908fa72431a45f455e1c8b6cea3afd66e97",
+    "setup_size_bytes": 54519840,
+    "inno_setup_version": "0.0.0.0",
+    "binary_sha256": {
+      "PiaConfig.exe": "3e6e7c9d67ddd68b39f289550c7db6d8a4495c4dff02d6336e140fe0fbb36550",
+      "tunnel.dll": "d5b9d73ffd2482542eb57dcf810323b60590a60cfab2bcef90495dcdb75db544",
+      "wintun.dll": "e5da8447dc2c320edc0fc52fa01885c103de8c118481f683643cacc3220dafce",
+      "wireproxy-awg.exe": "3e59b2c518cf2402f8d858caf977205dfa9277703eddb266a34395c93674bbec",
+      "ca.rsa.4096.crt": "32e9b1d1433ea97614f2a14c6e358e3f57c0570cc9f6b2ee812699ba696c66ab"
+    },
+    "built_at_utc": "2026-12-24T22:06:33.2066800Z",
+    "smoke": {
+      "status": "failed",
+      "started_at": "2026-12-24T22:06:54.0367401Z",
+      "setup_version": "0.3.0",
+      "setup_sha256": "dc6cd43e091e8642adf73f8d143fd908fa72431a45f455e1c8b6cea3afd66e97",
+      "setup_size_bytes": 54519840,
+      "clean_environment": true,
+      "install_exit_code": 1,
+      "files_installed": false,
+      "binary_hashes_match": false,
+      "version_info_ok": false,
+      "uninstall_registry_ok": false,
+      "start_menu_shortcut": false,
+      "desktop_shortcut_absent": false,
+      "no_builder_account_info": false,
+      "no_secret_files": false,
+      "no_pdb_files": false,
+      "diagnose_ok": false,
+      "diagnose_version": "",
+      "runs_without_dotnet": false,
+      "status_disconnected_exit2": false,
+      "tray_startup_ok": false,
+      "uninstall_keep_data": false,
+      "keep_data_marker_kept": false,
+      "reinstall_preserves_data": false,
+      "uninstall_kills_tray": false,
+      "uninstall_delete_data": false,
+      "delete_data_removed": false,
+      "final_clean": false,
+      "errors": [
+        "Setup.exe failed with exit code 1"
+      ]
+    },
+    "integration": {
+      "status": "failed",
+      "started_at": "2026-12-24T22:06:51.4804889Z",
+      "region": "us_california",
+      "app_version": "0.3.0",
+      "setup_sha256": "dc6cd43e091e8642adf73f8d143fd908fa72431a45f455e1c8b6cea3afd66e97",
+      "watchdog_self_test": {
+        "ran": true,
+        "removed_dummy": true,
+        "other_service_untouched": true
+      },
+      "install_exit_code": 1,
+      "install_ok": false,
+      "login_ok": false,
+      "basic_ip_before": "",
+      "tunnel_connect": false,
+      "tunnel_exit_ip": "",
+      "tunnel_service_and_adapter": false,
+      "uninstall_exit_code": -1,
+      "uninstall_service_gone": false,
+      "uninstall_adapter_gone": false,
+      "uninstall_install_dir_gone": false,
+      "uninstall_data_dir_gone": false,
+      "uninstall_registry_gone": false,
+      "uninstall_shortcut_gone": false,
+      "uninstall_process_gone": false,
+      "public_ip_restored": false,
+      "internet_after_uninstall": false,
+      "dns_after_uninstall": false,
+      "secret_leak_check": false,
+      "final_clean": false,
+      "errors": [
+        "Setup.exe failed exit=1"
+      ]
+    }
+  }
+}
