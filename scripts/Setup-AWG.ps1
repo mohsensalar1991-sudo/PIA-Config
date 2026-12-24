@@ -9,7 +9,7 @@ param([switch]$Rebuild, [switch]$NoPause)
 # ASCII only (PowerShell 5.1 safe). Run elevated (Setup.cmd does that).
 
 $ErrorActionPreference = 'Stop'
-$root = Split-Path -Parent $MyInvocation.MyCommand.Path
+$root = Split-Path -Parent $PSScriptRoot
 $msiName = 'amneziawg-amd64-3.1.0.msi'
 $msiUrl = 'https://github.com/amnezia-vpn/amneziawg-windows-client/releases/download/3.1.0/amneziawg-amd64-3.1.0.msi'
 $msiSha = 'A1B48EA8699CD347832A3691D832004574EF8AD65BCF887611AC8ACB99B7DE8B'
@@ -17,6 +17,15 @@ $guiExe = 'C:\Program Files\AmneziaWG\amneziawg.exe'
 $account = 'C:\Program Files\Private Internet Access\data\account.json'
 
 function Say($m) { Write-Host $m }
+
+function Test-Python([string]$path) {
+    if (-not $path) { return $false }
+    if ($path -like '*\WindowsApps\*') { return $false }
+    try {
+        $null = & $path -c 'import sys' 2>$null
+        return ($LASTEXITCODE -eq 0)
+    } catch { return $false }
+}
 
 try {
     $id = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -55,30 +64,56 @@ try {
     $py = $null
     foreach ($name in @('python.exe', 'python3.exe')) {
         $cmd = Get-Command $name -ErrorAction SilentlyContinue
-        if ($cmd) { $py = $cmd.Source; break }
+        if ($cmd -and (Test-Python $cmd.Source)) { $py = $cmd.Source; break }
+    }
+    if (-not $py) {
+        $roots = @((Join-Path $env:LOCALAPPDATA 'Programs\Python'), (Join-Path $env:ProgramFiles 'Python'))
+        foreach ($base in $roots) {
+            if (-not (Test-Path -LiteralPath $base)) { continue }
+            $dirs = Get-ChildItem -LiteralPath $base -Directory -Filter 'Python3*' -ErrorAction SilentlyContinue |
+                Sort-Object { [int](($_.Name -replace '[^0-9]', '')) } -Descending
+            foreach ($d in $dirs) {
+                $cand = Join-Path $d.FullName 'python.exe'
+                if ((Test-Path -LiteralPath $cand) -and (Test-Python $cand)) { $py = $cand; break }
+            }
+            if ($py) { break }
+        }
     }
     if (-not $py) {
         $pyLauncher = Get-Command py.exe -ErrorAction SilentlyContinue
         if ($pyLauncher) {
             try {
                 $resolved = & $pyLauncher.Source -3 -c 'import sys; print(sys.executable)' 2>$null
-                if ($LASTEXITCODE -eq 0 -and $resolved) { $py = ($resolved | Select-Object -First 1).ToString().Trim() }
+                if ($LASTEXITCODE -eq 0 -and $resolved) {
+                    $cand = ($resolved | Select-Object -First 1).ToString().Trim()
+                    if (Test-Python $cand) { $py = $cand }
+                }
             } catch { $py = $null }
         }
     }
     if (-not $py) {
-        Say 'Python 3 not found. Install Python 3.12 (python.org) and run Setup again.'
+        Say 'Python 3 not found. Install Python 3.12 from python.org (keep "Add python.exe to PATH") and run Setup again.'
         exit 1
     }
     Say ('Python: ' + $py)
 
     # --- 4. Build configs
+    $buildOk = $true
     $build = Join-Path $root 'tools\awg_build_all.py'
     $buildArgs = @($build, '--workers', '16')
     if ($Rebuild) { $buildArgs += '--force' }
     Say 'Building AWG configs (this can take 1-3 minutes) ...'
     & $py @buildArgs
-    if ($LASTEXITCODE -ne 0) { Say ('build exit=' + $LASTEXITCODE) }
+    if ($LASTEXITCODE -ne 0) {
+        $buildOk = $false
+        Say ('ERROR: building configs failed (exit=' + $LASTEXITCODE + ').')
+        $errFile = Join-Path $root 'AWG\build-error.txt'
+        if (Test-Path -LiteralPath $errFile) {
+            Say '--- AWG\build-error.txt ---'
+            Get-Content -LiteralPath $errFile | ForEach-Object { Say $_ }
+        }
+        Say 'Check that PIA VPN is installed and logged in, and that you accepted the UAC prompt.'
+    }
 
     $fin = Join-Path $root 'tools\finalize_manifest.py'
     if (Test-Path -LiteralPath $fin) { & $py $fin }
@@ -105,8 +140,12 @@ try {
     }
 
     Say ''
-    Say 'Setup finished. Next: double-click PIA-GUI.cmd (or AWG-US-Texas.cmd).'
-    Say 'Guide: Guide.html   Docs: TECHNICAL-MANIFEST.md   Progress: PROGRESS.md'
+    if ($buildOk) {
+        Say 'Setup finished. Next: double-click PIA-GUI.cmd (or AWG-US-Texas.cmd).'
+    } else {
+        Say 'Setup finished with errors. See the messages above.'
+    }
+    Say 'Guide: docs\Guide.html   Docs: docs\TECHNICAL-MANIFEST.md   Progress: docs\PROGRESS.md'
 } catch {
     Say ('ERROR: ' + $_.Exception.Message)
 }

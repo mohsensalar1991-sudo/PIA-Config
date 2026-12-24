@@ -219,12 +219,22 @@ def main():
     if "--workers" in args:
         workers = int(args[args.index("--workers") + 1])
     os.makedirs(CONFDIR, exist_ok=True)
-    acc = json.load(open(ACCOUNT, "r", encoding="utf-8"))
+    try:
+        acc = json.load(open(ACCOUNT, "r", encoding="utf-8"))
+    except Exception as e:
+        print("ERROR: cannot read PIA account.json at %s (%s)" % (ACCOUNT, e))
+        print("Install PIA VPN, log in once, and run Setup as Administrator.")
+        return 1
     token = acc.get("token") or ""
     if not token:
         print("ERROR: no token in account.json (is PIA logged in?)")
         return 1
-    data = json.load(open(DATA, "r", encoding="utf-8"))
+    try:
+        data = json.load(open(DATA, "r", encoding="utf-8"))
+    except Exception as e:
+        print("ERROR: cannot read PIA data.json at %s (%s)" % (DATA, e))
+        print("Open the PIA client once (so it caches the server list), then run Setup again.")
+        return 1
     regions = data.get("cachedModernRegionsList", {}).get("regions", [])
     regions = [r for r in regions if (r.get("servers") or {}).get("awg")]
 

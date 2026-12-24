@@ -31,10 +31,12 @@ jobs:
       - name: Required files check
         shell: pwsh
         run: |
-          $need = @('README.md','Guide.html','TECHNICAL-MANIFEST.md','DEVELOPMENT_WORKFLOW.md','AGENTS.md','PROGRESS.md','CHANGELOG.md','VERSION','SECURITY.md',
+          $need = @('README.md','LICENSE','AGENTS.md','VERSION','.gitignore',
+                    'docs/Guide.html','docs/TECHNICAL-MANIFEST.md','docs/DEVELOPMENT_WORKFLOW.md','docs/PROGRESS.md','docs/CHANGELOG.md','docs/SECURITY.md',
+                    'scripts/Setup-AWG.ps1','scripts/AWG-Connect.ps1','scripts/AWG-Disconnect.ps1','scripts/Start-PIA-GUI.ps1',
                     'PIA-GUI.cmd','GUI/PIA-GUI.py','GUI/ui.html','tools/awg_build_all.py','tools/finalize_manifest.py','tools/test_awg_build_all.py',
                     'AWG/example.conf.template','AWG/configs/README.md','AWG/presets/README.md',
-                    'Setup.cmd','Setup-AWG.ps1','AWG-Connect.ps1','AWG-Disconnect.ps1')
+                    'Setup.cmd','AWG-US-Texas.cmd','AWG-US-California.cmd','AWG-Greenland.cmd','AWG-Disconnect.cmd')
           foreach ($n in $need) { if (-not (Test-Path $n)) { throw "missing $n" } }
       - name: Secret leak check (no .conf/.msi/account.json/manifests)
         shell: pwsh

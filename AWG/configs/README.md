@@ -14,7 +14,7 @@ Examples:
 ## Why are they not in the repository?
 
 Each `.conf` contains a **WireGuard private key** that is registered with a PIA AWG server
-(`add-awg-key`). That is a credential: it is ignored by `.gitignore` on purpose (see `SECURITY.md`).
+(`add-awg-key`). That is a credential: it is ignored by `.gitignore` on purpose (see `docs/SECURITY.md`).
 
 ## How to (re)generate them
 

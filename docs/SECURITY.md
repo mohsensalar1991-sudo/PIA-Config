@@ -35,4 +35,4 @@ The following contain secrets and are ignored by `.gitignore`:
 - All elevated actions go through UAC; nothing installs a permanent background task.
 
 ## Reporting
-Private project — no public issue tracker needed. Keep notes in `PROGRESS.md` / `TECHNICAL-MANIFEST.md`.
+Private project — no public issue tracker needed. Keep notes in `docs/PROGRESS.md` / `docs/TECHNICAL-MANIFEST.md`.

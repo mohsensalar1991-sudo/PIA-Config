@@ -45,12 +45,12 @@
 
 - پنل: `PIA-GUI.cmd` · `GUI\PIA-GUI.py` · `GUI\ui.html`
 - اتصال سریع: `AWG-US-Texas.cmd` · `AWG-US-California.cmd` · `AWG-Greenland.cmd` · `AWG-Disconnect.cmd`
-- موتور: `AWG-Connect.ps1` · `AWG-Disconnect.ps1`
+- موتور: `scripts\AWG-Connect.ps1` · `scripts\AWG-Disconnect.ps1`
 - کانفیگ‌ها: `AWG\presets\*.conf` (تست‌شده) · `AWG\configs\*.conf` (۵۴۲)
 - فهرست: `AWG\manifest.json` · `AWG\manifest.csv`
 - ابزار ساخت: `tools\awg_build_all.py` · `tools\finalize_manifest.py`
 - نصب‌کننده AWG: `installer\amneziawg-amd64-3.1.0.msi` (SHA-256: A1B48EA8699CD347832A3691D832004574EF8AD65BCF887611AC8ACB99B7DE8B)
-- سند فنی: `TECHNICAL-MANIFEST.md` · راهنما: `Guide.html` · ایندکس: `README.md`
+- سند فنی: `docs\TECHNICAL-MANIFEST.md` · راهنما: `docs\Guide.html` · ایندکس: `README.md`
 
 ## اصلاح (۱۲:۵۵–۱۳:۰۵) — فلش‌زدن پنجره‌ی CMD
 

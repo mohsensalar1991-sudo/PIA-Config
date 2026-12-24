@@ -1,7 +1,7 @@
 # AWG presets (generated — NOT stored in git)
 
 Three ready-to-use presets used by `AWG-Greenland.cmd`, `AWG-US-Texas.cmd`, `AWG-US-California.cmd`
-and `AWG-Connect.ps1 -Name <name>`:
+and `scripts\AWG-Connect.ps1 -Name <name>`:
 
 | Preset file | Region (`region_id`) | Tested server (2026-12-24) |
 |---|---|---|
@@ -12,7 +12,7 @@ and `AWG-Connect.ps1 -Name <name>`:
 ## How to create them
 
 They are copies of the primary config of each region in `AWG\manifest.json` (`regions[].primary`,
-which prefers a `tested == ok` server). Normally `Setup-AWG.ps1` creates them automatically after
+which prefers a `tested == ok` server). Normally `scripts\Setup-AWG.ps1` creates them automatically after
 `tools\awg_build_all.py`. Manually:
 
 ```powershell

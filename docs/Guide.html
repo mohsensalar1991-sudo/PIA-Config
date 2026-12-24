@@ -139,14 +139,14 @@ footer{color:var(--dim);font-size:12.5px;text-align:center;margin-top:26px}
   <table>
     <tr><th>مورد</th><th>توضیح</th></tr>
     <tr><td><code>PIA-GUI.cmd</code> + <code>GUI\</code></td><td>پنل گرافیکی (پایتون + صفحه HTML فارسی)</td></tr>
-    <tr><td><code>AWG-*.cmd</code> + <code>AWG-Connect.ps1</code> + <code>AWG-Disconnect.ps1</code></td><td>اتصال/قطع سریع با اسکریپت PowerShell</td></tr>
+    <tr><td><code>AWG-*.cmd</code> + <code>scripts\AWG-Connect.ps1</code> + <code>scripts\AWG-Disconnect.ps1</code></td><td>اتصال/قطع سریع با اسکریپت PowerShell</td></tr>
     <tr><td><code>AWG\configs\</code></td><td>۵۴۲ کانفیگ (برای همه‌ی سرورهای AWG در ۲۱۵ منطقه)</td></tr>
     <tr><td><code>AWG\presets\</code></td><td>سه کانفیگ تست‌شده: <code>US-Texas.conf</code>، <code>US-California.conf</code>، <code>Greenland.conf</code></td></tr>
     <tr><td><code>AWG\manifest.json</code> / <code>manifest.csv</code></td><td>لیست مناطق/سرورها + وضعیت تست (csv برای اکسل)</td></tr>
     <tr><td><code>tools\</code></td><td><code>awg_build_all.py</code> (ساخت کانفیگ‌ها)، <code>finalize_manifest.py</code></td></tr>
     <tr><td><code>installer\</code></td><td><code>amneziawg-amd64-3.1.0.msi</code> (نصب‌کننده کلاینت AWG)</td></tr>
     <tr><td><code>legacy-pia-client\</code></td><td>روش قدیمی (روی کلاینت PIA: OpenVPN+Shadowsocks) و اسکریپت ریست PIA — ناپایدار، فقط مرجع</td></tr>
-    <tr><td><code>TECHNICAL-MANIFEST.md</code></td><td>سند فنی کامل (برای ایجنت بعدی/بازسازی از صفر)</td></tr>
+    <tr><td><code>docs\TECHNICAL-MANIFEST.md</code></td><td>سند فنی کامل (برای ایجنت بعدی/بازسازی از صفر)</td></tr>
   </table>
 </section>
 
@@ -199,7 +199,7 @@ footer{color:var(--dim);font-size:12.5px;text-align:center;margin-top:26px}
     <li><code>installer\amneziawg-amd64-3.1.0.msi</code> را نصب کنید.</li>
     <li>یا پوشه‌ی <code>AWG\</code> را کپی کنید، یا با ادمین <code>python tools\awg_build_all.py</code> را اجرا کنید.</li>
     <li><code>PIA-GUI.cmd</code> یا یکی از <code>AWG-*.cmd</code> را اجرا کنید.</li>
-    <li>جزئیات کامل و فنی: <code>TECHNICAL-MANIFEST.md</code>.</li>
+    <li>جزئیات کامل و فنی: <code>docs\TECHNICAL-MANIFEST.md</code>.</li>
   </ol>
 </section>
 

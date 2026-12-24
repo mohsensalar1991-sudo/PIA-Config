@@ -9,7 +9,7 @@
 - Installs to `C:\Program Files\AmneziaWG` (`amneziawg.exe`, `awg.exe`, `wintun.dll`) and service `AmneziaWGManager`.
 
 The `.msi` is **not** committed to git (binary). Obtain it by:
-- `Setup.cmd` → `Setup-AWG.ps1` (downloads it automatically if missing and verifies the SHA-256), or
+- `Setup.cmd` → `scripts\Setup-AWG.ps1` (downloads it automatically if missing and verifies the SHA-256), or
 - manual: `curl -L -o amneziawg-amd64-3.1.0.msi https://github.com/amnezia-vpn/amneziawg-windows-client/releases/download/3.1.0/amneziawg-amd64-3.1.0.msi`
 
 Install: `msiexec /i amneziawg-amd64-3.1.0.msi /qn` (Administrator/UAC).

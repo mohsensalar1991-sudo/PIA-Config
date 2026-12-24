@@ -3,20 +3,21 @@
 Permanent policy for all future work in this repository — every chat, agent or developer.
 Established: 2026-12-24 · Stable baseline: `v1.0.0` (commit `9cf613e`) · Branch: `main`
 
-Related documents: `SECURITY.md` (secrets and key handling), `TECHNICAL-MANIFEST.md` (full architecture
-and rebuild-from-scratch notes), `CHANGELOG.md` + `VERSION` (release conventions), `PROGRESS.md`
-(stage checkpoint), `docs/github-workflows/` (CI and release workflow templates).
+Related documents: `docs/SECURITY.md` (secrets and key handling), `docs/TECHNICAL-MANIFEST.md` (full architecture
+and rebuild-from-scratch notes), `docs/CHANGELOG.md` + `VERSION` (release conventions), `docs/PROGRESS.md`
+(stage checkpoint), `docs/github-workflows/` (CI and release workflow reference copies; active in `.github/workflows/`).
 
 ---
 
 ## 0. Project context (why this workflow is shaped this way)
 
 - Windows 10/11 x64 utility: Python 3.12 stdlib only (`tools/`, `GUI/`), PowerShell 5.1 ASCII-only
-  scripts (`.ps1`), `.cmd` launchers, Persian RTL docs/UI (`Guide.html`, `GUI/ui.html`).
+  scripts (`scripts/*.ps1`), `.cmd` launchers in the repo root, Persian RTL docs/UI
+  (`docs/Guide.html`, `GUI/ui.html`).
 - **No build system and no runtime dependencies.** A deliverable is a source snapshot (zip) plus
   documentation; the only binary is the third-party AmneziaWG MSI, downloaded and SHA-256 checked by
-  `Setup-AWG.ps1` (not committed).
-- **Secrets are never committed** (see `SECURITY.md` and `.gitignore`): `*.conf` (WireGuard private
+  `scripts/Setup-AWG.ps1` (not committed).
+- **Secrets are never committed** (see `docs/SECURITY.md` and `.gitignore`): `*.conf` (WireGuard private
   keys), `account.json` (PIA token), `AWG/manifest.json|csv`, `AWG/build-progress.json`,
   `installer/*.msi`, runtime temp files.
 - Existing stable release at policy creation: **`v1.0.0`** — tag `v1.0.0` (annotated on GitHub, commit
@@ -126,15 +127,15 @@ After each meaningful development stage on a dev branch:
 
 1. Re-run final checks on the approved commit (Python syntax, PowerShell parse, secret scan, and any
    manual Windows smoke test agreed with the user).
-2. Update `VERSION` to `X.Y.Z`, add a new `CHANGELOG.md` section (never edit/remove older entries),
-   and update affected docs (`README.md`, `Guide.html`, `TECHNICAL-MANIFEST.md`, `PROGRESS.md`) as
+2. Update `VERSION` to `X.Y.Z`, add a new `docs/CHANGELOG.md` section (never edit/remove older entries),
+   and update affected docs (`README.md`, `docs/Guide.html`, `docs/TECHNICAL-MANIFEST.md`, `docs/PROGRESS.md`) as
    the project's conventions require.
 3. Merge the approved dev branch into `main` (normal merge or fast-forward; no force push) and push
    `main` to `origin`.
 4. Create the tag `vX.Y.Z` on `main` and push it.
 5. Publish the official GitHub Release (not pre-release) with notes and downloadable assets
-   (source zip without secrets; the `release.yml` template attaches `PIA-Config-vX.Y.Z.zip` when
-   enabled). Follow the existing versioning convention: `VERSION` + `CHANGELOG.md` + tag `vX.Y.Z` +
+   (source zip without secrets; the `release.yml` workflow attaches `PIA-Config-vX.Y.Z.zip`).
+   Follow the existing versioning convention: `VERSION` + `docs/CHANGELOG.md` + tag `vX.Y.Z` +
    GitHub Release.
 6. Preserve all older tags and releases untouched.
 7. Report to the user: release link, assets, version, and summary of changes.
@@ -147,11 +148,13 @@ After each meaningful development stage on a dev branch:
   future development.
 - Respect the existing architecture and stack: Python 3.12 stdlib only (no new dependencies unless
   the user asks), PowerShell 5.1-compatible ASCII-only scripts, `.cmd` launchers, Persian RTL
-  docs/UI, existing folder layout (`AWG/`, `GUI/`, `tools/`, `installer/`, `legacy-pia-client/`,
-  `docs/github-workflows/`).
-- Follow `SECURITY.md`: never commit secrets or generated configs; never print the PIA token.
-- Keep documentation accurate when behavior changes; update `TECHNICAL-MANIFEST.md` / `PROGRESS.md`
-  as the project expects.
+  docs/UI, existing folder layout (`scripts/`, `docs/`, `AWG/`, `GUI/`, `tools/`, `installer/`,
+  `legacy-pia-client/`, `.github/workflows/`, `docs/github-workflows/`).
+- Keep the root clean: only the `.cmd` launchers plus `README.md`, `LICENSE`, `AGENTS.md`, `VERSION`,
+  `.gitignore`, `.gitattributes` live at the repo root; PowerShell engines go in `scripts/`, docs in `docs/`.
+- Follow `docs/SECURITY.md`: never commit secrets or generated configs; never print the PIA token.
+- Keep documentation accurate when behavior changes; update `docs/TECHNICAL-MANIFEST.md` /
+  `docs/PROGRESS.md` as the project expects.
 - Never modify or delete existing stable tags, releases or backup branches; never rewrite history on
   production refs.
 - Changes to this policy itself are deliberate: make them in their own commit with a `docs:` message

@@ -136,15 +136,18 @@ PersistentKeepalive = 25
 
 ```
 PIA-Config\
-├─ Guide.html                  راهنمای فارسی (RTL، HTML) — برای استفاده روزمره
-├─ README.md                   ایندکس کوتاه + نسخه‌بندی/ریلیز/برگشت
-├─ TECHNICAL-MANIFEST.md       همین سند
-├─ PROGRESS.md                 پرونده پیشرفت (چک‌پوینت)
-├─ CHANGELOG.md · VERSION · SECURITY.md · LICENSE
-├─ PIA-GUI.cmd                 اجرای پنل گرافیکی (خودش UAC می‌گیرد)
-├─ AWG-Greenland.cmd / AWG-US-Texas.cmd / AWG-US-California.cmd / AWG-Disconnect.cmd
-├─ AWG-Connect.ps1 / AWG-Disconnect.ps1
-├─ Setup.cmd / Setup-AWG.ps1   نصب خودکار (AmneziaWG + ساخت کانفیگ‌ها + presets)
+├─ Setup.cmd / PIA-GUI.cmd / AWG-*.cmd   فقط لانچرهای اجرایی در روت
+├─ README.md · LICENSE · AGENTS.md · VERSION · .gitignore · .gitattributes
+├─ scripts\
+│  ├─ Setup-AWG.ps1            نصب خودکار (AmneziaWG + ساخت کانفیگ‌ها + presets)
+│  ├─ AWG-Connect.ps1 / AWG-Disconnect.ps1
+│  └─ Start-PIA-GUI.ps1        پیدا کردن Python معتبر و اجرای پنل (از PIA-GUI.cmd)
+├─ docs\
+│  ├─ Guide.html               راهنمای فارسی (RTL، HTML) — برای استفاده روزمره
+│  ├─ TECHNICAL-MANIFEST.md    همین سند
+│  ├─ PROGRESS.md              پرونده پیشرفت (چک‌پوینت)
+│  ├─ CHANGELOG.md · SECURITY.md · DEVELOPMENT_WORKFLOW.md
+│  └─ github-workflows\        نسخهٔ مرجع ci.yml · release.yml · README.md
 ├─ GUI\  (PIA-GUI.py + ui.html)
 ├─ AWG\
 │  ├─ configs\            کانفیگ همه‌ی سرورها: <region_id>-<ip با _>.conf  (۵۴۲ فایل) + README.md
@@ -152,10 +155,11 @@ PIA-Config\
 │  ├─ manifest.json       لیست مناطق/سرورها/وضعیت تست/مسیر conf
 │  ├─ manifest.csv        همان به‌صورت جدول (UTF-8 BOM)
 │  ├─ build-progress.json چک‌پوینت ساخت (resume)
+│  ├─ cert-pins.json      fingerprint گواهی TLS هر سرور (TOFU)
 │  └─ example.conf.template  قالب کانفیگ (بدون کلید)
 ├─ tools\  awg_build_all.py · finalize_manifest.py · test_awg_build_all.py (تست‌های آفلاین)
 ├─ installer\  README.md · SHA256SUMS.txt  (msi با Setup دانلود می‌شود؛ در گیت نیست)
-├─ .github\workflows\  ci.yml · release.yml (فعال)  |  docs\github-workflows\  نسخهٔ مرجع + README.md
+├─ .github\workflows\  ci.yml · release.yml (فعال)
 └─ legacy-pia-client\  Japan/Netherlands/US/Reset-Defaults .cmd + Apply-PIA-Config.ps1 + Reset-PIA-Defaults.ps1
 ```
 
@@ -179,20 +183,20 @@ PIA-Config\
 - نقشه‌ی `TESTED` داخل اسکریپت = نتایج تست دستی (بخش ۳.۵)؛ بعد از هر تست جدید این نقشه را به‌روز کنید و
   `tools\finalize_manifest.py` را اجرا کنید.
 
-### 5.2 `AWG-Connect.ps1` و `.cmd`ها
+### 5.2 `scripts\AWG-Connect.ps1` و `.cmd`ها
 
-- `AWG-Connect.ps1 -Name "US-Texas"`:
+- `scripts\AWG-Connect.ps1 -Name "US-Texas"`:
   1. چک ادمین؛ ۲. حذف همه‌ی `AmneziaWGTunnel$*` موجود؛ ۳. گرفتن IP عمومی قبل از اتصال؛
   ۴. `/installtunnelservice "AWG\presets\<Name>.conf"`؛ ۵. پولینگ تا ۲۴ ثانیه: سرویس RUNNING +
   هندشیک واقعی با `awg.exe show` (خط `latest handshake` یا `transfer: ... received` غیرصفر)؛
   اگر `awg.exe` نبود، تغییر IP عمومی (قبل/بعد) ملاک است؛ ۶. چاپ CONNECTED + IP/کشور/شهر یا
   NOT CONNECTED + دلیل. نتیجه در `%TEMP%\awg-connect-result.txt`.
-- `AWG-Disconnect.ps1`: همه‌ی تونل‌های `AmneziaWGTunnel$*` را uninstall می‌کند و وضعیت گوگل را چاپ می‌کند.
-- فایل‌های `.cmd` بالا فقط `Start-Process powershell -Verb RunAs ... -File <ps1> -Name <...>` هستند.
+- `scripts\AWG-Disconnect.ps1`: همه‌ی تونل‌های `AmneziaWGTunnel$*` را uninstall می‌کند و وضعیت گوگل را چاپ می‌کند.
+- فایل‌های `.cmd` روت فقط `Start-Process powershell -Verb RunAs ... -File scripts\<ps1> -Name <...>` هستند (مسیر اسکریپت از متغیر محیطی خوانده می‌شود تا مسیرهای دارای فاصله هم کار کنند).
 
 ### 5.3 `GUI\PIA-GUI.py` + `ui.html` (پنل گرافیکی)
 
-- `PIA-GUI.cmd` → `pythonw.exe GUI\PIA-GUI.py` → اگر ادمین نباشد خودش با UAC دوباره اجرا می‌شود →
+- `PIA-GUI.cmd` → `scripts\Start-PIA-GUI.ps1` (پیدا کردن Python معتبر؛ مسیرهای پیش‌فرض نصب python.org هم چک می‌شوند) → `GUI\PIA-GUI.py` → اگر ادمین نباشد خودش با UAC دوباره اجرا می‌شود →
   سرور محلی روی `http://127.0.0.1:8765` (اگر اشغال بود 8766..8789) → مرورگر پیش‌فرض را باز می‌کند.
 - APIها (همه روی 127.0.0.1):
   - `GET /api/status` → `{admin, tunnels:[{name,state}], ip:{ip,country,city,isp,...}, handshake, pia_state, gui_ok}` (`handshake`: true/false/null — هندشیک AWG با `awg.exe show`)
@@ -274,12 +278,12 @@ PIA-Config\
 ## 9. GitHub (مخزن خصوصی)
 
 - مخزن: `https://github.com/mohsensalar1991-sudo/PIA-Config` (private) — نسخه‌ی ۱٫۰٫۰، تگ `v1.0.0` + GitHub Release.
-- چه چیزی در مخزن هست: کدها (`tools\`, `GUI\`, `*.ps1`, `*.cmd`)، مستندات (`Guide.html`, `TECHNICAL-MANIFEST.md`, `PROGRESS.md`,
-  `CHANGELOG.md`, `README.md`, `SECURITY.md`, `LICENSE`, `VERSION`)، `Setup.cmd`/`Setup-AWG.ps1`، `AWG\example.conf.template`،
-  `AWG\configs\README.md`، `AWG\presets\README.md`، `installer\README.md` + `SHA256SUMS.txt`، و قالب‌های workflow در
+- چه چیزی در مخزن هست: کدها (`tools\`, `GUI\`, `scripts\*.ps1`, `*.cmd` روت)، مستندات در `docs\` (`Guide.html`, `TECHNICAL-MANIFEST.md`, `PROGRESS.md`,
+  `CHANGELOG.md`, `SECURITY.md`, `DEVELOPMENT_WORKFLOW.md`)، `README.md`, `LICENSE`, `AGENTS.md`, `VERSION`، `AWG\example.conf.template`،
+  `AWG\configs\README.md`، `AWG\presets\README.md`، `installer\README.md` + `SHA256SUMS.txt`، و ورک‌فلوهای `.github\workflows\` + نسخهٔ مرجع در
   `docs\github-workflows\`.
 - چه چیزی در مخزن نیست (طبق `.gitignore` و `SECURITY.md`): همه‌ی `*.conf` (کلید خصوصی)، `AWG\manifest.json|csv`،
-  `AWG\build-progress.json`، `installer\*.msi` (باینری؛ با `Setup-AWG.ps1` دانلود و SHA-256 چک می‌شود)، `account.json`.
+  `AWG\build-progress.json`، `installer\*.msi` (باینری؛ با `scripts\Setup-AWG.ps1` دانلود و SHA-256 چک می‌شود)، `account.json`.
 - بازسازی بعد از clone: PIA لاگین → `Setup.cmd` → `PIA-GUI.cmd`.
 - نسخه‌بندی: `VERSION` + `CHANGELOG.md` + تگ `vX.Y.Z`؛ ورک‌فلوهای CI و Release در `.github/workflows/` فعال‌اند
   (نسخهٔ مرجع در `docs\github-workflows\`). اگر توکن متصل اسکوپ `workflow` نداشت، فایل‌ها را از UI گیت‌هاب بسازید/به‌روز کنید.
