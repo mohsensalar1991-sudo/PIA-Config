@@ -1,7 +1,7 @@
 {
   "phase1": {
     "status": "passed",
-    "started_at": "2026-12-24T20:23:00.1821321Z",
+    "started_at": "2026-12-24T20:56:10.3648771Z",
     "region": "us_california",
     "watchdog_self_test": {
       "ran": true,
@@ -10,8 +10,9 @@
     },
     "login_ok": true,
     "basic_connect": true,
-    "basic_exit_ip": "147.90.21.230",
-    "basic_ip_before": "135.232.225.16",
+    "basic_exit_ip": "147.90.21.212",
+    "speed_test": true,
+    "basic_ip_before": "20.169.110.0",
     "cycles_requested": 20,
     "cycles_passed": 20,
     "cycles_failed_at": 0,
@@ -22,21 +23,14 @@
     "final_clean": true,
     "errors": []
   },
-  "health_integration": {
+  "speed_integration": {
     "ran": true,
     "status": "passed",
-    "targets": 2,
-    "completed": 2,
-    "healthy": 2,
-    "failed": 0,
-    "latenciesMs": [
-      215,
-      211
-    ],
-    "routesUnchanged": true,
-    "dnsUnchanged": true,
-    "tempClean": true,
-    "processesClean": true,
-    "errors": []
+    "connected": true,
+    "downloadMbps": 38.93,
+    "latencyMs": 319,
+    "bytesTransferred": 2000000,
+    "elapsedMs": 411,
+    "error": ""
   }
 }
