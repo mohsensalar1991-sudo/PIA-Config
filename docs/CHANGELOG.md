@@ -4,6 +4,70 @@ All notable changes to this project are documented here.
 Versioning follows [Semantic Versioning](https://semver.org/): `MAJOR.MINOR.PATCH`.
 The current version is stored in the `VERSION` file and mirrored by git tag `vX.Y.Z` + GitHub Release.
 
+## [1.1.0] - 2026-12-24
+
+First maintenance release after the full repository audit (all audit findings 1–13 addressed).
+
+### Added
+- Real connection verification: `scripts\AWG-Connect.ps1` and the panel now require a running tunnel
+  service **and** a real AWG handshake (`awg.exe show`: `latest handshake` / non-zero received bytes),
+  falling back to before/after public-IP comparison only when `awg.exe` is unavailable; failed
+  connects report the reason.
+- Local panel protection: a per-run random `X-PIA-Token` is injected into the served `ui.html`; every
+  POST requires a valid `Host`, matching `Origin` (when sent), `Content-Type: application/json` and
+  the token header (CSRF / DNS-rebinding protection).
+- Certificate pinning for PIA AWG servers: `tools\awg_build_all.py` stores/checks each server's
+  self-signed certificate SHA-256 in `AWG\cert-pins.json` (trust-on-first-use) **before** sending the
+  account token; new flags `--accept-new-certs` and `--reset-pins`.
+- `tools\awg_build_all.py --retry-failed` (retries only failed servers or missing configs), orphan
+  `.conf` pruning on `--force`, atomic `.conf` writes, and retries for unexpected responses.
+- `tools\test_awg_build_all.py` — offline unit tests (RFC 7748 X25519 vectors + `make_conf` format).
+- `scripts\Start-PIA-GUI.ps1` — validated Python detection for the panel; default python.org install
+  paths and the `py.exe` launcher are checked and Windows Store stubs are skipped.
+- Active GitHub Actions workflows in `.github\workflows\`: CI (Python syntax, offline unit tests,
+  PowerShell parse, required-files and broader secret-leak checks) and Release (source zip without
+  secrets attached to the GitHub Release).
+- `stable/v1.1.0` frozen backup branch for this release.
+
+### Changed
+- Repository layout cleaned: the root now holds only the `.cmd` launchers plus `README.md`, `LICENSE`,
+  `AGENTS.md`, `VERSION`, `.gitignore`, `.gitattributes`; PowerShell engines moved to `scripts\`,
+  documentation moved to `docs\`.
+- `.cmd` launchers pass script paths via an environment variable with proper quoting (paths with
+  spaces work) and keep the window open on launcher errors.
+- `scripts\Setup-AWG.ps1` reports build failures (prints `AWG\build-error.txt` and hints) instead of
+  claiming success; `awg_build_all.py` prints clear messages when PIA `account.json` / `data.json`
+  cannot be read.
+- `Reset-PIA-Defaults.ps1` backs up `settings.json` to `settings.json.bak` and relaunches PIA only if
+  it was running (`-NoLaunch` to suppress); the panel calls it with `-NoLaunch`.
+- `list_tunnels()` is locale-independent (registry service names + `Get-Service` enum states instead
+  of localized `sc.exe` output).
+- Public-IP lookups prefer HTTPS (`ipinfo.io`) and only fall back to plain-HTTP `ip-api.com`.
+- Documentation: `docs\DEVELOPMENT_WORKFLOW.md` development/release policy, `AGENTS.md` agent
+  instructions, corrected stale counts and paths; all docs moved under `docs\` and the root layout is
+  documented.
+
+### Fixed
+- Removed hardcoded per-user paths (`C:\Users\...`) from the launchers, scripts and notes (portable
+  fresh-Windows installs).
+- Removed false-positive "connected" status when the tunnel was down or had no handshake;
+  `/api/connect` returns `ok: true` only after verification and the status pill shows
+  "waiting for handshake" until verified.
+- `.gitignore` safety net for any `*.conf`, `*.msi`, `account.json`, plus `AWG/cert-pins.json`.
+- Panel UI escapes manifest and status values before `innerHTML`; disconnect takes the state lock;
+  message boxes for UAC cancel and no free port.
+- `finalize_manifest.py` atomic writes, clear error when the manifest is missing, refreshed
+  `generated` timestamp.
+- `AWG-Disconnect.ps1` checks the AmneziaWG client before uninstalling; `Setup-AWG.ps1` no longer
+  uses `$args`.
+- Added the HK 408 entry (`69.33.198.13`) to `TESTED`.
+
+### Verified
+- GitHub Actions CI green on the release commit (Python syntax, offline unit tests, PowerShell parse,
+  required files, secret scan); release workflow builds and attaches `PIA-Config-v1.1.0.zip`.
+- `main` fast-forwarded from the `v1.0.0` baseline through the audited dev branches; the `v1.0.0`
+  tag/release and `stable/v1.0.0` backup branch remain untouched.
+
 ## [1.0.0] - 2026-12-24
 
 ### Added

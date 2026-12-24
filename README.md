@@ -3,7 +3,7 @@
 ابزار و مستندات اتصال به **PIA VPN** روی ویندوز با روش **AmneziaWG (AWG)** — با همان اکانت PIA و بدون نیاز به باز بودن برنامه PIA.
 
 - مخزن: `https://github.com/mohsensalar1991-sudo/PIA-Config` (خصوصی)
-- نسخه: **1.0.0** (فایل `VERSION`) · تاریخچه: [docs/CHANGELOG.md](docs/CHANGELOG.md)
+- نسخه: **1.1.0** (فایل `VERSION`) · تاریخچه: [docs/CHANGELOG.md](docs/CHANGELOG.md)
 - زبان: Python 3.12 (فقط stdlib) + PowerShell + `.cmd` · پلتفرم: Windows 10/11 x64
 - وضعیت: ✅ کار می‌کند — تست موفق US-Texas (Dallas)، US-California (Los Angeles)، Greenland (Tasiilaq)
 

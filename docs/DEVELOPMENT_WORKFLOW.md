@@ -1,7 +1,7 @@
 # Development & Release Workflow
 
 Permanent policy for all future work in this repository — every chat, agent or developer.
-Established: 2026-12-24 · Stable baseline: `v1.0.0` (commit `9cf613e`) · Branch: `main`
+Established: 2026-12-24 · Initial baseline: `v1.0.0` (commit `9cf613e`) · Current stable: `v1.1.0` · Branch: `main`
 
 Related documents: `docs/SECURITY.md` (secrets and key handling), `docs/TECHNICAL-MANIFEST.md` (full architecture
 and rebuild-from-scratch notes), `docs/CHANGELOG.md` + `VERSION` (release conventions), `docs/PROGRESS.md`
@@ -34,21 +34,22 @@ and rebuild-from-scratch notes), `docs/CHANGELOG.md` + `VERSION` (release conven
 
 | Ref | Purpose | Rule |
 |---|---|---|
-| tag `v1.0.0` | Official stable release | Never move, rewrite or delete |
+| tag + Release `v1.1.0` | Current stable release | Never move, rewrite or delete |
+| branch `stable/v1.1.0` | Frozen backup of the v1.1.0 commit | Never commit to it; never delete or force-push |
+| tag + Release `v1.0.0` | Original baseline (commit `9cf613e`) | Never move, rewrite or delete |
 | branch `stable/v1.0.0` | Frozen backup of the v1.0.0 commit (`9cf613e`) | Never commit to it; never delete or force-push |
-| GitHub Release `v1.0.0` | Release notes + source archives | Never delete or overwrite; releases are additive |
 
 ### Before any work starts
 
 1. `git fetch --all --tags`
 2. Confirm `git status` is clean and `main` matches `origin/main`.
 3. Record the baseline commit SHA (in the task report / chat).
-4. Confirm the stable refs above still resolve to `9cf613e`.
+4. Confirm the stable refs above are intact (`v1.0.0` still resolves to `9cf613e`; the latest stable tag/release is untouched).
 
 ### Recovery procedures
 
-- **Whole project back to stable:** `git checkout v1.0.0` (or download `Source code (zip)` from the
-  `v1.0.0` Release). Configs are not stored in git — after checkout/restore run `Setup.cmd` (or
+- **Whole project back to stable:** `git checkout v1.1.0` (or download `Source code (zip)` from the
+  `v1.1.0` Release; the older `v1.0.0` Release remains available too). Configs are not stored in git — after checkout/restore run `Setup.cmd` (or
   `python tools\awg_build_all.py --workers 16` as Administrator) on Windows to regenerate
   `AWG\configs\*.conf`, `AWG\presets\*.conf` and the manifests.
 - **Undo a change on production:** `git revert <sha>` on `main` — never rewrite `main` history and
@@ -67,7 +68,8 @@ and rebuild-from-scratch notes), `docs/CHANGELOG.md` + `VERSION` (release conven
 - **`main`** — production/stable. Receives only:
   - documentation/policy commits (like this setup), and
   - an approved, tested dev branch merged **only after the user's explicit release approval**.
-- **`stable/v1.0.0`** — frozen backup branch; read-only.
+- **`stable/v1.1.0`** — frozen backup branch of the current stable release; read-only.
+- **`stable/v1.0.0`** — frozen backup branch of the original baseline; read-only.
 - **`dev/<short-topic>`** — all new changes and fixes. Created from `main` (e.g.
   `dev/portable-paths`, `dev/connect-detection`). One topic per branch.
   - Push the branch to `origin` early so work is never only on one device.

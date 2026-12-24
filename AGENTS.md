@@ -15,8 +15,9 @@ Read it in full before making any change to this repository.
 - **Approval gate:** never merge into `main`, create an official stable release, or deploy without
   the user's explicit permission. Final releases follow `docs/DEVELOPMENT_WORKFLOW.md` §5
   (`VERSION` + `docs/CHANGELOG.md` + tag `vX.Y.Z` + GitHub Release).
-- **Backup & recovery:** stable baseline is tag `v1.0.0` / commit `9cf613e` / branch `stable/v1.0.0`.
-  Never delete or overwrite stable releases, tags or backups; never rewrite `main` history.
+- **Backup & recovery:** current stable is tag `v1.1.0` / branch `stable/v1.1.0`; the original
+  baseline tag `v1.0.0` / commit `9cf613e` / branch `stable/v1.0.0` stays preserved. Never delete or
+  overwrite stable releases, tags or backups; never rewrite `main` history.
 
 ## Project constraints (existing conventions to respect)
 

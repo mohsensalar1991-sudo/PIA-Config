@@ -277,7 +277,7 @@ PIA-Config\
 
 ## 9. GitHub (مخزن خصوصی)
 
-- مخزن: `https://github.com/mohsensalar1991-sudo/PIA-Config` (private) — نسخه‌ی ۱٫۰٫۰، تگ `v1.0.0` + GitHub Release.
+- مخزن: `https://github.com/mohsensalar1991-sudo/PIA-Config` (private) — نسخه‌ی پایدار فعلی ۱٫۱٫۰، تگ `v1.1.0` + GitHub Release (نسخه‌های قبلی مثل `v1.0.0` حفظ شده‌اند).
 - چه چیزی در مخزن هست: کدها (`tools\`, `GUI\`, `scripts\*.ps1`, `*.cmd` روت)، مستندات در `docs\` (`Guide.html`, `TECHNICAL-MANIFEST.md`, `PROGRESS.md`,
   `CHANGELOG.md`, `SECURITY.md`, `DEVELOPMENT_WORKFLOW.md`)، `README.md`, `LICENSE`, `AGENTS.md`, `VERSION`، `AWG\example.conf.template`،
   `AWG\configs\README.md`، `AWG\presets\README.md`، `installer\README.md` + `SHA256SUMS.txt`، و ورک‌فلوهای `.github\workflows\` + نسخهٔ مرجع در
