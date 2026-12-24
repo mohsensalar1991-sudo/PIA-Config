@@ -1,7 +1,7 @@
 {
   "phase1": {
-    "status": "passed",
-    "started_at": "2026-12-24T19:18:49.7030340Z",
+    "status": "failed",
+    "started_at": "2026-12-24T19:57:54.3239056Z",
     "region": "us_california",
     "watchdog_self_test": {
       "ran": true,
@@ -10,16 +10,34 @@
     },
     "login_ok": true,
     "basic_connect": true,
-    "basic_exit_ip": "147.90.21.101",
-    "basic_ip_before": "20.169.53.49",
+    "basic_exit_ip": "136.144.33.238",
+    "basic_ip_before": "134.138.59.192",
     "cycles_requested": 20,
-    "cycles_passed": 20,
-    "cycles_failed_at": 0,
-    "dead_endpoint_test": true,
-    "forced_kill_test": true,
-    "reconnect_after_kill_test": true,
-    "secret_leak_check": true,
-    "final_clean": true,
-    "errors": []
+    "cycles_passed": 5,
+    "cycles_failed_at": 6,
+    "dead_endpoint_test": false,
+    "forced_kill_test": false,
+    "reconnect_after_kill_test": false,
+    "secret_leak_check": false,
+    "final_clean": false,
+    "errors": [
+      "cycle 6 connect failed: ERROR PC-2003: token endpoint returned HTTP 429 Region: us_california (US California, US) - 3 AWG servers"
+    ]
+  },
+  "health_integration": {
+    "ran": true,
+    "status": "failed",
+    "targets": 2,
+    "completed": 0,
+    "healthy": 0,
+    "failed": 0,
+    "latenciesMs": [],
+    "routesUnchanged": false,
+    "dnsUnchanged": false,
+    "tempClean": false,
+    "processesClean": false,
+    "errors": [
+      "PiaStepException: token endpoint returned HTTP 429"
+    ]
   }
 }
