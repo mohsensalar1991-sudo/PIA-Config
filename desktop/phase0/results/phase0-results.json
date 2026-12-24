@@ -1,5 +1,5 @@
 {
-  "history_scan": "history secret scan (pattern classes: sensitive file names, wireguard private key)\ncommit_count: 27\nsuspicious_paths_in_history:\n(none)\nblobs_with_privatekey_pattern:\n(none)\ncurrent_tree_privatekey_hits:",
+  "history_scan": "history secret scan (pattern classes: sensitive file names, wireguard private key)\ncommit_count: 29\nsuspicious_paths_in_history:\n(none)\nblobs_with_privatekey_pattern:\n(none)\ncurrent_tree_privatekey_hits:",
   "binaries": {
     "amneziawg_windows_repo": "https://github.com/amnezia-vpn/amneziawg-windows",
     "amneziawg_windows_commit": "e90531d15802cb976773f3b63443bc281f738ca3",
@@ -14,90 +14,186 @@
     "go_version": "go version go1.25.0 windows/amd64",
     "tunnel_dll_sha256": "e1ea685c311bb62f72b2a9a1974fd64925b92fd89f76b0f5759c688ff14cc552",
     "wintun_dll_sha256": "e5da8447dc2c320edc0fc52fa01885c103de8c118481f683643cacc3220dafce",
-    "stub_exe_sha256": "31f6b705d69518861fe8fc9522c5cde249e29ae216cf39b10e3a5d87caa0d77d",
+    "stub_exe_sha256": "c293c70c1b633af3fbfa18b527fb0d74707ff5d62ecd6796993cab51dec4fed1",
     "wireproxy_sha256": "3e59b2c518cf2402f8d858caf977205dfa9277703eddb266a34395c93674bbec",
     "wireproxy_reported_version": "wireproxy, version 1.0.18",
     "status": "passed"
   },
   "experiment1": {
     "experiment1": {
-      "status": "failed",
+      "status": "passed",
       "credentials_present": true,
       "token": {
         "acquired": true,
         "http_status": 200,
+        "response_keys": [
+          "token"
+        ],
         "length": 128,
         "analysis": {
-          "jwt": false
+          "jwt": false,
+          "hex_charset": true
         }
       },
       "serverlist": {
         "v6": {
-          "error": "JSONDecodeError('Extra data: line 3 column 1 (char 183120)')",
+          "top_level_keys": [
+            "groups",
+            "regions"
+          ],
+          "regions": 215,
+          "server_groups": [
+            "ikev2",
+            "meta",
+            "ovpntcp",
+            "ovpnudp",
+            "wg"
+          ],
+          "has_awg_group": false,
+          "awg_regions": 0,
+          "awg_servers": 0,
+          "awg_sample": null,
+          "http_status": 200,
+          "bytes": 184412,
+          "trailing_signature_lines": 6,
           "url": "https://serverlist.piaservers.net/vpninfo/servers/v6"
         },
         "v7": {
-          "error": "JSONDecodeError('Extra data: line 3 column 1 (char 217401)')",
+          "top_level_keys": [
+            "groups",
+            "regions"
+          ],
+          "regions": 215,
+          "server_groups": [
+            "awg",
+            "ikev2",
+            "meta",
+            "ovpntcp",
+            "ovpnudp",
+            "wg"
+          ],
+          "has_awg_group": true,
+          "awg_regions": 215,
+          "awg_servers": 543,
+          "awg_sample": {
+            "ip": "31.171.155.131",
+            "cn": "Server-12196-6a",
+            "port": 1338,
+            "keys": [
+              "cn",
+              "ip",
+              "port"
+            ]
+          },
+          "http_status": 200,
+          "bytes": 217727,
+          "trailing_signature_lines": 6,
           "url": "https://serverlist.piaservers.net/vpninfo/servers/v7"
         }
       },
-      "chosen_server": {},
-      "cert_verification": {},
-      "add_awg_key": {},
-      "config_written": false,
-      "errors": [
-        "serverlist v7 unavailable; cannot select AWG server"
-      ]
+      "chosen_server": {
+        "region": "us_california",
+        "ip": "147.90.21.29",
+        "cn": "Server-11338-4a",
+        "port": 1338
+      },
+      "cert_verification": {
+        "verified": true,
+        "subject_cn": "Server-11338-4a",
+        "issuer_cn": "Private Internet Access",
+        "not_after": "Oct 26 10:14:33 2027 GMT",
+        "sha256": "fb70469ad776d648bdd9f40427376bbf32817011dc7318cf20b976885ce050d7"
+      },
+      "add_awg_key": {
+        "http_status": 200,
+        "ok": true,
+        "status_field": "OK",
+        "response_keys": [
+          "dns_servers",
+          "obfuscation",
+          "peer_ip",
+          "peer_pubkey",
+          "server_ip",
+          "server_key",
+          "server_port",
+          "server_vip",
+          "status"
+        ],
+        "has_server_key": true,
+        "peer_ip": "10.107.4.111",
+        "server_ip": "147.90.21.29",
+        "server_port": 1338,
+        "dns_servers": [
+          "10.0.0.243",
+          "10.0.0.242"
+        ],
+        "obfuscation": {
+          "jc": 5,
+          "jmin": 25,
+          "jmax": 100,
+          "s1": 5,
+          "s2": 3,
+          "h1": 1234567891,
+          "h2": 1234567892,
+          "h3": 1234567893,
+          "h4": 1234567894
+        }
+      },
+      "config_written": true,
+      "errors": []
     }
   },
   "experiment2": {
     "experiment2": {
-      "status": "skipped",
-      "ran": false,
+      "status": "failed",
+      "ran": true,
       "service_name": "PIAConfigTunnelTest",
       "watchdog_self_test": {
-        "ran": false,
-        "removed_dummy": false,
-        "other_service_untouched": false
+        "ran": true,
+        "removed_dummy": true,
+        "other_service_untouched": true
       },
-      "watchdog_task_scheduled": false,
-      "service_started": false,
+      "watchdog_task_scheduled": true,
+      "service_started": true,
       "tunnel_adapter_seen": false,
       "tunnel_routes_seen": false,
       "tunnel_dns_seen": false,
       "traffic_ok": false,
-      "ip_before": null,
+      "ip_before": "172.182.226.235",
       "ip_after": null,
-      "http_ok": false,
-      "dns_resolution_ok": false,
-      "service_removed": false,
-      "adapter_removed": false,
-      "routes_restored": false,
-      "dns_restored": false,
-      "ip_restored": false,
+      "http_ok": true,
+      "dns_resolution_ok": true,
+      "service_removed": true,
+      "adapter_removed": true,
+      "routes_restored": true,
+      "dns_restored": true,
+      "ip_restored": true,
       "errors": [
-        "no config from experiment 1"
-      ]
+        "tunnel traffic check did not show a changed public IP"
+      ],
+      "routes_before_count": 12,
+      "http_code": "200",
+      "ip_after_cleanup": "172.182.226.235",
+      "watchdog_log_tail": "watchdog 2026-12-24T16:56:58.6569905+00:00 delay=3 pattern=PIAConfigWatchdogDummy | stop PIAConfigWatchdogDummy (Stopped) | delete PIAConfigWatchdogDummy | watchdog 2026-12-24T16:58:05.7083142+00:00 delay=60 pattern=PIAConfig* | stop PIAConfigTunnelTest (Running) | delete PIAConfigTunnelTest"
     }
   },
   "experiment3": {
     "experiment3": {
-      "status": "skipped",
-      "ran": false,
+      "status": "passed",
+      "ran": true,
       "proxy": "socks5-hostname 127.0.0.1:25344",
-      "configtest_ok": false,
-      "proxy_port_up": false,
-      "proxy_ip": null,
-      "direct_ip_before": null,
-      "direct_ip_after": null,
-      "proxy_ip_changed": false,
-      "proxy_http_code": null,
-      "proxy_http_ok": false,
-      "routes_unchanged": false,
-      "dns_unchanged": false,
-      "errors": [
-        "no config from experiment 1"
-      ]
+      "configtest_ok": true,
+      "proxy_port_up": true,
+      "proxy_ip": "147.90.21.112",
+      "direct_ip_before": "172.182.226.235",
+      "direct_ip_after": "172.182.226.235",
+      "proxy_ip_changed": true,
+      "proxy_http_code": "200",
+      "proxy_http_ok": true,
+      "routes_unchanged": true,
+      "dns_unchanged": true,
+      "errors": [],
+      "direct_ip_during": "172.182.226.235"
     }
   }
 }
