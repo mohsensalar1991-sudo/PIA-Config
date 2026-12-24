@@ -76,14 +76,22 @@ def main():
     lines.append("- wintun.exe/dll sha256: `%s` (version %s)" % (
         g(b, "wintun_dll_sha256"), g(b, "wintun_version")))
     lines.append("- watchdog self-test: %s" % json.dumps(g(e2, "watchdog_self_test", default={})))
-    lines.append("- service_started=%s adapter=%s routes=%s dns=%s traffic=%s http=%s" % (
+    lines.append("- service_started=%s adapter=%s routes=%s (%s) dns=%s traffic=%s http=%s" % (
         g(e2, "service_started"), g(e2, "tunnel_adapter_seen"), g(e2, "tunnel_routes_seen"),
-        g(e2, "tunnel_dns_seen"), g(e2, "traffic_ok"), g(e2, "http_ok")))
+        g(e2, "tunnel_routes_kind"), g(e2, "tunnel_dns_seen"), g(e2, "traffic_ok"), g(e2, "http_ok")))
+    lines.append("- adapter routes: %s" % json.dumps(g(e2, "tunnel_routes_detail", default=[])))
+    lines.append("- DNS set by tunnel.dll=%s, set by test=%s" % (
+        g(e2, "tunnel_dll_set_dns"), g(e2, "dns_set_by_test")))
+    lines.append("- endpoint host route: added=%s via=%s removed=%s error=%s" % (
+        g(e2, "endpoint_route_added"), g(e2, "endpoint_route_via"),
+        g(e2, "endpoint_route_removed"), g(e2, "endpoint_route_error")))
     lines.append("- ip before=%s after=%s after_cleanup=%s" % (
         g(e2, "ip_before"), g(e2, "ip_after"), g(e2, "ip_after_cleanup")))
     lines.append("- removed: service=%s adapter=%s; restored: routes=%s dns=%s ip=%s" % (
         g(e2, "service_removed"), g(e2, "adapter_removed"), g(e2, "routes_restored"),
         g(e2, "dns_restored"), g(e2, "ip_restored")))
+    lines.append("- tunnel log present=%s tail: `%s`" % (
+        g(e2, "tunnel_log_found"), g(e2, "tunnel_log_tail", default="")))
     lines.append("- errors: %s" % json.dumps(g(e2, "errors", default=[])))
     lines.append("")
     lines.append("## Experiment 3 - wireproxy-awg userspace proxy")

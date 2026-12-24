@@ -14,6 +14,9 @@ $binDir = Join-Path $WorkDir 'bin'
 $stub = Join-Path $binDir 'PIAConfigTunnelStub.exe'
 $conf = Join-Path $WorkDir 'PIAConfigTest.conf'
 $watchLog = Join-Path $WorkDir 'watchdog.log'
+$endpointPrefix = ''
+$endpointIfIndex = 0
+$endpointNextHop = ''
 $res = [ordered]@{
     experiment2 = [ordered]@{
         status = 'skipped'
@@ -24,7 +27,17 @@ $res = [ordered]@{
         service_started = $false
         tunnel_adapter_seen = $false
         tunnel_routes_seen = $false
+        tunnel_routes_kind = ''
+        tunnel_routes_detail = @()
         tunnel_dns_seen = $false
+        tunnel_dll_set_dns = $null
+        dns_set_by_test = $false
+        endpoint_ip = ''
+        endpoint_port = 0
+        endpoint_route_added = $false
+        endpoint_route_via = ''
+        endpoint_route_removed = $false
+        endpoint_route_error = ''
         traffic_ok = $false
         ip_before = $null
         ip_after = $null
@@ -115,6 +128,20 @@ try {
         $exp.errors += 'runner is not Administrator'
     }
 
+    # ---- parse endpoint and DNS from the generated config
+    $confRaw = [IO.File]::ReadAllText($conf)
+    $mEp = [regex]::Match($confRaw, '(?m)^\s*Endpoint\s*=\s*([^\s:]+):(\d+)\s*$')
+    if ($mEp.Success) {
+        $exp.endpoint_ip = $mEp.Groups[1].Value
+        $exp.endpoint_port = [int]$mEp.Groups[2].Value
+    }
+    $dnsWanted = @()
+    $mDns = [regex]::Match($confRaw, '(?m)^\s*DNS\s*=\s*(.+?)\s*$')
+    if ($mDns.Success) {
+        $dnsWanted = @($mDns.Groups[1].Value.Split(',') | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    }
+    $confRaw = $null
+
     # ---- watchdog self-test (no real tunnel)
     try {
         & sc.exe delete $dummyName 2>$null | Out-Null
@@ -150,6 +177,35 @@ try {
         return
     }
 
+    # ---- workaround: the embeddable tunnel.dll service does not bind its UDP
+    # socket to the physical default route (no default route monitor in the
+    # amneziawg-windows main package). With a full-tunnel config the tunnel's
+    # own packets to the endpoint would loop back into the tunnel, so add a
+    # host route for the endpoint via the current physical gateway.
+    if ($exp.endpoint_ip) {
+        try {
+            $defRoute = @(Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue |
+                Where-Object { $_.NextHop -and $_.NextHop -ne '0.0.0.0' } | Sort-Object RouteMetric) | Select-Object -First 1
+            if (-not $defRoute) {
+                $defRoute = @(Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue |
+                    Sort-Object RouteMetric) | Select-Object -First 1
+            }
+            if (-not $defRoute) { throw 'no IPv4 default route found' }
+            $endpointPrefix = $exp.endpoint_ip + '/32'
+            $endpointIfIndex = [int]$defRoute.InterfaceIndex
+            $endpointNextHop = [string]$defRoute.NextHop
+            New-NetRoute -DestinationPrefix $endpointPrefix -InterfaceIndex $endpointIfIndex -NextHop $endpointNextHop -RouteMetric 1 -PolicyStore ActiveStore -ErrorAction Stop | Out-Null
+            $exp.endpoint_route_added = $true
+            $exp.endpoint_route_via = ('if {0} nh {1}' -f $endpointIfIndex, $endpointNextHop)
+            Write-Host 'exp2: added endpoint host route via physical gateway'
+        } catch {
+            $exp.endpoint_route_error = $_.Exception.Message
+            $exp.errors += ('endpoint route setup error: ' + $_.Exception.Message)
+        }
+    } else {
+        $exp.errors += 'endpoint not parsed from config'
+    }
+
     # ---- schedule real watchdog as SYSTEM (starts now, fires after 60s)
     $action = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "' + $watchdog + '" -DelaySec 60 -Pattern "PIAConfig*" -LogPath "' + $watchLog + '"'
     & schtasks.exe /create /tn $taskName /tr $action /sc ONCE /st 00:00 /sd 12/31/2099 /ru SYSTEM /rl HIGHEST /f | Out-Null
@@ -173,14 +229,6 @@ try {
         & sc.exe config $svcName depend= Nsi/TcpIp | Out-Null
         Start-Process -FilePath 'sc.exe' -ArgumentList @('start', $svcName) -WindowStyle Hidden | Out-Null
 
-        $dnsWanted = @()
-        $confText = [IO.File]::ReadAllText($conf)
-        $m = [regex]::Match($confText, '(?m)^\s*DNS\s*=\s*(.+?)\s*$')
-        if ($m.Success) {
-            $dnsWanted = @($m.Groups[1].Value.Split(',') | ForEach-Object { $_.Trim() } | Where-Object { $_ })
-        }
-        $confText = $null
-
         $started = $false
         $seenIp = $null
         $adapter = $null
@@ -188,6 +236,7 @@ try {
         $seenStatuses = @()
         $seenAdapters = @()
         $stubProcSeen = $false
+        $dnsChecked = $false
         $deadline = (Get-Date).AddSeconds(25)
         while ((Get-Date) -lt $deadline) {
             Start-Sleep -Milliseconds 800
@@ -208,6 +257,24 @@ try {
                 $adapter = $match
                 $adapterSeen = $true
                 if (-not $stubProcSeen) { $stubProcSeen = [bool](Get-Process -Name 'PIAConfigTunnelStub' -ErrorAction SilentlyContinue) }
+                if (-not $dnsChecked -and $match.Status -eq 'Up') {
+                    $dnsChecked = $true
+                    $currentDns = @()
+                    $dnsRows = @(Get-DnsClientServerAddress -InterfaceIndex $match.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue)
+                    foreach ($dr in $dnsRows) { $currentDns += @($dr.ServerAddresses) }
+                    $allPresent = $true
+                    foreach ($w in $dnsWanted) { if ($currentDns -notcontains $w) { $allPresent = $false } }
+                    $exp.tunnel_dll_set_dns = [bool]($dnsWanted.Count -gt 0 -and $allPresent)
+                    if (-not $allPresent -and $dnsWanted.Count -gt 0) {
+                        try {
+                            Set-DnsClientServerAddress -InterfaceIndex $match.ifIndex -ServerAddresses $dnsWanted -ErrorAction Stop
+                            $exp.dns_set_by_test = $true
+                            & ipconfig.exe /flushdns | Out-Null
+                        } catch {
+                            $exp.errors += ('setting adapter DNS failed: ' + $_.Exception.Message)
+                        }
+                    }
+                }
             }
             if ($started -and $adapterSeen) {
                 $seenIp = Get-PublicIp
@@ -224,15 +291,22 @@ try {
         if (-not $exp.traffic_ok) { $exp.errors += 'tunnel traffic check did not show a changed public IP' }
 
         if ($adapter) {
-            $tunRoutes = @(Get-NetRoute -AddressFamily IPv4 -InterfaceIndex $adapter.ifIndex -ErrorAction SilentlyContinue |
-                Where-Object { $_.DestinationPrefix -eq '0.0.0.0/1' -or $_.DestinationPrefix -eq '128.0.0.0/1' })
-            $exp.tunnel_routes_seen = ($tunRoutes.Count -ge 2)
+            $tunRoutes = @(Get-NetRoute -AddressFamily IPv4 -InterfaceIndex $adapter.ifIndex -ErrorAction SilentlyContinue)
+            $exp.tunnel_routes_detail = @($tunRoutes | ForEach-Object { $_.DestinationPrefix } | Sort-Object -Unique)
+            $hasDefault = @($tunRoutes | Where-Object { $_.DestinationPrefix -eq '0.0.0.0/0' }).Count -gt 0
+            $hasSplit = (@($tunRoutes | Where-Object { $_.DestinationPrefix -eq '0.0.0.0/1' }).Count -ge 1) -and
+                        (@($tunRoutes | Where-Object { $_.DestinationPrefix -eq '128.0.0.0/1' }).Count -ge 1)
+            $exp.tunnel_routes_seen = [bool]($hasDefault -or $hasSplit)
+            if ($hasDefault) { $exp.tunnel_routes_kind = '0.0.0.0/0' }
+            elseif ($hasSplit) { $exp.tunnel_routes_kind = '0.0.0.0/1+128.0.0.0/1' }
+            else { $exp.tunnel_routes_kind = 'none' }
+
             $tunDns = @()
             $dnsAddrs = Get-DnsClientServerAddress -InterfaceIndex $adapter.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue
             foreach ($d in $dnsAddrs) { $tunDns += @($d.ServerAddresses) }
             $dnsMatch = $true
             foreach ($w in $dnsWanted) { if ($tunDns -notcontains $w) { $dnsMatch = $false } }
-            $exp.tunnel_dns_seen = ($dnsWanted.Count -gt 0 -and $dnsMatch)
+            $exp.tunnel_dns_seen = [bool]($dnsWanted.Count -gt 0 -and $dnsMatch)
         }
 
         if ($adapter -or $exp.traffic_ok) {
@@ -271,6 +345,16 @@ try {
         $exp.service_removed = -not [bool](Get-Service -Name $svcName -ErrorAction SilentlyContinue)
         $exp.adapter_removed = $gone
 
+        # ---- remove the endpoint host route we added
+        if ($exp.endpoint_route_added -and $endpointPrefix) {
+            try {
+                Remove-NetRoute -DestinationPrefix $endpointPrefix -InterfaceIndex $endpointIfIndex -NextHop $endpointNextHop -Confirm:$false -ErrorAction Stop | Out-Null
+                $exp.endpoint_route_removed = $true
+            } catch {
+                $exp.errors += ('endpoint route removal failed: ' + $_.Exception.Message)
+            }
+        }
+
         $restored = $false
         for ($i = 0; $i -lt 15; $i++) {
             $routesNow = (Get-RouteSnapshot) -join "`n"
@@ -303,7 +387,7 @@ try {
         $exp.tunnel_log_found = [bool](Test-Path -LiteralPath $ringLog)
         if ($exp.tunnel_log_found) {
             $logOut = Join-Path $WorkDir 'tunnel-log.txt'
-            & python (Join-Path $PSScriptRoot 'read_tunnel_log.py') --path $ringLog --out $logOut --max-lines 60 | Out-Null
+            & python (Join-Path $PSScriptRoot 'read_tunnel_log.py') --path $ringLog --out $logOut --max-lines 120 | Out-Null
             if (Test-Path -LiteralPath $logOut) {
                 $exp.tunnel_log_tail = ((Get-Content -LiteralPath $logOut -ErrorAction SilentlyContinue | Select-Object -Last 30) -join ' | ')
             }
@@ -316,6 +400,9 @@ try {
 } finally {
     Remove-TestService $svcName
     Remove-TestService $dummyName
+    if ($exp.endpoint_route_added -and $endpointPrefix) {
+        try { Remove-NetRoute -DestinationPrefix $endpointPrefix -InterfaceIndex $endpointIfIndex -NextHop $endpointNextHop -Confirm:$false -ErrorAction SilentlyContinue | Out-Null } catch { }
+    }
     & schtasks.exe /delete /tn $taskName /f 2>$null | Out-Null
     Write-Results
 }
