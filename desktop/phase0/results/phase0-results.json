@@ -1,15 +1,103 @@
 {
-  "history_scan": "history secret scan (pattern classes: sensitive file names, wireguard private key)\ncommit_count: 25\nsuspicious_paths_in_history:\n(none)\nblobs_with_privatekey_pattern:\n(none)\ncurrent_tree_privatekey_hits:",
+  "history_scan": "history secret scan (pattern classes: sensitive file names, wireguard private key)\ncommit_count: 27\nsuspicious_paths_in_history:\n(none)\nblobs_with_privatekey_pattern:\n(none)\ncurrent_tree_privatekey_hits:",
   "binaries": {
-    "error": "missing/invalid: [Errno 2] No such file or directory: 'D:\\\\a\\\\_temp\\\\phase0\\\\binaries.json'"
+    "amneziawg_windows_repo": "https://github.com/amnezia-vpn/amneziawg-windows",
+    "amneziawg_windows_commit": "e90531d15802cb976773f3b63443bc281f738ca3",
+    "amneziawg_windows_license": "MIT (README in repo)",
+    "wintun_version": "0.14.1",
+    "llvm_mingw": "llvm-mingw-20201020-msvcrt-x86_64",
+    "wireproxy_repo": "https://github.com/artem-russkikh/wireproxy-awg",
+    "wireproxy_version": "v1.0.18",
+    "wireproxy_commit": "84f4795ea76f9c3168a61e478d0fe0e5c3238308",
+    "wireproxy_license": "ISC",
+    "errors": [],
+    "go_version": "go version go1.25.0 windows/amd64",
+    "tunnel_dll_sha256": "e1ea685c311bb62f72b2a9a1974fd64925b92fd89f76b0f5759c688ff14cc552",
+    "wintun_dll_sha256": "e5da8447dc2c320edc0fc52fa01885c103de8c118481f683643cacc3220dafce",
+    "stub_exe_sha256": "31f6b705d69518861fe8fc9522c5cde249e29ae216cf39b10e3a5d87caa0d77d",
+    "wireproxy_sha256": "3e59b2c518cf2402f8d858caf977205dfa9277703eddb266a34395c93674bbec",
+    "wireproxy_reported_version": "wireproxy, version 1.0.18",
+    "status": "passed"
   },
   "experiment1": {
-    "error": "missing/invalid: [Errno 2] No such file or directory: 'D:\\\\a\\\\_temp\\\\phase0\\\\exp1.json'"
+    "experiment1": {
+      "status": "failed",
+      "credentials_present": true,
+      "token": {
+        "acquired": true,
+        "http_status": 200,
+        "length": 128,
+        "analysis": {
+          "jwt": false
+        }
+      },
+      "serverlist": {
+        "v6": {
+          "error": "JSONDecodeError('Extra data: line 3 column 1 (char 183120)')",
+          "url": "https://serverlist.piaservers.net/vpninfo/servers/v6"
+        },
+        "v7": {
+          "error": "JSONDecodeError('Extra data: line 3 column 1 (char 217401)')",
+          "url": "https://serverlist.piaservers.net/vpninfo/servers/v7"
+        }
+      },
+      "chosen_server": {},
+      "cert_verification": {},
+      "add_awg_key": {},
+      "config_written": false,
+      "errors": [
+        "serverlist v7 unavailable; cannot select AWG server"
+      ]
+    }
   },
   "experiment2": {
-    "error": "missing/invalid: [Errno 2] No such file or directory: 'D:\\\\a\\\\_temp\\\\phase0\\\\exp2.json'"
+    "experiment2": {
+      "status": "skipped",
+      "ran": false,
+      "service_name": "PIAConfigTunnelTest",
+      "watchdog_self_test": {
+        "ran": false,
+        "removed_dummy": false,
+        "other_service_untouched": false
+      },
+      "watchdog_task_scheduled": false,
+      "service_started": false,
+      "tunnel_adapter_seen": false,
+      "tunnel_routes_seen": false,
+      "tunnel_dns_seen": false,
+      "traffic_ok": false,
+      "ip_before": null,
+      "ip_after": null,
+      "http_ok": false,
+      "dns_resolution_ok": false,
+      "service_removed": false,
+      "adapter_removed": false,
+      "routes_restored": false,
+      "dns_restored": false,
+      "ip_restored": false,
+      "errors": [
+        "no config from experiment 1"
+      ]
+    }
   },
   "experiment3": {
-    "error": "missing/invalid: [Errno 2] No such file or directory: 'D:\\\\a\\\\_temp\\\\phase0\\\\exp3.json'"
+    "experiment3": {
+      "status": "skipped",
+      "ran": false,
+      "proxy": "socks5-hostname 127.0.0.1:25344",
+      "configtest_ok": false,
+      "proxy_port_up": false,
+      "proxy_ip": null,
+      "direct_ip_before": null,
+      "direct_ip_after": null,
+      "proxy_ip_changed": false,
+      "proxy_http_code": null,
+      "proxy_http_ok": false,
+      "routes_unchanged": false,
+      "dns_unchanged": false,
+      "errors": [
+        "no config from experiment 1"
+      ]
+    }
   }
 }
