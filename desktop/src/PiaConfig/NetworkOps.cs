@@ -71,8 +71,8 @@ public static class NetworkOps
         var dnsList = string.Join(", ", dnsServers.Select(Ps.Quote));
         var body =
             "New-NetRoute -DestinationPrefix " + Ps.Quote(endpointIp + "/32") + " -InterfaceIndex " + endpointIfIndex + " -NextHop " + Ps.Quote(endpointNextHop) + " -RouteMetric 1 -PolicyStore ActiveStore -ErrorAction Stop | Out-Null; " +
-            "New-NetRoute -DestinationPrefix '0.0.0.0/1' -InterfaceIndex " + tunnelIfIndex + " -NextHop '0.0.0.0' -RouteMetric 0 -PolicyStore ActiveStore -ErrorAction Stop | Out-Null; " +
-            "New-NetRoute -DestinationPrefix '128.0.0.0/1' -InterfaceIndex " + tunnelIfIndex + " -NextHop '0.0.0.0' -RouteMetric 0 -PolicyStore ActiveStore -ErrorAction Stop | Out-Null; " +
+            "New-NetRoute -DestinationPrefix '0.0.0.0/1' -InterfaceIndex " + tunnelIfIndex + " -RouteMetric 0 -PolicyStore ActiveStore -ErrorAction Stop | Out-Null; " +
+            "New-NetRoute -DestinationPrefix '128.0.0.0/1' -InterfaceIndex " + tunnelIfIndex + " -RouteMetric 0 -PolicyStore ActiveStore -ErrorAction Stop | Out-Null; " +
             "Set-DnsClientServerAddress -InterfaceIndex " + tunnelIfIndex + " -ServerAddresses @(" + dnsList + ") -ErrorAction Stop; " +
             "$metricSet = $false; try { Set-NetIPInterface -InterfaceIndex " + tunnelIfIndex + " -AddressFamily IPv4 -InterfaceMetric 1 -ErrorAction Stop; $metricSet = $true } catch { }; " +
             "& ipconfig.exe /flushdns | Out-Null; " +

@@ -109,6 +109,11 @@ function Start-Watchdog([int]$DelaySec = 60) {
 
 function Stop-Watchdog {
     & schtasks.exe /delete /tn $taskName /f 2>$null | Out-Null
+    try {
+        Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
+            Where-Object { $_.CommandLine -and $_.CommandLine -like '*watchdog.ps1*' } |
+            ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    } catch { }
 }
 
 function Remove-FirewallRule {
