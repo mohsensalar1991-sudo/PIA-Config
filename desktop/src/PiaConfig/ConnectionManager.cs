@@ -2,6 +2,7 @@ using System.IO;
 
 using System.Net;
 using System.Net.Http;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
@@ -38,6 +39,17 @@ public sealed class ConnectionManager
     private enum AttemptOutcome { Connected, Retry, Abort }
 
     private static readonly JsonSerializerOptions ReadOpts = new() { PropertyNameCaseInsensitive = true };
+    private static readonly SemaphoreSlim OperationGate = new(1, 1);
+    private static readonly string[] PublicIpUrls =
+    {
+        "https://api.ipify.org",
+        "https://ipv4.icanhazip.com",
+        "https://checkip.amazonaws.com",
+        "https://api.ip.sb/ip",
+        "https://ifconfig.me/ip",
+        "https://ipinfo.io/ip",
+    };
+    private static int _preferredIpUrl;
 
     private readonly Action<string> _out;
     private readonly Action<string> _err;
@@ -68,12 +80,7 @@ public sealed class ConnectionManager
 
     private static HttpClient NewHttpClient()
     {
-        var handler = new SocketsHttpHandler
-        {
-            UseProxy = false,
-            AllowAutoRedirect = false,
-            ConnectTimeout = TimeSpan.FromSeconds(4),
-        };
+        var handler = HttpFactory.CreateHandler(useProxy: false, connectTimeoutMs: 4000, allowAutoRedirect: false);
         var client = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
         client.DefaultRequestHeaders.UserAgent.ParseAdd("PiaConfig-Desktop/0.1");
         return client;
@@ -81,13 +88,34 @@ public sealed class ConnectionManager
 
     private static async Task<string?> GetPublicIpAsync(int timeoutMs)
     {
+        if (timeoutMs <= 0) return null;
+        var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
+        int start = Volatile.Read(ref _preferredIpUrl) % PublicIpUrls.Length;
+        for (int i = 0; i < PublicIpUrls.Length; i++)
+        {
+            var remaining = (int)(deadline - DateTime.UtcNow).TotalMilliseconds;
+            if (remaining <= 200) break;
+            int idx = (start + i) % PublicIpUrls.Length;
+            int perTry = Math.Min(remaining, 2200);
+            var ip = await TryGetIpv4Async(PublicIpUrls[idx], perTry);
+            if (ip is not null)
+            {
+                Volatile.Write(ref _preferredIpUrl, idx);
+                return ip;
+            }
+        }
+        return null;
+    }
+
+    private static async Task<string?> TryGetIpv4Async(string url, int timeoutMs)
+    {
         try
         {
             using var client = NewHttpClient();
             using var cts = new CancellationTokenSource(timeoutMs);
-            var s = await client.GetStringAsync("https://api.ipify.org", cts.Token);
-            s = s.Trim();
-            return s.Length > 0 ? s : null;
+            var s = (await client.GetStringAsync(url, cts.Token)).Trim();
+            if (IPAddress.TryParse(s, out var ip) && ip.AddressFamily == AddressFamily.InterNetwork) return s;
+            return null;
         }
         catch
         {
@@ -133,7 +161,20 @@ public sealed class ConnectionManager
         _out("  WARNING " + code + ": " + message);
     }
 
-    public async Task<int> ConnectAsync(string regionId, IReadOnlyCollection<string>? excludeServerIps = null)
+    public async Task<int> ConnectAsync(string regionId, IReadOnlyCollection<string>? excludeServerIps = null, string? preferredServerIp = null)
+    {
+        await OperationGate.WaitAsync();
+        try
+        {
+            return await ConnectCoreAsync(regionId, excludeServerIps, preferredServerIp);
+        }
+        finally
+        {
+            OperationGate.Release();
+        }
+    }
+
+    private async Task<int> ConnectCoreAsync(string regionId, IReadOnlyCollection<string>? excludeServerIps, string? preferredServerIp)
     {
         AppPaths.EnsureDataDir();
         if (!AppPaths.IsAdministrator())
@@ -206,7 +247,7 @@ public sealed class ConnectionManager
         int candidateCount = 0;
         using (piaRoot)
         {
-            var candidates = TunnelLogic.SelectConnectCandidates(region.AwgServers, excludeServerIps, 3);
+            var candidates = TunnelLogic.SelectConnectCandidates(region.AwgServers, excludeServerIps, 3, preferredServerIp);
             candidateCount = candidates.Count;
             if (candidateCount == 0)
             {
@@ -315,6 +356,19 @@ public sealed class ConnectionManager
         {
             try
             {
+                // Add the endpoint host route via the physical gateway BEFORE starting the tunnel so the
+                // very first handshake packets never loop back through tunnel routes added by tunnel.dll.
+                NetworkOps.EnsureEndpointRoute(key.ServerIp, state.EndpointIfIndex, state.EndpointNextHop);
+                AppLog.Info("PC-3005", $"endpoint route via physical gateway ifIndex={state.EndpointIfIndex}");
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("PC-3007", "adding endpoint route failed: " + ex.Message);
+                _out("  ERROR PC-3007: adding endpoint route failed");
+                return await CleanupAndOutcomeAsync(state);
+            }
+            try
+            {
                 ServiceManager.Install(AppPaths.ExePath, AppPaths.SessionConf, ServiceManager.TunnelName);
                 ServiceManager.Start();
             }
@@ -329,7 +383,7 @@ public sealed class ConnectionManager
             AdapterWaitResult adapter;
             try
             {
-                adapter = ServiceManager.WaitForAdapter(12000);
+                adapter = ServiceManager.WaitForAdapter(20000);
             }
             catch (Exception ex)
             {
@@ -362,26 +416,31 @@ public sealed class ConnectionManager
             string? exitIp = null;
             bool httpOk = false;
             bool dnsOk = false;
-            var deadline = DateTime.UtcNow.AddSeconds(12);
+            var deadline = DateTime.UtcNow.AddSeconds(25);
             while (DateTime.UtcNow < deadline)
             {
-                var ip = await GetPublicIpAsync(2500);
+                var ip = await GetPublicIpAsync(3500);
                 if (ip != null && (string.IsNullOrEmpty(baselineIp) || !string.Equals(ip, baselineIp, StringComparison.Ordinal)))
                 {
-                    httpOk = await HttpExampleOkAsync(3000);
-                    dnsOk = await DnsResolveOkAsync("example.com", 3000);
-                    if (httpOk && dnsOk)
-                    {
-                        exitIp = ip;
-                        break;
-                    }
+                    // Traffic through the tunnel (HTTPS + DNS resolution + IPv4 route + handshake) already
+                    // works if a public IP different from the pre-connect IP was reached. The extra checks
+                    // are best-effort diagnostics and must not turn a working tunnel into a timeout.
+                    exitIp = ip;
+                    var httpTask = HttpExampleOkAsync(2500);
+                    var dnsTask = DnsResolveOkAsync("example.com", 2500);
+                    await Task.WhenAll(httpTask, dnsTask);
+                    httpOk = httpTask.Result;
+                    dnsOk = dnsTask.Result;
+                    if (!httpOk) ShowWarning("PC-3103", "post-connect HTTP check failed; tunnel traffic was verified via HTTPS exit IP");
+                    if (!dnsOk) ShowWarning("PC-3104", "post-connect DNS check failed; tunnel traffic was verified via HTTPS exit IP");
+                    break;
                 }
-                await Task.Delay(700);
+                await Task.Delay(800);
             }
             if (exitIp is null)
             {
-                AppLog.Error("PC-3006", "tunnel verification timed out (no handshake/traffic within 12s)");
-                _out("  ERROR PC-3006: tunnel verification timed out");
+                AppLog.Error("PC-3006", "tunnel verification timed out (no handshake/traffic within 25s)");
+                _out("  ERROR PC-3006: tunnel verification timed out (no handshake/traffic within 25s)");
                 return await CleanupAndOutcomeAsync(state);
             }
 
@@ -571,6 +630,19 @@ public sealed class ConnectionManager
     }
 
     public async Task<int> DisconnectAsync()
+    {
+        await OperationGate.WaitAsync();
+        try
+        {
+            return await DisconnectInternalAsync();
+        }
+        finally
+        {
+            OperationGate.Release();
+        }
+    }
+
+    private async Task<int> DisconnectInternalAsync()
     {
         AppPaths.EnsureDataDir();
         if (!AppPaths.IsAdministrator())

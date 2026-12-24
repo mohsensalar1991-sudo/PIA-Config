@@ -80,13 +80,8 @@ public sealed class SpeedTester
     {
         try
         {
-            using var handler = new SocketsHttpHandler
-            {
-                UseProxy = false,
-                AllowAutoRedirect = false,
-                ConnectTimeout = TimeSpan.FromSeconds(10),
-                AutomaticDecompression = DecompressionMethods.None,
-            };
+            using var handler = HttpFactory.CreateHandler(useProxy: false, connectTimeoutMs: 10000, allowAutoRedirect: false);
+            handler.AutomaticDecompression = DecompressionMethods.None;
             using var client = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
             client.DefaultRequestHeaders.UserAgent.ParseAdd("PiaConfig-Desktop/0.2 SpeedTest");
             progress?.Report(new SpeedTestProgress { Phase = "connect", TotalBytes = _downloadBytes });

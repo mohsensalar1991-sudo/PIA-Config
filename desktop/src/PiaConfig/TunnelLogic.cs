@@ -31,23 +31,40 @@ public static class TunnelLogic
     /// servers when the region has no other server.
     /// </summary>
     public static List<ServerEntry> SelectConnectCandidates(
-        IReadOnlyList<ServerEntry> servers, IReadOnlyCollection<string>? excludeServerIps, int max = 3)
+        IReadOnlyList<ServerEntry> servers, IReadOnlyCollection<string>? excludeServerIps, int max = 3, string? preferredServerIp = null)
     {
         if (servers.Count == 0 || max <= 0) return new List<ServerEntry>();
-        if (excludeServerIps is null || excludeServerIps.Count == 0)
-        {
-            return servers.Take(max).ToList();
-        }
         var excluded = new HashSet<string>(
-            excludeServerIps.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim()),
+            (excludeServerIps ?? Array.Empty<string>()).Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim()),
             StringComparer.OrdinalIgnoreCase);
-        var preferred = servers.Where(s => !excluded.Contains(s.Ip)).Take(max).ToList();
-        if (preferred.Count < max)
+        var result = new List<ServerEntry>();
+        var added = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (!string.IsNullOrWhiteSpace(preferredServerIp))
         {
-            // Try the other servers first; use the excluded one only as a last resort.
-            preferred.AddRange(servers.Where(s => excluded.Contains(s.Ip)).Take(max - preferred.Count));
+            var wanted = preferredServerIp.Trim();
+            var preferred = servers.FirstOrDefault(s => string.Equals(s.Ip, wanted, StringComparison.OrdinalIgnoreCase));
+            if (preferred is not null && !excluded.Contains(preferred.Ip) && added.Add(preferred.Ip))
+            {
+                result.Add(preferred);
+            }
         }
-        return preferred;
+        foreach (var server in servers)
+        {
+            if (result.Count >= max) break;
+            if (excluded.Contains(server.Ip)) continue;
+            if (added.Add(server.Ip)) result.Add(server);
+        }
+        if (result.Count < max)
+        {
+            // Try the other servers first; use excluded ones only as a last resort.
+            foreach (var server in servers)
+            {
+                if (result.Count >= max) break;
+                if (!excluded.Contains(server.Ip)) continue;
+                if (added.Add(server.Ip)) result.Add(server);
+            }
+        }
+        return result.Take(max).ToList();
     }
 
     public static string PickReconnectRegion(string statusRegion, string lastRegion)

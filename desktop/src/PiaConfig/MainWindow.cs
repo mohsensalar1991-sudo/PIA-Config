@@ -43,6 +43,10 @@ public sealed class MainWindow : Window
     private readonly TextBlock _footerText;
     private readonly Button _refreshButton;
     private readonly TextBlock _lastUpdatedText;
+    private readonly TrayController? _tray;
+    private readonly Button _connectButton;
+    private readonly Button _disconnectButton;
+    private readonly TextBlock _selectionHintText;
     private readonly StackPanel _rowsPanel;
     private readonly DispatcherTimer _statusTimer;
     private readonly DispatcherTimer _ipTimer;
@@ -61,9 +65,11 @@ public sealed class MainWindow : Window
     private string _lastSpeedResult = "";
     private DateTimeOffset? _listFetchedAtUtc;
     private bool _listFromCache;
+    private bool _connectBusy;
 
-    public MainWindow()
+    public MainWindow(TrayController? tray = null)
     {
+        _tray = tray;
         _healthStore = ServerHealthStore.Load();
         Title = "PiaConfig — ابزار غیررسمی";
         Width = 960;
@@ -105,6 +111,24 @@ public sealed class MainWindow : Window
         _ipText = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0), Text = "IP عمومی فعلی: —" };
         statusStack.Children.Add(_statusText);
         statusStack.Children.Add(_ipText);
+        var connectRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
+        _connectButton = new Button { Content = "اتصال به سرور انتخاب‌شده", Padding = new Thickness(10, 4, 10, 4) };
+        _connectButton.Click += ConnectButton_Click;
+        connectRow.Children.Add(_connectButton);
+        _disconnectButton = new Button { Content = "قطع اتصال", Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(8, 0, 0, 0) };
+        _disconnectButton.Click += DisconnectButton_Click;
+        connectRow.Children.Add(_disconnectButton);
+        _selectionHintText = new TextBlock
+        {
+            Foreground = MutedBrush,
+            FontSize = 12,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(12, 0, 0, 0),
+            TextWrapping = TextWrapping.Wrap,
+            Text = "ابتدا وارد شوید، سپس یک سرور را از فهرست انتخاب کنید.",
+        };
+        connectRow.Children.Add(_selectionHintText);
+        statusStack.Children.Add(connectRow);
         statusStack.Children.Add(new TextBlock
         {
             Text = "بدون kill-switch: اگر تونل قطع شود ممکن است ترافیک مستقیم برود. تست سرورها از تونل userspace (wireproxy) استفاده می‌کند و مسیرهای سیستم را تغییر نمی‌دهد.",
@@ -322,6 +346,7 @@ public sealed class MainWindow : Window
         {
             _loginStateText.Text = "وضعیت ورود نامشخص است.";
         }
+        UpdateConnectionButtons();
     }
 
     private async void RefreshButton_Click(object sender, RoutedEventArgs e)
@@ -453,7 +478,11 @@ public sealed class MainWindow : Window
             Child = grid,
             Cursor = Cursors.Hand,
         };
-        rowBorder.MouseLeftButtonDown += (_, _) => SelectTarget(target);
+        rowBorder.MouseLeftButtonDown += async (_, e) =>
+        {
+            SelectTarget(target);
+            if (e.ClickCount == 2) await ConnectSelectedAsync();
+        };
         _rowBorders[target.Key] = rowBorder;
         return rowBorder;
     }
@@ -628,6 +657,134 @@ public sealed class MainWindow : Window
             _statusText.Text = "وضعیت اتصال: نامشخص (" + ex.GetType().Name + ")";
         }
         UpdateSpeedUi();
+        UpdateConnectionButtons();
+    }
+
+    private void UpdateConnectionButtons()
+    {
+        var status = GetStatusSafe();
+        bool loggedIn = !string.IsNullOrEmpty(CredentialStore.LoadUsername());
+        bool busy = _connectBusy || _testing || _speedTesting;
+        _connectButton.IsEnabled = !busy && loggedIn && _selectedTarget != null && !status.Connected;
+        _disconnectButton.IsEnabled = !busy && TrayLogic.NeedsDisconnectPrompt(status);
+        if (_connectBusy) return;
+        if (_selectedTarget == null)
+        {
+            _selectionHintText.Text = loggedIn
+                ? "برای اتصال، یک سرور را از فهرست انتخاب کنید (یا روی سرور دوبار کلیک کنید)."
+                : "ابتدا وارد شوید، سپس یک سرور را از فهرست انتخاب کنید.";
+        }
+        else if (!loggedIn)
+        {
+            _selectionHintText.Text = "برای اتصال، ابتدا نام کاربری و رمز عبور را وارد کرده و «ورود» را بزنید.";
+        }
+        else if (status.Connected)
+        {
+            _selectionHintText.Text = "متصل: " + status.Region + " / " + status.ServerIp;
+        }
+        else
+        {
+            _selectionHintText.Text = "سرور انتخاب‌شده: " + _selectedTarget.RegionId + " / " + _selectedTarget.Server.Ip;
+        }
+    }
+
+    private async void ConnectButton_Click(object sender, RoutedEventArgs e)
+    {
+        await ConnectSelectedAsync();
+    }
+
+    private async Task ConnectSelectedAsync()
+    {
+        if (_connectBusy || _testing || _speedTesting) return;
+        var target = _selectedTarget;
+        if (target is null)
+        {
+            _selectionHintText.Text = "برای اتصال، یک سرور را از فهرست انتخاب کنید.";
+            return;
+        }
+        if (CredentialStore.Load() is null)
+        {
+            _selectionHintText.Text = "برای اتصال، ابتدا نام کاربری و رمز عبور را وارد کرده و «ورود» را بزنید.";
+            return;
+        }
+        _connectBusy = true;
+        UpdateConnectionButtons();
+        _selectionHintText.Text = "در حال اتصال به " + target.RegionId + " (" + target.Server.Ip + ")…";
+        try
+        {
+            if (_tray is not null)
+            {
+                await _tray.ConnectWithUiAsync(target.RegionId, target.Server.Ip);
+            }
+            else
+            {
+                var output = new List<string>();
+                var errors = new List<string>();
+                var cm = new ConnectionManager(output.Add, errors.Add);
+                int code = await Task.Run(() => cm.ConnectAsync(target.RegionId, preferredServerIp: target.Server.Ip));
+                if (code != 0)
+                {
+                    var msg = TrayLogic.BestError(output, errors, "اتصال ناموفق بود.");
+                    MessageBox.Show(
+                        msg + "\n\nجزئیات در %ProgramData%\\PiaConfig\\logs\\pia-config.log",
+                        "اتصال ناموفق بود",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Warning,
+                        MessageBoxResult.OK,
+                        MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("PC-8020", "main window connect failed: " + ex.GetType().Name + ": " + ex.Message);
+            MessageBox.Show(ex.Message, "خطا", MessageBoxButton.OK, MessageBoxImage.Warning, MessageBoxResult.OK,
+                MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign);
+        }
+        finally
+        {
+            _connectBusy = false;
+            UpdateStatus();
+        }
+    }
+
+    private async void DisconnectButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_connectBusy || _testing || _speedTesting) return;
+        _connectBusy = true;
+        UpdateConnectionButtons();
+        _selectionHintText.Text = "در حال قطع اتصال…";
+        try
+        {
+            if (_tray is not null)
+            {
+                await _tray.DisconnectWithUiAsync();
+            }
+            else
+            {
+                var output = new List<string>();
+                var errors = new List<string>();
+                var cm = new ConnectionManager(output.Add, errors.Add);
+                int code = await Task.Run(() => cm.DisconnectAsync());
+                if (code != 0)
+                {
+                    var msg = TrayLogic.LastErrorOrDefault(errors, "قطع کامل انجام نشد.");
+                    MessageBox.Show(msg, "قطع اتصال ناقص بود", MessageBoxButton.OK, MessageBoxImage.Warning, MessageBoxResult.OK,
+                        MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("PC-8021", "main window disconnect failed: " + ex.GetType().Name + ": " + ex.Message);
+            MessageBox.Show(ex.Message, "خطا", MessageBoxButton.OK, MessageBoxImage.Warning, MessageBoxResult.OK,
+                MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign);
+        }
+        finally
+        {
+            _connectBusy = false;
+            UpdateStatus();
+        }
     }
 
     private QuickStatus GetStatusSafe()
@@ -649,6 +806,7 @@ public sealed class MainWindow : Window
         _lastSpeedResult = "";
         UpdateSelectionVisuals();
         UpdateSpeedUi();
+        UpdateConnectionButtons();
     }
 
     private void UpdateSelectionVisuals()

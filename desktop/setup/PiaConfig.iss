@@ -65,11 +65,11 @@ Name: "desktopicon"; Description: "{cm:PiaDesktopIcon}"; GroupDescription: "{cm:
 Source: "{#PublishDir}\*"; DestDir: "{app}"; Excludes: "*.pdb"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{autoprograms}\PiaConfig"; Filename: "{app}\{#AppExeName}"
-Name: "{autodesktop}\PiaConfig"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon
+Name: "{autoprograms}\PiaConfig"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"
+Name: "{autodesktop}\PiaConfig"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\{#AppExeName}"; Description: "{cm:PiaLaunchApp}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"; Description: "{cm:PiaLaunchApp}"; Flags: nowait postinstall skipifsilent
 
 [Code]
 var

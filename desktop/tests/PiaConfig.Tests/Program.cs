@@ -232,6 +232,12 @@ internal static class Program
         Check(TrayLogic.ConnectMenuLabel(new UiSettings { LastRegion = "greenland" }).Contains("greenland"), "TrayLogic connect label with last region");
         Check(TrayLogic.LastErrorOrDefault(new[] { "first", "last error" }, "fallback") == "last error", "TrayLogic last error picks last line");
         Check(TrayLogic.LastErrorOrDefault(Array.Empty<string>(), "fallback") == "fallback", "TrayLogic last error fallback");
+        var genericOnly = new List<string> { "ERROR PC-3010: connection failed on all 3 candidate servers and the tunnel was removed." };
+        var specificOutput = new List<string> { "  ERROR PC-3006: tunnel verification timed out (no handshake/traffic within 25s)" };
+        Check(TrayLogic.BestError(specificOutput, genericOnly, "fallback").Contains("PC-3006"), "TrayLogic BestError surfaces specific error over generic PC-3010");
+        Check(TrayLogic.BestError(new List<string>(), new List<string> { "ERROR PC-2005: TLS verification failed" }, "fallback").Contains("PC-2005"), "TrayLogic BestError uses error list");
+        Check(TrayLogic.BestError(new List<string>(), genericOnly, "fallback").Contains("PC-3010"), "TrayLogic BestError falls back to generic PC-3010");
+        Check(TrayLogic.BestError(new List<string>(), new List<string>(), "fallback") == "fallback", "TrayLogic BestError fallback");
     }
 
     private static void TestTunnelMonitorLogic()
@@ -260,6 +266,10 @@ internal static class Program
         Check(otherFirst.Count == 2 && otherFirst[0].Ip == "2.2.2.2" && otherFirst[1].Ip == "1.1.1.1", "Tunnel monitor tries other server first and previous only as last resort");
         var noExclude = TunnelLogic.SelectConnectCandidates(servers, null, 3);
         Check(noExclude.Count == 3 && noExclude[0].Ip == "1.1.1.1", "Tunnel monitor default candidates unchanged without exclusions");
+        var preferred = TunnelLogic.SelectConnectCandidates(servers, null, 3, "3.3.3.3");
+        Check(preferred.Count == 3 && preferred[0].Ip == "3.3.3.3", "Tunnel monitor puts preferred selected server first");
+        var preferredExcluded = TunnelLogic.SelectConnectCandidates(servers, new[] { "3.3.3.3" }, 3, "3.3.3.3");
+        Check(preferredExcluded.Count == 3 && preferredExcluded[0].Ip == "1.1.1.1" && preferredExcluded.All(s => s.Ip != "3.3.3.3"), "Tunnel monitor drops preferred server when excluded");
         Check(TunnelLogic.PickReconnectRegion("us_california", "greenland") == "us_california", "Tunnel monitor prefers status region");
         Check(TunnelLogic.PickReconnectRegion("", "greenland") == "greenland", "Tunnel monitor falls back to remembered region");
         Check(TunnelLogic.PickReconnectRegion(" ", "") == "", "Tunnel monitor returns empty when no region known");

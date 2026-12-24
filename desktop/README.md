@@ -40,15 +40,17 @@ files, shortcuts and registry. In silent mode data is kept unless `/DELETEDATA=1
 ## Tray interface
 
 Run `PiaConfig.exe` with no arguments (the bundled manifest requests Administrator rights; when
-started from Explorer the console window is hidden automatically). The notification-area icon has
-a quick menu in Persian RTL:
+started from Explorer the console window is hidden automatically). The main window opens on
+startup (and a second launch signals the running instance to show its window instead of silently
+exiting). The notification-area icon has a quick menu in Persian RTL:
 
 - connection status (region and exit IP when connected),
-- Connect (to the last successfully connected region, remembered in `settings.json`),
+- Connect (to the last successfully connected region, remembered in `settings.json`; before any
+  connection the item opens the main window to choose a server),
 - Disconnect (removes the tunnel and restores routes/DNS),
 - **Favorites (regions from `settings.json`; edited in the main window),
 - Open main window (login, connection status and public IP, country/server list, search,
-  favorites filter and favorite toggles),
+  favorites filter and favorite toggles, connect/disconnect buttons),
 - Exit (asks whether to disconnect the tunnel; if the disconnect is incomplete the app stays open
   and shows what remains).
 
@@ -92,6 +94,10 @@ The tray menu's «باز کردن پنجرهٔ اصلی» opens the main window 
 - **Login:** username/password form that validates against the PIA token endpoint and stores the
   password with the existing DPAPI store (the password and token are never shown or logged;
   the saved username is shown as the login state).
+- **Connect / disconnect:** select a server row and press «اتصال به سرور انتخاب‌شده» (or
+  double-click the row) to connect; the selected server is tried first, then other servers of the
+  region. «قطع اتصال» removes the tunnel. Before login the button is disabled with a hint; failed
+  connections show the specific underlying error (TLS, timeout, route, ...) and the log path.
 - **Status:** connection status, current public IP, tunnel exit IP and a reminder that
   kill-switch is off. Refreshes in the background; the window never blocks while refreshing.
 - **Server list:** every AWG server of every region from serverlist v7 (with the cached copy
@@ -149,11 +155,19 @@ The embeddable `tunnel.dll` service in `amneziawg-windows` does not bind its UDP
 physical default route and does not apply `DNS =` from the config. The app therefore writes the
 config with `Table = off` and manages the network itself:
 
-- endpoint `/32` route via the current physical gateway,
+- endpoint `/32` route via the current physical gateway (installed before the tunnel service starts
+  so the first handshake packets cannot loop back into tunnel routes),
 - `0.0.0.0/1` and `128.0.0.0/1` routes via the Wintun adapter (no `0.0.0.0/0`, so the tunnel
   service does not enable its kill-switch firewall rules),
 - DNS servers on the tunnel adapter, with interface metric 1,
 - full cleanup and baseline verification on disconnect and crash recovery.
+
+The HTTP layer prefers IPv4 (the tunnel is IPv4-only), so a machine with broken IPv6 does not time
+out on API or verification requests and the speed test does not measure the physical IPv6 path.
+Token and server-list requests fall back to the Windows system proxy if the direct request fails.
+Connect verification (25 s) reaches a public-IP service through the tunnel using several IPv4
+providers and accepts a changed exit IP as proof of handshake/traffic; extra HTTP/DNS checks are
+diagnostic warnings rather than hard failures.
 
 Without a kill-switch, if the tunnel drops, traffic may go out directly; `connect` and `status`
 say so. PIA has no IPv6; an existing IPv6 default route is reported as a possible leak.

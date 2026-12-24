@@ -63,6 +63,23 @@ public static class NetworkOps
         }
     }
 
+    public static void EnsureEndpointRoute(string endpointIp, int endpointIfIndex, string endpointNextHop)
+    {
+        if (!IPAddress.TryParse(endpointIp, out var parsed) || parsed.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork)
+        {
+            throw new PiaStepException("PC-3004", "invalid IPv4 endpoint address: " + endpointIp);
+        }
+        if (endpointIfIndex <= 0)
+        {
+            throw new PiaStepException("PC-3004", "invalid physical interface index for endpoint route");
+        }
+        var body =
+            "Remove-NetRoute -DestinationPrefix " + Ps.Quote(endpointIp + "/32") + " -InterfaceIndex " + endpointIfIndex + " -NextHop " + Ps.Quote(endpointNextHop) + " -Confirm:$false -ErrorAction SilentlyContinue | Out-Null; " +
+            "New-NetRoute -DestinationPrefix " + Ps.Quote(endpointIp + "/32") + " -InterfaceIndex " + endpointIfIndex + " -NextHop " + Ps.Quote(endpointNextHop) + " -RouteMetric 1 -PolicyStore ActiveStore -ErrorAction Stop | Out-Null; " +
+            "@{ ok = $true }";
+        Ps.RunPowerShellJson(body, 15000);
+    }
+
     public static void ApplyTunnelNetwork(int tunnelIfIndex, string endpointIp, int endpointIfIndex, string endpointNextHop, IReadOnlyList<string> dnsServers)
     {
         if (!IPAddress.TryParse(endpointIp, out var parsed) || parsed.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork)
@@ -71,8 +88,9 @@ public static class NetworkOps
         }
         var dnsList = string.Join(", ", dnsServers.Select(Ps.Quote));
         var body =
-            "New-NetRoute -DestinationPrefix " + Ps.Quote(endpointIp + "/32") + " -InterfaceIndex " + endpointIfIndex + " -NextHop " + Ps.Quote(endpointNextHop) + " -RouteMetric 1 -PolicyStore ActiveStore -ErrorAction Stop | Out-Null; " +
+            "Remove-NetRoute -DestinationPrefix '0.0.0.0/1' -InterfaceIndex " + tunnelIfIndex + " -Confirm:$false -ErrorAction SilentlyContinue | Out-Null; " +
             "New-NetRoute -DestinationPrefix '0.0.0.0/1' -InterfaceIndex " + tunnelIfIndex + " -RouteMetric 0 -PolicyStore ActiveStore -ErrorAction Stop | Out-Null; " +
+            "Remove-NetRoute -DestinationPrefix '128.0.0.0/1' -InterfaceIndex " + tunnelIfIndex + " -Confirm:$false -ErrorAction SilentlyContinue | Out-Null; " +
             "New-NetRoute -DestinationPrefix '128.0.0.0/1' -InterfaceIndex " + tunnelIfIndex + " -RouteMetric 0 -PolicyStore ActiveStore -ErrorAction Stop | Out-Null; " +
             "Set-DnsClientServerAddress -InterfaceIndex " + tunnelIfIndex + " -ServerAddresses @(" + dnsList + ") -ErrorAction Stop; " +
             "$metricSet = $false; try { Set-NetIPInterface -InterfaceIndex " + tunnelIfIndex + " -AddressFamily IPv4 -InterfaceMetric 1 -ErrorAction Stop; $metricSet = $true } catch { }; " +

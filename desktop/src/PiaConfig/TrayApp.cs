@@ -1,24 +1,37 @@
 using System.IO;
+using System.Threading;
 
 namespace PiaConfig;
 
 public static class TrayApp
 {
+    private const string ShowWindowEventName = "Local\\PiaConfigShowWindow";
+
     public static int Run()
     {
         using var mutex = new Mutex(true, "Local\\PiaConfigTrayInstance", out bool createdNew);
         if (!createdNew)
         {
+            // A running instance already owns the tray icon: ask it to show its main window instead of
+            // silently exiting (double-clicking the shortcut again now does something useful).
+            SignalExistingInstance();
             return 0;
         }
+        using var showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowWindowEventName, out _);
         var app = new System.Windows.Application
         {
             ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown,
         };
         TrayController? controller = null;
+        RegisteredWaitHandle? showWait = null;
         app.Startup += (_, _) =>
         {
             controller = new TrayController(app.Dispatcher);
+            showWait = ThreadPool.RegisterWaitForSingleObject(showEvent, (_, _) =>
+            {
+                try { app.Dispatcher.BeginInvoke(new Action(() => controller?.ShowMainWindow())); } catch { }
+            }, null, Timeout.Infinite, executeOnlyOnce: false);
+            app.Dispatcher.BeginInvoke(new Action(() => controller?.ShowMainWindow()));
             _ = Task.Run(() => RunStartupRecoveryAsync());
             // Refresh the server list cache in the background on app start; never blocks the UI.
             _ = Task.Run(async () =>
@@ -51,7 +64,11 @@ public static class TrayApp
             }
             e.Handled = true;
         };
-        app.Exit += (_, _) => controller?.Dispose();
+        app.Exit += (_, _) =>
+        {
+            try { showWait?.Unregister(null); } catch { }
+            controller?.Dispose();
+        };
         try
         {
             return app.Run();
@@ -60,6 +77,19 @@ public static class TrayApp
         {
             AppLog.Error("PC-8098", "tray application failed: " + ex.GetType().Name + ": " + ex.Message);
             return 1;
+        }
+    }
+
+    private static void SignalExistingInstance()
+    {
+        try
+        {
+            using var ev = EventWaitHandle.OpenExisting(ShowWindowEventName);
+            ev.Set();
+        }
+        catch
+        {
+            // existing instance is closing or not ready; nothing else to do
         }
     }
 

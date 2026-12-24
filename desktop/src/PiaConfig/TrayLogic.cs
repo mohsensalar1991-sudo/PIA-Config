@@ -43,4 +43,38 @@ public static class TrayLogic
         }
         return fallback;
     }
+
+    /// <summary>
+    /// Picks the most useful error line for display: the generic "connection failed on all servers"
+    /// line is skipped in favor of the specific underlying error (TLS, timeout, route, cleanup, ...).
+    /// </summary>
+    public static string BestError(IReadOnlyList<string> output, IReadOnlyList<string> errors, string fallback)
+    {
+        string? generic = null;
+        for (int i = errors.Count - 1; i >= 0; i--)
+        {
+            var line = (errors[i] ?? "").Trim();
+            if (line.Length == 0) continue;
+            if (line.Contains("PC-3010", StringComparison.OrdinalIgnoreCase))
+            {
+                generic ??= line;
+                continue;
+            }
+            return line;
+        }
+        for (int i = output.Count - 1; i >= 0; i--)
+        {
+            var line = (output[i] ?? "").Trim();
+            if (line.Length == 0) continue;
+            if (!line.Contains("ERROR PC-", StringComparison.OrdinalIgnoreCase)) continue;
+            if (line.Contains("PC-3010", StringComparison.OrdinalIgnoreCase))
+            {
+                generic ??= line;
+                continue;
+            }
+            return line;
+        }
+        if (generic is not null) return generic;
+        return LastErrorOrDefault(errors, fallback);
+    }
 }

@@ -61,22 +61,36 @@ public static class PiaApi
     public const string ServerListV7Url = "https://serverlist.piaservers.net/vpninfo/servers/v7";
     private const string UserAgent = "PiaConfig-Desktop/0.1";
 
-    private static HttpClient NewHttpClient()
+    private static HttpClient NewHttpClient(bool useProxy = false, int timeoutSeconds = 15)
     {
-        var handler = new SocketsHttpHandler
-        {
-            AllowAutoRedirect = false,
-            UseProxy = false,
-            ConnectTimeout = TimeSpan.FromSeconds(10),
-        };
-        var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(20) };
+        var handler = HttpFactory.CreateHandler(useProxy: useProxy, connectTimeoutMs: 8000, allowAutoRedirect: false);
+        var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(timeoutSeconds) };
         client.DefaultRequestHeaders.UserAgent.ParseAdd(UserAgent);
         return client;
     }
 
+    private static bool IsNetworkFailure(Exception ex)
+    {
+        return ex is HttpRequestException or TaskCanceledException or OperationCanceledException ||
+               ex.InnerException is HttpRequestException or TaskCanceledException or OperationCanceledException;
+    }
+
     public static async Task<string> GetTokenAsync(string username, string password, CancellationToken ct = default)
     {
-        using var client = NewHttpClient();
+        try
+        {
+            return await RequestTokenAsync(username, password, useProxy: false, ct);
+        }
+        catch (PiaStepException ex) when (IsNetworkFailure(ex) && !ct.IsCancellationRequested)
+        {
+            AppLog.Warn("PC-2003", "direct token request failed (" + ex.Message + "); retrying with system proxy");
+            return await RequestTokenAsync(username, password, useProxy: true, ct);
+        }
+    }
+
+    private static async Task<string> RequestTokenAsync(string username, string password, bool useProxy, CancellationToken ct)
+    {
+        using var client = NewHttpClient(useProxy, timeoutSeconds: 10);
         using var content = new FormUrlEncodedContent(new Dictionary<string, string>
         {
             ["username"] = username,
@@ -122,36 +136,41 @@ public static class PiaApi
 
     public static async Task<ServerListResult> GetServerListAsync(CancellationToken ct = default)
     {
-        try
+        Exception? lastError = null;
+        foreach (var useProxy in new[] { false, true })
         {
-            using var client = NewHttpClient();
-            var text = await client.GetStringAsync(ServerListV7Url, ct);
-            var list = ParseServerList(text);
-            var now = DateTimeOffset.UtcNow;
-            ServerListCache.Write(text, now);
-            return new ServerListResult { Regions = list, FromCache = false, FetchedAtUtc = now };
-        }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or OperationCanceledException or PiaStepException or JsonException)
-        {
-            AppLog.Warn("PC-2002", "serverlist v7 fetch failed (" + ex.GetType().Name + "); trying cached copy");
-            var cached = ServerListCache.TryRead();
-            if (cached is not null)
+            try
             {
-                try
-                {
-                    return new ServerListResult
-                    {
-                        Regions = ParseServerList(cached.Value.Raw),
-                        FromCache = true,
-                        FetchedAtUtc = cached.Value.FetchedAtUtc,
-                    };
-                }
-                catch
-                {
-                }
+                using var client = NewHttpClient(useProxy, timeoutSeconds: 8);
+                var text = await client.GetStringAsync(ServerListV7Url, ct);
+                var list = ParseServerList(text);
+                var now = DateTimeOffset.UtcNow;
+                ServerListCache.Write(text, now);
+                return new ServerListResult { Regions = list, FromCache = false, FetchedAtUtc = now };
             }
-            throw new PiaStepException("PC-2002", "serverlist v7 unavailable and no valid cached copy", ex);
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or OperationCanceledException or PiaStepException or JsonException)
+            {
+                lastError = ex;
+                AppLog.Warn("PC-2002", "serverlist v7 fetch failed (" + ex.GetType().Name + (useProxy ? ", system proxy" : ", direct") + "); " + (useProxy ? "trying cached copy" : "trying system proxy"));
+            }
         }
+        var cached = ServerListCache.TryRead();
+        if (cached is not null)
+        {
+            try
+            {
+                return new ServerListResult
+                {
+                    Regions = ParseServerList(cached.Value.Raw),
+                    FromCache = true,
+                    FetchedAtUtc = cached.Value.FetchedAtUtc,
+                };
+            }
+            catch
+            {
+            }
+        }
+        throw new PiaStepException("PC-2002", "serverlist v7 unavailable and no valid cached copy", lastError);
     }
 
     public static List<RegionInfo> ParseServerList(string text)

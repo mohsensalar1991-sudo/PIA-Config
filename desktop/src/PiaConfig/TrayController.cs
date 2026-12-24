@@ -131,12 +131,24 @@ public sealed class TrayController : IDisposable
 
         var settings = SettingsStore.Load();
         var lastRegion = settings.LastRegion;
-        var connectItem = new WF.ToolStripMenuItem(TrayLogic.ConnectMenuLabel(settings))
+        if (!string.IsNullOrWhiteSpace(lastRegion))
         {
-            Enabled = !_busy && !_status.Connected && !string.IsNullOrWhiteSpace(lastRegion),
-        };
-        connectItem.Click += async (_, _) => await ConnectWithUiAsync(lastRegion);
-        _menu.Items.Add(connectItem);
+            var connectItem = new WF.ToolStripMenuItem(TrayLogic.ConnectMenuLabel(settings))
+            {
+                Enabled = !_busy && !_status.Connected,
+            };
+            connectItem.Click += async (_, _) => await ConnectWithUiAsync(lastRegion);
+            _menu.Items.Add(connectItem);
+        }
+        else
+        {
+            var chooseItem = new WF.ToolStripMenuItem("اتصال… (انتخاب سرور از پنجرهٔ اصلی)")
+            {
+                Enabled = !_busy && !_status.Connected,
+            };
+            chooseItem.Click += (_, _) => OpenMainWindow();
+            _menu.Items.Add(chooseItem);
+        }
 
         var disconnectItem = new WF.ToolStripMenuItem("قطع اتصال")
         {
@@ -185,7 +197,7 @@ public sealed class TrayController : IDisposable
                 _window.Activate();
                 return;
             }
-            _window = new MainWindow();
+            _window = new MainWindow(this);
             _window.Show();
             _window.Activate();
         }
@@ -196,15 +208,26 @@ public sealed class TrayController : IDisposable
         }
     }
 
-    private async Task ConnectWithUiAsync(string region)
+    public void ShowMainWindow()
     {
-        if (_busy || string.IsNullOrWhiteSpace(region)) return;
+        if (_disposed) return;
+        if (!_dispatcher.CheckAccess())
+        {
+            _dispatcher.BeginInvoke(new Action(ShowMainWindow));
+            return;
+        }
+        OpenMainWindow();
+    }
+
+    public async Task<int> ConnectWithUiAsync(string region, string? preferredServerIp = null)
+    {
+        if (_busy || string.IsNullOrWhiteSpace(region)) return 1;
         if (CredentialStore.Load() is null)
         {
             ShowMessage("ورود لازم است",
-                "هنوز وارد نشده‌اید. ابتدا با دستور «PiaConfig.exe login» در خط فرمان وارد شوید (پنجرهٔ ورود در گام بعدی اضافه می‌شود).",
+                "هنوز وارد نشده‌اید. ابتدا نام کاربری و رمز عبور خود را در پنجرهٔ اصلی وارد کرده و «ورود» را بزنید.",
                 false);
-            return;
+            return 1;
         }
         _monitorActive = false;
         _consecutiveProbeFailures = 0;
@@ -214,7 +237,7 @@ public sealed class TrayController : IDisposable
         BeginBusy("در حال اتصال به " + region + "…");
         try
         {
-            var code = await Task.Run(() => cm.ConnectAsync(region));
+            var code = await Task.Run(() => cm.ConnectAsync(region, preferredServerIp: preferredServerIp));
             if (code == 0)
             {
                 _monitorActive = true;
@@ -228,23 +251,25 @@ public sealed class TrayController : IDisposable
             }
             else
             {
-                var msg = TrayLogic.LastErrorOrDefault(errors, "اتصال ناموفق بود.");
+                var msg = TrayLogic.BestError(output, errors, "اتصال ناموفق بود.");
                 ShowMessage("اتصال ناموفق بود",
-                    msg + "\nتونل آزمایشی پاک شد؛ اگر چیزی باقی مانده باشد با «قطع اتصال» پاک می‌شود.",
+                    msg + "\n\nتونل پاک شد؛ اگر چیزی باقی مانده باشد با «قطع اتصال» پاک می‌شود.\nجزئیات در %ProgramData%\\PiaConfig\\logs\\pia-config.log",
                     true);
             }
+            return code;
         }
         catch (Exception ex)
         {
             EndBusy();
             AppLog.Error("PC-8010", "tray connect failed: " + ex.GetType().Name + ": " + ex.Message);
             ShowMessage("خطا", ex.Message, true);
+            return 1;
         }
     }
 
-    private async Task DisconnectWithUiAsync()
+    public async Task<int> DisconnectWithUiAsync()
     {
-        if (_busy) return;
+        if (_busy) return 1;
         _monitorActive = false;
         _consecutiveProbeFailures = 0;
         var output = new List<string>();
@@ -264,12 +289,14 @@ public sealed class TrayController : IDisposable
                 var msg = TrayLogic.LastErrorOrDefault(errors, "قطع کامل انجام نشد.");
                 ShowMessage("قطع اتصال ناقص بود", msg, true);
             }
+            return code;
         }
         catch (Exception ex)
         {
             EndBusy();
             AppLog.Error("PC-8011", "tray disconnect failed: " + ex.GetType().Name + ": " + ex.Message);
             ShowMessage("خطا", ex.Message, true);
+            return 1;
         }
     }
 
@@ -476,7 +503,7 @@ public sealed class TrayController : IDisposable
                 }
                 return;
             }
-            var detail = TrayLogic.LastErrorOrDefault(errors, "اتصال مجدد ناموفق بود.");
+            var detail = TrayLogic.BestError(output, errors, "اتصال مجدد ناموفق بود.");
             await RestoreInternetAfterFailedReconnectAsync(detail);
         }
         catch (Exception ex)
