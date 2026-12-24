@@ -1,0 +1,24 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build source zip (no secrets)
+        run: |
+          VERSION="${GITHUB_REF_NAME}"
+          zip -r "PIA-Config-${VERSION}.zip" . -x ".git/*" -x "*.conf" -x "__pycache__/*"
+      - name: Create / update GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: PIA-Config-*.zip
+          generate_release_notes: true
+          draft: false
