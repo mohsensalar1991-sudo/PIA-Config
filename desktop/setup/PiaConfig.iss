@@ -1,0 +1,166 @@
+; PiaConfig Setup (Inno Setup 6). Built by desktop/setup/build-setup.ps1.
+#ifndef AppVersion
+  #define AppVersion "0.3.0"
+#endif
+#ifndef PublishDir
+  #define PublishDir "publish"
+#endif
+#ifndef OutputDir
+  #define OutputDir "output"
+#endif
+#define AppName "PiaConfig"
+#define AppExeName "PiaConfig.exe"
+#define AppVer4 AppVersion + ".0"
+
+[Setup]
+AppId={{B7C2E5A4-3D91-4F62-9A0C-5E8D1B6F7A23}
+AppName={#AppName}
+AppVersion={#AppVersion}
+AppVerName={#AppName} {#AppVersion}
+AppPublisher=PiaConfig
+DefaultDirName={autopf}\PiaConfig
+DefaultGroupName={#AppName}
+DisableProgramGroupPage=yes
+AllowNoIcons=yes
+PrivilegesRequired=admin
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+MinVersion=10.0
+OutputDir={#OutputDir}
+OutputBaseFilename=Setup
+Compression=lzma2/ultra64
+SolidCompression=yes
+WizardStyle=modern
+UninstallDisplayName={#AppName}
+UninstallDisplayIcon={app}\{#AppExeName}
+VersionInfoCompany=PiaConfig
+VersionInfoDescription=PiaConfig Setup
+VersionInfoProductName=PiaConfig
+VersionInfoProductVersion={#AppVer4}
+VersionInfoVersion={#AppVer4}
+VersionInfoCopyright=PiaConfig
+RestartApplications=no
+
+[Languages]
+Name: "farsi"; MessagesFile: "Farsi.isl"
+
+[Messages]
+SetupWindowTitle=نصب PiaConfig
+UninstallAppFullTitle=حذف PiaConfig
+WelcomeLabel1=به نصب‌کنندهٔ [name] خوش آمدید
+WelcomeLabel2=این برنامه [name/ver] را روی رایانهٔ شما نصب می‌کند. PiaConfig یک ابزار غیررسمی برای اتصال به سرورهای AmneziaWG است و وابسته به Private Internet Access یا تأییدشده توسط آن نیست. برای استفاده به نام کاربری و رمز حساب PIA خودتان نیاز دارید.%n%nپیشنهاد می‌شود پیش از ادامه برنامه‌های دیگر را ببندید.
+FinishedLabel=نصب [name] کامل شد. PiaConfig یک ابزار غیررسمی است و وابسته به Private Internet Access نیست.
+FinishedLabelNoIcons=نصب [name] کامل شد. PiaConfig یک ابزار غیررسمی است و وابسته به Private Internet Access نیست.
+ConfirmUninstall=آیا می‌خواهید %1 را به‌طور کامل حذف کنید؟ در ادامه دربارهٔ نگه‌داشتن یا حذف داده‌ها پرسیده می‌شود.
+
+[CustomMessages]
+PiaAdditionalIcons=آیکون‌های اضافی:
+PiaDesktopIcon=ایجاد آیکون روی دسکتاپ
+PiaLaunchApp=اجرای PiaConfig
+
+[Tasks]
+Name: "desktopicon"; Description: "{cm:PiaDesktopIcon}"; GroupDescription: "{cm:PiaAdditionalIcons}"; Flags: unchecked
+
+[Files]
+Source: "{#PublishDir}\*"; DestDir: "{app}"; Excludes: "*.pdb"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[Icons]
+Name: "{autoprograms}\PiaConfig"; Filename: "{app}\{#AppExeName}"
+Name: "{autodesktop}\PiaConfig"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon
+
+[Run]
+Filename: "{app}\{#AppExeName}"; Description: "{cm:PiaLaunchApp}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+var
+  DeleteUserData: Boolean;
+
+procedure RunHiddenAndWait(const FileName, Params: String);
+var
+  ResultCode: Integer;
+begin
+  if not Exec(FileName, Params, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+    Log('Exec failed: ' + FileName);
+end;
+
+procedure StopTunnelAndApp();
+var
+  AppDir, DataDir, Exe: String;
+  I: Integer;
+begin
+  AppDir := ExpandConstant('{app}');
+  DataDir := ExpandConstant('{commonappdata}\PiaConfig');
+  Exe := AppDir + '\{#AppExeName}';
+  // Close the tray app (and any tunnel service process) before replacing or removing files.
+  RunHiddenAndWait(ExpandConstant('{sys}\taskkill.exe'), '/IM PiaConfig.exe /F /T');
+  Sleep(800);
+  // Use the app's own tested disconnect to remove the tunnel service, adapter, routes and DNS.
+  if FileExists(Exe) and (FileExists(DataDir + '\state.json') or FileExists(DataDir + '\session.conf') or
+      RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\PIAConfigTunnel')) then
+    RunHiddenAndWait(Exe, 'disconnect');
+  if FileExists(DataDir + '\session.conf') then
+    if not DeleteFile(DataDir + '\session.conf') then
+      Log('could not delete session.conf');
+  // Fallback: remove only our own PIAConfigTunnel service if anything remains.
+  for I := 0 to 1 do
+  begin
+    RunHiddenAndWait(ExpandConstant('{sys}\sc.exe'), 'stop PIAConfigTunnel');
+    RunHiddenAndWait(ExpandConstant('{sys}\sc.exe'), 'delete PIAConfigTunnel');
+    Sleep(1000);
+    if not RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\PIAConfigTunnel') then
+      Break;
+  end;
+  // Fallback: remove only our own PIAConfigTunnel adapter if anything remains.
+  RunHiddenAndWait(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+    '-NoProfile -ExecutionPolicy Bypass -Command "Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq ''PIAConfigTunnel'' } | ForEach-Object { Disable-NetAdapter -Name $_.Name -Confirm:$false -ErrorAction SilentlyContinue; Remove-NetAdapter -Name $_.Name -Confirm:$false -ErrorAction SilentlyContinue }"');
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  NeedsRestart := False;
+  if FileExists(ExpandConstant('{app}\{#AppExeName}')) or
+     RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\PIAConfigTunnel') then
+    StopTunnelAndApp();
+end;
+
+function InitializeUninstall(): Boolean;
+var
+  Answer: Integer;
+begin
+  Result := True;
+  DeleteUserData := False;
+  if ExpandConstant('{param:DELETEDATA|0}') = '1' then
+  begin
+    DeleteUserData := True;
+    Exit;
+  end;
+  if UninstallSilent() then
+    Exit;
+  Answer := MsgBox('آیا داده‌های PiaConfig (نام کاربری، رمز رمزنگاری‌شده، فهرست سرورها، تنظیمات و لاگ‌ها) هم حذف شوند؟' + #13#10 + #13#10 +
+    'بله: حذف داده‌ها' + #13#10 + 'خیر: نگه‌داشتن داده‌ها' + #13#10 + 'انصراف: لغو حذف برنامه',
+    mbConfirmation, MB_YESNOCANCEL);
+  if Answer = IDCANCEL then
+  begin
+    Result := False;
+    Exit;
+  end;
+  DeleteUserData := (Answer = IDYES);
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  DataDir: String;
+begin
+  if CurUninstallStep = usUninstall then
+  begin
+    StopTunnelAndApp();
+    if DeleteUserData then
+    begin
+      DataDir := ExpandConstant('{commonappdata}\PiaConfig');
+      if DirExists(DataDir) then
+        if not DelTree(DataDir, True, True, True) then
+          Log('could not delete data dir: ' + DataDir);
+    end;
+  end;
+end;

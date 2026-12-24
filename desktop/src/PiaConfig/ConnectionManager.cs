@@ -644,7 +644,7 @@ public sealed class ConnectionManager
         {
             ["app"] = new Dictionary<string, object?>
             {
-                ["version"] = "0.1.0",
+                ["version"] = AppPaths.Version,
                 ["exe"] = AppPaths.ExePath,
                 ["baseDir"] = AppPaths.BaseDir,
                 ["isAdmin"] = AppPaths.IsAdministrator(),

@@ -12,4 +12,11 @@ are not committed to git; they are placed next to `PiaConfig.exe` in the publish
 | `wireproxy-awg.exe` (server health tests, userspace proxy) | https://github.com/artem-russkikh/wireproxy-awg | v1.0.18, commit `84f4795ea76f9c3168a61e478d0fe0e5c3238308` | `3e59b2c518cf2402f8d858caf977205dfa9277703eddb266a34395c93674bbec` | ISC |
 
 The hashes of the files actually used in a CI run are recorded in `desktop/phase1/results/`
-(`phase1-results.json` and the report).
+(`phase1-results.json` and the report) and in `desktop/setup/results/` (`setup-results.json` and
+the report).
+
+Build-time only (not shipped in the app): Inno Setup 6.7.1 (`https://jrsoftware.org/isinfo.php`,
+preinstalled on `windows-latest`) compiles `desktop/setup/PiaConfig.iss` into `Setup.exe`;
+`desktop/setup/Farsi.isl` is the Unofficial Farsi translation from
+`https://github.com/jrsoftware/issrc/blob/main/Files/Languages/Unofficial/Farsi.isl` (Inno Setup
+license).

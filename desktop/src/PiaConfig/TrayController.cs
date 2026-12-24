@@ -37,7 +37,7 @@ public sealed class TrayController : IDisposable
         {
             ContextMenuStrip = _menu,
             Visible = true,
-            Text = "PIA Config",
+            Text = "PiaConfig",
         };
         _notifyIcon.DoubleClick += (_, _) => OpenMainWindow();
         _timer = new WF.Timer { Interval = 4000 };
@@ -73,8 +73,8 @@ public sealed class TrayController : IDisposable
             _currentVisual = visual;
             old?.Dispose();
         }
-        var text = _busy ? _busyText : "PIA Config — " + TrayLogic.StatusText(_status, false);
-        if (string.IsNullOrWhiteSpace(text)) text = "PIA Config";
+        var text = _busy ? _busyText : "PiaConfig — " + TrayLogic.StatusText(_status, false);
+        if (string.IsNullOrWhiteSpace(text)) text = "PiaConfig";
         if (text.Length > 63) text = text.Substring(0, 63);
         _notifyIcon.Text = text;
     }
@@ -175,7 +175,7 @@ public sealed class TrayController : IDisposable
             EndBusy();
             if (code == 0)
             {
-                _notifyIcon.ShowBalloonTip(4000, "PIA Config", "اتصال برقرار شد: " + region, WF.ToolTipIcon.Info);
+                _notifyIcon.ShowBalloonTip(4000, "PiaConfig", "اتصال برقرار شد: " + region, WF.ToolTipIcon.Info);
             }
             else
             {
@@ -206,7 +206,7 @@ public sealed class TrayController : IDisposable
             EndBusy();
             if (code == 0)
             {
-                _notifyIcon.ShowBalloonTip(3000, "PIA Config", "اتصال قطع شد.", WF.ToolTipIcon.Info);
+                _notifyIcon.ShowBalloonTip(3000, "PiaConfig", "اتصال قطع شد.", WF.ToolTipIcon.Info);
             }
             else
             {
@@ -226,7 +226,7 @@ public sealed class TrayController : IDisposable
     {
         if (_busy)
         {
-            ShowMessage("PIA Config", "عملیات در حال انجام است؛ چند لحظه صبر کنید.", false);
+            ShowMessage("PiaConfig", "عملیات در حال انجام است؛ چند لحظه صبر کنید.", false);
             return;
         }
         RefreshStatus();

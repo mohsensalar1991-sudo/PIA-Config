@@ -1,18 +1,41 @@
-# PIA-Config desktop app (Windows) — Phase 1 core + Phase 2 tray icon
+# PiaConfig desktop app (Windows) — Phase 1 core + Phase 2 UI + Phase 3 installer
 
 The Windows desktop app is built phase by phase from `PIA-Config/AGENT-BRIEF-desktop-app.md` on
 branch `dev/desktop-app`. Phase 1 is the core (command line). Phase 2 adds the WPF interface
 milestone by milestone: the tray icon and quick menu are done, and the main window (login,
-status and public IP, country list with search, filter and favorites) is in place.
+status and public IP, country list with search, filter, favorites, health tests, speed test and
+server list refresh) is in place. Phase 3 adds `Setup.exe` with a clean uninstaller.
+
+The app is presented as **PiaConfig**, an unofficial client; it is not affiliated with or
+endorsed by Private Internet Access. Persian install/user guide: `desktop/GUIDE.md`.
 
 ## Layout
 
 - `desktop/src/PiaConfig/` — the app (C#, .NET 10 LTS, self-contained win-x64 publish). The same
   EXE hosts the tunnel service with `/service <conf> <name>`.
 - `desktop/tests/PiaConfig.Tests/` — offline unit tests (no NuGet packages).
+- `desktop/setup/` — `Setup.exe` Inno Setup script (`PiaConfig.iss`), build script, installer
+  tests, Farsi language file and sanitized results; see `desktop/setup/README.md`.
 - `desktop/phase0/` — Phase 0 feasibility harness and results (kept for reference).
 - `desktop/phase1/` — Phase 1 integration test harness, workflow trigger and results.
 - `desktop/THIRDPARTY.md` — third-party binaries, pinned versions and hashes.
+
+## Setup and uninstall
+
+`desktop/setup/build-setup.ps1` builds one `Setup.exe` from the self-contained publish plus the
+pinned `tunnel.dll`, `wintun.dll`, `wireproxy-awg.exe` and `ca.rsa.4096.crt` (Inno Setup 6, a
+build-time tool only). It installs to `%ProgramFiles%\PiaConfig` with a Start Menu shortcut, an
+optional desktop shortcut and a standard uninstall entry (`PiaConfig`). Setup contains no
+credentials, PDBs or builder account info.
+
+The uninstaller stops the app, disconnects/removes the `PIAConfigTunnel` service and adapter
+(using the app's `disconnect` plus a fallback that touches only `PIAConfigTunnel`), deletes
+`session.conf`, asks whether to delete or keep `%ProgramData%\PiaConfig` and removes installed
+files, shortcuts and registry. In silent mode data is kept unless `/DELETEDATA=1` is passed.
+
+`Setup.exe` is not code-signed; SmartScreen may warn, so the SHA-256 published in
+`desktop/setup/results/SETUP-REPORT.md` must be checked before running (details in
+`desktop/GUIDE.md` and `desktop/setup/README.md`).
 
 ## Tray interface
 
@@ -118,9 +141,14 @@ dotnet publish desktop/src/PiaConfig/PiaConfig.csproj -c Release -r win-x64 --se
 dotnet run --project desktop/tests/PiaConfig.Tests/PiaConfig.Tests.csproj -c Release
 ```
 
-CI: `.github/workflows/desktop-build.yml` (build + unit tests) and `.github/workflows/phase1.yml`
-(online integration tests on a real Windows tunnel with a SYSTEM watchdog, plus a real server
-health-test integration through wireproxy; triggered by changing `desktop/phase1/run-trigger.txt`).
+CI: `.github/workflows/desktop-build.yml` (build + unit tests + tray smoke),
+`.github/workflows/desktop-setup-build.yml` (Setup.exe build + clean-runner install/uninstall
+smoke), `.github/workflows/setup-integration.yml` (Setup.exe build, clean smoke, real-tunnel
+uninstall integration; triggered by changing `desktop/setup/run-trigger.txt`) and
+`.github/workflows/phase1.yml` (online integration tests on a real Windows tunnel with a SYSTEM
+watchdog, plus a real server health-test integration through wireproxy; triggered by changing
+`desktop/phase1/run-trigger.txt`). The real-tunnel workflows need the repository secrets
+`PIA_USER` and `PIA_PASS`.
 
 Test hook: the integration test sets `PIACONFIG_TEST_ENDPOINT_OVERRIDE` (for example
 `192.0.2.1:1338`) to simulate a dead endpoint without changing any user-facing option.

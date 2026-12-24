@@ -37,7 +37,7 @@ public static class TrayApp
             {
                 System.Windows.MessageBox.Show(
                     "خطای غیرمنتظره: " + e.Exception.Message,
-                    "PIA Config",
+                    "PiaConfig",
                     System.Windows.MessageBoxButton.OK,
                     System.Windows.MessageBoxImage.Warning,
                     System.Windows.MessageBoxResult.OK,

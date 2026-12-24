@@ -1,0 +1,144 @@
+name: Setup integration
+
+on:
+  push:
+    branches: [dev/desktop-app]
+    paths:
+      - 'desktop/setup/run-trigger.txt'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Prepare third-party binaries
+        shell: pwsh
+        run: |
+          $work = Join-Path $env:RUNNER_TEMP 'setup'
+          New-Item -ItemType Directory -Path $work -Force | Out-Null
+          & desktop/phase0/prepare_binaries.ps1 -WorkDir $work
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Publish app (self-contained win-x64, no debug symbols)
+        shell: pwsh
+        run: |
+          $work = Join-Path $env:RUNNER_TEMP 'setup'
+          $pub = Join-Path $work 'publish'
+          dotnet publish desktop/src/PiaConfig/PiaConfig.csproj -c Release -r win-x64 --self-contained true -o $pub --nologo -p:DebugType=None -p:DebugSymbols=false
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $bin = Join-Path $work 'bin'
+          Copy-Item (Join-Path $bin 'tunnel.dll') $pub -Force
+          Copy-Item (Join-Path $bin 'wintun.dll') $pub -Force
+          Copy-Item (Join-Path $bin 'wireproxy-awg.exe') $pub -Force
+      - name: Build Setup.exe
+        shell: pwsh
+        run: |
+          $work = Join-Path $env:RUNNER_TEMP 'setup'
+          & desktop/setup/build-setup.ps1 -PublishDir (Join-Path $work 'publish') -OutputDir (Join-Path $work 'out')
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Upload Setup artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PiaConfig-Setup
+          path: |
+            ${{ runner.temp }}/setup/out/Setup.exe
+            ${{ runner.temp }}/setup/out/setup-artifact.json
+          if-no-files-found: error
+
+  smoke:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: PiaConfig-Setup
+          path: ${{ runner.temp }}/artifact
+      - name: Install/uninstall smoke on clean runner
+        shell: pwsh
+        run: |
+          $art = Join-Path $env:RUNNER_TEMP 'artifact'
+          $results = Join-Path $env:RUNNER_TEMP 'setup-results\smoke.json'
+          & desktop/setup/installer-test.ps1 -SetupPath (Join-Path $art 'Setup.exe') -BuildInfoPath (Join-Path $art 'setup-artifact.json') -ResultsPath $results
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Upload smoke results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SetupSmokeResults
+          path: ${{ runner.temp }}/setup-results/smoke.json
+          if-no-files-found: warn
+
+  integration:
+    needs: build
+    runs-on: windows-latest
+    env:
+      PIA_USER: "${{ secrets.PIA_USER }}"
+      PIA_PASS: "${{ secrets.PIA_PASS }}"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: PiaConfig-Setup
+          path: ${{ runner.temp }}/artifact
+      - name: Real tunnel uninstall integration
+        shell: pwsh
+        run: |
+          $art = Join-Path $env:RUNNER_TEMP 'artifact'
+          $results = Join-Path $env:RUNNER_TEMP 'setup-results\integration.json'
+          & desktop/setup/integration-uninstall-test.ps1 -SetupPath (Join-Path $art 'Setup.exe') -BuildInfoPath (Join-Path $art 'setup-artifact.json') -ResultsPath $results
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Upload integration results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SetupIntegrationResults
+          path: ${{ runner.temp }}/setup-results/integration.json
+          if-no-files-found: warn
+
+  compose:
+    needs: [build, smoke, integration]
+    if: always()
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: PiaConfig-Setup
+          path: ${{ runner.temp }}/compose
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: SetupSmokeResults
+          path: ${{ runner.temp }}/compose
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: SetupIntegrationResults
+          path: ${{ runner.temp }}/compose
+      - name: Compose sanitized results
+        shell: pwsh
+        run: |
+          & python desktop/setup/compose_report.py --work (Join-Path $env:RUNNER_TEMP 'compose') --out-dir desktop/setup/results
+      - name: Commit results to dev/desktop-app
+        shell: pwsh
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add desktop/setup/results
+          git diff --cached --quiet
+          if ($LASTEXITCODE -ne 0) {
+            git commit -m 'chore: update setup results'
+            git push origin HEAD:refs/heads/dev/desktop-app
+          }

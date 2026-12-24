@@ -1,6 +1,7 @@
 using System.IO;
 
 using System.Diagnostics;
+using System.Reflection;
 using System.Security.Principal;
 
 namespace PiaConfig;
@@ -17,6 +18,27 @@ public static class AppPaths
     public static string ExePath => Environment.ProcessPath ?? Process.GetCurrentProcess().MainModule?.FileName ?? "PiaConfig.exe";
     public static string BaseDir => AppContext.BaseDirectory;
     public static string PiaCaFile => Path.Combine(BaseDir, "ca.rsa.4096.crt");
+
+    public static string Version
+    {
+        get
+        {
+            try
+            {
+                var info = typeof(AppPaths).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+                if (!string.IsNullOrWhiteSpace(info))
+                {
+                    int plus = info.IndexOf('+');
+                    return plus > 0 ? info.Substring(0, plus) : info;
+                }
+                return typeof(AppPaths).Assembly.GetName().Version?.ToString() ?? "0.0.0";
+            }
+            catch
+            {
+                return "0.0.0";
+            }
+        }
+    }
 
     public static bool IsAdministrator()
     {

@@ -1,0 +1,73 @@
+name: Desktop setup build
+
+on:
+  push:
+    branches: [dev/desktop-app]
+    paths:
+      - 'desktop/setup/**'
+      - 'desktop/src/**'
+      - 'desktop/phase0/prepare_binaries.ps1'
+      - 'desktop/phase0/ca.rsa.4096.crt'
+      - 'desktop/phase0/watchdog.ps1'
+      - '.github/workflows/desktop-setup-build.yml'
+      - '.github/workflows/setup-integration.yml'
+      - '!desktop/setup/run-trigger.txt'
+      - '!desktop/setup/results/**'
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Prepare third-party binaries
+        shell: pwsh
+        run: |
+          $work = Join-Path $env:RUNNER_TEMP 'setup'
+          New-Item -ItemType Directory -Path $work -Force | Out-Null
+          & desktop/phase0/prepare_binaries.ps1 -WorkDir $work
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Publish app (self-contained win-x64, no debug symbols)
+        shell: pwsh
+        run: |
+          $work = Join-Path $env:RUNNER_TEMP 'setup'
+          $pub = Join-Path $work 'publish'
+          dotnet publish desktop/src/PiaConfig/PiaConfig.csproj -c Release -r win-x64 --self-contained true -o $pub --nologo -p:DebugType=None -p:DebugSymbols=false
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $bin = Join-Path $work 'bin'
+          Copy-Item (Join-Path $bin 'tunnel.dll') $pub -Force
+          Copy-Item (Join-Path $bin 'wintun.dll') $pub -Force
+          Copy-Item (Join-Path $bin 'wireproxy-awg.exe') $pub -Force
+      - name: Build Setup.exe
+        shell: pwsh
+        run: |
+          $work = Join-Path $env:RUNNER_TEMP 'setup'
+          & desktop/setup/build-setup.ps1 -PublishDir (Join-Path $work 'publish') -OutputDir (Join-Path $work 'out')
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Upload Setup artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PiaConfig-Setup
+          path: |
+            ${{ runner.temp }}/setup/out/Setup.exe
+            ${{ runner.temp }}/setup/out/setup-artifact.json
+          if-no-files-found: error
+
+  smoke:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: PiaConfig-Setup
+          path: ${{ runner.temp }}/artifact
+      - name: Install/uninstall smoke on clean runner
+        shell: pwsh
+        run: |
+          $art = Join-Path $env:RUNNER_TEMP 'artifact'
+          $results = Join-Path $env:RUNNER_TEMP 'setup-results\smoke.json'
+          & desktop/setup/installer-test.ps1 -SetupPath (Join-Path $art 'Setup.exe') -BuildInfoPath (Join-Path $art 'setup-artifact.json') -ResultsPath $results
+          if ($LASTEXITCODE -ne 0) { exit 1 }

@@ -276,7 +276,7 @@ internal static class Program
         try
         {
             var window = new MainWindow();
-            Check(window.Title == "PIA Config", "MainWindow constructs with title");
+            Check(window.Title.StartsWith("PiaConfig"), "MainWindow constructs with title");
             Check(window.FlowDirection == System.Windows.FlowDirection.RightToLeft, "MainWindow is right-to-left");
         }
         catch (Exception ex)

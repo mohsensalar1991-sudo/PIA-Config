@@ -29,3 +29,5 @@ desktop/**/bin/
 desktop/**/obj/
 desktop/**/.vs/
 desktop/phase1/results/*.local.json
+desktop/setup/output/
+desktop/setup/results/*.local.json

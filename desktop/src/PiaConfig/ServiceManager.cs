@@ -122,7 +122,7 @@ public static class ServiceManager
         var binPath = "\"" + exePath + "\" /service \"" + confPath + "\" " + tunnelName;
         var body =
             "$bp = " + Ps.Quote(binPath) + "; " +
-            "New-Service -Name " + Ps.Quote(tunnelName) + " -BinaryPathName $bp -DisplayName 'PIA Config Tunnel' -StartupType Manual -ErrorAction Stop | Out-Null; " +
+            "New-Service -Name " + Ps.Quote(tunnelName) + " -BinaryPathName $bp -DisplayName 'PiaConfig Tunnel' -StartupType Manual -ErrorAction Stop | Out-Null; " +
             "& sc.exe sidtype " + tunnelName + " unrestricted | Out-Null; " +
             "& sc.exe config " + tunnelName + " depend= Nsi/TcpIp | Out-Null; " +
             "@{ ok = $true }";

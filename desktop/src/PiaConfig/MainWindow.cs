@@ -65,7 +65,7 @@ public sealed class MainWindow : Window
     public MainWindow()
     {
         _healthStore = ServerHealthStore.Load();
-        Title = "PIA Config";
+        Title = "PiaConfig — ابزار غیررسمی";
         Width = 960;
         Height = 700;
         MinWidth = 760;
@@ -84,7 +84,15 @@ public sealed class MainWindow : Window
 
         // --- header: title + connection status/public IP
         var header = new StackPanel();
-        header.Children.Add(new TextBlock { Text = "PIA Config", FontSize = 22, FontWeight = FontWeights.Bold });
+        header.Children.Add(new TextBlock { Text = "PiaConfig", FontSize = 22, FontWeight = FontWeights.Bold });
+        header.Children.Add(new TextBlock
+        {
+            Text = "ابزار غیررسمی برای اتصال به سرورهای AmneziaWG — وابسته به Private Internet Access یا تأییدشده توسط آن نیست.",
+            Foreground = MutedBrush,
+            FontSize = 11,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 2, 0, 0),
+        });
         var statusCard = new Border
         {
             Background = CardBrush,
