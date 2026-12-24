@@ -1,0 +1,19 @@
+# --- secrets / generated files (never commit) ---
+AWG/configs/*.conf
+AWG/presets/*.conf
+AWG/build-progress.json
+AWG/build-error.txt
+AWG/manifest.json
+AWG/manifest.csv
+*.local.conf
+
+# --- python ---
+__pycache__/
+*.pyc
+
+# --- temp / logs / os junk ---
+*.log
+*.tmp
+Thumbs.db
+desktop.ini
+.DS_Store

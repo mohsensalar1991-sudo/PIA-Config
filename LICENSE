@@ -1,0 +1,13 @@
+License — Private / Personal Project
+====================================
+
+Copyright (c) 2026 Mohsen Salar (GitHub: mohsensalar1991-sudo). All rights reserved.
+
+This repository is private and provided for the owner's personal use only.
+No permission is granted to copy, modify, distribute, sublicense or publish
+any part of it without the owner's prior written consent.
+
+Third-party components keep their own licenses:
+- AmneziaWG for Windows (amnezia-vpn/amneziawg-windows-client) — see its upstream license.
+- Private Internet Access client / services — subject to PIA's terms of service.
+- Python standard library (used by tools and GUI) — PSF License.
