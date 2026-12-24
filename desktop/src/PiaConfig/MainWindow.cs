@@ -15,7 +15,7 @@ public sealed class MainWindow : Window
 {
     private static readonly Brush MutedBrush = new SolidColorBrush(Color.FromRgb(107, 114, 128));
     private static readonly Brush CardBrush = new SolidColorBrush(Color.FromRgb(243, 244, 246));
-    private static readonly Brush BorderBrush = new SolidColorBrush(Color.FromRgb(229, 231, 235));
+    private static readonly Brush LineBrush = new SolidColorBrush(Color.FromRgb(229, 231, 235));
     private static readonly Brush ErrorBrush = new SolidColorBrush(Color.FromRgb(185, 28, 28));
     private static readonly Brush SuccessBrush = new SolidColorBrush(Color.FromRgb(22, 101, 52));
 
@@ -97,7 +97,7 @@ public sealed class MainWindow : Window
         // --- login section
         var loginCard = new Border
         {
-            BorderBrush = BorderBrush,
+            BorderBrush = LineBrush,
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(6),
             Padding = new Thickness(10),
@@ -159,7 +159,7 @@ public sealed class MainWindow : Window
         // --- server list
         var listBorder = new Border
         {
-            BorderBrush = BorderBrush,
+            BorderBrush = LineBrush,
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(6),
             Margin = new Thickness(0, 8, 0, 0),
