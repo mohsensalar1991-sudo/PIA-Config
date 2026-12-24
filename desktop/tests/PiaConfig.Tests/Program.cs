@@ -37,6 +37,7 @@ internal static class Program
         TestSettingsStore();
         TestTrayLogic();
         TestTrayIconFactory();
+        TestMainLogic();
 
         Console.WriteLine($"Tests: {_passed} passed, {_failed} failed");
         if (_failed == 0) Console.WriteLine("ALL TESTS PASSED");
@@ -232,5 +233,28 @@ internal static class Program
                 Check(false, "TrayIconFactory threw " + ex.GetType().Name + " for " + state);
             }
         }
+    }
+
+    private static void TestMainLogic()
+    {
+        var regions = new List<RegionInfo>
+        {
+            new() { Id = "us_california", Name = "US California", Country = "US", AwgServers = new List<ServerEntry> { new("1.1.1.1", "a", 1338) } },
+            new() { Id = "greenland", Name = "Greenland", Country = "GL", AwgServers = new List<ServerEntry> { new("2.2.2.2", "b", 1338) } },
+            new() { Id = "no_awg", Name = "No AWG", Country = "NL", AwgServers = new List<ServerEntry>() },
+        };
+        Check(MainLogic.FilterRegions(regions, "", false, Array.Empty<string>()).Count == 2, "MainLogic lists only AWG regions");
+        Check(MainLogic.FilterRegions(regions, "calif", false, Array.Empty<string>()).Single().Id == "us_california", "MainLogic search matches name");
+        Check(MainLogic.FilterRegions(regions, "GL", false, Array.Empty<string>()).Single().Id == "greenland", "MainLogic search matches country");
+        Check(MainLogic.FilterRegions(regions, "GREEN", false, Array.Empty<string>()).Single().Id == "greenland", "MainLogic search matches id/name case-insensitive");
+        Check(MainLogic.FilterRegions(regions, "", true, new[] { "greenland" }).Single().Id == "greenland", "MainLogic favorites-only filter");
+        Check(MainLogic.FilterRegions(regions, "", true, Array.Empty<string>()).Count == 0, "MainLogic favorites-only empty");
+        Check(MainLogic.FilterRegions(regions, "zzz", false, Array.Empty<string>()).Count == 0, "MainLogic search no match");
+
+        var settings = new UiSettings();
+        Check(MainLogic.ToggleFavorite(settings, "us_california") && settings.Favorites.Count == 1, "MainLogic ToggleFavorite adds");
+        Check(MainLogic.IsFavorite(settings, "US_CALIFORNIA"), "MainLogic IsFavorite is case-insensitive");
+        Check(!MainLogic.ToggleFavorite(settings, "US_CALIFORNIA") && settings.Favorites.Count == 0, "MainLogic ToggleFavorite removes");
+        Check(!MainLogic.IsFavorite(settings, "us_california"), "MainLogic IsFavorite after remove");
     }
 }

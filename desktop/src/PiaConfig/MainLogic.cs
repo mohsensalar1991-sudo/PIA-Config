@@ -1,0 +1,53 @@
+using System.Linq;
+
+namespace PiaConfig;
+
+/// <summary>Pure main-window logic (search, filter, favorites), unit tested without UI.</summary>
+public static class MainLogic
+{
+    public static List<RegionInfo> FilterRegions(
+        IEnumerable<RegionInfo> regions,
+        string? search,
+        bool favoritesOnly,
+        IReadOnlyCollection<string> favorites)
+    {
+        var favSet = new HashSet<string>(favorites ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase);
+        var term = (search ?? "").Trim();
+        var result = new List<RegionInfo>();
+        foreach (var region in regions)
+        {
+            if (region.AwgServers.Count == 0) continue;
+            if (favoritesOnly && !favSet.Contains(region.Id)) continue;
+            if (term.Length > 0)
+            {
+                bool match = Contains(region.Id, term) || Contains(region.Name, term) || Contains(region.Country, term);
+                if (!match) continue;
+            }
+            result.Add(region);
+        }
+        return result;
+    }
+
+    public static bool ToggleFavorite(UiSettings settings, string regionId)
+    {
+        if (settings.Favorites is null) settings.Favorites = new List<string>();
+        int idx = settings.Favorites.FindIndex(f => string.Equals(f, regionId, StringComparison.OrdinalIgnoreCase));
+        if (idx >= 0)
+        {
+            settings.Favorites.RemoveAt(idx);
+            return false;
+        }
+        settings.Favorites.Add(regionId);
+        return true;
+    }
+
+    public static bool IsFavorite(UiSettings settings, string regionId)
+    {
+        return settings.Favorites.Any(f => string.Equals(f, regionId, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static bool Contains(string value, string term)
+    {
+        return value.Contains(term, StringComparison.OrdinalIgnoreCase);
+    }
+}

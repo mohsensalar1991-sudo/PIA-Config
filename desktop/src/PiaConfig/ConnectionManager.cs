@@ -95,6 +95,8 @@ public sealed class ConnectionManager
         }
     }
 
+    public static Task<string?> QueryPublicIpAsync(int timeoutMs = 4000) => GetPublicIpAsync(timeoutMs);
+
     private static async Task<bool> HttpExampleOkAsync(int timeoutMs)
     {
         try

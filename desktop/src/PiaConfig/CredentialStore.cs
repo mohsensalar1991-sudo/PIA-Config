@@ -29,6 +29,20 @@ public static class CredentialStore
         AppPaths.RestrictAcl(AppPaths.CredentialsFile, directory: false);
     }
 
+    public static string? LoadUsername()
+    {
+        try
+        {
+            if (!File.Exists(AppPaths.CredentialsFile)) return null;
+            var stored = JsonSerializer.Deserialize<Stored>(File.ReadAllText(AppPaths.CredentialsFile));
+            return string.IsNullOrWhiteSpace(stored?.username) ? null : stored!.username;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     public static Credentials? Load()
     {
         try

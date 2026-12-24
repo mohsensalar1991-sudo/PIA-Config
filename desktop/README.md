@@ -2,8 +2,8 @@
 
 The Windows desktop app is built phase by phase from `PIA-Config/AGENT-BRIEF-desktop-app.md` on
 branch `dev/desktop-app`. Phase 1 is the core (command line). Phase 2 adds the WPF interface
-milestone by milestone; the first milestone is the tray icon and its quick menu (the full main
-window comes next).
+milestone by milestone: the tray icon and quick menu are done, and the main window (login,
+status and public IP, country list with search, filter and favorites) is in place.
 
 ## Layout
 
@@ -24,13 +24,29 @@ a quick menu in Persian RTL:
 - Connect (to the last successfully connected region, remembered in `settings.json`),
 - Disconnect (removes the tunnel and restores routes/DNS),
 - Favorites (regions from `settings.json`; managed by the main window in the next milestone),
-- Open main window (currently a small status window; the full window is the next milestone),
+- Open main window (login, connection status and public IP, country/server list, search,
+  favorites filter and favorite toggles),
 - Exit (asks whether to disconnect the tunnel; if the disconnect is incomplete the app stays open
   and shows what remains).
 
 Connect/disconnect run on a background task with clear error dialogs and tray notifications; the
 menu and icon are disabled/busy while an operation runs. CLI commands below remain available for
 scripting and diagnostics.
+
+## Main window
+
+The tray menu's «باز کردن پنجرهٔ اصلی» opens the main window (Persian RTL):
+
+- **Login:** username/password form that validates against the PIA token endpoint and stores the
+  password with the existing DPAPI store (the password and token are never shown or logged;
+  the saved username is shown as the login state).
+- **Status:** connection status, current public IP, tunnel exit IP and a reminder that
+  kill-switch is off. Refreshes in the background; the window never blocks while refreshing.
+- **Country/server list:** every region that has AWG servers from serverlist v7 (with the cached
+  copy fallback and a note when the cached list is used).
+- **Search, filter and favorites:** search by region id, name or country; a «فقط علاقه‌مندی‌ها»
+  filter; a star button on each row adds/removes the region in `settings.json`, which is also
+  what the tray's Favorites submenu uses.
 
 ## Commands
 
