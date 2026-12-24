@@ -226,11 +226,13 @@ try {
     $setupVi = (Get-Item -LiteralPath $setupFull).VersionInfo
     $appExe = Join-Path $installDir 'PiaConfig.exe'
     $appVi = (Get-Item -LiteralPath $appExe).VersionInfo
+    $viDetail = 'setupCompany=[' + $setupVi.CompanyName + '] setupProduct=[' + $setupVi.ProductName + '] appCompany=[' + $appVi.CompanyName + '] appProduct=[' + $appVi.ProductName + '] appProductVersion=[' + $appVi.ProductVersion + '] appFileVersion=[' + $appVi.FileVersion + '] expected=[' + $version + ']'
+    $res.smoke['version_info_detail'] = $viDetail
     $viOk = ($setupVi.CompanyName -eq 'PiaConfig') -and ($setupVi.ProductName -eq 'PiaConfig') -and
             ($appVi.CompanyName -eq 'PiaConfig') -and ($appVi.ProductName -eq 'PiaConfig') -and
             ([string]$appVi.ProductVersion).StartsWith($version)
     $res.smoke.version_info_ok = $viOk
-    Assert $viOk 'file version info is missing neutral PiaConfig values or version mismatch'
+    Assert $viOk ('file version info is missing neutral PiaConfig values or version mismatch: ' + $viDetail)
 
     # ---- installed app runs without dotnet or other prerequisites
     $diagRun = Invoke-Process $appExe @('diagnose') 90 $true
