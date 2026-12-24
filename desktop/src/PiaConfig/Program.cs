@@ -9,6 +9,16 @@ internal static class Program
     [return: MarshalAs(UnmanagedType.I1)]
     private static extern bool WireGuardTunnelService(string confText, string tunnelName);
 
+    [DllImport("kernel32.dll")]
+    private static extern uint GetConsoleProcessList(uint[] processList, uint processCount);
+
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr GetConsoleWindow();
+
+    [DllImport("user32.dll")]
+    private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+    [STAThread]
     private static int Main(string[] args)
     {
         if (args.Length >= 3 && args[0] == "/service")
@@ -27,6 +37,29 @@ internal static class Program
                 return 3;
             }
         }
+        if (args.Length == 0)
+        {
+            HideConsoleIfOwned();
+            return TrayApp.Run();
+        }
         return Cli.RunAsync(args).GetAwaiter().GetResult();
+    }
+
+    /// <summary>When started by double-click (no parent console), hide the console window of this console-subsystem exe.</summary>
+    private static void HideConsoleIfOwned()
+    {
+        try
+        {
+            var list = new uint[4];
+            uint count = GetConsoleProcessList(list, (uint)list.Length);
+            IntPtr hwnd = GetConsoleWindow();
+            if (count == 1 && hwnd != IntPtr.Zero)
+            {
+                ShowWindow(hwnd, 0);
+            }
+        }
+        catch
+        {
+        }
     }
 }

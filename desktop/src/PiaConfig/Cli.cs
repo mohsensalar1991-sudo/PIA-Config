@@ -63,6 +63,7 @@ public static class Cli
     {
         Console.WriteLine("PiaConfig - PIA AmneziaWG desktop core");
         Console.WriteLine("Usage:");
+        Console.WriteLine("  PiaConfig.exe                       Start the tray icon interface (no window needed)");
         Console.WriteLine("  PiaConfig.exe login                 Store PIA credentials (DPAPI encrypted)");
         Console.WriteLine("  PiaConfig.exe servers               List regions with AWG servers");
         Console.WriteLine("  PiaConfig.exe connect <region>      Connect to a region (up to 3 servers)");

@@ -19,11 +19,50 @@ public sealed class DisconnectResult
     public bool? IpOk { get; set; }
 }
 
+public sealed class QuickStatus
+{
+    public bool ServiceExists { get; set; }
+    public bool ServiceRunning { get; set; }
+    public bool Connected { get; set; }
+    public bool StateExists { get; set; }
+    public string Region { get; set; } = "";
+    public string ServerIp { get; set; } = "";
+    public string ExitIp { get; set; } = "";
+    public string StateStatus { get; set; } = "";
+}
+
 public sealed class ConnectionManager
 {
     private enum AttemptOutcome { Connected, Retry, Abort }
 
     private static readonly JsonSerializerOptions ReadOpts = new() { PropertyNameCaseInsensitive = true };
+
+    private readonly Action<string> _out;
+    private readonly Action<string> _err;
+
+    public ConnectionManager(Action<string>? stdout = null, Action<string>? stderr = null)
+    {
+        _out = stdout ?? Console.WriteLine;
+        _err = stderr ?? Console.Error.WriteLine;
+    }
+
+    public QuickStatus GetQuickStatus()
+    {
+        var state = StateStore.Load();
+        var (exists, running) = ServiceManager.NativeQuery(ServiceManager.TunnelName);
+        bool connected = running && state != null && string.Equals(state.Status, "connected", StringComparison.OrdinalIgnoreCase);
+        return new QuickStatus
+        {
+            ServiceExists = exists,
+            ServiceRunning = running,
+            StateExists = state != null,
+            Connected = connected,
+            Region = state?.Region ?? "",
+            ServerIp = state?.ServerIp ?? "",
+            ExitIp = state?.ExitPublicIp ?? "",
+            StateStatus = state?.Status ?? "",
+        };
+    }
 
     private static HttpClient NewHttpClient()
     {
@@ -84,10 +123,10 @@ public sealed class ConnectionManager
         }
     }
 
-    private static void ShowWarning(string code, string message)
+    private void ShowWarning(string code, string message)
     {
         AppLog.Warn(code, message);
-        Console.WriteLine("  WARNING " + code + ": " + message);
+        _out("  WARNING " + code + ": " + message);
     }
 
     public async Task<int> ConnectAsync(string regionId)
@@ -95,7 +134,7 @@ public sealed class ConnectionManager
         AppPaths.EnsureDataDir();
         if (!AppPaths.IsAdministrator())
         {
-            Console.Error.WriteLine("ERROR PC-1005: connect must be run as Administrator.");
+            _err("ERROR PC-1005: connect must be run as Administrator.");
             return 1;
         }
 
@@ -104,15 +143,15 @@ public sealed class ConnectionManager
         var recovered = await DisconnectCoreAsync();
         if (!recovered.Fully)
         {
-            Console.Error.WriteLine("ERROR PC-4001: previous tunnel leftovers could not be fully removed; run 'disconnect' and check 'diagnose'.");
+            _err("ERROR PC-4001: previous tunnel leftovers could not be fully removed; run 'disconnect' and check 'diagnose'.");
             return 1;
         }
-        if (preLeftovers) Console.WriteLine("Recovered previous tunnel leftovers before connecting.");
+        if (preLeftovers) _out("Recovered previous tunnel leftovers before connecting.");
 
         var creds = CredentialStore.Load();
         if (creds is null)
         {
-            Console.Error.WriteLine("ERROR PC-1001: not logged in. Run 'login' first.");
+            _err("ERROR PC-1001: not logged in. Run 'login' first.");
             AppLog.Error("PC-1001", "connect attempted without stored credentials");
             return 1;
         }
@@ -123,17 +162,17 @@ public sealed class ConnectionManager
         var region = serverList.Regions.FirstOrDefault(r => string.Equals(r.Id, regionId, StringComparison.OrdinalIgnoreCase));
         if (region is null)
         {
-            Console.Error.WriteLine($"ERROR PC-2002: region '{regionId}' not found. Run 'servers' to list region ids.");
+            _err($"ERROR PC-2002: region '{regionId}' not found. Run 'servers' to list region ids.");
             return 1;
         }
         if (region.AwgServers.Count == 0)
         {
-            Console.Error.WriteLine($"ERROR PC-2002: region '{regionId}' has no AWG servers.");
+            _err($"ERROR PC-2002: region '{regionId}' has no AWG servers.");
             return 1;
         }
         if (serverList.FromCache) ShowWarning("PC-2002", "server list loaded from cache (network fetch failed)");
         AppLog.Info("PC-1010", $"connect requested region={region.Id}");
-        Console.WriteLine($"Region: {region.Id} ({region.Name}, {region.Country}) - {region.AwgServers.Count} AWG servers");
+        _out($"Region: {region.Id} ({region.Name}, {region.Country}) - {region.AwgServers.Count} AWG servers");
 
         SystemState baseline;
         try { baseline = NetworkOps.CaptureState(); }
@@ -147,7 +186,7 @@ public sealed class ConnectionManager
         }
         if (baseline.DefaultRoute is null || baseline.DefaultRoute.IfIndex <= 0)
         {
-            Console.Error.WriteLine("ERROR PC-3004: no IPv4 default route found; cannot route the endpoint via the physical gateway.");
+            _err("ERROR PC-3004: no IPv4 default route found; cannot route the endpoint via the physical gateway.");
             return 1;
         }
 
@@ -167,20 +206,20 @@ public sealed class ConnectionManager
             {
                 var server = candidates[i];
                 AppLog.Info("PC-3000", $"attempt {i + 1}/{candidates.Count} server={server.Ip} cn={server.Cn} port={server.Port}");
-                Console.WriteLine($"Connecting (attempt {i + 1}/{candidates.Count}) to {server.Ip} ({server.Cn}:{server.Port})...");
+                _out($"Connecting (attempt {i + 1}/{candidates.Count}) to {server.Ip} ({server.Cn}:{server.Port})...");
                 var outcome = await TryConnectCandidateAsync(region.Id, server, pubB64, privB64, token, piaRoot, baseline, baselineIp);
                 if (outcome == AttemptOutcome.Connected) return 0;
                 if (outcome == AttemptOutcome.Abort) return 1;
             }
         }
-        Console.Error.WriteLine("ERROR PC-3010: connection failed on all 3 servers and the tunnel was removed.");
+        _err("ERROR PC-3010: connection failed on all 3 servers and the tunnel was removed.");
         return 1;
     }
 
     private int Fail(PiaStepException ex)
     {
         AppLog.Error(ex.Code, ex.Message);
-        Console.Error.WriteLine("ERROR " + ex.Code + ": " + ex.Message);
+        _err("ERROR " + ex.Code + ": " + ex.Message);
         return 1;
     }
 
@@ -196,7 +235,7 @@ public sealed class ConnectionManager
         catch (PiaStepException ex)
         {
             AppLog.Error(ex.Code, "server " + server.Ip + ": " + ex.Message);
-            Console.WriteLine("  ERROR " + ex.Code + ": " + ex.Message);
+            _out("  ERROR " + ex.Code + ": " + ex.Message);
             return AttemptOutcome.Retry;
         }
         AppLog.Info("PC-2020", $"add-awg-key ok server={key.ServerIp}:{key.ServerPort} peer_ip={key.PeerIp} cert_cn={key.CertSubjectCn} cert_issuer={key.CertIssuer}");
@@ -217,7 +256,7 @@ public sealed class ConnectionManager
         catch (Exception ex)
         {
             AppLog.Error("PC-2030", "writing temporary config failed: " + ex.GetType().Name);
-            Console.WriteLine("  ERROR PC-2030: writing temporary config failed (" + ex.GetType().Name + ")");
+            _out("  ERROR PC-2030: writing temporary config failed (" + ex.GetType().Name + ")");
             return AttemptOutcome.Abort;
         }
 
@@ -250,7 +289,7 @@ public sealed class ConnectionManager
             catch (PiaStepException ex)
             {
                 AppLog.Error(ex.Code, ex.Message);
-                Console.WriteLine("  ERROR " + ex.Code + ": " + ex.Message);
+                _out("  ERROR " + ex.Code + ": " + ex.Message);
                 return await CleanupAndOutcomeAsync(state);
             }
             AppLog.Info("PC-3001", "tunnel service started");
@@ -263,13 +302,13 @@ public sealed class ConnectionManager
             catch (Exception ex)
             {
                 AppLog.Error("PC-3003", "waiting for tunnel adapter failed: " + ex.Message);
-                Console.WriteLine("  ERROR PC-3003: waiting for tunnel adapter failed");
+                _out("  ERROR PC-3003: waiting for tunnel adapter failed");
                 return await CleanupAndOutcomeAsync(state);
             }
             if (!adapter.Found || !adapter.Up || !adapter.HasIp)
             {
                 AppLog.Error("PC-3003", $"tunnel adapter did not come up (found={adapter.Found} up={adapter.Up} hasIp={adapter.HasIp})");
-                Console.WriteLine("  ERROR PC-3003: tunnel adapter did not come up");
+                _out("  ERROR PC-3003: tunnel adapter did not come up");
                 return await CleanupAndOutcomeAsync(state);
             }
             state.TunnelIfIndex = adapter.IfIndex;
@@ -283,7 +322,7 @@ public sealed class ConnectionManager
             catch (Exception ex)
             {
                 AppLog.Error("PC-3004", "applying tunnel routes/DNS failed: " + ex.Message);
-                Console.WriteLine("  ERROR PC-3004: applying tunnel routes/DNS failed");
+                _out("  ERROR PC-3004: applying tunnel routes/DNS failed");
                 return await CleanupAndOutcomeAsync(state);
             }
             AppLog.Info("PC-3004", "tunnel routes and DNS applied");
@@ -310,26 +349,32 @@ public sealed class ConnectionManager
             if (exitIp is null)
             {
                 AppLog.Error("PC-3006", "tunnel verification timed out (no handshake/traffic within 12s)");
-                Console.WriteLine("  ERROR PC-3006: tunnel verification timed out");
+                _out("  ERROR PC-3006: tunnel verification timed out");
                 return await CleanupAndOutcomeAsync(state);
             }
 
             state.Status = "connected";
             state.ExitPublicIp = exitIp;
             StateStore.Save(state);
+            var settings = SettingsStore.Load();
+            if (!string.Equals(settings.LastRegion, regionId, StringComparison.OrdinalIgnoreCase))
+            {
+                settings.LastRegion = regionId;
+                SettingsStore.Save(settings);
+            }
             AppLog.Info("PC-3100", $"connected exit_ip={exitIp}");
 
             SystemState after;
             try { after = NetworkOps.CaptureState(); } catch { after = baseline; }
-            Console.WriteLine("Connected.");
-            Console.WriteLine("  Region: " + regionId);
-            Console.WriteLine($"  Server: {key.ServerIp} ({server.Cn}:{key.ServerPort})");
-            Console.WriteLine("  Exit IP: " + exitIp + (baselineIp != null ? $" (was {baselineIp})" : ""));
-            Console.WriteLine($"  Adapter: {ServiceManager.TunnelName} ifIndex={adapter.IfIndex}");
-            Console.WriteLine($"  Routes: 0.0.0.0/1, 128.0.0.0/1 via tunnel; {key.ServerIp}/32 via physical gateway");
-            Console.WriteLine("  DNS: " + string.Join(", ", dnsServers) + " (on tunnel adapter)");
-            Console.WriteLine("  Checks: HTTP ok, DNS ok");
-            Console.WriteLine("  Kill-switch: off (0.0.0.0/1 + 128.0.0.0/1); if the tunnel drops, traffic may go direct.");
+            _out("Connected.");
+            _out("  Region: " + regionId);
+            _out($"  Server: {key.ServerIp} ({server.Cn}:{key.ServerPort})");
+            _out("  Exit IP: " + exitIp + (baselineIp != null ? $" (was {baselineIp})" : ""));
+            _out($"  Adapter: {ServiceManager.TunnelName} ifIndex={adapter.IfIndex}");
+            _out($"  Routes: 0.0.0.0/1, 128.0.0.0/1 via tunnel; {key.ServerIp}/32 via physical gateway");
+            _out("  DNS: " + string.Join(", ", dnsServers) + " (on tunnel adapter)");
+            _out("  Checks: HTTP ok, DNS ok");
+            _out("  Kill-switch: off (0.0.0.0/1 + 128.0.0.0/1); if the tunnel drops, traffic may go direct.");
             if (after.Ipv6DefaultRoutes.Count > 0)
             {
                 ShowWarning("PC-3101", "IPv6 default route exists outside the tunnel (possible IPv6 leak): " + string.Join("; ", after.Ipv6DefaultRoutes));
@@ -343,7 +388,7 @@ public sealed class ConnectionManager
         catch (Exception ex)
         {
             AppLog.Error("PC-3099", "unexpected error during connect: " + ex.GetType().Name + ": " + ex.Message);
-            Console.WriteLine("  ERROR PC-3099: " + ex.Message);
+            _out("  ERROR PC-3099: " + ex.Message);
             return await CleanupAndOutcomeAsync(state);
         }
     }
@@ -352,7 +397,7 @@ public sealed class ConnectionManager
     {
         bool restored = await CleanupAttemptAsync(state);
         if (restored) return AttemptOutcome.Retry;
-        Console.Error.WriteLine("ERROR PC-4012: cleanup after the failed attempt did not restore the baseline; stopping.");
+        _err("ERROR PC-4012: cleanup after the failed attempt did not restore the baseline; stopping.");
         return AttemptOutcome.Abort;
     }
 
@@ -493,26 +538,26 @@ public sealed class ConnectionManager
         AppPaths.EnsureDataDir();
         if (!AppPaths.IsAdministrator())
         {
-            Console.Error.WriteLine("ERROR PC-1005: disconnect must be run as Administrator.");
+            _err("ERROR PC-1005: disconnect must be run as Administrator.");
             return 1;
         }
         var res = await DisconnectCoreAsync();
         if (!res.HadAnything)
         {
-            Console.WriteLine("Already disconnected.");
+            _out("Already disconnected.");
             AppLog.Info("PC-4000", "disconnect: nothing to remove");
             return 0;
         }
         var ipText = res.IpOk.HasValue ? (res.IpOk.Value ? "true" : "false") : "unknown";
         if (res.Fully)
         {
-            Console.WriteLine("Disconnected.");
-            Console.WriteLine($"  Service removed: {res.ServiceGone}; adapter removed: {res.AdapterGone}; routes restored: {res.RoutesOk}; DNS restored: {res.DnsOk}; public IP restored: {ipText}");
+            _out("Disconnected.");
+            _out($"  Service removed: {res.ServiceGone}; adapter removed: {res.AdapterGone}; routes restored: {res.RoutesOk}; DNS restored: {res.DnsOk}; public IP restored: {ipText}");
             AppLog.Info("PC-4000", "disconnect complete fully=true");
             return 0;
         }
-        Console.Error.WriteLine("WARNING PC-4020: not fully disconnected; remnants remain:");
-        Console.Error.WriteLine($"  Service removed: {res.ServiceGone}; adapter removed: {res.AdapterGone}; routes restored: {res.RoutesOk}; DNS restored: {res.DnsOk}; public IP restored: {ipText}");
+        _err("WARNING PC-4020: not fully disconnected; remnants remain:");
+        _err($"  Service removed: {res.ServiceGone}; adapter removed: {res.AdapterGone}; routes restored: {res.RoutesOk}; DNS restored: {res.DnsOk}; public IP restored: {ipText}");
         AppLog.Error("PC-4020", $"disconnect incomplete serviceGone={res.ServiceGone} adapterGone={res.AdapterGone} routesOk={res.RoutesOk} dnsOk={res.DnsOk}");
         return 1;
     }
@@ -528,32 +573,32 @@ public sealed class ConnectionManager
         var adapter = now.Adapters.FirstOrDefault(a => string.Equals(a.Name, ServiceManager.TunnelName, StringComparison.OrdinalIgnoreCase));
         bool connected = svc.Exists && string.Equals(svc.Status, "Running", StringComparison.OrdinalIgnoreCase) &&
                          adapter != null && string.Equals(adapter.Status, "Up", StringComparison.OrdinalIgnoreCase);
-        Console.WriteLine("Status: " + (connected ? "CONNECTED" : "DISCONNECTED"));
-        Console.WriteLine("  Service: " + (svc.Exists ? ServiceManager.TunnelName + " (" + svc.Status + ")" : ServiceManager.TunnelName + " (not installed)"));
-        Console.WriteLine("  Adapter: " + (adapter != null ? adapter.Name + " (" + adapter.Status + ", ifIndex " + adapter.IfIndex + ")" : "not present"));
+        _out("Status: " + (connected ? "CONNECTED" : "DISCONNECTED"));
+        _out("  Service: " + (svc.Exists ? ServiceManager.TunnelName + " (" + svc.Status + ")" : ServiceManager.TunnelName + " (not installed)"));
+        _out("  Adapter: " + (adapter != null ? adapter.Name + " (" + adapter.Status + ", ifIndex " + adapter.IfIndex + ")" : "not present"));
         if (state != null)
         {
-            Console.WriteLine("  Session: region=" + state.Region + " server=" + state.ServerIp + " cn=" + state.ServerCn + " status=" + state.Status);
-            if (!string.IsNullOrEmpty(state.ExitPublicIp)) Console.WriteLine("  Last exit IP: " + state.ExitPublicIp);
+            _out("  Session: region=" + state.Region + " server=" + state.ServerIp + " cn=" + state.ServerCn + " status=" + state.Status);
+            if (!string.IsNullOrEmpty(state.ExitPublicIp)) _out("  Last exit IP: " + state.ExitPublicIp);
         }
         if (adapter != null)
         {
             var routes = NetworkOps.TunnelRouteDestinations(now, adapter.IfIndex);
-            Console.WriteLine("  Tunnel routes: " + (routes.Count > 0 ? string.Join(", ", routes) : "(none)"));
+            _out("  Tunnel routes: " + (routes.Count > 0 ? string.Join(", ", routes) : "(none)"));
             var dns = NetworkOps.DnsForInterface(now, adapter.IfIndex);
-            Console.WriteLine("  Tunnel DNS: " + (dns.Count > 0 ? string.Join(", ", dns) : "(none)"));
+            _out("  Tunnel DNS: " + (dns.Count > 0 ? string.Join(", ", dns) : "(none)"));
         }
         var others = NetworkOps.OtherTunnels(now.Adapters);
-        if (others.Count > 0) Console.WriteLine("  Other VPN/TUN adapters: " + string.Join(", ", others.Select(a => a.Name)));
+        if (others.Count > 0) _out("  Other VPN/TUN adapters: " + string.Join(", ", others.Select(a => a.Name)));
         if (connected)
         {
             var ip = await GetPublicIpAsync(4000);
-            if (ip != null) Console.WriteLine("  Public IP: " + ip);
-            Console.WriteLine("  Kill-switch: off (0.0.0.0/1 + 128.0.0.0/1)");
+            if (ip != null) _out("  Public IP: " + ip);
+            _out("  Kill-switch: off (0.0.0.0/1 + 128.0.0.0/1)");
         }
         else if (state != null || svc.Exists || adapter != null)
         {
-            Console.WriteLine("  WARNING PC-4002: leftovers from an unfinished connection are present; run 'disconnect'.");
+            _out("  WARNING PC-4002: leftovers from an unfinished connection are present; run 'disconnect'.");
         }
         return connected ? 0 : 2;
     }
@@ -612,7 +657,7 @@ public sealed class ConnectionManager
             ["publicIp"] = pubIp,
             ["lastErrors"] = AppLog.GetRecentErrors(AppPaths.LogFile, 12),
         };
-        Console.WriteLine(JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
+        _out(JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
         return 0;
     }
 

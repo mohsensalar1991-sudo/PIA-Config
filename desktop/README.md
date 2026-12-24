@@ -1,7 +1,9 @@
-# PIA-Config desktop app (Windows) — Phase 1 core (CLI)
+# PIA-Config desktop app (Windows) — Phase 1 core + Phase 2 tray icon
 
 The Windows desktop app is built phase by phase from `PIA-Config/AGENT-BRIEF-desktop-app.md` on
-branch `dev/desktop-app`. Phase 1 is the core (command line); the WPF interface comes in Phase 2.
+branch `dev/desktop-app`. Phase 1 is the core (command line). Phase 2 adds the WPF interface
+milestone by milestone; the first milestone is the tray icon and its quick menu (the full main
+window comes next).
 
 ## Layout
 
@@ -12,10 +14,29 @@ branch `dev/desktop-app`. Phase 1 is the core (command line); the WPF interface 
 - `desktop/phase1/` — Phase 1 integration test harness, workflow trigger and results.
 - `desktop/THIRDPARTY.md` — third-party binaries, pinned versions and hashes.
 
+## Tray interface
+
+Run `PiaConfig.exe` with no arguments (the bundled manifest requests Administrator rights; when
+started from Explorer the console window is hidden automatically). The notification-area icon has
+a quick menu in Persian RTL:
+
+- connection status (region and exit IP when connected),
+- Connect (to the last successfully connected region, remembered in `settings.json`),
+- Disconnect (removes the tunnel and restores routes/DNS),
+- Favorites (regions from `settings.json`; managed by the main window in the next milestone),
+- Open main window (currently a small status window; the full window is the next milestone),
+- Exit (asks whether to disconnect the tunnel; if the disconnect is incomplete the app stays open
+  and shows what remains).
+
+Connect/disconnect run on a background task with clear error dialogs and tray notifications; the
+menu and icon are disabled/busy while an operation runs. CLI commands below remain available for
+scripting and diagnostics.
+
 ## Commands
 
 Run elevated (Administrator):
 
+- `PiaConfig.exe` (no arguments) — run the tray interface.
 - `PiaConfig.exe login` — asks for PIA username and password, checks them against the PIA token
   endpoint, and stores the password encrypted with Windows DPAPI (current-user scope). The token
   itself is never stored.

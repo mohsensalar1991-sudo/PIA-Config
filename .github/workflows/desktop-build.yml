@@ -23,3 +23,13 @@ jobs:
       - name: Unit tests
         shell: pwsh
         run: dotnet run --project desktop/tests/PiaConfig.Tests/PiaConfig.Tests.csproj -c Release
+      - name: Tray UI startup smoke
+        shell: pwsh
+        run: |
+          $exe = Join-Path $PWD 'desktop\src\PiaConfig\bin\Release\net10.0-windows\PiaConfig.exe'
+          if (-not (Test-Path $exe)) { throw "missing $exe" }
+          $p = Start-Process -FilePath $exe -PassThru
+          Start-Sleep -Seconds 5
+          if ($p.HasExited) { throw ("tray app exited early with code " + $p.ExitCode) }
+          Stop-Process -Id $p.Id -Force
+          Write-Host 'tray app stayed alive for 5s'

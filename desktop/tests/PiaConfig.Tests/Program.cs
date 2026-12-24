@@ -31,6 +31,10 @@ internal static class Program
         TestDpapi();
         TestPsQuote();
         TestCertHostMatch();
+        TestNativeServiceQuery();
+        TestSettingsStore();
+        TestTrayLogic();
+        TestTrayIconFactory();
 
         Console.WriteLine($"Tests: {_passed} passed, {_failed} failed");
         if (_failed == 0) Console.WriteLine("ALL TESTS PASSED");
@@ -159,6 +163,72 @@ internal static class Program
         catch (Exception ex)
         {
             Check(false, "CertMatchesHost test threw " + ex.GetType().Name);
+        }
+    }
+
+    private static void TestNativeServiceQuery()
+    {
+        var eventLog = ServiceManager.NativeQuery("EventLog");
+        Check(eventLog.Exists, "NativeQuery finds the EventLog service");
+        Check(eventLog.Running, "NativeQuery reports EventLog running");
+        var missing = ServiceManager.NativeQuery("PiaConfigNoSuchServiceXyz");
+        Check(!missing.Exists && !missing.Running, "NativeQuery reports missing service");
+    }
+
+    private static void TestSettingsStore()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "PiaConfigTests-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, "settings.json");
+        try
+        {
+            var defaults = SettingsStore.Load(path);
+            Check(defaults.LastRegion == "" && defaults.Favorites.Count == 0, "SettingsStore defaults for missing file");
+            var saved = new UiSettings { LastRegion = "us_california", Favorites = new List<string> { "us_california", "greenland" } };
+            SettingsStore.Save(saved, path);
+            var loaded = SettingsStore.Load(path);
+            Check(loaded.LastRegion == "us_california", "SettingsStore saves LastRegion");
+            Check(loaded.Favorites.Count == 2 && loaded.Favorites[1] == "greenland", "SettingsStore saves Favorites");
+        }
+        finally
+        {
+            try { Directory.Delete(dir, true); } catch { }
+        }
+    }
+
+    private static void TestTrayLogic()
+    {
+        var disconnected = new QuickStatus();
+        var connected = new QuickStatus { Connected = true, Region = "us_california", ExitIp = "147.90.21.111", ServiceExists = true, ServiceRunning = true, StateExists = true };
+        var leftover = new QuickStatus { StateExists = true, ServiceRunning = true, Connected = false };
+
+        Check(TrayLogic.StatusText(disconnected, false) == "قطع", "TrayLogic disconnected text");
+        Check(TrayLogic.StatusText(connected, false).Contains("us_california") && TrayLogic.StatusText(connected, false).Contains("147.90.21.111"), "TrayLogic connected text");
+        Check(TrayLogic.StatusText(disconnected, true).Contains("در حال"), "TrayLogic busy text");
+        Check(!TrayLogic.NeedsDisconnectPrompt(disconnected), "TrayLogic no exit prompt when clean");
+        Check(TrayLogic.NeedsDisconnectPrompt(connected), "TrayLogic exit prompt when connected");
+        Check(TrayLogic.NeedsDisconnectPrompt(leftover), "TrayLogic exit prompt on leftovers");
+        Check(TrayLogic.VisualState(connected, false) == TrayVisualState.Connected, "TrayLogic connected visual");
+        Check(TrayLogic.VisualState(disconnected, true) == TrayVisualState.Busy, "TrayLogic busy visual");
+        Check(TrayLogic.ConnectMenuLabel(new UiSettings()) == "اتصال", "TrayLogic connect label without last region");
+        Check(TrayLogic.ConnectMenuLabel(new UiSettings { LastRegion = "greenland" }).Contains("greenland"), "TrayLogic connect label with last region");
+        Check(TrayLogic.LastErrorOrDefault(new[] { "first", "last error" }, "fallback") == "last error", "TrayLogic last error picks last line");
+        Check(TrayLogic.LastErrorOrDefault(Array.Empty<string>(), "fallback") == "fallback", "TrayLogic last error fallback");
+    }
+
+    private static void TestTrayIconFactory()
+    {
+        foreach (var state in new[] { TrayVisualState.Disconnected, TrayVisualState.Connected, TrayVisualState.Busy })
+        {
+            try
+            {
+                using var icon = TrayIconFactory.Create(state);
+                Check(icon.Width > 0 && icon.Height > 0, "TrayIconFactory creates icon for " + state);
+            }
+            catch (Exception ex)
+            {
+                Check(false, "TrayIconFactory threw " + ex.GetType().Name + " for " + state);
+            }
         }
     }
 }

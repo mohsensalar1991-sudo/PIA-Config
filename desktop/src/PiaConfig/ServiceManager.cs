@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Text.Json;
 
 namespace PiaConfig;
@@ -37,6 +38,66 @@ public static class ServiceManager
     {
         var r = Ps.RunProcess(ScPath, new[] { "query", TunnelName }, null, 15000);
         return r.ExitCode == 0;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SERVICE_STATUS
+    {
+        public uint dwServiceType;
+        public uint dwCurrentState;
+        public uint dwControlsAccepted;
+        public uint dwWin32ExitCode;
+        public uint dwServiceSpecificExitCode;
+        public uint dwCheckPoint;
+        public uint dwWaitHint;
+    }
+
+    private const uint SC_MANAGER_CONNECT = 0x0001;
+    private const uint SERVICE_QUERY_STATUS = 0x0004;
+    private const uint SERVICE_RUNNING = 4;
+
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern IntPtr OpenSCManagerW(string? machineName, string? databaseName, uint desiredAccess);
+
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern IntPtr OpenServiceW(IntPtr hSCManager, string serviceName, uint desiredAccess);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool QueryServiceStatus(IntPtr hService, out SERVICE_STATUS serviceStatus);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool CloseServiceHandle(IntPtr hSCObject);
+
+    /// <summary>Fast native service query (no PowerShell/sc.exe process) for UI status display.</summary>
+    public static (bool Exists, bool Running) NativeQuery(string name)
+    {
+        try
+        {
+            IntPtr scm = OpenSCManagerW(null, null, SC_MANAGER_CONNECT);
+            if (scm == IntPtr.Zero) return (false, false);
+            try
+            {
+                IntPtr svc = OpenServiceW(scm, name, SERVICE_QUERY_STATUS);
+                if (svc == IntPtr.Zero) return (false, false);
+                try
+                {
+                    if (!QueryServiceStatus(svc, out var status)) return (true, false);
+                    return (true, status.dwCurrentState == SERVICE_RUNNING);
+                }
+                finally
+                {
+                    CloseServiceHandle(svc);
+                }
+            }
+            finally
+            {
+                CloseServiceHandle(scm);
+            }
+        }
+        catch
+        {
+            return (false, false);
+        }
     }
 
     public static ServiceStatusResult Status()
