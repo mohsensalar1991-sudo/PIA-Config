@@ -1,7 +1,7 @@
 {
   "phase1": {
     "status": "passed",
-    "started_at": "2026-12-24T20:56:10.3648771Z",
+    "started_at": "2026-12-24T21:28:52.8618369Z",
     "region": "us_california",
     "watchdog_self_test": {
       "ran": true,
@@ -10,9 +10,11 @@
     },
     "login_ok": true,
     "basic_connect": true,
-    "basic_exit_ip": "147.90.21.212",
+    "basic_exit_ip": "147.90.21.139",
     "speed_test": true,
-    "basic_ip_before": "20.169.110.0",
+    "servers_command": true,
+    "serverlist_cache": true,
+    "basic_ip_before": "40.75.154.192",
     "cycles_requested": 20,
     "cycles_passed": 20,
     "cycles_failed_at": 0,
@@ -27,10 +29,10 @@
     "ran": true,
     "status": "passed",
     "connected": true,
-    "downloadMbps": 38.93,
-    "latencyMs": 319,
+    "downloadMbps": 42.33,
+    "latencyMs": 295,
     "bytesTransferred": 2000000,
-    "elapsedMs": 411,
+    "elapsedMs": 378,
     "error": ""
   }
 }
