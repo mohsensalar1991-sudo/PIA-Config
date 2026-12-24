@@ -1,7 +1,7 @@
 {
   "phase1": {
     "status": "passed",
-    "started_at": "2026-12-24T18:42:15.9398801Z",
+    "started_at": "2026-12-24T19:18:49.7030340Z",
     "region": "us_california",
     "watchdog_self_test": {
       "ran": true,
@@ -10,8 +10,8 @@
     },
     "login_ok": true,
     "basic_connect": true,
-    "basic_exit_ip": "147.90.21.224",
-    "basic_ip_before": "52.161.201.80",
+    "basic_exit_ip": "147.90.21.101",
+    "basic_ip_before": "20.169.53.49",
     "cycles_requested": 20,
     "cycles_passed": 20,
     "cycles_failed_at": 0,
