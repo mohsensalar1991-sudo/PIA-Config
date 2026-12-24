@@ -1,0 +1,124 @@
+name: Phase0 feasibility
+
+on:
+  push:
+    branches: [dev/desktop-app]
+    paths:
+      - 'desktop/phase0/run-trigger.txt'
+
+permissions:
+  contents: write
+
+jobs:
+  phase0:
+    runs-on: windows-latest
+    env:
+      PIA_USER: "${{ secrets.PIA_USER }}"
+      PIA_PASS: "${{ secrets.PIA_PASS }}"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.0'
+
+      - name: Prepare results directory
+        shell: pwsh
+        run: |
+          $work = Join-Path $env:RUNNER_TEMP 'phase0'
+          New-Item -ItemType Directory -Path $work -Force | Out-Null
+          Write-Host "work dir: $work"
+
+      - name: Python syntax check (phase0 scripts)
+        shell: pwsh
+        run: |
+          python -m py_compile desktop/phase0/experiment1.py desktop/phase0/compose_report.py
+
+      - name: PowerShell syntax check (phase0 scripts)
+        shell: pwsh
+        run: |
+          $need = @('desktop/phase0/prepare_binaries.ps1','desktop/phase0/experiment2.ps1','desktop/phase0/experiment3.ps1','desktop/phase0/watchdog.ps1')
+          foreach ($f in $need) {
+            $errs = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD $f), [ref]$null, [ref]$errs)
+            if ($errs.Count -gt 0) { throw ("{0}: {1}" -f $f, $errs[0].Message) }
+          }
+
+      - name: Repository history secret scan
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $work = Join-Path $env:RUNNER_TEMP 'phase0'
+          $lines = @()
+          $lines += 'history secret scan (pattern classes: sensitive file names, wireguard private key)'
+          $commits = @(& git rev-list --all)
+          $lines += ('commit_count: ' + $commits.Count)
+          $files = @(& git log --all --name-only --pretty=format: | Where-Object { $_ -and $_.Trim() } | Sort-Object -Unique)
+          $suspicious = @($files | Where-Object { $_ -match '(?i)(\.conf$|account\.json$|manifest\.(json|csv)$|build-progress\.json$|cert-pins\.json$|\.msi$)' })
+          $lines += 'suspicious_paths_in_history:'
+          if ($suspicious.Count -gt 0) { $lines += $suspicious } else { $lines += '(none)' }
+          $hits = @()
+          foreach ($c in $commits) {
+            $g = & git grep -I -l -E 'PrivateKey[[:space:]]*=[[:space:]]*[A-Za-z0-9+/]{43}=' $c -- . 2>$null
+            if ($LASTEXITCODE -eq 0 -and $g) { $hits += $g }
+          }
+          $lines += 'blobs_with_privatekey_pattern:'
+          if ($hits.Count -gt 0) { $lines += ($hits | Sort-Object -Unique) } else { $lines += '(none)' }
+          $lines += 'current_tree_privatekey_hits: ' + (@(& git grep -I -l -E 'PrivateKey[[:space:]]*=[[:space:]]*[A-Za-z0-9+/]{43}=' 2>$null) -join ', ')
+          Set-Content -Path (Join-Path $work 'history-scan.txt') -Value ($lines -join "`n") -Encoding utf8
+
+      - name: Experiment 1 (token, serverlist, certificate verification, add-awg-key)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $work = Join-Path $env:RUNNER_TEMP 'phase0'
+          & python desktop/phase0/experiment1.py --ca desktop/phase0/ca.rsa.4096.crt --work $work --results (Join-Path $work 'exp1.json') --conf (Join-Path $work 'PIAConfigTest.conf')
+          exit 0
+
+      - name: Build tunnel.dll and fetch wireproxy-awg
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $work = Join-Path $env:RUNNER_TEMP 'phase0'
+          & desktop/phase0/prepare_binaries.ps1 -WorkDir $work
+          exit 0
+
+      - name: Experiment 2 (tunnel.dll service, watchdog, route/DNS restore)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $work = Join-Path $env:RUNNER_TEMP 'phase0'
+          & desktop/phase0/experiment2.ps1 -WorkDir $work -ResultsPath (Join-Path $work 'exp2.json')
+          exit 0
+
+      - name: Experiment 3 (wireproxy-awg SOCKS5 userspace test)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $work = Join-Path $env:RUNNER_TEMP 'phase0'
+          & desktop/phase0/experiment3.ps1 -WorkDir $work -ResultsPath (Join-Path $work 'exp3.json')
+          exit 0
+
+      - name: Compose sanitized results
+        if: always()
+        shell: pwsh
+        run: |
+          $work = Join-Path $env:RUNNER_TEMP 'phase0'
+          & python desktop/phase0/compose_report.py --work $work --out-dir desktop/phase0/results
+
+      - name: Commit results to dev/desktop-app
+        if: always()
+        shell: pwsh
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add desktop/phase0/results
+          git diff --cached --quiet
+          if ($LASTEXITCODE -ne 0) {
+            git commit -m 'chore: update phase0 experiment results'
+            git push origin HEAD:refs/heads/dev/desktop-app
+          }
