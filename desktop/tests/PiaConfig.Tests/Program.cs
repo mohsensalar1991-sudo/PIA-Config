@@ -25,6 +25,7 @@ internal static class Program
         }
     }
 
+    [STAThread]
     private static int Main()
     {
         TestX25519();
@@ -38,6 +39,7 @@ internal static class Program
         TestTrayLogic();
         TestTrayIconFactory();
         TestMainLogic();
+        TestMainWindowConstruction();
 
         Console.WriteLine($"Tests: {_passed} passed, {_failed} failed");
         if (_failed == 0) Console.WriteLine("ALL TESTS PASSED");
@@ -256,5 +258,19 @@ internal static class Program
         Check(MainLogic.IsFavorite(settings, "US_CALIFORNIA"), "MainLogic IsFavorite is case-insensitive");
         Check(!MainLogic.ToggleFavorite(settings, "US_CALIFORNIA") && settings.Favorites.Count == 0, "MainLogic ToggleFavorite removes");
         Check(!MainLogic.IsFavorite(settings, "us_california"), "MainLogic IsFavorite after remove");
+    }
+
+    private static void TestMainWindowConstruction()
+    {
+        try
+        {
+            var window = new MainWindow();
+            Check(window.Title == "PIA Config", "MainWindow constructs with title");
+            Check(window.FlowDirection == System.Windows.FlowDirection.RightToLeft, "MainWindow is right-to-left");
+        }
+        catch (Exception ex)
+        {
+            Check(false, "MainWindow construction threw " + ex.GetType().Name + ": " + ex.Message);
+        }
     }
 }
