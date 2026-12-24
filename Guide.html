@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>راهنمای PIA VPN — AmneziaWG (AWG)</title>
+<style>
+:root{--bg:#0f1420;--card:#171d2c;--card2:#1d2537;--line:#2a3448;--txt:#e8eefb;--dim:#95a3bf;--accent:#3b82f6;--ok:#22c55e;--warn:#f59e0b;--bad:#ef4444}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--txt);font-family:Vazirmatn,"Segoe UI",Tahoma,sans-serif;font-size:15px;line-height:1.9}
+.wrap{max-width:980px;margin:0 auto;padding:22px 18px 80px}
+header.hero{background:linear-gradient(135deg,#1b2740,#111827);border:1px solid var(--line);border-radius:18px;padding:22px 22px;margin-bottom:18px}
+header.hero h1{margin:0 0 6px;font-size:24px}
+header.hero p{margin:0;color:var(--dim)}
+.badge{display:inline-block;padding:2px 10px;border-radius:999px;font-size:12px;border:1px solid var(--line)}
+.badge.ok{background:#10281a;border-color:#1f6b3a;color:#7ee2a8}
+.badge.bad{background:#2c1418;border-color:#6b2233;color:#ffb4c0}
+.badge.nt{background:#1c2333;color:var(--dim)}
+nav.toc{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 18px;margin-bottom:18px}
+nav.toc a{color:#8ab4ff;text-decoration:none;margin-left:14px;font-size:13px;white-space:nowrap}
+nav.toc a:hover{text-decoration:underline}
+section.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px 20px;margin-bottom:16px}
+h2{font-size:19px;margin:0 0 10px;display:flex;align-items:center;gap:8px}
+h2 .n{display:inline-flex;width:28px;height:28px;border-radius:8px;background:#16233d;border:1px solid var(--line);align-items:center;justify-content:center;font-size:13px;color:#9cc0ff}
+h3{font-size:15px;margin:14px 0 6px;color:#cfe0ff}
+p{margin:6px 0}
+ul,ol{margin:6px 0;padding-right:20px}
+li{margin:3px 0}
+code,.mono{font-family:Consolas,monospace;direction:ltr;display:inline-block;background:#0e1524;border:1px solid #22304a;border-radius:6px;padding:0 6px;font-size:12.5px;color:#c8d4ee}
+pre{direction:ltr;text-align:left;background:#0e1524;border:1px solid #22304a;border-radius:10px;padding:10px 14px;overflow:auto;font-size:12.5px;color:#c8d4ee}
+table{width:100%;border-collapse:collapse;font-size:13.5px;margin:8px 0}
+th,td{padding:7px 9px;text-align:right;border-bottom:1px solid #212a3d}
+th{color:var(--dim);font-weight:600;background:#141a29}
+tr:last-child td{border-bottom:none}
+.do,.dont{border-radius:12px;padding:12px 16px;margin:10px 0}
+.do{background:#0f2719;border:1px solid #1f6b3a}
+.dont{background:#2a1418;border:1px solid #6b2233}
+.do h3{color:#7ee2a8;margin-top:0}
+.dont h3{color:#ffb4c0;margin-top:0}
+kbd{direction:ltr;display:inline-block;background:#0e1524;border:1px solid #22304a;border-bottom-width:2px;border-radius:6px;padding:0 6px;font-size:12px}
+.note{background:#16233d;border:1px solid #27406e;border-radius:10px;padding:8px 14px;color:#cfe0ff;font-size:13.5px;margin:8px 0}
+.quick{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media(max-width:700px){.quick{grid-template-columns:1fr}}
+.qbox{background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.qbox b{display:block;margin-bottom:4px}
+a{color:#8ab4ff}
+footer{color:var(--dim);font-size:12.5px;text-align:center;margin-top:26px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="hero">
+  <h1>راهنمای PIA VPN — روش AmneziaWG (AWG)</h1>
+  <p>راهنمای کاربردی برای اتصال به سرورهای PIA با همان اکانت، روی ویندوز · به‌روزرسانی: ۲۰۲۶-۱۲-۲۴</p>
+</header>
+
+<nav class="toc">
+  <a href="#s1">۱. شروع سریع</a>
+  <a href="#s2">۲. پنل گرافیکی</a>
+  <a href="#s3">۳. اتصال سریع</a>
+  <a href="#s4">۴. بایدها و نبایدها</a>
+  <a href="#s5">۵. فایل‌ها</a>
+  <a href="#s6">۶. وضعیت سرورها</a>
+  <a href="#s7">۷. پرسش‌های رایج</a>
+  <a href="#s8">۸. عیب‌یابی</a>
+  <a href="#s9">۹. ویندوز جدید</a>
+</nav>
+
+<section class="card" id="s1">
+  <h2><span class="n">۱</span> شروع سریع</h2>
+  <ol>
+    <li>روی <code>PIA-GUI.cmd</code> دابل‌کلیک کنید (پنجره UAC → <b>Yes</b>).</li>
+    <li>در صفحه‌ای که در مرورگر باز می‌شود، بالای صفحه وضعیت را ببینید: <b>متصل / قطع</b> + IP + موقعیت.</li>
+    <li>در لیست پایین، منطقه‌ی موردنظر را پیدا کنید (جستجو کنید) و روی <b>اتصال</b> بزنید؛ یا از دکمه‌های «اتصال سریع» استفاده کنید:
+      <span class="badge ok">✅ آمریکا — تگزاس</span>
+      <span class="badge ok">✅ آمریکا — کالیفرنیا</span>
+      <span class="badge ok">✅ گرینلند</span>
+    </li>
+    <li>برای قطع: دکمه‌ی <b>«قطع اتصال و برگشت به حالت عادی»</b> (یا <code>AWG-Disconnect.cmd</code>).</li>
+  </ol>
+  <div class="note">نیازی به باز کردن برنامه PIA نیست. برنامه PIA می‌تواند بسته یا قطع باشد؛ فقط هم‌زمان وصلش نکنید.</div>
+</section>
+
+<section class="card" id="s2">
+  <h2><span class="n">۲</span> پنل گرافیکی — <code>PIA-GUI.cmd</code></h2>
+  <p>این پنل یک صفحه‌ی محلی است که یک اسکریپت پایتون (<code>GUI\PIA-GUI.py</code>) اجرا می‌کند؛ فقط روی خود سیستم شما (<code>http://127.0.0.1:8765</code>) باز است و به اینترنت بیرون چیزی نمی‌فرستد.</p>
+  <table>
+    <tr><th>بخش</th><th>کار</th></tr>
+    <tr><td>کارت وضعیت</td><td>متصل/قطع، نام تونل(ها)، IP خروجی، کشور/شهر، ISP، وضعیت برنامه PIA</td></tr>
+    <tr><td>بروزرسانی وضعیت</td><td>وضعیت را دوباره می‌خواند (خودکار هر ۵ ثانیه هم انجام می‌شود)</td></tr>
+    <tr><td>قطع اتصال و برگشت به حالت عادی</td><td>همه‌ی تونل‌های AWG را حذف می‌کند و اینترنت را به مسیر معمولی برمی‌گرداند</td></tr>
+    <tr><td>ریست تنظیمات PIA</td><td>تنظیمات کلاینت PIA را به حالت پیش‌فرض برمی‌گرداند (WireGuard/UDP، بدون پروکسی)</td></tr>
+    <tr><td>خروج</td><td>سرور پنل را می‌بندد (تب مرورگر را هم ببندید)</td></tr>
+    <tr><td>اتصال سریع</td><td>سه مقصد تست‌شده: تگزاس، کالیفرنیا، گرینلند</td></tr>
+    <tr><td>جدول مناطق</td><td>۲۱۵ منطقه؛ جستجو + فیلتر: همه / ✅ تست‌شده / ❌ ناموفق / ⬜ تست‌نشده؛ دکمه‌ی اتصال برای هر ردیف</td></tr>
+  </table>
+  <p class="muted">اگر پنل باز نشد: آدرس <code>http://127.0.0.1:8765</code> را دستی در مرورگر باز کنید. پنل بعد از ۴۵ دقیقه بی‌کاری خودش بسته می‌شود؛ با دوباره زدن <code>PIA-GUI.cmd</code> باز می‌شود.</p>
+</section>
+
+<section class="card" id="s3">
+  <h2><span class="n">۳</span> اتصال سریع بدون پنل (فایل‌های <code>.cmd</code>)</h2>
+  <div class="quick">
+    <div class="qbox"><b><code>AWG-US-Texas.cmd</code></b>آمریکا — دالاس، تگزاس (تست‌شده)</div>
+    <div class="qbox"><b><code>AWG-US-California.cmd</code></b>آمریکا — لس‌آنجلس (تست‌شده)</div>
+    <div class="qbox"><b><code>AWG-Greenland.cmd</code></b>گرینلند (تست‌شده)</div>
+    <div class="qbox"><b><code>AWG-Disconnect.cmd</code></b>قطع تونل AWG و برگشت به حالت عادی</div>
+  </div>
+  <p>هر کدام را دابل‌کلیک کنید → UAC را Yes بزنید → چند ثانیه صبر کنید → در پنجره باز شده <code>CONNECTED</code> و IP/شهر را می‌بینید. پنجره با Enter بسته می‌شود (تونل وصل می‌ماند).</p>
+</section>
+
+<section class="card" id="s4">
+  <h2><span class="n">۴</span> بایدها و نبایدها</h2>
+  <div class="do">
+    <h3>✔ این کارها را بکنید</h3>
+    <ul>
+      <li>برای قطع کامل: پنل → «قطع اتصال و برگشت به حالت عادی» یا <code>AWG-Disconnect.cmd</code>.</li>
+      <li>قبل از سفر/تغییر شبکه، اول قطع کنید و بعد در شبکه‌ی جدید وصل شوید.</li>
+      <li>اگر یک منطقه وصل نشد، منطقه‌ی دیگر یا سرور دیگر همان منطقه را امتحان کنید (لیست سرورها در manifest هست).</li>
+      <li>فایل‌های <code>AWG\presets\*.conf</code> و <code>AWG\configs\*.conf</code> را جای امن نگه دارید (کلید خصوصی دارند).</li>
+      <li>برای بازسازی کانفیگ‌ها بعداً: <code>tools\awg_build_all.py</code> با دسترسی ادمین.</li>
+    </ul>
+  </div>
+  <div class="dont">
+    <h3>✘ این کارها را نکنید</h3>
+    <ul>
+      <li>هم‌زمان با تونل AWG، برنامه‌ی PIA را Connect نکنید (هر دو مسیر پیش‌فرض را عوض می‌کنند و قطعی/تداخل می‌سازند).</li>
+      <li>فایل‌های <code>.conf</code> را در گروه/شبکه‌ی عمومی نفرستید (کلید خصوصی دارند).</li>
+      <li>در حین «در حال اتصال» ناگهانی برنامه‌ی PIA را باز/بسته نکنید؛ صبر کنید چند ثانیه بگذرد.</li>
+      <li>پوشه‌ی <code>AWG\configs</code> را دستی جابه‌جا/تغییرنام ندهید؛ پنل مسیرها را از <code>manifest.json</code> می‌خواند و نام تونل از نام فایل می‌آید.</li>
+      <li>اگر ویندوز را تازه نصب کردید، بدون نصب AmneziaWG انتظار اتصال نداشته باشید (نصب‌کننده در <code>installer\</code>).</li>
+    </ul>
+  </div>
+</section>
+
+<section class="card" id="s5">
+  <h2><span class="n">۵</span> فایل‌ها و پوشه‌ها</h2>
+  <table>
+    <tr><th>مورد</th><th>توضیح</th></tr>
+    <tr><td><code>PIA-GUI.cmd</code> + <code>GUI\</code></td><td>پنل گرافیکی (پایتون + صفحه HTML فارسی)</td></tr>
+    <tr><td><code>AWG-*.cmd</code> + <code>AWG-Connect.ps1</code> + <code>AWG-Disconnect.ps1</code></td><td>اتصال/قطع سریع با اسکریپت PowerShell</td></tr>
+    <tr><td><code>AWG\configs\</code></td><td>۵۴۲ کانفیگ (برای همه‌ی سرورهای AWG در ۲۱۵ منطقه)</td></tr>
+    <tr><td><code>AWG\presets\</code></td><td>سه کانفیگ تست‌شده: <code>US-Texas.conf</code>، <code>US-California.conf</code>، <code>Greenland.conf</code></td></tr>
+    <tr><td><code>AWG\manifest.json</code> / <code>manifest.csv</code></td><td>لیست مناطق/سرورها + وضعیت تست (csv برای اکسل)</td></tr>
+    <tr><td><code>tools\</code></td><td><code>awg_build_all.py</code> (ساخت کانفیگ‌ها)، <code>finalize_manifest.py</code></td></tr>
+    <tr><td><code>installer\</code></td><td><code>amneziawg-amd64-3.1.0.msi</code> (نصب‌کننده کلاینت AWG)</td></tr>
+    <tr><td><code>legacy-pia-client\</code></td><td>روش قدیمی (روی کلاینت PIA: OpenVPN+Shadowsocks) و اسکریپت ریست PIA — ناپایدار، فقط مرجع</td></tr>
+    <tr><td><code>TECHNICAL-MANIFEST.md</code></td><td>سند فنی کامل (برای ایجنت بعدی/بازسازی از صفر)</td></tr>
+  </table>
+</section>
+
+<section class="card" id="s6">
+  <h2><span class="n">۶</span> وضعیت تست سرورها</h2>
+  <table>
+    <tr><th>منطقه</th><th>سرور</th><th>وضعیت</th><th>توضیح</th></tr>
+    <tr><td>US Texas</td><td class="mono">181.214.93.24</td><td><span class="badge ok">✅ تست‌شده</span></td><td>دالاس — IP خروجی 181.214.93.146 (سرور فعال فعلی)</td></tr>
+    <tr><td>US Texas</td><td class="mono">181.214.93.23 / .3</td><td><span class="badge ok">✅ قبلاً تست‌شده</span></td><td>سرورهای قدیمی لیست؛ کار می‌کردند</td></tr>
+    <tr><td>US California</td><td class="mono">136.144.33.12</td><td><span class="badge ok">✅ تست‌شده</span></td><td>لس‌آنجلس — IP خروجی 136.144.33.55</td></tr>
+    <tr><td>Greenland</td><td class="mono">91.90.120.131 / .143</td><td><span class="badge ok">✅ تست‌شده</span></td><td>Tasiilaq</td></tr>
+    <tr><td>Greenland</td><td class="mono">91.90.120.134</td><td><span class="badge bad">❌ ناموفق</span></td><td>جواب هندشیک نداد</td></tr>
+    <tr><td>US California</td><td class="mono">147.90.21.4</td><td><span class="badge bad">❌ ناموفق</span></td><td>جواب هندشیک نداد</td></tr>
+    <tr><td>US California</td><td class="mono">136.144.33.2</td><td><span class="badge bad">❌ ناموفق</span></td><td>API خطا داد؛ کانفیگی ساخته نشد</td></tr>
+    <tr><td>Hong Kong</td><td class="mono">69.33.198.13</td><td><span class="badge bad">❌ ناموفق (API)</span></td><td>HTTP 408 در ساخت کانفیگ</td></tr>
+    <tr><td>سایر مناطق (۲۱۱)</td><td>—</td><td><span class="badge nt">⬜ تست‌نشده</span></td><td>کانفیگ ساخته شده‌اند؛ به‌احتمال زیاد کار می‌کنند ولی تست نشده‌اند</td></tr>
+  </table>
+  <p class="muted">لیست کامل و به‌روز: <code>AWG\manifest.csv</code> (ستون tested) یا داخل خود پنل با فیلتر «تست‌شده / ناموفق / تست‌نشده».</p>
+</section>
+
+<section class="card" id="s7">
+  <h2><span class="n">۷</span> پرسش‌های رایج</h2>
+  <h3>آیا دیگر هیچ‌وقت لازم نیست برنامه PIA را باز کنم؟</h3>
+  <p>برای استفاده‌ی روزمره نه. فقط دو حالت برنامه PIA را لازم دارید: (۱) اگر لازم شد کانفیگ جدید بسازید، (۲) اگر روزی لوگ‌اوت کردید و خواستید دوباره لاگین کنید تا توکن تازه شود.</p>
+  <h3>«سشن PIA» چطور کار می‌کند؟ آیا سشن ما منقضی می‌شود؟</h3>
+  <p>ما سشنی از برنامه PIA «نگرفتیم»؛ فقط از توکن ذخیره‌شده‌ی همین سیستم استفاده کردیم تا سرور AWG کلید ما را ثبت کند و بعد تونل کاملاً مستقل کار می‌کند. اعتبار کلید ثبت‌شده روی سرور معمولاً تا وقتی حساب PIA فعال است باقی می‌ماند؛ PIA سیاست رسمیِ تاریخ انقضا اعلام نکرده. اگر روزی کار نکرد، فقط کافی است دوباره کانفیگ بسازید (نیاز به لاگین PIA روی ویندوز).</p>
+  <h3>کلیدها/توکن من کجا هستند؟</h3>
+  <p>توکن حساب در <code>C:\Program Files\Private Internet Access\data\account.json</code> است (فقط ادمین می‌خواند). کلید خصوصی هر تونل داخل فایل <code>.conf</code> همان تونل است.</p>
+  <h3>آیا تونل بعد از ریستارت هم وصل می‌ماند؟</h3>
+  <p>بله؛ تونل AWG یک سرویس ویندوزی است (<code>AmneziaWGTunnel$...</code>). برای قطع حتماً از دکمه‌ی قطع پنل یا <code>AWG-Disconnect.cmd</code> استفاده کنید.</p>
+</section>
+
+<section class="card" id="s8">
+  <h2><span class="n">۸</span> عیب‌یابی</h2>
+  <table>
+    <tr><th>نشانه</th><th>راه‌حل</th></tr>
+    <tr><td>وصل شد ولی سایت‌ها باز نمی‌شوند</td><td>چند ثانیه صبر و «بروزرسانی وضعیت»؛ اگر IP عوض نشد، قطع کنید و منطقه‌ی دیگر</td></tr>
+    <tr><td>«اتصال برقرار نشد»</td><td>همان منطقه را دوباره؛ یا منطقه‌ی دیگر. ممکن است سرور خاصی جواب ندهد</td></tr>
+    <tr><td>اینترنت قطع شد</td><td>«قطع اتصال و برگشت به حالت عادی» را بزنید؛ اگر نشد <code>AWG-Disconnect.cmd</code></td></tr>
+    <tr><td>پنل باز نمی‌شود</td><td>UAC را Yes کنید؛ <code>http://127.0.0.1:8765</code> را دستی باز کنید؛ دوباره <code>PIA-GUI.cmd</code></td></tr>
+    <tr><td>همه‌ی سرورهای یک منطقه بی‌جواب شدند</td><td>با ادمین <code>python tools\awg_build_all.py --force</code> را اجرا کنید تا لیست جدید ساخته شود (سرورها جابه‌جا می‌شوند)</td></tr>
+    <tr><td>خطا در ساخت کانفیگ (403/401)</td><td>برنامه PIA را باز کنید و دوباره لاگین کنید</td></tr>
+  </table>
+</section>
+
+<section class="card" id="s9">
+  <h2><span class="n">۹</span> ویندوز جدید (از صفر)</h2>
+  <ol>
+    <li>PIA را نصب و <b>لاگین</b> کنید (برای توکن حساب).</li>
+    <li><code>installer\amneziawg-amd64-3.1.0.msi</code> را نصب کنید.</li>
+    <li>یا پوشه‌ی <code>AWG\</code> را کپی کنید، یا با ادمین <code>python tools\awg_build_all.py</code> را اجرا کنید.</li>
+    <li><code>PIA-GUI.cmd</code> یا یکی از <code>AWG-*.cmd</code> را اجرا کنید.</li>
+    <li>جزئیات کامل و فنی: <code>TECHNICAL-MANIFEST.md</code>.</li>
+  </ol>
+</section>
+
+<footer>PIA VPN / AmneziaWG guide · 2026-12-24 · همه‌ی فایل‌ها در پوشه‌ی PIA-Config</footer>
+</div>
+</body>
+</html>
