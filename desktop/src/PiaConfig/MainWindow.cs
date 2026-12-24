@@ -41,6 +41,8 @@ public sealed class MainWindow : Window
     private readonly ProgressBar _speedProgress;
     private readonly TextBlock _speedStatusText;
     private readonly TextBlock _footerText;
+    private readonly Button _refreshButton;
+    private readonly TextBlock _lastUpdatedText;
     private readonly StackPanel _rowsPanel;
     private readonly DispatcherTimer _statusTimer;
     private readonly DispatcherTimer _ipTimer;
@@ -57,6 +59,8 @@ public sealed class MainWindow : Window
     private bool _speedTesting;
     private CancellationTokenSource? _speedCts;
     private string _lastSpeedResult = "";
+    private DateTimeOffset? _listFetchedAtUtc;
+    private bool _listFromCache;
 
     public MainWindow()
     {
@@ -214,9 +218,16 @@ public sealed class MainWindow : Window
         root.Children.Add(listBorder);
 
         // --- footer
-        _footerText = new TextBlock { Foreground = MutedBrush, FontSize = 12, Margin = new Thickness(0, 8, 0, 0) };
-        Grid.SetRow(_footerText, 6);
-        root.Children.Add(_footerText);
+        var footerRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
+        _footerText = new TextBlock { Foreground = MutedBrush, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+        footerRow.Children.Add(_footerText);
+        _refreshButton = new Button { Content = "به‌روزرسانی فهرست", Padding = new Thickness(8, 2, 8, 2), Margin = new Thickness(14, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        _refreshButton.Click += RefreshButton_Click;
+        footerRow.Children.Add(_refreshButton);
+        _lastUpdatedText = new TextBlock { Foreground = MutedBrush, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 0) };
+        footerRow.Children.Add(_lastUpdatedText);
+        Grid.SetRow(footerRow, 6);
+        root.Children.Add(footerRow);
 
         Content = root;
 
@@ -231,7 +242,7 @@ public sealed class MainWindow : Window
             UpdateStatus();
             _statusTimer.Start();
             _ipTimer.Start();
-            await LoadServersAsync();
+            await RefreshServersAsync();
             await RefreshPublicIpAsync();
             UpdateSpeedUi();
         };
@@ -305,29 +316,52 @@ public sealed class MainWindow : Window
         }
     }
 
-    private async Task LoadServersAsync()
+    private async void RefreshButton_Click(object sender, RoutedEventArgs e)
+    {
+        await RefreshServersAsync();
+    }
+
+    private async Task RefreshServersAsync()
     {
         if (_loadingList) return;
         _loadingList = true;
-        _listNote.Text = "در حال دریافت فهرست سرورها…";
+        _refreshButton.IsEnabled = false;
+        _listNote.Text = "در حال به‌روزرسانی فهرست سرورها…";
         try
         {
             var list = await PiaApi.GetServerListAsync();
             _allTargets = ServerHealthLogic.Flatten(list.Regions);
-            _listNote.Text = list.FromCache ? "فهرست از نسخهٔ ذخیره‌شده بارگذاری شد (دسترسی به لیست آنلاین ممکن نشد)." : "";
+            _listFetchedAtUtc = list.FetchedAtUtc;
+            _listFromCache = list.FromCache;
+            _listNote.Text = list.FromCache
+                ? "به‌روزرسانی آنلاین ناموفق بود؛ آخرین نسخهٔ ذخیره‌شده استفاده شد."
+                : "فهرست سرورها به‌روزرسانی شد.";
             ApplyFilter();
         }
         catch (Exception ex)
         {
-            _allTargets = new List<ServerTarget>();
-            _rowsPanel.Children.Clear();
-            _footerText.Text = "سروری نمایش داده نشد.";
-            _listNote.Text = "دریافت فهرست سرورها ناموفق بود: " + ex.Message;
+            _listNote.Text = "به‌روزرسانی فهرست سرورها ناموفق بود: " + ex.Message +
+                             (_allTargets.Count > 0 ? " — فهرست قبلی حفظ شد." : "");
+            if (_allTargets.Count == 0)
+            {
+                _rowsPanel.Children.Clear();
+                _rowBorders.Clear();
+                _footerText.Text = "سروری نمایش داده نشد.";
+            }
         }
         finally
         {
             _loadingList = false;
+            _refreshButton.IsEnabled = true;
+            UpdateLastUpdatedText();
         }
+    }
+
+    private void UpdateLastUpdatedText()
+    {
+        var text = "آخرین به‌روزرسانی فهرست: " + MainLogic.FormatLastUpdated(_listFetchedAtUtc);
+        if (_listFromCache) text += " (نسخهٔ ذخیره‌شده)";
+        _lastUpdatedText.Text = text;
     }
 
     private void ApplyFilter()

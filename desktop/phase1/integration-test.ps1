@@ -28,6 +28,8 @@ $res = [ordered]@{
         basic_connect = $false
         basic_exit_ip = ''
         speed_test = $false
+        servers_command = $false
+        serverlist_cache = $false
         basic_ip_before = ''
         cycles_requested = 20
         cycles_passed = 0
@@ -161,6 +163,18 @@ try {
     $ip0 = Get-ExtIp
     if (-not $ip0) { throw 'could not determine the baseline public IP' }
     $exp.basic_ip_before = $ip0
+
+    # ---- servers command and server list cache with metadata
+    $sv = Invoke-App @('servers')
+    if ($sv.exit -ne 0) { throw ('servers command failed: ' + (Short-Text ($sv.err + ' ' + $sv.out))) }
+    if ($sv.out -notmatch 'AWG regions:') { throw 'servers command output missing AWG regions line' }
+    $exp.servers_command = $true
+    $cachePath = Join-Path $env:ProgramData 'PiaConfig\serverlist-v7.json'
+    $metaPath = $cachePath + '.meta.json'
+    if (-not (Test-Path -LiteralPath $cachePath) -or -not (Test-Path -LiteralPath $metaPath)) {
+        throw 'serverlist cache or cache metadata file missing'
+    }
+    $exp.serverlist_cache = $true
 
     # ---- basic connect/status/disconnect
     Start-Watchdog 60
@@ -328,7 +342,7 @@ try {
     if ((Get-ExtIp) -ne $ip0) { throw 'final public IP is not restored' }
     $exp.final_clean = $true
 
-    $allOk = $exp.login_ok -and $exp.basic_connect -and $exp.speed_test -and ($exp.cycles_passed -eq $exp.cycles_requested) -and
+    $allOk = $exp.login_ok -and $exp.servers_command -and $exp.serverlist_cache -and $exp.basic_connect -and $exp.speed_test -and ($exp.cycles_passed -eq $exp.cycles_requested) -and
              $exp.dead_endpoint_test -and $exp.forced_kill_test -and $exp.reconnect_after_kill_test -and
              $exp.secret_leak_check -and $exp.final_clean
     if ($allOk) { $exp.status = 'passed' } else { $exp.status = 'failed' }

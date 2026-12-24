@@ -42,6 +42,7 @@ internal static class Program
         TestMainWindowConstruction();
         TestHealthLogic();
         TestSpeedLogic();
+        TestServerListRefreshLogic();
         if (Environment.GetEnvironmentVariable("PIACONFIG_RUN_HEALTH_INTEGRATION") == "1")
         {
             RunHealthIntegration();
@@ -558,6 +559,36 @@ internal static class Program
             catch
             {
             }
+        }
+    }
+
+    private static void TestServerListRefreshLogic()
+    {
+        Check(MainLogic.FormatLastUpdated(null) == "نامشخص", "ServerList last-updated unknown text");
+        var fixedTime = new DateTimeOffset(2026, 1, 2, 3, 4, 0, TimeSpan.Zero);
+        var formatted = MainLogic.FormatLastUpdated(fixedTime);
+        Check(formatted.Length == 16 && formatted.Contains("-") && formatted.Contains(":"), "ServerList last-updated formatted");
+
+        var dir = Path.Combine(Path.GetTempPath(), "PiaConfigListCacheTests-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var cachePath = Path.Combine(dir, "serverlist-v7.json");
+        try
+        {
+            Check(ServerListCache.TryRead(cachePath) == null, "ServerListCache missing file returns null");
+            var raw = "{\"regions\":[]}\nSIGNATURE";
+            ServerListCache.Write(raw, fixedTime, cachePath);
+            var read = ServerListCache.TryRead(cachePath);
+            Check(read != null && read.Value.Raw == raw, "ServerListCache round trip raw text");
+            var fetched = read.HasValue ? read.Value.FetchedAtUtc : null;
+            Check(fetched.HasValue && Math.Abs((fetched.Value - fixedTime).TotalSeconds) < 1, "ServerListCache round trip timestamp");
+            Check(File.Exists(ServerListCache.MetaPathFor(cachePath)), "ServerListCache writes meta file");
+            File.Delete(ServerListCache.MetaPathFor(cachePath));
+            var readNoMeta = ServerListCache.TryRead(cachePath);
+            Check(readNoMeta != null && readNoMeta.Value.Raw == raw && readNoMeta.Value.FetchedAtUtc.HasValue, "ServerListCache falls back to file time when meta missing");
+        }
+        finally
+        {
+            try { Directory.Delete(dir, true); } catch { }
         }
     }
 }

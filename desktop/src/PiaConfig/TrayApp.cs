@@ -17,6 +17,18 @@ public static class TrayApp
         app.Startup += (_, _) =>
         {
             controller = new TrayController(app.Dispatcher);
+            // Refresh the server list cache in the background on app start; never blocks the UI.
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await PiaApi.GetServerListAsync();
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Warn("PC-2002", "startup server list refresh failed: " + ex.GetType().Name);
+                }
+            });
         };
         app.DispatcherUnhandledException += (_, e) =>
         {

@@ -45,6 +45,11 @@ The tray menu's «باز کردن پنجرهٔ اصلی» opens the main window 
 - **Server list:** every AWG server of every region from serverlist v7 (with the cached copy
   fallback and a note when the cached list is used), showing region, server IP, health status
   (untested / healthy / failed with the last test time), in-tunnel latency and a region favorite star.
+  The list refreshes in the background at app start and from the «به‌روزرسانی فهرست» button in the
+  window footer; the footer shows the last successful fetch time (local time). While refreshing the
+  window stays usable and keeps the current list; on network error the last good cached copy is
+  used and a clear message is shown. The cache (`serverlist-v7.json` plus `.meta.json` with the
+  fetch time) lives in `%ProgramData%\PiaConfig`.
 - **Search, filter and favorites:** search by region id, name, country, server IP or cn; a
   «فقط علاقه‌مندی‌ها» filter; the star adds/removes the region in `settings.json`, also used by the
   tray's Favorites submenu.

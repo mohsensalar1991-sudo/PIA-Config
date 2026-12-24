@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Linq;
 
 namespace PiaConfig;
@@ -5,6 +6,12 @@ namespace PiaConfig;
 /// <summary>Pure main-window logic (search, filter, favorites), unit tested without UI.</summary>
 public static class MainLogic
 {
+    public static string FormatLastUpdated(DateTimeOffset? fetchedAtUtc)
+    {
+        if (fetchedAtUtc is null) return "نامشخص";
+        return fetchedAtUtc.Value.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+    }
+
     public static List<RegionInfo> FilterRegions(
         IEnumerable<RegionInfo> regions,
         string? search,

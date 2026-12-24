@@ -61,6 +61,8 @@ def main():
         "- status: `%s`" % g("status"),
         "- watchdog self-test: %s" % json.dumps(g("watchdog_self_test", default={})),
         "- login: `%s`" % g("login_ok"),
+        "- servers command and cache: servers_command=`%s`, serverlist_cache=`%s`" % (
+            g("servers_command"), g("serverlist_cache")),
         "- basic connect/status/disconnect: `%s` (public IP %s -> %s)" % (
             g("basic_connect"), g("basic_ip_before"), g("basic_exit_ip")),
         "- connect/disconnect cycles: `%s/%s` passed (failed at: %s)" % (

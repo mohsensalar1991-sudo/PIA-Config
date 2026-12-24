@@ -38,6 +38,7 @@ public sealed class ServerListResult
 {
     public List<RegionInfo> Regions { get; init; } = new();
     public bool FromCache { get; init; }
+    public DateTimeOffset? FetchedAtUtc { get; init; }
 }
 
 public sealed class AwgKeyResponse
@@ -126,27 +127,24 @@ public static class PiaApi
             using var client = NewHttpClient();
             var text = await client.GetStringAsync(ServerListV7Url, ct);
             var list = ParseServerList(text);
-            try
-            {
-                AppPaths.EnsureDataDir();
-                var tmp = AppPaths.ServerlistCache + ".tmp";
-                File.WriteAllText(tmp, text, new UTF8Encoding(false));
-                File.Move(tmp, AppPaths.ServerlistCache, true);
-            }
-            catch
-            {
-            }
-            return new ServerListResult { Regions = list, FromCache = false };
+            var now = DateTimeOffset.UtcNow;
+            ServerListCache.Write(text, now);
+            return new ServerListResult { Regions = list, FromCache = false, FetchedAtUtc = now };
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or OperationCanceledException or PiaStepException or JsonException)
         {
             AppLog.Warn("PC-2002", "serverlist v7 fetch failed (" + ex.GetType().Name + "); trying cached copy");
-            if (File.Exists(AppPaths.ServerlistCache))
+            var cached = ServerListCache.TryRead();
+            if (cached is not null)
             {
                 try
                 {
-                    var cached = File.ReadAllText(AppPaths.ServerlistCache);
-                    return new ServerListResult { Regions = ParseServerList(cached), FromCache = true };
+                    return new ServerListResult
+                    {
+                        Regions = ParseServerList(cached.Value.Raw),
+                        FromCache = true,
+                        FetchedAtUtc = cached.Value.FetchedAtUtc,
+                    };
                 }
                 catch
                 {
