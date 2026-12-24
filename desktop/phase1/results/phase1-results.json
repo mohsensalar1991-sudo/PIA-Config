@@ -1,43 +1,42 @@
 {
   "phase1": {
-    "status": "failed",
-    "started_at": "2026-12-24T20:14:26.7259163Z",
+    "status": "passed",
+    "started_at": "2026-12-24T20:23:00.1821321Z",
     "region": "us_california",
     "watchdog_self_test": {
       "ran": true,
       "removed_dummy": true,
       "other_service_untouched": true
     },
-    "login_ok": false,
-    "basic_connect": false,
-    "basic_exit_ip": "",
-    "basic_ip_before": "",
+    "login_ok": true,
+    "basic_connect": true,
+    "basic_exit_ip": "147.90.21.230",
+    "basic_ip_before": "135.232.225.16",
     "cycles_requested": 20,
-    "cycles_passed": 0,
+    "cycles_passed": 20,
     "cycles_failed_at": 0,
-    "dead_endpoint_test": false,
-    "forced_kill_test": false,
-    "reconnect_after_kill_test": false,
-    "secret_leak_check": false,
-    "final_clean": false,
-    "errors": [
-      "login failed: ERROR PC-2003: login failed: token endpoint returned HTTP 429 (rate limited; wait a minute and try again)"
-    ]
+    "dead_endpoint_test": true,
+    "forced_kill_test": true,
+    "reconnect_after_kill_test": true,
+    "secret_leak_check": true,
+    "final_clean": true,
+    "errors": []
   },
   "health_integration": {
     "ran": true,
-    "status": "failed",
+    "status": "passed",
     "targets": 2,
-    "completed": 0,
-    "healthy": 0,
+    "completed": 2,
+    "healthy": 2,
     "failed": 0,
-    "latenciesMs": [],
-    "routesUnchanged": false,
-    "dnsUnchanged": false,
-    "tempClean": false,
-    "processesClean": false,
-    "errors": [
-      "PiaStepException: not logged in; run login first"
-    ]
+    "latenciesMs": [
+      215,
+      211
+    ],
+    "routesUnchanged": true,
+    "dnsUnchanged": true,
+    "tempClean": true,
+    "processesClean": true,
+    "errors": []
   }
 }
