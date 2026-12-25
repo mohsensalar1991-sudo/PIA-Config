@@ -1,8 +1,8 @@
 {
   "phase0_verification": {
-    "status": "failed",
-    "started_at": "2026-12-25T14:44:44.4932791Z",
-    "commit": "9a1967c30621cd9f8a235f489ff517b7c32d6748",
+    "status": "passed",
+    "started_at": "2026-12-25T14:57:18.8845317Z",
+    "commit": "25c4752ccaae063187a9eef5f8c24e13f22f3fa0",
     "app_version": "0.7.0",
     "environment": {
       "os": "Microsoft Windows Server 2025 Datacenter 10.0.26100",
@@ -90,7 +90,7 @@
         "ran": true,
         "state_absent_after": true,
         "quarantine_file_created": true,
-        "quarantine_logged": false,
+        "quarantine_logged": true,
         "marker_kept": true,
         "no_tunnel": true,
         "routes_unchanged": true,
