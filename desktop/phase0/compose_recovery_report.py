@@ -151,10 +151,10 @@ def main():
         bool_text(mb.get("ran")), bool_text(mb.get("lock_acquired")), mb.get("exit_code", -1), bool_text(mb.get("exited_fast")),
         bool_text(mb.get("skip_logged")), bool_text(mb.get("summary_not_logged")), bool_text(mb.get("service_untouched")),
         bool_text(mb.get("no_watchdog_state")), bool_text(mb.get("routes_unchanged")), bool_text(mb.get("dns_unchanged"))))
-    lines.append("- duplicate watchdog tick exits safely while another tick holds the watchdog mutex: ran `%s`, first started `%s`, second exit `%s`, duplicate skip logged `%s`, first exit `%s`, service present `%s`, routes unchanged `%s`, DNS unchanged `%s`" % (
-        bool_text(dt.get("ran")), bool_text(dt.get("first_started")), dt.get("second_exit", -1),
-        bool_text(dt.get("duplicate_skip_logged")), dt.get("first_exit", -1), bool_text(dt.get("service_present")),
-        bool_text(dt.get("routes_unchanged")), bool_text(dt.get("dns_unchanged"))))
+    lines.append("- duplicate watchdog tick exits safely while another tick holds the watchdog mutex: ran `%s`, lock acquired `%s`, exit `%s`, exited fast `%s`, duplicate skip logged `%s`, summary not logged `%s`, service present `%s`, no watchdog state `%s`, routes unchanged `%s`, DNS unchanged `%s`" % (
+        bool_text(dt.get("ran")), bool_text(dt.get("lock_acquired")), dt.get("exit_code", -1), bool_text(dt.get("exited_fast")),
+        bool_text(dt.get("duplicate_skip_logged")), bool_text(dt.get("summary_not_logged")), bool_text(dt.get("service_present")),
+        bool_text(dt.get("no_watchdog_state")), bool_text(dt.get("routes_unchanged")), bool_text(dt.get("dns_unchanged"))))
     lines.append("- installed-path watchdog scheduled task lifecycle: installed copy ran `%s`, install exit `%s`, install ok message `%s`, install detail `%s`, task exists `%s`, XML SYSTEM `%s`, XML highest `%s`, XML action `%s`, XML schedule `%s`, task DACL checked `%s`, task DACL restricted `%s`, SYSTEM task ran `%s`, SYSTEM tick logged `%s`, task self-removed `%s`, self-remove log `%s`, reinstall exit `%s`, clean disconnect removed task `%s`, installed test copy removed `%s`" % (
         bool_text(tl.get("installed_copy_ran")), tl.get("install_exit_code", -1), bool_text(tl.get("install_ok_message")),
         str(tl.get("install_detail", "")), bool_text(tl.get("task_exists")), bool_text(tl.get("task_xml_system")), bool_text(tl.get("task_xml_highest")),

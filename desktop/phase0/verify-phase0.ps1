@@ -323,11 +323,13 @@ $res = [ordered]@{
             }
             app_watchdog_duplicate_tick = [ordered]@{
                 ran = $false
-                first_started = $false
-                second_exit = -1
+                lock_acquired = $false
+                exit_code = -1
+                exited_fast = $false
                 duplicate_skip_logged = $false
-                first_exit = -1
+                summary_not_logged = $false
                 service_present = $false
+                no_watchdog_state = $false
                 routes_unchanged = $false
                 dns_unchanged = $false
             }
@@ -1265,29 +1267,41 @@ $m.Dispose()
 
     # ---- 17. duplicate watchdog tick exits safely while another tick holds the watchdog mutex
     $t = $exp.tests.app_watchdog_duplicate_tick
-    $first = $null
-    $second = $null
+    $lockProc2 = $null
+    $lockScriptPath2 = ''
     try {
         Reset-WatchdogFiles
         New-DummyTunnelService
         $routesBefore = @(Get-RouteSnapshot)
         $dnsBefore = @(Get-DnsSnapshot)
+        $lockScriptPath2 = Join-Path ([IO.Path]::GetTempPath()) ('phase0-hold-watchdog-mutex-' + [guid]::NewGuid().ToString('N') + '.ps1')
+        $lockScript = @'
+$m = [System.Threading.Mutex]::new($false, 'Global\PiaConfigTunnelWatchdogMutex')
+[void]$m.WaitOne()
+[IO.File]::WriteAllText('__LOCKFLAG__', 'LOCKED')
+Start-Sleep -Seconds 6
+[void]$m.ReleaseMutex()
+$m.Dispose()
+'@
+        $lockScript = $lockScript.Replace('__LOCKFLAG__', $lockFlag.Replace("'", "''"))
+        [IO.File]::WriteAllText($lockScriptPath2, $lockScript, $utf8)
+        $pwshPath2 = (Get-Process -Id $PID).Path
+        $lockProc2 = Start-Process -FilePath $pwshPath2 -ArgumentList '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $lockScriptPath2 -PassThru -WindowStyle Hidden
+        Wait-Until { Test-Path -LiteralPath $lockFlag } 15 | Out-Null
+        $t.lock_acquired = Test-Path -LiteralPath $lockFlag
+        if (-not $t.lock_acquired) { throw 'could not acquire watchdog mutex in helper process' }
         $logBefore = Get-LogText
-        $first = Start-Process -FilePath $exe -ArgumentList 'watchdog' -PassThru -WindowStyle Hidden
-        Wait-Until { (Get-AppendedLog $logBefore).Contains('PC-8229') } 20 | Out-Null
-        $t.first_started = (Get-AppendedLog $logBefore).Contains('PC-8229')
-        if (-not $t.first_started) { throw 'first watchdog tick did not start' }
-        $logBefore2 = Get-LogText
-        $second = Start-Process -FilePath $exe -ArgumentList 'watchdog' -PassThru -WindowStyle Hidden
-        if (-not $second.WaitForExit(15000)) { try { $second.Kill($true) } catch { } }
-        $second.WaitForExit()
-        $t.second_exit = $second.ExitCode
-        $t.duplicate_skip_logged = (Get-AppendedLog $logBefore2).Contains('PC-8200')
-        if (-not $first.WaitForExit(90000)) { try { $first.Kill($true) } catch { } }
-        $first.WaitForExit()
-        $t.first_exit = $first.ExitCode
-        $t.service_present = [bool](Get-Service -Name 'PIAConfigTunnel' -ErrorAction SilentlyContinue)
+        $sw = [System.Diagnostics.Stopwatch]::StartNew()
+        $r = Invoke-App @('watchdog') 15
+        $sw.Stop()
         $t.ran = $true
+        $t.exit_code = $r.exit
+        $t.exited_fast = ($sw.ElapsedMilliseconds -lt 7000)
+        $appended = Get-AppendedLog $logBefore
+        $t.duplicate_skip_logged = $appended.Contains('PC-8200')
+        $t.summary_not_logged = (-not $appended.Contains('PC-8230'))
+        $t.service_present = [bool](Get-Service -Name 'PIAConfigTunnel' -ErrorAction SilentlyContinue)
+        $t.no_watchdog_state = -not (Test-Path -LiteralPath $watchdogStatePath)
         $routesAfter = @(Get-RouteSnapshot)
         $dnsAfter = @(Get-DnsSnapshot)
         $t.routes_unchanged = Test-ListEqual $routesBefore $routesAfter
@@ -1295,9 +1309,13 @@ $m.Dispose()
     } catch {
         $exp.errors += ('app_watchdog_duplicate_tick: ' + $_.Exception.Message)
     } finally {
-        foreach ($p in @($first, $second)) {
-            if ($p) { try { if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } } catch { } }
+        if ($lockProc2) {
+            try {
+                if (-not $lockProc2.HasExited) { [void]$lockProc2.WaitForExit(10000) }
+                if (-not $lockProc2.HasExited) { Stop-Process -Id $lockProc2.Id -Force -ErrorAction SilentlyContinue }
+            } catch { }
         }
+        if ($lockScriptPath2) { try { Remove-Item -LiteralPath $lockScriptPath2 -Force -ErrorAction SilentlyContinue } catch { } }
         Ensure-NoDummyTunnel
         Reset-WatchdogFiles
     }
@@ -1460,7 +1478,7 @@ $m.Dispose()
           ($ut.first_exit -eq 0) -and $ut.first_state_saved -and $ut.service_present_after_first -and $ut.first_log_reported -and
           ($ut.second_exit -eq 0) -and $ut.service_removed_after_second -and $ut.watchdog_state_cleared -and $ut.cleanup_log_reported -and $ut.state_lease_absent -and $ut.routes_unchanged -and $ut.dns_unchanged -and
           $mb.ran -and $mb.lock_acquired -and ($mb.exit_code -eq 0) -and $mb.exited_fast -and $mb.skip_logged -and $mb.summary_not_logged -and $mb.service_untouched -and $mb.no_watchdog_state -and $mb.routes_unchanged -and $mb.dns_unchanged -and
-          $dt.ran -and $dt.first_started -and ($dt.second_exit -eq 0) -and $dt.duplicate_skip_logged -and ($dt.first_exit -eq 0) -and $dt.service_present -and $dt.routes_unchanged -and $dt.dns_unchanged -and
+          $dt.ran -and $dt.lock_acquired -and ($dt.exit_code -eq 0) -and $dt.exited_fast -and $dt.duplicate_skip_logged -and $dt.summary_not_logged -and $dt.service_present -and $dt.no_watchdog_state -and $dt.routes_unchanged -and $dt.dns_unchanged -and
           $tl.installed_copy_ran -and ($tl.install_exit_code -eq 0) -and $tl.install_ok_message -and $tl.task_exists -and $tl.task_xml_system -and $tl.task_xml_highest -and $tl.task_xml_action -and $tl.task_xml_schedule -and
           ((-not $tl.task_dacl_checked) -or $tl.task_dacl_restricted) -and
           $tl.system_task_ran -and $tl.system_tick_logged -and $tl.system_task_self_removed -and $tl.self_remove_logged -and
