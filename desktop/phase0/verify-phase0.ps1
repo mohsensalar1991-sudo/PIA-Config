@@ -714,21 +714,20 @@ try {
         Write-FakeState $physIf $physGw
         $routesBefore = @(Get-RouteSnapshot)
         $dnsBefore = @(Get-DnsSnapshot)
+        $logBefore = Get-LogText
         $p = Start-Process -FilePath $exe -PassThru
-        Wait-Until { (-not (Test-Path -LiteralPath $statePath)) -or $p.HasExited } 45 | Out-Null
+        Wait-Until { (-not (Test-Path -LiteralPath $statePath)) -and (Get-AppendedLog $logBefore).Contains('PC-8140') -and (Get-AppendedLog $logBefore).Contains('PC-8141') } 45 | Out-Null
+        if (-not (Test-Path -LiteralPath $statePath)) {
+            Wait-Until { (Get-AppendedLog $logBefore).Contains('PC-8140') -and (Get-AppendedLog $logBefore).Contains('PC-8141') } 10 | Out-Null
+        }
         $t.ran = $true
         $t.state_deleted = -not (Test-Path -LiteralPath $statePath)
-        Start-Sleep -Milliseconds 500
+        $appended5 = Get-AppendedLog $logBefore
+        $t.startup_recovery_logged = ($appended5.Contains('PC-8140') -and $appended5.Contains('PC-8141'))
         try { if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } } catch { }
         try { [void]$p.WaitForExit(5000) } catch { }
         Get-Process -Name 'PiaConfig' -ErrorAction SilentlyContinue | ForEach-Object { try { Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue } catch { } }
         Start-Sleep -Milliseconds 500
-        if (Test-Path -LiteralPath $logFile) {
-            try {
-                $logText = [IO.File]::ReadAllText($logFile)
-                $t.startup_recovery_logged = ($logText.Contains('PC-8140') -and $logText.Contains('PC-8141'))
-            } catch { }
-        }
         $t.marker_kept = Test-Path -LiteralPath $markerPath
         $t.no_tunnel = Test-NoTunnel
         $routesAfter = @(Get-RouteSnapshot)
@@ -746,27 +745,20 @@ try {
         $routesBefore = @(Get-RouteSnapshot)
         $dnsBefore = @(Get-DnsSnapshot)
         $qBefore = @(Get-NewQuarantineNames)
-        $logBefore = ''
-        if (Test-Path -LiteralPath $logFile) {
-            try { $logBefore = [IO.File]::ReadAllText($logFile) } catch { }
-        }
+        $logBefore = Get-LogText
         $p = Start-Process -FilePath $exe -PassThru
-        Wait-Until { (-not (Test-Path -LiteralPath $statePath)) -or $p.HasExited } 30 | Out-Null
+        Wait-Until { (-not (Test-Path -LiteralPath $statePath)) -and (Get-AppendedLog $logBefore).Contains('PC-8144') } 30 | Out-Null
+        if (-not (Test-Path -LiteralPath $statePath)) {
+            Wait-Until { (Get-AppendedLog $logBefore).Contains('PC-8144') } 10 | Out-Null
+        }
         $t.ran = $true
         $t.state_absent_after = -not (Test-Path -LiteralPath $statePath)
         $t.quarantine_file_created = (Test-NewQuarantineFile $qBefore)
+        $t.quarantine_logged = (Get-AppendedLog $logBefore).Contains('PC-8144')
         try { if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } } catch { }
         try { [void]$p.WaitForExit(5000) } catch { }
         Get-Process -Name 'PiaConfig' -ErrorAction SilentlyContinue | ForEach-Object { try { Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue } catch { } }
         Start-Sleep -Milliseconds 500
-        if (Test-Path -LiteralPath $logFile) {
-            try {
-                $logText = [IO.File]::ReadAllText($logFile)
-                if ($logText.Length -gt $logBefore.Length) {
-                    $t.quarantine_logged = ($logText.Substring($logBefore.Length).Contains('PC-8144'))
-                }
-            } catch { }
-        }
         $t.marker_kept = Test-Path -LiteralPath $markerPath
         $t.no_tunnel = Test-NoTunnel
         $routesAfter = @(Get-RouteSnapshot)
@@ -890,28 +882,21 @@ try {
         $routesBefore = @(Get-RouteSnapshot)
         $dnsBefore = @(Get-DnsSnapshot)
         $qBefore = @(Get-NewQuarantineNames)
-        $logBefore = ''
-        if (Test-Path -LiteralPath $logFile) {
-            try { $logBefore = [IO.File]::ReadAllText($logFile) } catch { }
-        }
+        $logBefore = Get-LogText
         $p = Start-Process -FilePath $exe -PassThru
-        Wait-Until { (-not (Test-Path -LiteralPath $statePath)) -or $p.HasExited } 30 | Out-Null
+        Wait-Until { (-not (Test-Path -LiteralPath $statePath)) -and (Get-AppendedLog $logBefore).Contains('PC-8144') -and (Get-AppendedLog $logBefore).Contains('reason:') } 30 | Out-Null
+        if (-not (Test-Path -LiteralPath $statePath)) {
+            Wait-Until { (Get-AppendedLog $logBefore).Contains('PC-8144') -and (Get-AppendedLog $logBefore).Contains('reason:') } 10 | Out-Null
+        }
         $t.ran = $true
         $t.state_absent_after = -not (Test-Path -LiteralPath $statePath)
         $t.quarantine_file_created = (Test-NewQuarantineFile $qBefore)
+        $appended10 = Get-AppendedLog $logBefore
+        $t.quarantine_logged = ($appended10.Contains('PC-8144') -and $appended10.Contains('reason:'))
         try { if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } } catch { }
         try { [void]$p.WaitForExit(5000) } catch { }
         Get-Process -Name 'PiaConfig' -ErrorAction SilentlyContinue | ForEach-Object { try { Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue } catch { } }
         Start-Sleep -Milliseconds 500
-        if (Test-Path -LiteralPath $logFile) {
-            try {
-                $logText = [IO.File]::ReadAllText($logFile)
-                if ($logText.Length -gt $logBefore.Length) {
-                    $appended = $logText.Substring($logBefore.Length)
-                    $t.quarantine_logged = ($appended.Contains('PC-8144') -and $appended.Contains('reason:'))
-                }
-            } catch { }
-        }
         $t.marker_kept = Test-Path -LiteralPath $markerPath
         $t.no_tunnel = Test-NoTunnel
         $routesAfter = @(Get-RouteSnapshot)

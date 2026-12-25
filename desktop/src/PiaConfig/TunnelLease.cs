@@ -635,13 +635,13 @@ public static class LeaseStore
                 suffix++;
             }
             File.Move(source, destination);
+            quarantinedPath = destination;
+            AppLog.Warn("PC-8202", "tunnel lease quarantined as " + Path.GetFileName(destination) + reasonText);
             if (isDefaultPath)
             {
                 try { AppPaths.RestrictAcl(destination, directory: false); } catch { }
             }
             PruneQuarantine(dir, maxFiles);
-            quarantinedPath = destination;
-            AppLog.Warn("PC-8202", "tunnel lease quarantined as " + Path.GetFileName(destination) + reasonText);
             return true;
         }
         catch (Exception ex)

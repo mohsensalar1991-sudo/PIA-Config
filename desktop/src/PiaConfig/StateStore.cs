@@ -107,13 +107,13 @@ public static class StateStore
                 suffix++;
             }
             File.Move(source, destination);
+            quarantinedPath = destination;
+            AppLog.Warn("PC-8144", "state file quarantined as " + Path.GetFileName(destination) + reasonText);
             if (statePath is null)
             {
                 try { AppPaths.RestrictAcl(destination, directory: false); } catch { }
             }
             PruneQuarantine(dir, maxFiles);
-            quarantinedPath = destination;
-            AppLog.Warn("PC-8144", "state file quarantined as " + Path.GetFileName(destination) + reasonText);
             return true;
         }
         catch (Exception ex)
