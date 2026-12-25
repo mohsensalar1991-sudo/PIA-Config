@@ -197,8 +197,9 @@ begin
   Sleep(800);
   DisconnectCode := 0;
   // Use the app's own tested disconnect to remove the tunnel service, adapter, routes and DNS.
+  // Run it even when only watchdog-state.json remains so the app can clear that recovery state.
   if FileExists(Exe) and (FileExists(DataDir + '\state.json') or FileExists(DataDir + '\tunnel-lease.json') or
-      FileExists(DataDir + '\session.conf') or
+      FileExists(DataDir + '\session.conf') or FileExists(DataDir + '\watchdog-state.json') or
       RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\PIAConfigTunnel')) then
     DisconnectCode := ExecHiddenAndWait(Exe, 'disconnect');
   // Fallback: remove only our own PIAConfigTunnel service if anything remains.

@@ -43,10 +43,12 @@ $res = [ordered]@{
         status_disconnected_exit2 = $false
         tray_startup_ok = $false
         uninstall_keep_data = $false
+        upgrade_only_watchdog_state_ok = $false
         keep_data_marker_kept = $false
         reinstall_preserves_data = $false
         uninstall_kills_tray = $false
         uninstall_delete_data = $false
+        uninstall_only_watchdog_state_ok = $false
         delete_data_removed = $false
         final_clean = $false
         errors = @()
@@ -273,16 +275,31 @@ try {
     Assert $trayAlive 'installed tray app exited early'
     Stop-AllAppProcesses
 
+    # ---- upgrade over existing install when only watchdog-state.json remains
+    New-Item -ItemType Directory -Path $dataDir -Force | Out-Null
+    $watchdogState = Join-Path $dataDir 'watchdog-state.json'
+    $watchdogJson = '{"connectionId":"orphan","unhealthyChecks":2,"updatedAtUtc":"2026-01-01T00:00:00.0000000Z"}'
+    [IO.File]::WriteAllText($watchdogState, $watchdogJson, (New-Object System.Text.UTF8Encoding($false)))
+    $setupLogUpgrade = Join-Path (Split-Path -Parent $ResultsPath) 'setup-upgrade.log'
+    $code = Invoke-Setup @() $setupLogUpgrade
+    $res.smoke.upgrade_only_watchdog_state_ok = ($code -eq 0) -and
+        (-not (Test-Path -LiteralPath $watchdogState)) -and
+        (Test-Path -LiteralPath (Join-Path $installDir 'PiaConfig.exe'))
+    Assert $res.smoke.upgrade_only_watchdog_state_ok 'upgrade with only watchdog-state.json blocked or failed to clear recovery state'
+    Assert (Test-Path -LiteralPath $dataDir) 'upgrade removed existing data directory'
+
     # ---- uninstall keeping data (default for silent uninstall)
     $marker = Join-Path $dataDir 'smoke-keep-marker.txt'
-    New-Item -ItemType Directory -Path $dataDir -Force | Out-Null
     [IO.File]::WriteAllText($marker, 'keep', (New-Object System.Text.UTF8Encoding($false)))
+    [IO.File]::WriteAllText($watchdogState, $watchdogJson, (New-Object System.Text.UTF8Encoding($false)))
     $code = Invoke-Uninstall $installDir @()
     $gone = Wait-Until { -not (Test-Path -LiteralPath $installDir) } 90
     $res.smoke.uninstall_keep_data = ($code -eq 0) -and $gone -and ($null -eq (Get-UninstallEntry)) -and (-not (Test-Path -LiteralPath $startMenuLnk)) -and (Test-NoTunnel)
     Assert $res.smoke.uninstall_keep_data 'uninstall (keep data) left files, registry entry, shortcut or tunnel behind'
     $res.smoke.keep_data_marker_kept = (Test-Path -LiteralPath $dataDir) -and (Test-Path -LiteralPath $marker)
     Assert $res.smoke.keep_data_marker_kept 'keep-data uninstall removed user data'
+    $res.smoke.uninstall_only_watchdog_state_ok = (-not (Test-Path -LiteralPath $watchdogState)) -and (Test-Path -LiteralPath $marker)
+    Assert $res.smoke.uninstall_only_watchdog_state_ok 'uninstall with only watchdog-state.json did not clear recovery state cleanly'
 
     # ---- reinstall keeps existing data, then uninstall with delete-data kills tray and removes data
     $setupLog2 = Join-Path (Split-Path -Parent $ResultsPath) 'setup-reinstall.log'
