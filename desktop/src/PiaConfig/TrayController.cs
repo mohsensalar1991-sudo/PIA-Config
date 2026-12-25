@@ -17,10 +17,15 @@ public sealed class TrayController : IDisposable
     private readonly WF.NotifyIcon _notifyIcon;
     private readonly WF.ContextMenuStrip _menu;
     private readonly WF.Timer _timer;
+    private readonly WF.Timer _blinkTimer;
     private readonly Drawing.Font _trayFont;
     private readonly Drawing.Font _trayFontBold;
     private Drawing.Icon? _currentIcon;
     private TrayVisualState? _currentVisual;
+    private bool _currentIconAlternate;
+    private bool _blinkOn = true;
+    private bool _busyConnecting;
+    private bool _userDisconnected;
     private MainWindow? _window;
     private QuickStatus _status = new();
     private bool _busy;
@@ -74,6 +79,17 @@ public sealed class TrayController : IDisposable
                 AppLog.Warn("PC-8107", "tunnel monitor tick failed: " + ex.GetType().Name);
             }
         };
+        _blinkTimer = new WF.Timer { Interval = 450 };
+        _blinkTimer.Tick += (_, _) =>
+        {
+            if (_disposed || _currentVisual != TrayVisualState.Connecting)
+            {
+                _blinkTimer.Stop();
+                return;
+            }
+            _blinkOn = !_blinkOn;
+            UpdateVisuals();
+        };
         try
         {
             SystemEvents.PowerModeChanged += SystemEvents_PowerModeChanged;
@@ -115,14 +131,26 @@ public sealed class TrayController : IDisposable
     private void UpdateVisuals()
     {
         if (_disposed) return;
-        var visual = TrayLogic.VisualState(_status, _busy);
-        if (_currentVisual != visual)
+        var visual = TrayLogic.VisualState(_status, _busy, _busyConnecting, _userDisconnected);
+        if (visual == TrayVisualState.Connecting)
         {
-            var icon = TrayIconFactory.Create(visual);
+            if (_currentVisual != visual) _blinkOn = true;
+            if (!_blinkTimer.Enabled) _blinkTimer.Start();
+        }
+        else
+        {
+            if (_blinkTimer.Enabled) _blinkTimer.Stop();
+            _blinkOn = true;
+        }
+        bool alternate = visual == TrayVisualState.Connecting && !_blinkOn;
+        if (_currentVisual != visual || _currentIconAlternate != alternate)
+        {
+            var icon = TrayIconFactory.Create(visual, alternate);
             var old = _currentIcon;
             _notifyIcon.Icon = icon;
             _currentIcon = icon;
             _currentVisual = visual;
+            _currentIconAlternate = alternate;
             old?.Dispose();
         }
         var text = _busy ? _busyText : "PiaConfig — " + TrayLogic.StatusText(_status, false);
@@ -142,11 +170,7 @@ public sealed class TrayController : IDisposable
         header.Font = _trayFontBold;
         _menu.Items.Add(header);
 
-        var statusText = _busy
-            ? _busyText
-            : (_status.Connected
-                ? "متصل — " + _status.Region
-                : (TrayLogic.NeedsDisconnectPrompt(_status) ? "قطع — باقیمانده اتصال قبلی" : "قطع"));
+        var statusText = _busy ? _busyText : TrayLogic.StatusText(_status, false);
         var statusItem = MenuItem("وضعیت: " + statusText);
         statusItem.Enabled = false;
         if (_status.Connected) statusItem.Tag = "ok";
@@ -174,22 +198,33 @@ public sealed class TrayController : IDisposable
         _menu.Items.Add(disconnectItem);
 
         var favorites = MenuItem("علاقه مندی ها");
-        var favoriteRegions = settings.Favorites
+        var favoriteItems = settings.Favorites
             .Where(f => !string.IsNullOrWhiteSpace(f))
+            .Select(f => f.Trim())
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
-        if (favoriteRegions.Count == 0)
+        if (favoriteItems.Count == 0)
         {
             var none = MenuItem("بدون علاقه مندی", false);
             favorites.DropDownItems.Add(none);
         }
         else
         {
-            foreach (var region in favoriteRegions)
+            foreach (var favorite in favoriteItems)
             {
-                var item = MenuItem(region, !_busy);
-                var captured = region;
-                item.Click += async (_, _) => await ConnectWithUiAsync(captured);
+                string region = favorite;
+                string cn = "";
+                string label = favorite;
+                if (MainLogic.TryParseFavoriteKey(favorite, out var parsedRegion, out var parsedCn))
+                {
+                    region = parsedRegion;
+                    cn = parsedCn;
+                    label = parsedRegion + " — " + parsedCn;
+                }
+                var item = MenuItem(label, !_busy);
+                var capturedRegion = region;
+                var capturedCn = cn;
+                item.Click += async (_, _) => await ConnectFavoriteAsync(capturedRegion, capturedCn);
                 favorites.DropDownItems.Add(item);
             }
         }
@@ -265,12 +300,13 @@ public sealed class TrayController : IDisposable
         var output = new List<string>();
         var errors = new List<string>();
         var cm = new ConnectionManager(output.Add, errors.Add);
-        BeginBusy("در حال اتصال به " + region + "…");
+        BeginBusy("در حال اتصال به " + region + "…", connecting: true);
         try
         {
             var code = await Task.Run(() => cm.ConnectAsync(region, preferredServerIp: preferredServerIp));
             if (code == 0)
             {
+                _userDisconnected = false;
                 _monitorActive = true;
                 _consecutiveProbeFailures = 0;
                 _nextProbeUtc = DateTime.UtcNow + HealthyProbeInterval;
@@ -279,7 +315,8 @@ public sealed class TrayController : IDisposable
             EndBusy();
             if (code == 0)
             {
-                _notifyIcon.ShowBalloonTip(4000, "PiaConfig", "اتصال برقرار شد: " + region, WF.ToolTipIcon.Info);
+                var server = TrayLogic.ConnectedServerName(_status);
+                ShowToast("اتصال برقرار شد: " + region + (server.Length > 0 ? " — " + server : ""), ToastTone.Success, 4000);
             }
             else
             {
@@ -312,6 +349,7 @@ public sealed class TrayController : IDisposable
         try
         {
             var code = await Task.Run(() => cm.DisconnectAsync());
+            if (code == 0) _userDisconnected = true;
             EndBusy();
             if (code != 0)
             {
@@ -327,7 +365,7 @@ public sealed class TrayController : IDisposable
             }
             else
             {
-                _notifyIcon.ShowBalloonTip(3000, "PiaConfig", "اتصال قطع شد.", WF.ToolTipIcon.Info);
+                ShowToast("اتصال قطع شد.", ToastTone.Error, 3500);
             }
             return code;
         }
@@ -439,9 +477,10 @@ public sealed class TrayController : IDisposable
         }
     }
 
-    private void BeginBusy(string text)
+    private void BeginBusy(string text, bool connecting = false)
     {
         _busy = true;
+        _busyConnecting = connecting;
         _busyText = text;
         _busyCompletion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         UpdateVisuals();
@@ -450,11 +489,50 @@ public sealed class TrayController : IDisposable
     private void EndBusy()
     {
         _busy = false;
+        _busyConnecting = false;
         _busyText = "";
         var completion = _busyCompletion;
         _busyCompletion = null;
         RefreshStatus();
         completion?.TrySetResult(true);
+    }
+
+    private void ShowToast(string message, ToastTone tone, int durationMs = 4000)
+    {
+        try
+        {
+            AppToast.Show("PiaConfig", message, tone, durationMs);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("PC-8031", "tray toast failed: " + ex.GetType().Name);
+        }
+    }
+
+    private async Task ConnectFavoriteAsync(string region, string cn)
+    {
+        string? preferredIp = null;
+        if (!string.IsNullOrWhiteSpace(cn))
+        {
+            preferredIp = ResolveFavoriteServerIp(region, cn, ServerListCache.TryRead());
+        }
+        await ConnectWithUiAsync(region, preferredIp);
+    }
+
+    private static string? ResolveFavoriteServerIp(string regionId, string cn, (string Raw, DateTimeOffset? FetchedAtUtc)? cached)
+    {
+        if (cached is null || string.IsNullOrWhiteSpace(cn)) return null;
+        try
+        {
+            var regions = PiaApi.ParseServerList(cached.Value.Raw);
+            var region = regions.FirstOrDefault(r => string.Equals(r.Id, regionId, StringComparison.OrdinalIgnoreCase));
+            var server = region?.AwgServers.FirstOrDefault(s => string.Equals(s.Cn, cn, StringComparison.OrdinalIgnoreCase));
+            return server?.Ip;
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     private void ShutdownCore()
@@ -585,16 +663,10 @@ public sealed class TrayController : IDisposable
         var region = TunnelLogic.PickReconnectRegion(prev.Region, settings.LastRegion);
         var previousServer = prev.ServerIp;
         AppLog.Warn("PC-8120", $"tunnel monitor: reconnecting reason={reason} region={region} previous_server={previousServer}");
-        BeginBusy("تونل قطع شد؛ در حال اتصال مجدد…");
+        BeginBusy("تونل قطع شد؛ در حال اتصال مجدد…", connecting: true);
         try
         {
-            try
-            {
-                _notifyIcon.ShowBalloonTip(4000, "PiaConfig", "اتصال تونل قطع شد؛ در حال اتصال مجدد به سرور دیگر…", WF.ToolTipIcon.Warning);
-            }
-            catch
-            {
-            }
+            ShowToast("اتصال تونل قطع شد؛ در حال اتصال مجدد به سرور دیگر…", ToastTone.Warning, 4000);
             if (string.IsNullOrWhiteSpace(region))
             {
                 await RestoreInternetAfterFailedReconnectAsync("منطقه ای برای اتصال مجدد ذخیره نشده است.");
@@ -608,18 +680,13 @@ public sealed class TrayController : IDisposable
             if (_disposed || _exiting) return;
             if (code == 0)
             {
+                _userDisconnected = false;
                 _monitorActive = true;
                 _consecutiveProbeFailures = 0;
                 _nextProbeUtc = DateTime.UtcNow + HealthyProbeInterval;
                 EnsureLeaseHeartbeat("connected");
                 AppLog.Info("PC-8122", "tunnel monitor: reconnect succeeded region=" + region);
-                try
-                {
-                    _notifyIcon.ShowBalloonTip(5000, "PiaConfig", "اتصال مجدد برقرار شد: " + region, WF.ToolTipIcon.Info);
-                }
-                catch
-                {
-                }
+                ShowToast("اتصال مجدد برقرار شد: " + region, ToastTone.Success, 5000);
                 return;
             }
             var detail = UserMessages.PersianError(TrayLogic.BestError(output, errors, ""));
@@ -660,12 +727,12 @@ public sealed class TrayController : IDisposable
         {
             if (restored)
             {
-                _notifyIcon.ShowBalloonTip(6000, "PiaConfig", "اتصال مجدد ناموفق بود؛ تونل حذف و اینترنت عادی بازگردانده شد.", WF.ToolTipIcon.Warning);
+                ShowToast("اتصال مجدد ناموفق بود؛ تونل حذف و اینترنت عادی بازگردانده شد.", ToastTone.Error, 6000);
                 ShowMessage("اتصال مجدد ناموفق بود", failureDetail + "\n\nتونل حذف شد و اینترنت عادی بازگردانده شد.", true);
             }
             else
             {
-                _notifyIcon.ShowBalloonTip(6000, "PiaConfig", "اتصال مجدد ناموفق بود و حذف کامل تونل انجام نشد؛ وضعیت را بررسی کنید.", WF.ToolTipIcon.Error);
+                ShowToast("اتصال مجدد ناموفق بود و حذف کامل تونل انجام نشد؛ وضعیت را بررسی کنید.", ToastTone.Error, 6000);
                 ShowMessage("اتصال مجدد ناموفق بود", failureDetail + "\n\nحذف کامل تونل انجام نشد؛ جزییات در بخش رویدادها است.", true);
             }
         }
@@ -812,6 +879,7 @@ public sealed class TrayController : IDisposable
         try { NetworkChange.NetworkAvailabilityChanged -= NetworkChange_AvailabilityChanged; } catch { }
         try { NetworkChange.NetworkAddressChanged -= NetworkChange_NetworkAddressChanged; } catch { }
         try { _timer.Stop(); _timer.Dispose(); } catch { }
+        try { _blinkTimer.Stop(); _blinkTimer.Dispose(); } catch { }
         try { _notifyIcon.Visible = false; _notifyIcon.Dispose(); } catch { }
         try { _menu.Dispose(); } catch { }
         try { _currentIcon?.Dispose(); } catch { }

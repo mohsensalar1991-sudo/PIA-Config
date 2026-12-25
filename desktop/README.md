@@ -44,19 +44,22 @@ started from Explorer the console window is hidden automatically). The main wind
 startup (and a second launch signals the running instance to show its window instead of silently
 exiting). The notification-area icon has a quick menu in Persian RTL:
 
-- connection status (region and exit IP when connected),
+- connection status (region and exit IP when connected, plus the server name),
 - Connect (to the last successfully connected region, remembered in `settings.json`; before any
   connection the item opens the main window to choose a server),
 - Disconnect (removes the tunnel and restores routes/DNS),
-- **Favorites (regions from `settings.json`; edited in the main window),
+- **Favorites (per-server entries in `settings.json` keyed by region + server CN; legacy region ids
+  are migrated; edited in the main window),
 - Open main window (login, connection status and public IP, country/server list, search,
   favorites filter and favorite toggles, connect/disconnect buttons),
 - Exit (asks whether to disconnect the tunnel; if the disconnect is incomplete the app stays open
   and shows what remains).
 
-Connect/disconnect run on a background task with clear error dialogs and tray notifications; the
-menu and icon are disabled/busy while an operation runs. CLI commands below remain available for
-scripting and diagnostics.
+Connect/disconnect run on a background task with clear error dialogs and themed notifications
+(green light for connection, red for disconnect); the tray icon is tinted for the current state
+(ready orange, connected green, user-disconnected gray, connecting blinking orange). The menu and
+icon are busy while an operation runs. CLI commands below remain available for scripting and
+diagnostics.
 
 ## Tunnel monitoring
 
@@ -103,12 +106,12 @@ The tray menu's «باز کردن پنجرهٔ اصلی» opens the main window 
   menu shares these colours and styles (system `MessageBox` is replaced by `AppDialog`). Persian UI
   strings contain no half-spaces, diacritics or Arabic letter forms. The server list has a compact
   search box with a clear button, segmented sorting buttons (default, lowest latency, highest
-  speed, region name, country), a searchable country picker that shows the original country name
-  with its Persian name in parentheses (for example `Turkey (ترکیه)`), clickable column headers
-  for sorting, mouse-resizable columns, a right-click menu per server (connect, disconnect,
-  favorite, health check, speed test, copy IP) and colored latency values; measured download
-  speeds are stored per server. The «رویدادها» tab shows only significant app events (login,
-  connect/disconnect, reconnects, errors) in Persian.
+  speed, country), a searchable country picker that shows the original country name with its
+  Persian name in parentheses (for example `Turkey (ترکیه)`), clickable column headers for
+  sorting, mouse-resizable columns, a virtualized row list (only visible rows are created),
+  a right-click menu per server (connect, disconnect, favorite, health check, speed test, copy IP)
+  and colored latency values; measured download speeds are stored per server. The «رویدادها» tab
+  shows only significant app events (login, connect/disconnect, reconnects, errors) in Persian.
 - **Connect / disconnect:** select a server row and press «اتصال به سرور انتخاب‌شده» (or
   double-click the row) to connect; the selected server is tried first, then other servers of the
   region. «قطع اتصال» removes the tunnel. Before login the button is disabled with a hint; failed
@@ -117,17 +120,20 @@ The tray menu's «باز کردن پنجرهٔ اصلی» opens the main window 
   kill-switch is off. Refreshes in the background; the window never blocks while refreshing.
 - **Server list:** every AWG server of every region from serverlist v7 (with the cached copy
   fallback and a note when the cached list is used), showing region, server IP, health status
-  (untested / healthy / failed with the last test time), in-tunnel latency and a region favorite star.
+  (untested / healthy / failed with the last test time), in-tunnel latency and a per-server
+  favorite star. The last-test column shows the full local date and time and fits at default and
+  minimum window sizes.
   The list refreshes in the background at app start and from the «به‌روزرسانی فهرست» button in the
   window footer; the footer shows the last successful fetch time (local time). While refreshing the
   window stays usable and keeps the current list; on network error the last good cached copy is
   used and a clear message is shown. The cache (`serverlist-v7.json` plus `.meta.json` with the
   fetch time) lives in `%ProgramData%\PiaConfig`.
 - **Search, filter and favorites:** search by region id, name, country, server IP or cn; a
-  «فقط علاقه‌مندی‌ها» filter; the star adds/removes the region in `settings.json`, also used by the
-  tray's Favorites submenu.
-- **Server health tests:** «تست پیش‌فرض» tests favorites (all their servers) plus one server per
-  country; «تست همه» tests every AWG server after a confirmation. Tests run with a limited
+  «فقط علاقه‌مندی‌ها» filter; the star adds/removes that server (region + server CN, not IP) in
+  `settings.json`, also used by the tray's Favorites submenu. Legacy region favorites are migrated
+  to all current servers of that region.
+- **Server health tests:** «تست پیش‌فرض» tests favorite servers plus one server per country;
+  «تست همه» tests every AWG server after a confirmation. Tests run with a limited
   concurrency (4) through a per-test userspace `wireproxy-awg.exe` SOCKS5 proxy (no system route or
   DNS changes), with a progress bar and «لغو تست». A server is healthy when the WireGuard handshake
   and an HTTP request through the proxy succeed; latency is the in-tunnel HTTP request time (not

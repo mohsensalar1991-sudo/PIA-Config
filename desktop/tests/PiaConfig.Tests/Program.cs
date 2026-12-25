@@ -362,17 +362,27 @@ internal static class Program
     private static void TestTrayLogic()
     {
         var disconnected = new QuickStatus();
-        var connected = new QuickStatus { Connected = true, Region = "us_california", ExitIp = "147.90.21.111", ServiceExists = true, ServiceRunning = true, StateExists = true };
+        var connected = new QuickStatus { Connected = true, Region = "us_california", ServerIp = "147.90.21.29", ServerCn = "Server-11338-4a", ExitIp = "147.90.21.111", ServiceExists = true, ServiceRunning = true, StateExists = true };
+        var connectedNoCn = new QuickStatus { Connected = true, Region = "us_california", ServerIp = "147.90.21.29", ExitIp = "147.90.21.111", ServiceExists = true, ServiceRunning = true, StateExists = true };
         var leftover = new QuickStatus { StateExists = true, ServiceRunning = true, Connected = false };
 
         Check(TrayLogic.StatusText(disconnected, false) == "قطع", "TrayLogic disconnected text");
-        Check(TrayLogic.StatusText(connected, false).Contains("us_california") && TrayLogic.StatusText(connected, false).Contains("147.90.21.111"), "TrayLogic connected text");
+        Check(TrayLogic.StatusText(connected, false).Contains("us_california") && TrayLogic.StatusText(connected, false).Contains("147.90.21.111"),
+            "TrayLogic connected text");
+        Check(TrayLogic.StatusText(connected, false).Contains("Server-11338-4a"), "TrayLogic connected text includes server name");
+        Check(TrayLogic.ConnectedLabel(connected) == "متصل — \u2066Server-11338-4a\u2069", "TrayLogic connected label shows server name next to connected");
         Check(TrayLogic.StatusText(disconnected, true).Contains("در حال"), "TrayLogic busy text");
         Check(!TrayLogic.NeedsDisconnectPrompt(disconnected), "TrayLogic no exit prompt when clean");
         Check(TrayLogic.NeedsDisconnectPrompt(connected), "TrayLogic exit prompt when connected");
         Check(TrayLogic.NeedsDisconnectPrompt(leftover), "TrayLogic exit prompt on leftovers");
         Check(TrayLogic.VisualState(connected, false) == TrayVisualState.Connected, "TrayLogic connected visual");
+        Check(TrayLogic.VisualState(disconnected, false) == TrayVisualState.Ready, "TrayLogic initial visual is ready");
+        Check(TrayLogic.VisualState(disconnected, false, userDisconnected: true) == TrayVisualState.Disconnected,
+            "TrayLogic user-disconnected visual is gray state");
+        Check(TrayLogic.VisualState(disconnected, true, connecting: true) == TrayVisualState.Connecting,
+            "TrayLogic connecting visual is distinct");
         Check(TrayLogic.VisualState(disconnected, true) == TrayVisualState.Busy, "TrayLogic busy visual");
+        Check(TrayLogic.StatusText(connectedNoCn, false).Contains("147.90.21.29"), "TrayLogic connected text falls back to server IP");
         Check(TrayLogic.ConnectMenuLabel(new UiSettings()) == "اتصال", "TrayLogic connect label without last region");
         Check(TrayLogic.ConnectMenuLabel(new UiSettings { LastRegion = "greenland" }).Contains("greenland"), "TrayLogic connect label with last region");
         Check(TrayLogic.LastErrorOrDefault(new[] { "first", "last error" }, "fallback") == "last error", "TrayLogic last error picks last line");
@@ -567,18 +577,32 @@ internal static class Program
 
     private static void TestTrayIconFactory()
     {
-        foreach (var state in new[] { TrayVisualState.Disconnected, TrayVisualState.Connected, TrayVisualState.Busy })
+        foreach (var state in Enum.GetValues<TrayVisualState>())
         {
             try
             {
                 using var icon = TrayIconFactory.Create(state);
                 Check(icon.Width > 0 && icon.Height > 0, "TrayIconFactory creates icon for " + state);
+                if (state == TrayVisualState.Connecting)
+                {
+                    using var blinkIcon = TrayIconFactory.Create(state, alternate: true);
+                    Check(blinkIcon.Width > 0 && blinkIcon.Height > 0, "TrayIconFactory creates blinking icon for Connecting");
+                }
             }
             catch (Exception ex)
             {
                 Check(false, "TrayIconFactory threw " + ex.GetType().Name + " for " + state);
             }
         }
+        var connectedColor = TrayIconFactory.StateColor(TrayVisualState.Connected);
+        Check(connectedColor.G > connectedColor.R && connectedColor.G > connectedColor.B, "TrayIconFactory connected color is green");
+        var readyColor = TrayIconFactory.StateColor(TrayVisualState.Ready);
+        Check(readyColor.R > readyColor.G && readyColor.G > readyColor.B, "TrayIconFactory ready color is orange");
+        var disconnectedColor = TrayIconFactory.StateColor(TrayVisualState.Disconnected);
+        Check(Math.Abs(disconnectedColor.R - disconnectedColor.G) < 20 && Math.Abs(disconnectedColor.G - disconnectedColor.B) < 20,
+            "TrayIconFactory user-disconnected color is gray");
+        Check(TrayIconFactory.StateColor(TrayVisualState.Connecting, false).ToArgb() != TrayIconFactory.StateColor(TrayVisualState.Connecting, true).ToArgb(),
+            "TrayIconFactory connecting blink colors differ");
     }
 
     private static void TestCorruptedStateRecovery()
@@ -1037,6 +1061,61 @@ internal static class Program
         Check(MainLogic.IsFavorite(settings, "US_CALIFORNIA"), "MainLogic IsFavorite is case-insensitive");
         Check(!MainLogic.ToggleFavorite(settings, "US_CALIFORNIA") && settings.Favorites.Count == 0, "MainLogic ToggleFavorite removes");
         Check(!MainLogic.IsFavorite(settings, "us_california"), "MainLogic IsFavorite after remove");
+
+        var serverA = new ServerTarget { Region = regions[0], Server = new ServerEntry("1.1.1.1", "Server-A", 1338) };
+        var serverB = new ServerTarget { Region = regions[0], Server = new ServerEntry("1.1.1.2", "Server-B", 1338) };
+        var serverAWithNewIp = new ServerTarget { Region = regions[0], Server = new ServerEntry("9.9.9.9", "Server-A", 1338) };
+        var serverOtherRegion = new ServerTarget { Region = regions[1], Server = new ServerEntry("2.2.2.2", "Server-C", 1338) };
+        var keyA = MainLogic.FavoriteKey(serverA);
+        Check(keyA == "us_california|Server-A", "Favorite key uses region and CN");
+        Check(MainLogic.FavoriteKey(serverAWithNewIp) == keyA, "Favorite key does not include the IP address");
+        Check(MainLogic.TryParseFavoriteKey("us_california|Server-A", out var favoriteRegion, out var favoriteCn) &&
+              favoriteRegion == "us_california" && favoriteCn == "Server-A", "Favorite key parses region and CN");
+        Check(!MainLogic.TryParseFavoriteKey("us_california", out _, out _), "Legacy favorite has no server key separator");
+        var serverFavSettings = new UiSettings();
+        Check(MainLogic.ToggleFavorite(serverFavSettings, serverA) && serverFavSettings.Favorites.Count == 1, "Server favorite adds per server");
+        Check(MainLogic.IsFavorite(serverFavSettings, serverAWithNewIp), "Server favorite matches same CN with a new IP");
+        Check(!MainLogic.IsFavorite(serverFavSettings, serverB), "Server favorite does not mark sibling server in same region");
+        Check(!MainLogic.IsFavorite(serverFavSettings, serverOtherRegion), "Server favorite does not mark other region");
+        Check(MainLogic.FilterServerTargets(new[] { serverA, serverB, serverOtherRegion }, "", true, serverFavSettings.Favorites).Single().Key == serverA.Key,
+            "Server favorites filter keeps only the starred server");
+        var favSorted = ServerHealthLogic.SortForDisplay(new[] { serverA, serverB, serverOtherRegion },
+            new Dictionary<string, ServerHealthRecord>(StringComparer.OrdinalIgnoreCase),
+            new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero), TimeSpan.FromMinutes(30), ServerSortMode.Favorites,
+            new[] { MainLogic.FavoriteKey(serverB) });
+        Check(favSorted[0].Key == serverB.Key && favSorted[0].Key != serverA.Key, "Server favorites sort puts only starred server first");
+
+        var legacySettings = new UiSettings { Favorites = new List<string> { "us_california", "greenland" } };
+        var migrationTargets = new[] { serverA, serverB, serverOtherRegion };
+        Check(MainLogic.MigrateFavorites(legacySettings, migrationTargets), "Legacy region favorites migrate");
+        Check(legacySettings.Favorites.Count == 3 && legacySettings.Favorites.All(f => f.Contains('|')), "Migration expands region favorites to per-server keys");
+        Check(legacySettings.Favorites.Contains("us_california|Server-A") && legacySettings.Favorites.Contains("us_california|Server-B") &&
+              legacySettings.Favorites.Contains("greenland|Server-C"), "Migrated favorites preserve all region servers");
+        Check(!MainLogic.MigrateFavorites(legacySettings, migrationTargets), "Migrated favorites are stable");
+        Check(MainLogic.IsFavoriteTarget(new[] { "us_california" }, serverA), "Legacy region favorite still matches for compatibility");
+        Check(MainLogic.FilterServerTargets(new[] { serverA, serverB }, "", true, new[] { "us_california" }).Count == 2,
+            "Legacy region favorite fallback keeps region filter behavior");
+
+        Check(MainLogic.DefaultColumnWidths.Length == 7 && MainLogic.MinColumnWidths.Length == 7, "Table has seven configured columns");
+        double tableWidth = MainLogic.TableWidth(MainLogic.DefaultColumnWidths, MainLogic.SplitterWidth);
+        Check(tableWidth <= MainLogic.ListInteriorWidth(MainLogic.DefaultWindowWidth), "Last-test column fits at default window width");
+        Check(tableWidth + MainLogic.VerticalScrollbarAllowance <= MainLogic.ListInteriorWidth(MainLogic.MinWindowWidth),
+            "Last-test column fits at minimum window width with scrollbar allowance");
+        Check(MainLogic.DefaultColumnWidths[6] >= 132 && MainLogic.MinColumnWidths[6] >= 132, "Last-test column width budget is preserved");
+        Check(MainLogic.FormatTestTime(null) == "—", "Empty last-test time uses dash");
+        Check(MainLogic.FormatTestTime(DateTimeOffset.UtcNow).Contains(":"), "Last-test time includes date and time");
+
+        var rangeTop = MainLogic.VisibleRowRange(0, 460, MainLogic.RowSlotHeight, 1000, 2);
+        Check(rangeTop.First == 0 && rangeTop.LastExclusive > 0 && rangeTop.LastExclusive - rangeTop.First <= 16,
+            "Virtualized row range starts at top with a small visible window");
+        var rangeMid = MainLogic.VisibleRowRange(MainLogic.RowSlotHeight * 500, 460, MainLogic.RowSlotHeight, 1000, 2);
+        Check(rangeMid.First <= 498 && rangeMid.LastExclusive >= 510 && rangeMid.LastExclusive - rangeMid.First <= 16,
+            "Virtualized row range tracks the scrolled middle region");
+        var rangeEnd = MainLogic.VisibleRowRange(999999, 460, MainLogic.RowSlotHeight, 100, 2);
+        Check(rangeEnd.LastExclusive == 100 && rangeEnd.First < rangeEnd.LastExclusive && rangeEnd.LastExclusive - rangeEnd.First <= 16,
+            "Virtualized row range clamps at the end");
+        var rangeEmpty = MainLogic.VisibleRowRange(0, 460, MainLogic.RowSlotHeight, 0, 2);
+        Check(rangeEmpty.First == 0 && rangeEmpty.LastExclusive == 0, "Virtualized row range is empty for no rows");
     }
 
     private static void TestMainWindowConstruction()
@@ -1916,6 +1995,10 @@ internal static class Program
         };
         var defaultsNoFav = ServerHealthLogic.BuildDefaultTestSet(targets, Array.Empty<string>(), recordsGreenlandFailed, now, cooldown);
         Check(defaultsNoFav.Count == 1 && defaultsNoFav[0].Key == targets[0].Key, "Health default set skips recently failed servers");
+        var defaultsServerFav = ServerHealthLogic.BuildDefaultTestSet(targets, new[] { MainLogic.FavoriteKey(targets[0]) }, records, now, cooldown);
+        Check(defaultsServerFav.Count == 2 && defaultsServerFav.Any(t => t.Key == targets[0].Key) &&
+              defaultsServerFav.All(t => t.Key != targets[1].Key) && defaultsServerFav.Any(t => t.Key == targets[3].Key),
+            "Health default set includes only the favorite server of a multi-server region");
 
         var recordsGreenlandOld = new Dictionary<string, ServerHealthRecord>(StringComparer.OrdinalIgnoreCase)
         {

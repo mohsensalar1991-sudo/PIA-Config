@@ -43,6 +43,7 @@ public sealed class QuickStatus
     public bool LeaseExists { get; set; }
     public string Region { get; set; } = "";
     public string ServerIp { get; set; } = "";
+    public string ServerCn { get; set; } = "";
     public string ExitIp { get; set; } = "";
     public string StateStatus { get; set; } = "";
 }
@@ -96,6 +97,7 @@ public sealed class ConnectionManager
             Connected = connected,
             Region = state?.Region ?? "",
             ServerIp = state?.ServerIp ?? "",
+            ServerCn = state?.ServerCn ?? "",
             ExitIp = state?.ExitPublicIp ?? "",
             StateStatus = state != null ? state.Status : (leaseActive ? "connected" : ""),
         };

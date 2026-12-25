@@ -7,10 +7,62 @@ namespace PiaConfig;
 /// <summary>Pure main-window logic (search, filter, favorites), unit tested without UI.</summary>
 public static class MainLogic
 {
+    public const double DefaultWindowWidth = 1320;
+    public const double MinWindowWidth = 1180;
+    public const double DefaultWindowHeight = 820;
+    public const double MinWindowHeight = 600;
+    public const double SplitterWidth = 5;
+    public const double RowMinHeight = 44;
+    public const double RowSlotHeight = 46;
+    public const double SidebarWidth = 408;
+    public const double SidebarGap = 16;
+    public const double ContentHorizontalMargin = 18;
+    public const double CardBorderWidth = 1;
+    public const double CardHorizontalPadding = 16;
+    public const double VerticalScrollbarAllowance = 17;
+    public static readonly double[] DefaultColumnWidths = { 44, 112, 110, 62, 68, 76, 140 };
+    public static readonly double[] MinColumnWidths = { 38, 82, 92, 54, 58, 66, 132 };
+
+    public static double TableWidth(IReadOnlyList<double> widths, double splitterWidth)
+    {
+        if (widths.Count == 0) return 0;
+        double total = 0;
+        for (int i = 0; i < widths.Count; i++) total += widths[i];
+        return total + Math.Max(0, widths.Count - 1) * splitterWidth;
+    }
+
+    public static double ListInteriorWidth(double windowWidth)
+    {
+        return windowWidth - 2 * ContentHorizontalMargin - SidebarWidth - SidebarGap -
+               2 * CardBorderWidth - 2 * CardHorizontalPadding;
+    }
+
+    public static (int First, int LastExclusive) VisibleRowRange(
+        double verticalOffset, double viewportHeight, double rowHeight, int itemCount, int overscan = 2)
+    {
+        if (itemCount <= 0 || rowHeight <= 0) return (0, 0);
+        double viewport = viewportHeight > 0 ? viewportHeight : rowHeight;
+        double total = itemCount * rowHeight;
+        double maxOffset = Math.Max(0, total - viewport);
+        double offset = Math.Min(Math.Max(0, verticalOffset), maxOffset);
+        int pad = Math.Max(0, overscan);
+        int first = Math.Max(0, (int)Math.Floor(offset / rowHeight) - pad);
+        int last = (int)Math.Ceiling((offset + viewport) / rowHeight) + pad;
+        first = Math.Min(first, itemCount - 1);
+        last = Math.Min(itemCount, Math.Max(first + 1, last));
+        return (first, last);
+    }
+
     public static string FormatLastUpdated(DateTimeOffset? fetchedAtUtc)
     {
         if (fetchedAtUtc is null) return "نامشخص";
         return fetchedAtUtc.Value.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+    }
+
+    public static string FormatTestTime(DateTimeOffset? testedAtUtc)
+    {
+        if (testedAtUtc is null || testedAtUtc.Value <= DateTimeOffset.MinValue) return "—";
+        return Ltr(testedAtUtc.Value.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture));
     }
 
     public static List<RegionInfo> FilterRegions(
@@ -58,7 +110,7 @@ public static class MainLogic
         var result = new List<ServerTarget>();
         foreach (var target in targets)
         {
-            if (favoritesOnly && !favSet.Contains(target.RegionId)) continue;
+            if (favoritesOnly && !IsFavoriteTarget(favSet, target)) continue;
             if (country.Length > 0 && !string.Equals(target.Country, country, StringComparison.OrdinalIgnoreCase)) continue;
             if (term.Length > 0)
             {
@@ -390,6 +442,119 @@ public static class MainLogic
     public static bool IsFavorite(UiSettings settings, string regionId)
     {
         return settings.Favorites.Any(f => string.Equals(f, regionId, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>Server favorite identity: region + server CN, never the mutable IP address.</summary>
+    public static string FavoriteKey(ServerTarget target) => FavoriteKey(target.RegionId, target.Server.Cn);
+
+    public static string FavoriteKey(string regionId, string cn) =>
+        (regionId ?? "").Trim() + "|" + (cn ?? "").Trim();
+
+    public static bool TryParseFavoriteKey(string? favorite, out string regionId, out string cn)
+    {
+        regionId = "";
+        cn = "";
+        var text = (favorite ?? "").Trim();
+        int sep = text.IndexOf('|');
+        if (sep <= 0 || sep >= text.Length - 1) return false;
+        regionId = text.Substring(0, sep).Trim();
+        cn = text.Substring(sep + 1).Trim();
+        return regionId.Length > 0 && cn.Length > 0;
+    }
+
+    /// <summary>Matches new per-server favorites and legacy region-only favorites.</summary>
+    public static bool IsFavoriteTarget(IReadOnlyCollection<string>? favorites, ServerTarget target)
+    {
+        if (favorites is null || favorites.Count == 0) return false;
+        string key = FavoriteKey(target);
+        foreach (var raw in favorites)
+        {
+            var favorite = (raw ?? "").Trim();
+            if (favorite.Length == 0) continue;
+            if (favorite.Contains('|'))
+            {
+                if (string.Equals(favorite, key, StringComparison.OrdinalIgnoreCase)) return true;
+            }
+            else if (string.Equals(favorite, target.RegionId, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static bool ToggleFavorite(UiSettings settings, ServerTarget target)
+    {
+        return ToggleFavorite(settings, FavoriteKey(target));
+    }
+
+    public static bool IsFavorite(UiSettings settings, ServerTarget target)
+    {
+        return IsFavoriteTarget(settings.Favorites, target);
+    }
+
+    /// <summary>
+    /// Expands legacy region-id favorites into per-server keys (all current servers of that region)
+    /// and removes duplicates. Returns true when the favorite list changed and should be saved.
+    /// </summary>
+    public static bool MigrateFavorites(UiSettings settings, IEnumerable<ServerTarget> targets)
+    {
+        if (settings.Favorites is null) settings.Favorites = new List<string>();
+        var byRegion = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var target in targets)
+        {
+            var region = (target.RegionId ?? "").Trim();
+            if (region.Length == 0 || string.IsNullOrWhiteSpace(target.Server.Cn)) continue;
+            if (!byRegion.TryGetValue(region, out var list))
+            {
+                list = new List<string>();
+                byRegion[region] = list;
+            }
+            var key = FavoriteKey(target);
+            if (!list.Contains(key, StringComparer.OrdinalIgnoreCase)) list.Add(key);
+        }
+        var result = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        bool changed = false;
+        foreach (var raw in settings.Favorites)
+        {
+            var favorite = (raw ?? "").Trim();
+            if (favorite.Length == 0)
+            {
+                changed = true;
+                continue;
+            }
+            if (TryParseFavoriteKey(favorite, out var regionId, out var cn))
+            {
+                var normalized = FavoriteKey(regionId, cn);
+                if (!string.Equals(normalized, favorite, StringComparison.Ordinal))
+                {
+                    changed = true;
+                }
+                if (seen.Add(normalized)) result.Add(normalized);
+                else changed = true;
+                continue;
+            }
+            if (byRegion.TryGetValue(favorite, out var serverKeys) && serverKeys.Count > 0)
+            {
+                foreach (var key in serverKeys)
+                {
+                    if (seen.Add(key)) result.Add(key);
+                }
+                changed = true;
+            }
+            else if (seen.Add(favorite))
+            {
+                result.Add(favorite);
+            }
+            else
+            {
+                changed = true;
+            }
+        }
+        if (!changed && result.Count == settings.Favorites.Count) return false;
+        settings.Favorites = result;
+        return true;
     }
 
     private static bool Contains(string value, string term)

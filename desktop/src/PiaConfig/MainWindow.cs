@@ -36,17 +36,14 @@ public sealed class MainWindow : Window
     private static readonly Brush LatencySlowBrush = UiTheme.LatencySlowBrush;
 
     private const int ColumnCount = 7;
-    private const double SplitterWidth = 5;
-    private const double RowMinHeight = 44;
-    private static readonly double[] DefaultColumnWidths = { 68, 164, 134, 88, 92, 98, 120 };
-    private static readonly double[] MinColumnWidths = { 48, 92, 86, 64, 66, 72, 92 };
+    private static readonly double[] DefaultColumnWidths = MainLogic.DefaultColumnWidths;
+    private static readonly double[] MinColumnWidths = MainLogic.MinColumnWidths;
 
     private static readonly (ServerSortMode Mode, string Label)[] SortButtonDefs =
     {
         (ServerSortMode.Default, "پیش فرض"),
         (ServerSortMode.Latency, "کمترین تاخیر"),
         (ServerSortMode.Speed, "بیشترین سرعت"),
-        (ServerSortMode.Region, "نام منطقه"),
         (ServerSortMode.Country, "کشور"),
     };
 
@@ -111,7 +108,7 @@ public sealed class MainWindow : Window
     private readonly Button _connectButton;
     private readonly Button _disconnectButton;
     private readonly TextBlock _selectionHintText;
-    private readonly StackPanel _rowsPanel;
+    private readonly Canvas _rowsCanvas;
     private readonly ScrollViewer _rowsScroll;
     private readonly ScrollViewer _headerScroll;
     private readonly DispatcherTimer _statusTimer;
@@ -120,6 +117,10 @@ public sealed class MainWindow : Window
     private readonly Dictionary<string, Border> _rowBorders = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<Grid> _rowGrids = new();
     private readonly double[] _columnWidths = (double[])DefaultColumnWidths.Clone();
+    private readonly List<ServerTarget> _orderedTargets = new();
+    private List<string> _favorites = new();
+    private int _virtualFirst = -1;
+    private int _virtualLast = -1;
 
     private Grid? _headerGrid;
     private List<ServerTarget> _allTargets = new();
@@ -147,10 +148,11 @@ public sealed class MainWindow : Window
         _healthStore = ServerHealthStore.Load();
         Resources.MergedDictionaries.Add(UiTheme.LoadResources());
         Title = "PiaConfig";
-        Width = 1320;
-        Height = 880;
-        MinWidth = 1180;
-        MinHeight = 760;
+        var workArea = SystemParameters.WorkArea;
+        Width = Math.Min(MainLogic.DefaultWindowWidth, Math.Max(MainLogic.MinWindowWidth, workArea.Width - 24));
+        Height = Math.Min(MainLogic.DefaultWindowHeight, Math.Max(MainLogic.MinWindowHeight, workArea.Height - 24));
+        MinWidth = MainLogic.MinWindowWidth;
+        MinHeight = MainLogic.MinWindowHeight;
         FlowDirection = FlowDirection.RightToLeft;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Background = AppBgBrush;
@@ -252,8 +254,8 @@ public sealed class MainWindow : Window
 
         // --- dashboard tab (sidebar + server list)
         _dashboardHost = new Grid();
-        _dashboardHost.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(408) });
-        _dashboardHost.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(16) });
+        _dashboardHost.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(MainLogic.SidebarWidth) });
+        _dashboardHost.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(MainLogic.SidebarGap) });
         _dashboardHost.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         content.Children.Add(_dashboardHost);
 
@@ -522,7 +524,7 @@ public sealed class MainWindow : Window
         toolbarRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         toolbarRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         toolbarRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var searchHost = new Grid { Width = 340, VerticalAlignment = VerticalAlignment.Center };
+        var searchHost = new Grid { Width = 230, VerticalAlignment = VerticalAlignment.Center };
         searchHost.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         searchHost.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         _searchBox = new TextBox { VerticalAlignment = VerticalAlignment.Center };
@@ -539,7 +541,7 @@ public sealed class MainWindow : Window
         searchHost.Children.Add(_searchBox);
         _searchPlaceholder = new TextBlock
         {
-            Text = "جستجو در منطقه، کشور، IP یا نام سرور",
+            Text = "جستجو در سرورها",
             Foreground = MutedBrush,
             FontSize = 13.5,
             VerticalAlignment = VerticalAlignment.Center,
@@ -578,7 +580,14 @@ public sealed class MainWindow : Window
         _favOnlyCheck.Unchecked += (_, _) => ApplyFilter();
         Grid.SetColumn(_favOnlyCheck, 1);
         toolbarRow.Children.Add(_favOnlyCheck);
-        _lastUpdatedText = new TextBlock { Foreground = MutedBrush, FontSize = 13, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 0) };
+        _lastUpdatedText = new TextBlock
+        {
+            Foreground = MutedBrush,
+            FontSize = 13,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(14, 0, 0, 0),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        };
         Grid.SetColumn(_lastUpdatedText, 3);
         toolbarRow.Children.Add(_lastUpdatedText);
         Grid.SetRow(toolbarRow, 1);
@@ -761,13 +770,13 @@ public sealed class MainWindow : Window
         Grid.SetRow(tableHeaderBorder, 3);
         listGrid.Children.Add(tableHeaderBorder);
 
-        _rowsPanel = new StackPanel();
+        _rowsCanvas = new Canvas();
         _rowsScroll = new ScrollViewer
         {
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
             Margin = new Thickness(0, 4, 0, 0),
-            Content = _rowsPanel,
+            Content = _rowsCanvas,
         };
         _rowsScroll.ScrollChanged += (_, e) =>
         {
@@ -775,7 +784,9 @@ public sealed class MainWindow : Window
             {
                 _headerScroll.ScrollToHorizontalOffset(e.HorizontalOffset);
             }
+            UpdateVirtualRows(false);
         };
+        _rowsScroll.SizeChanged += (_, _) => UpdateVirtualRows(false);
         Grid.SetRow(_rowsScroll, 4);
         listGrid.Children.Add(_rowsScroll);
 
@@ -797,6 +808,7 @@ public sealed class MainWindow : Window
         var listCard = MakeCard(listGrid);
         Grid.SetColumn(listCard, 2);
         _dashboardHost.Children.Add(listCard);
+        UpdateRowsCanvasSize();
 
         // --- events (log) tab
         _logHost = new Grid { Visibility = Visibility.Collapsed };
@@ -1181,6 +1193,11 @@ public sealed class MainWindow : Window
         {
             var list = await PiaApi.GetServerListAsync();
             _allTargets = ServerHealthLogic.Flatten(list.Regions);
+            var settings = SettingsStore.Load();
+            if (MainLogic.MigrateFavorites(settings, _allTargets))
+            {
+                SettingsStore.Save(settings);
+            }
             _lastConnectedKey = null;
             _listFetchedAtUtc = list.FetchedAtUtc;
             _listFromCache = list.FromCache;
@@ -1199,9 +1216,13 @@ public sealed class MainWindow : Window
                 : "بروزرسانی فهرست سرورها ناموفق بود.";
             if (_allTargets.Count == 0)
             {
-                _rowsPanel.Children.Clear();
+                _orderedTargets.Clear();
+                _rowsCanvas.Children.Clear();
                 _rowBorders.Clear();
                 _rowGrids.Clear();
+                _virtualFirst = -1;
+                _virtualLast = -1;
+                UpdateRowsCanvasSize();
                 _footerText.Text = "سروری نمایش داده نشد.";
             }
         }
@@ -1296,9 +1317,11 @@ public sealed class MainWindow : Window
 
     private void UpdateLastUpdatedText()
     {
-        var text = "آخرین بروزرسانی فهرست: " + MainLogic.Ltr(MainLogic.FormatLastUpdated(_listFetchedAtUtc));
-        if (_listFromCache) text += " (نسخه ذخیره شده)";
+        var text = "بروزرسانی: " + MainLogic.Ltr(MainLogic.FormatLastUpdated(_listFetchedAtUtc));
+        if (_listFromCache) text += " (ذخیره شده)";
         _lastUpdatedText.Text = text;
+        _lastUpdatedText.ToolTip = "آخرین بروزرسانی فهرست سرورها: " + MainLogic.Ltr(MainLogic.FormatLastUpdated(_listFetchedAtUtc)) +
+                                   (_listFromCache ? " (نسخه ذخیره شده)" : "");
     }
 
     private void SetSortMode(ServerSortMode mode)
@@ -1354,44 +1377,76 @@ public sealed class MainWindow : Window
 
     private void ApplyFilter()
     {
-        if (_rowsPanel is null) return;
+        if (_rowsCanvas is null) return;
         var settings = SettingsStore.Load();
+        _favorites = settings.Favorites?.ToList() ?? new List<string>();
         bool favOnly = _favOnlyCheck.IsChecked == true;
         var now = DateTimeOffset.UtcNow;
-        var filtered = MainLogic.FilterServerTargets(_allTargets, _searchBox.Text, favOnly, settings.Favorites, _selectedCountryCode);
+        var filtered = MainLogic.FilterServerTargets(_allTargets, _searchBox.Text, favOnly, _favorites, _selectedCountryCode);
         var ordered = ServerHealthLogic.SortForDisplay(
             filtered,
             _healthStore.Records,
             now,
             ServerHealthLogic.FailureCooldown,
             _sortMode,
-            settings.Favorites,
+            _favorites,
             _sortDescending);
-        _rowsPanel.Children.Clear();
-        _rowBorders.Clear();
-        _rowGrids.Clear();
-        foreach (var target in ordered)
-        {
-            _healthStore.Records.TryGetValue(target.Key, out var record);
-            _rowsPanel.Children.Add(BuildRow(target, MainLogic.IsFavorite(settings, target.RegionId), record, now));
-        }
+        _orderedTargets.Clear();
+        _orderedTargets.AddRange(ordered);
+        UpdateRowsCanvasSize();
+        UpdateVirtualRows(true);
         _footerText.Text = "نمایش " + MainLogic.Ltr(ordered.Count.ToString(CultureInfo.InvariantCulture)) + " سرور از " +
                            MainLogic.Ltr(_allTargets.Count.ToString(CultureInfo.InvariantCulture)) + " | علاقه مندی ها: " +
-                           MainLogic.Ltr(settings.Favorites.Count.ToString(CultureInfo.InvariantCulture));
+                           MainLogic.Ltr(_favorites.Count.ToString(CultureInfo.InvariantCulture));
         UpdateSortIndicators();
         UpdateSpeedUi();
+    }
+
+    private void UpdateRowsCanvasSize()
+    {
+        if (_rowsCanvas is null) return;
+        double width = MainLogic.TableWidth(_columnWidths, MainLogic.SplitterWidth);
+        _rowsCanvas.Width = width;
+        _rowsCanvas.Height = _orderedTargets.Count * MainLogic.RowSlotHeight;
+        if (_headerGrid is not null) _headerGrid.Width = width;
+    }
+
+    private void UpdateVirtualRows(bool force)
+    {
+        if (_rowsCanvas is null) return;
+        double viewport = _rowsScroll?.ViewportHeight ?? 0;
+        double offset = _rowsScroll?.VerticalOffset ?? 0;
+        var (first, last) = MainLogic.VisibleRowRange(offset, viewport, MainLogic.RowSlotHeight, _orderedTargets.Count, 3);
+        if (!force && first == _virtualFirst && last == _virtualLast) return;
+        _virtualFirst = first;
+        _virtualLast = last;
+        _rowsCanvas.Children.Clear();
+        _rowBorders.Clear();
+        _rowGrids.Clear();
+        if (_orderedTargets.Count == 0) return;
+        var now = DateTimeOffset.UtcNow;
+        for (int i = first; i < last && i < _orderedTargets.Count; i++)
+        {
+            var target = _orderedTargets[i];
+            _healthStore.Records.TryGetValue(target.Key, out var record);
+            var row = BuildRow(target, MainLogic.IsFavoriteTarget(_favorites, target), record, now);
+            row.Width = _rowsCanvas.Width;
+            Canvas.SetLeft(row, 0);
+            Canvas.SetTop(row, i * MainLogic.RowSlotHeight);
+            _rowsCanvas.Children.Add(row);
+        }
     }
 
     private int DataColumn(int logicalColumn) => logicalColumn * 2;
 
     private Grid BuildGridRow(bool isHeader = false)
     {
-        var grid = new Grid();
+        var grid = new Grid { Width = MainLogic.TableWidth(_columnWidths, MainLogic.SplitterWidth) };
         for (int i = 0; i < ColumnCount; i++)
         {
             if (i > 0)
             {
-                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(SplitterWidth) });
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(MainLogic.SplitterWidth) });
             }
             var column = new ColumnDefinition { Width = new GridLength(_columnWidths[i]) };
             if (isHeader) column.MinWidth = MinColumnWidths[i];
@@ -1413,9 +1468,15 @@ public sealed class MainWindow : Window
                 def.Width = new GridLength(_columnWidths[i]);
             }
         }
+        UpdateRowsCanvasSize();
         foreach (var grid in _rowGrids)
         {
             ApplyColumnWidths(grid);
+            grid.Width = _rowsCanvas.Width;
+        }
+        foreach (var border in _rowBorders.Values)
+        {
+            border.Width = _rowsCanvas.Width;
         }
     }
 
@@ -1441,12 +1502,11 @@ public sealed class MainWindow : Window
             FontSize = 17,
             Style = (Style)FindResource("GhostButton"),
             Foreground = favorite ? AccentBrush : MutedBrush,
-            ToolTip = favorite ? "حذف منطقه از علاقه مندی ها" : "افزودن منطقه به علاقه مندی ها",
+            ToolTip = favorite ? "حذف سرور از علاقه مندی ها" : "افزودن سرور به علاقه مندی ها",
             VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Center,
         };
-        string regionId = target.RegionId;
-        star.Click += (_, _) => ToggleFavorite(regionId);
+        star.Click += (_, _) => ToggleFavorite(target);
         Grid.SetColumn(star, DataColumn(0));
         grid.Children.Add(star);
 
@@ -1469,7 +1529,7 @@ public sealed class MainWindow : Window
             FontWeight = FontWeights.SemiBold,
             VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis,
-            Margin = new Thickness(7, 0, 7, 0),
+            Margin = new Thickness(5, 0, 5, 0),
             ToolTip = record != null && !string.IsNullOrEmpty(record.Error) ? record.Error : null,
         };
         Grid.SetColumn(statusCell, DataColumn(3));
@@ -1484,7 +1544,7 @@ public sealed class MainWindow : Window
                 FontSize = 13.5,
                 FontWeight = FontWeights.SemiBold,
                 VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(7, 0, 7, 0),
+                Margin = new Thickness(5, 0, 5, 0),
                 ToolTip = record.LatencyMs.ToString(CultureInfo.InvariantCulture) + " میلی ثانیه",
             };
             Grid.SetColumn(latencyCell, DataColumn(4));
@@ -1504,7 +1564,7 @@ public sealed class MainWindow : Window
                 FontSize = 13.5,
                 VerticalAlignment = VerticalAlignment.Center,
                 TextTrimming = TextTrimming.CharacterEllipsis,
-                Margin = new Thickness(7, 0, 7, 0),
+                Margin = new Thickness(5, 0, 5, 0),
             };
             Grid.SetColumn(speedCell, DataColumn(5));
             grid.Children.Add(speedCell);
@@ -1514,10 +1574,8 @@ public sealed class MainWindow : Window
             AddCell(grid, 5, "—", muted: true, fontSize: 13.5);
         }
 
-        string lastTest = record != null && record.TestedAtUtc > DateTimeOffset.MinValue
-            ? MainLogic.Ltr(record.TestedAtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture))
-            : "—";
-        AddCell(grid, 6, lastTest, muted: true, fontSize: 13.5);
+        string lastTest = MainLogic.FormatTestTime(record?.TestedAtUtc);
+        AddCell(grid, 6, lastTest, muted: true, fontSize: 13);
 
         bool selected = IsSelected(target);
         var rowBorder = new Border
@@ -1527,7 +1585,8 @@ public sealed class MainWindow : Window
             Child = grid,
             Cursor = Cursors.Hand,
             Padding = new Thickness(0),
-            MinHeight = RowMinHeight,
+            Height = MainLogic.RowMinHeight,
+            MinHeight = MainLogic.RowMinHeight,
             Margin = new Thickness(0, 1, 0, 1),
         };
         rowBorder.MouseEnter += (_, _) =>
@@ -1596,8 +1655,8 @@ public sealed class MainWindow : Window
         }));
         AddSeparator();
         var settings = SettingsStore.Load();
-        bool favorite = MainLogic.IsFavorite(settings, target.RegionId);
-        menu.Items.Add(Item(favorite ? "حذف از علاقه مندی ها" : "افزودن به علاقه مندی ها", !busy, (_, _) => ToggleFavorite(target.RegionId)));
+        bool favorite = MainLogic.IsFavorite(settings, target);
+        menu.Items.Add(Item(favorite ? "حذف از علاقه مندی ها" : "افزودن به علاقه مندی ها", !busy, (_, _) => ToggleFavorite(target)));
         menu.Items.Add(Item("بررسی سلامت و پینگ", !busy, async (_, _) =>
         {
             await RunHealthTestsAsync(
@@ -1651,16 +1710,16 @@ public sealed class MainWindow : Window
             FontSize = fontSize,
             VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis,
-            Margin = new Thickness(7, 0, 7, 0),
+            Margin = new Thickness(5, 0, 5, 0),
         };
         Grid.SetColumn(tb, logicalColumn * 2);
         grid.Children.Add(tb);
     }
 
-    private void ToggleFavorite(string regionId)
+    private void ToggleFavorite(ServerTarget target)
     {
         var settings = SettingsStore.Load();
-        MainLogic.ToggleFavorite(settings, regionId);
+        MainLogic.ToggleFavorite(settings, target);
         SettingsStore.Save(settings);
         ApplyFilter();
     }
@@ -1796,7 +1855,7 @@ public sealed class MainWindow : Window
             var status = new ConnectionManager().GetQuickStatus();
             if (status.Connected)
             {
-                _statusText.Text = "متصل";
+                _statusText.Text = TrayLogic.ConnectedLabel(status);
                 _statusDot.Fill = SuccessBrush;
             }
             else if (TrayLogic.NeedsDisconnectPrompt(status))

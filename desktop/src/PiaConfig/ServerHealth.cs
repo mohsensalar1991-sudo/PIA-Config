@@ -163,7 +163,6 @@ public static class ServerHealthLogic
         IReadOnlyCollection<string>? favorites = null,
         bool descending = false)
     {
-        var favSet = new HashSet<string>(favorites ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase);
         switch (mode)
         {
             case ServerSortMode.Latency:
@@ -205,8 +204,8 @@ public static class ServerHealthLogic
                     .ToList();
             case ServerSortMode.Favorites:
                 return (descending
-                        ? targets.OrderBy(t => favSet.Contains(t.RegionId) ? 1 : 0)
-                        : targets.OrderBy(t => favSet.Contains(t.RegionId) ? 0 : 1))
+                        ? targets.OrderBy(t => MainLogic.IsFavoriteTarget(favorites, t) ? 1 : 0)
+                        : targets.OrderBy(t => MainLogic.IsFavoriteTarget(favorites, t) ? 0 : 1))
                     .ThenBy(t => StatusRank(GetStatus(GetRecord(records, t.Key), now, cooldown)))
                     .ThenBy(t => LatencyKey(t, records, now, cooldown))
                     .ThenBy(t => t.RegionId, StringComparer.OrdinalIgnoreCase)
@@ -273,7 +272,7 @@ public static class ServerHealthLogic
         return record != null ? record.DownloadMbps : 0;
     }
 
-    /// <summary>Default test set: all testable servers of favorite regions, then one testable server per country.</summary>
+    /// <summary>Default test set: all testable favorite servers, then one testable server per country.</summary>
     public static List<ServerTarget> BuildDefaultTestSet(
         IEnumerable<ServerTarget> all,
         IReadOnlyCollection<string> favorites,
@@ -282,14 +281,13 @@ public static class ServerHealthLogic
         TimeSpan cooldown)
     {
         var list = all.ToList();
-        var favSet = new HashSet<string>(favorites ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase);
         var selected = new List<ServerTarget>();
         var selectedKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var coveredCountries = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var target in list)
         {
-            if (!favSet.Contains(target.RegionId)) continue;
+            if (!MainLogic.IsFavoriteTarget(favorites, target)) continue;
             if (GetStatus(GetRecord(records, target.Key), now, cooldown) == HealthStatus.Failed) continue;
             if (selectedKeys.Add(target.Key))
             {

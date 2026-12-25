@@ -1,14 +1,29 @@
 namespace PiaConfig;
 
-public enum TrayVisualState { Disconnected, Connected, Busy }
+public enum TrayVisualState { Ready, Connected, Disconnected, Connecting, Busy }
 
 /// <summary>Pure tray presentation logic, kept separate so it can be unit tested.</summary>
 public static class TrayLogic
 {
-    public static TrayVisualState VisualState(QuickStatus status, bool busy)
+    public static TrayVisualState VisualState(QuickStatus status, bool busy, bool connecting = false, bool userDisconnected = false)
     {
-        if (busy) return TrayVisualState.Busy;
-        return status.Connected ? TrayVisualState.Connected : TrayVisualState.Disconnected;
+        if (busy) return connecting ? TrayVisualState.Connecting : TrayVisualState.Busy;
+        if (status.Connected) return TrayVisualState.Connected;
+        if (userDisconnected) return TrayVisualState.Disconnected;
+        return TrayVisualState.Ready;
+    }
+
+    public static string ConnectedServerName(QuickStatus status)
+    {
+        if (!string.IsNullOrWhiteSpace(status.ServerCn)) return status.ServerCn.Trim();
+        if (!string.IsNullOrWhiteSpace(status.ServerIp)) return status.ServerIp.Trim();
+        return "";
+    }
+
+    public static string ConnectedLabel(QuickStatus status)
+    {
+        var server = ConnectedServerName(status);
+        return server.Length > 0 ? "متصل — " + Ltr(server) : "متصل";
     }
 
     public static string StatusText(QuickStatus status, bool busy)
@@ -16,9 +31,11 @@ public static class TrayLogic
         if (busy) return "در حال انجام عملیات…";
         if (status.Connected)
         {
+            var server = ConnectedServerName(status);
+            var serverPart = server.Length > 0 ? " — " + Ltr(server) : "";
             if (!string.IsNullOrEmpty(status.ExitIp))
-                return "متصل — " + Ltr(status.Region) + " (IP خروج: " + Ltr(status.ExitIp) + ")";
-            return "متصل — " + Ltr(status.Region);
+                return "متصل — " + Ltr(status.Region) + serverPart + " (IP خروج: " + Ltr(status.ExitIp) + ")";
+            return "متصل — " + Ltr(status.Region) + serverPart;
         }
         if (status.ServiceExists || status.ServiceRunning || status.StateExists || status.LeaseExists)
             return "قطع — باقیمانده اتصال قبلی";
