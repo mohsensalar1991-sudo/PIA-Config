@@ -34,6 +34,8 @@ public sealed class TrayController : IDisposable
     private bool _probing;
     private int _consecutiveProbeFailures;
     private DateTime _nextProbeUtc = DateTime.MinValue;
+    private DateTime _nextTaskEnsureUtc = DateTime.MinValue;
+    private LeaseHeartbeat? _leaseHeartbeat;
 
     public TrayController(Dispatcher dispatcher)
     {
@@ -104,6 +106,7 @@ public sealed class TrayController : IDisposable
             _monitorActive = true;
             _consecutiveProbeFailures = 0;
             _nextProbeUtc = DateTime.UtcNow + HealthyProbeInterval;
+            EnsureLeaseHeartbeat("startup-adopt");
             AppLog.Info("PC-8110", "tunnel monitor active region=" + _status.Region);
         }
         UpdateVisuals();
@@ -258,6 +261,7 @@ public sealed class TrayController : IDisposable
         }
         _monitorActive = false;
         _consecutiveProbeFailures = 0;
+        StopLeaseHeartbeat();
         var output = new List<string>();
         var errors = new List<string>();
         var cm = new ConnectionManager(output.Add, errors.Add);
@@ -270,6 +274,7 @@ public sealed class TrayController : IDisposable
                 _monitorActive = true;
                 _consecutiveProbeFailures = 0;
                 _nextProbeUtc = DateTime.UtcNow + HealthyProbeInterval;
+                EnsureLeaseHeartbeat("connected");
             }
             EndBusy();
             if (code == 0)
@@ -299,6 +304,7 @@ public sealed class TrayController : IDisposable
         if (_busy) return 1;
         _monitorActive = false;
         _consecutiveProbeFailures = 0;
+        StopLeaseHeartbeat();
         var output = new List<string>();
         var errors = new List<string>();
         var cm = new ConnectionManager(output.Add, errors.Add);
@@ -307,14 +313,21 @@ public sealed class TrayController : IDisposable
         {
             var code = await Task.Run(() => cm.DisconnectAsync());
             EndBusy();
-            if (code == 0)
+            if (code != 0)
             {
-                _notifyIcon.ShowBalloonTip(3000, "PiaConfig", "اتصال قطع شد.", WF.ToolTipIcon.Info);
+                var still = new ConnectionManager().GetQuickStatus();
+                if (still.Connected)
+                {
+                    _monitorActive = true;
+                    _consecutiveProbeFailures = 0;
+                    EnsureLeaseHeartbeat("startup-adopt");
+                }
+                var msg = UserMessages.PersianError(TrayLogic.LastErrorOrDefault(errors, ""));
+                ShowMessage("قطع اتصال ناقص بود", msg, true);
             }
             else
             {
-                var msg = UserMessages.PersianError(TrayLogic.LastErrorOrDefault(errors, ""));
-                ShowMessage("قطع اتصال ناقص بود", msg, true);
+                _notifyIcon.ShowBalloonTip(3000, "PiaConfig", "اتصال قطع شد.", WF.ToolTipIcon.Info);
             }
             return code;
         }
@@ -359,6 +372,7 @@ public sealed class TrayController : IDisposable
                 }
                 if (answer.Value)
                 {
+                    StopLeaseHeartbeat();
                     var output = new List<string>();
                     var errors = new List<string>();
                     var cm = new ConnectionManager(output.Add, errors.Add);
@@ -380,6 +394,25 @@ public sealed class TrayController : IDisposable
                         return;
                     }
                 }
+                else
+                {
+                    // Intentional exit keeping the tunnel: persist DetachedIntentional before stopping
+                    // the heartbeat and exiting, so the watchdog never treats it as a crash.
+                    StopLeaseHeartbeat();
+                    bool marked = await Task.Run(() =>
+                    {
+                        using var operation = NamedMutexGuard.TryAcquire(NamedMutexGuard.OperationMutexName, 10000, out _, out _);
+                        return LeaseStore.MarkDetachedIntentional("user-exit", StateStore.Load());
+                    });
+                    if (marked)
+                    {
+                        AppLog.Info("PC-8236", "intentional exit: tunnel kept and lease marked DetachedIntentional reason=user-exit");
+                    }
+                    else
+                    {
+                        AppLog.Warn("PC-8235", "intentional exit: could not persist DetachedIntentional lease; tunnel was preserved");
+                    }
+                }
             }
             ShutdownCore();
         }
@@ -397,6 +430,11 @@ public sealed class TrayController : IDisposable
                 _monitorActive = wasMonitor;
                 _timer.Start();
                 RefreshStatus();
+                if (_status.Connected && _leaseHeartbeat is null)
+                {
+                    _monitorActive = true;
+                    EnsureLeaseHeartbeat("startup-adopt");
+                }
             }
         }
     }
@@ -482,10 +520,14 @@ public sealed class TrayController : IDisposable
         if (_exiting) return;
         RefreshStatus();
         if (_disposed || _exiting || _busy || _reconnecting || !_monitorActive) return;
+        TryReclaimLeaseOwnership();
+        _leaseHeartbeat?.TouchMonitor();
+        EnsureWatchdogTaskPeriodically();
         if (!_status.Connected)
         {
             if (TunnelLogic.ShouldReconnectAfterLoss(_status))
             {
+                StopLeaseHeartbeat();
                 await TriggerAutoReconnectAsync("tunnel service or adapter is no longer connected");
             }
             else
@@ -495,6 +537,7 @@ public sealed class TrayController : IDisposable
                 AppLog.Info("PC-8113", "tunnel monitor: tunnel was disconnected externally; stopping monitor");
                 _monitorActive = false;
                 _consecutiveProbeFailures = 0;
+                StopLeaseHeartbeat();
             }
             return;
         }
@@ -536,6 +579,7 @@ public sealed class TrayController : IDisposable
     {
         if (_disposed || _exiting || _busy || _reconnecting) return;
         _reconnecting = true;
+        StopLeaseHeartbeat();
         var prev = new ConnectionManager().GetQuickStatus();
         var settings = SettingsStore.Load();
         var region = TunnelLogic.PickReconnectRegion(prev.Region, settings.LastRegion);
@@ -567,6 +611,7 @@ public sealed class TrayController : IDisposable
                 _monitorActive = true;
                 _consecutiveProbeFailures = 0;
                 _nextProbeUtc = DateTime.UtcNow + HealthyProbeInterval;
+                EnsureLeaseHeartbeat("connected");
                 AppLog.Info("PC-8122", "tunnel monitor: reconnect succeeded region=" + region);
                 try
                 {
@@ -596,6 +641,7 @@ public sealed class TrayController : IDisposable
     {
         _monitorActive = false;
         _consecutiveProbeFailures = 0;
+        StopLeaseHeartbeat();
         bool restored = false;
         try
         {
@@ -626,6 +672,98 @@ public sealed class TrayController : IDisposable
         catch
         {
         }
+    }
+
+    private void EnsureLeaseHeartbeat(string reason)
+    {
+        if (_disposed) return;
+        try
+        {
+            using var operation = NamedMutexGuard.TryAcquire(NamedMutexGuard.OperationMutexName, 1500, out _, out var mutexError);
+            if (operation is null)
+            {
+                if (!string.IsNullOrEmpty(mutexError))
+                {
+                    AppLog.Warn("PC-8147", "tray: lease adoption skipped, operation mutex error: " + mutexError);
+                }
+                return;
+            }
+            var lease = LeaseStore.AdoptForCurrentProcess(StateStore.Load(), reason, out bool adoptedExisting, out var error);
+            if (lease is null)
+            {
+                AppLog.Warn("PC-8212", "tray: could not start lease heartbeat: " + error);
+                return;
+            }
+            if (_leaseHeartbeat is not null && string.Equals(_leaseHeartbeat.ConnectionId, lease.ConnectionId, StringComparison.OrdinalIgnoreCase))
+            {
+                _leaseHeartbeat.TouchMonitor();
+                return;
+            }
+            StopLeaseHeartbeat();
+            _leaseHeartbeat = new LeaseHeartbeat(lease.ConnectionId);
+            _leaseHeartbeat.Start();
+            AppLog.Info("PC-8146", "tray: lease heartbeat started mode=OwnedActive adoptedExisting=" + (adoptedExisting ? "true" : "false"));
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("PC-8212", "tray: lease heartbeat start failed: " + ex.GetType().Name + ": " + ex.Message);
+        }
+    }
+
+    private void StopLeaseHeartbeat()
+    {
+        var hb = _leaseHeartbeat;
+        _leaseHeartbeat = null;
+        if (hb is null) return;
+        try { hb.Dispose(); } catch { }
+    }
+
+    private void TryReclaimLeaseOwnership()
+    {
+        if (_disposed) return;
+        try
+        {
+            var read = LeaseStore.Inspect();
+            string hbId = _leaseHeartbeat?.ConnectionId ?? "";
+            if (read.Status == LeaseFileStatus.Valid && read.Lease is not null &&
+                string.Equals(read.Lease.Mode, LeaseModes.OwnedActive, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(read.Lease.ConnectionId, hbId, StringComparison.OrdinalIgnoreCase) &&
+                read.Lease.OwnerPid == Environment.ProcessId)
+            {
+                return;
+            }
+            AppLog.Info("PC-8146", "tray: reclaiming tunnel lease ownership (mode=" + (read.Lease?.Mode ?? read.Status.ToString()) + ")");
+            EnsureLeaseHeartbeat("startup-adopt");
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("PC-8212", "tray: lease ownership check failed: " + ex.GetType().Name);
+        }
+    }
+
+    private void EnsureWatchdogTaskPeriodically()
+    {
+        if (_disposed || _exiting) return;
+        var now = DateTime.UtcNow;
+        if (now < _nextTaskEnsureUtc) return;
+        _nextTaskEnsureUtc = now.AddSeconds(60);
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                using var operation = NamedMutexGuard.TryAcquire(NamedMutexGuard.OperationMutexName, 3000, out _, out _);
+                if (operation is null) return;
+                if (WatchdogTaskManager.VerifyInstalled(out _)) return;
+                if (!WatchdogTaskManager.EnsureInstalled(out var error))
+                {
+                    AppLog.Warn("PC-8204", "periodic watchdog task ensure failed: " + error);
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("PC-8204", "periodic watchdog task ensure threw: " + ex.GetType().Name);
+            }
+        });
     }
 
     private void ShowMessage(string title, string text, bool isError)
@@ -669,6 +807,7 @@ public sealed class TrayController : IDisposable
         if (_disposed) return;
         _disposed = true;
         _monitorActive = false;
+        StopLeaseHeartbeat();
         try { SystemEvents.PowerModeChanged -= SystemEvents_PowerModeChanged; } catch { }
         try { NetworkChange.NetworkAvailabilityChanged -= NetworkChange_AvailabilityChanged; } catch { }
         try { NetworkChange.NetworkAddressChanged -= NetworkChange_NetworkAddressChanged; } catch { }

@@ -4,12 +4,15 @@ namespace PiaConfig;
 
 public enum StateFileHealth { Missing, Valid, CorruptJson, InvalidState }
 
-/// <summary>Snapshot of the actual PIAConfig tunnel resources and the state file health.</summary>
+/// <summary>Snapshot of the actual PIAConfig tunnel resources and the state/lease file health.</summary>
 public sealed class RecoveryInspection
 {
     public StateFileHealth StateHealth { get; init; }
     public PiaState? State { get; init; }
     public string StateReason { get; init; } = "";
+    public LeaseFileStatus LeaseHealth { get; init; } = LeaseFileStatus.Missing;
+    public TunnelLease? Lease { get; init; }
+    public string LeaseReason { get; init; } = "";
     public bool ServiceExists { get; init; }
     public bool ServiceRunning { get; init; }
     public bool CaptureOk { get; init; } = true;
@@ -19,6 +22,8 @@ public sealed class RecoveryInspection
     public bool SessionConfExists { get; init; }
 
     public bool IsInvalidState => StateHealth == StateFileHealth.CorruptJson || StateHealth == StateFileHealth.InvalidState;
+    public bool IsInvalidLease => LeaseHealth == LeaseFileStatus.CorruptJson || LeaseHealth == LeaseFileStatus.InvalidLease;
+    public bool LeaseExists => LeaseHealth != LeaseFileStatus.Missing;
 
     public bool ActualTunnelHealthy => CaptureOk && ServiceRunning && TunnelAdapterExists && TunnelAdapterUp;
 
@@ -38,20 +43,22 @@ public sealed record StartupRecoveryPlan(
     bool QuarantineCorruptState,
     bool PreserveTunnel,
     bool RunDisconnectCleanup,
-    bool ReportUnresolved);
+    bool ReportUnresolved,
+    bool QuarantineCorruptLease);
 
 /// <summary>Pure recovery decisions, unit tested without touching the network.</summary>
 public static class RecoveryLogic
 {
     /// <summary>
     /// Decides what tray startup recovery should do. A healthy tunnel is never torn down merely
-    /// because state.json is missing, corrupted or structurally invalid; invalid state files are
-    /// quarantined instead and enter the same conservative recovery path as corrupt JSON.
+    /// because state.json or tunnel-lease.json is missing, corrupted or structurally invalid; invalid
+    /// files are quarantined instead and enter the same conservative recovery path as corrupt JSON.
     /// </summary>
     public static StartupRecoveryPlan DecideStartupRecovery(RecoveryInspection inspection)
     {
         bool invalid = inspection.IsInvalidState;
         bool missing = inspection.StateHealth == StateFileHealth.Missing;
+        bool invalidLease = inspection.IsInvalidLease;
         if (invalid || missing)
         {
             if (inspection.ActiveTunnelEvidence)
@@ -60,14 +67,16 @@ public static class RecoveryLogic
                     QuarantineCorruptState: invalid,
                     PreserveTunnel: true,
                     RunDisconnectCleanup: false,
-                    ReportUnresolved: invalid || !inspection.CaptureOk);
+                    ReportUnresolved: invalid || invalidLease || !inspection.CaptureOk,
+                    QuarantineCorruptLease: invalidLease);
             }
-            bool leftovers = inspection.HasPiaResources || inspection.SessionConfExists;
+            bool leftovers = inspection.HasPiaResources || inspection.SessionConfExists || inspection.LeaseExists;
             return new StartupRecoveryPlan(
                 QuarantineCorruptState: invalid,
                 PreserveTunnel: false,
                 RunDisconnectCleanup: leftovers,
-                ReportUnresolved: invalid);
+                ReportUnresolved: invalid || invalidLease,
+                QuarantineCorruptLease: invalidLease && !leftovers);
         }
 
         bool valid = inspection.StateHealth == StateFileHealth.Valid && inspection.State is not null;
@@ -75,19 +84,22 @@ public static class RecoveryLogic
                               string.Equals(inspection.State!.Status, "connected", StringComparison.OrdinalIgnoreCase);
         if (validConnected)
         {
-            return new StartupRecoveryPlan(false, PreserveTunnel: true, RunDisconnectCleanup: false, ReportUnresolved: false);
+            return new StartupRecoveryPlan(false, PreserveTunnel: true, RunDisconnectCleanup: false,
+                ReportUnresolved: invalidLease, QuarantineCorruptLease: invalidLease);
         }
-        bool anyLeftover = valid || inspection.HasPiaResources || inspection.SessionConfExists;
-        return new StartupRecoveryPlan(false, PreserveTunnel: false, RunDisconnectCleanup: anyLeftover, ReportUnresolved: false);
+        bool anyLeftover = valid || inspection.HasPiaResources || inspection.SessionConfExists || inspection.LeaseExists;
+        return new StartupRecoveryPlan(false, PreserveTunnel: false, RunDisconnectCleanup: anyLeftover,
+            ReportUnresolved: invalidLease, QuarantineCorruptLease: invalidLease && !anyLeftover);
     }
 }
 
-/// <summary>Reads the real service/adapter state and state-file health for recovery decisions.</summary>
+/// <summary>Reads the real service/adapter state and state/lease file health for recovery decisions.</summary>
 public static class RecoveryInspector
 {
     public static RecoveryInspection Inspect(string? statePath = null)
     {
         var read = StateStore.Inspect(statePath);
+        var leaseRead = LeaseStore.Inspect();
         var (serviceExists, serviceRunning) = ServiceManager.NativeQuery(ServiceManager.TunnelName);
         bool captureOk = true;
         SystemState now = new();
@@ -112,6 +124,9 @@ public static class RecoveryInspector
             StateHealth = health,
             State = read.State,
             StateReason = read.Reason,
+            LeaseHealth = leaseRead.Status,
+            Lease = leaseRead.Lease,
+            LeaseReason = leaseRead.Reason,
             ServiceExists = serviceExists,
             ServiceRunning = serviceRunning,
             CaptureOk = captureOk,

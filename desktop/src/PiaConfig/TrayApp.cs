@@ -104,11 +104,18 @@ public static class TrayApp
             {
                 StateStore.TryQuarantineCorrupt(out _, out _, reason: inspection.StateReason);
             }
+            if (plan.QuarantineCorruptLease && !plan.RunDisconnectCleanup)
+            {
+                if (!LeaseStore.QuarantineIfInvalid(out _, out var leaseError))
+                {
+                    AppLog.Warn("PC-8202", "startup recovery: invalid tunnel lease could not be quarantined: " + leaseError);
+                }
+            }
             if (plan.PreserveTunnel)
             {
-                if (inspection.StateHealth != StateFileHealth.Valid || plan.ReportUnresolved)
+                if (inspection.StateHealth != StateFileHealth.Valid || inspection.LeaseHealth != LeaseFileStatus.Valid || plan.ReportUnresolved)
                 {
-                    AppLog.Info("PC-8145", $"startup recovery: active tunnel preserved (state={inspection.StateHealth} captureOk={inspection.CaptureOk})");
+                    AppLog.Info("PC-8145", $"startup recovery: active tunnel preserved (state={inspection.StateHealth} lease={inspection.LeaseHealth} captureOk={inspection.CaptureOk})");
                 }
                 return;
             }

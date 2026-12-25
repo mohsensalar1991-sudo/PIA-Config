@@ -42,6 +42,10 @@ internal static class Program
         TestTunnelMonitorLogic();
         TestAuditHardening();
         TestCorruptedStateRecovery();
+        TestLeaseValidationAndQuarantine();
+        TestWatchdogLogic();
+        TestWatchdogTaskXml();
+        TestNamedMutexGuard();
         TestTrayIconFactory();
         TestMainLogic();
         TestMainWindowConstruction();
@@ -1020,6 +1024,530 @@ internal static class Program
         {
             Check(false, "MainWindow construction threw " + ex.GetType().Name + ": " + ex.Message);
         }
+    }
+
+    private static void TestLeaseValidationAndQuarantine()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "PiaConfigLeaseTests-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var leasePath = Path.Combine(dir, "tunnel-lease.json");
+
+            static JsonArray StrArray(params string[] values)
+            {
+                var arr = new JsonArray();
+                foreach (var v in values) arr.Add(JsonValue.Create(v));
+                return arr;
+            }
+
+            static JsonObject ValidLease(string mode = LeaseModes.OwnedActive)
+            {
+                bool owned = mode == LeaseModes.OwnedActive || mode == LeaseModes.Connecting;
+                var o = new JsonObject
+                {
+                    ["connectionId"] = JsonValue.Create("11111111-2222-3333-4444-555555555555"),
+                    ["mode"] = JsonValue.Create(mode),
+                    ["reason"] = JsonValue.Create("connected"),
+                    ["ownerPid"] = JsonValue.Create(owned ? 1234 : 0),
+                    ["ownerProcessStartUtc"] = JsonValue.Create(owned ? "2026-12-25T10:00:00Z" : ""),
+                    ["ownerSessionId"] = JsonValue.Create(1),
+                    ["processHeartbeatUtc"] = JsonValue.Create("2026-12-25T10:00:05Z"),
+                    ["monitorHeartbeatUtc"] = JsonValue.Create("2026-12-25T10:00:05Z"),
+                    ["updatedAtUtc"] = JsonValue.Create("2026-12-25T10:00:05Z"),
+                    ["tunnelServiceName"] = JsonValue.Create(ServiceManager.TunnelName),
+                    ["adapterName"] = JsonValue.Create(ServiceManager.TunnelName),
+                    ["endpointIp"] = JsonValue.Create("147.90.21.29"),
+                    ["endpointIfIndex"] = JsonValue.Create(5),
+                    ["endpointNextHop"] = JsonValue.Create("10.1.0.1"),
+                    ["exePath"] = JsonValue.Create(@"C:\Program Files\PiaConfig\PiaConfig.exe"),
+                };
+                return o;
+            }
+
+            LeaseReadResult InspectObject(JsonObject obj)
+            {
+                File.WriteAllText(leasePath, obj.ToJsonString());
+                return LeaseStore.Inspect(leasePath);
+            }
+
+            LeaseReadResult InspectRaw(string text)
+            {
+                File.WriteAllText(leasePath, text);
+                return LeaseStore.Inspect(leasePath);
+            }
+
+            var missing = LeaseStore.Inspect(leasePath);
+            Check(missing.Status == LeaseFileStatus.Missing && missing.Lease is null, "LeaseStore Inspect reports missing lease");
+            var corrupt = InspectRaw("{ not valid json");
+            Check(corrupt.Status == LeaseFileStatus.CorruptJson && corrupt.Lease is null && corrupt.Reason.Length > 0,
+                "LeaseStore Inspect reports corrupt JSON");
+            Check(InspectRaw("[1,2,3]").Status == LeaseFileStatus.InvalidLease, "Lease root array is invalid");
+
+            foreach (var mode in new[] { LeaseModes.Connecting, LeaseModes.OwnedActive, LeaseModes.DetachedIntentional, LeaseModes.DetachedObserved })
+            {
+                var valid = InspectObject(ValidLease(mode));
+                Check(valid.Status == LeaseFileStatus.Valid && valid.Lease is not null && valid.Lease.Mode == mode,
+                    "Valid lease mode " + mode + " is accepted");
+            }
+
+            var missingId = ValidLease(); missingId.Remove("connectionId");
+            Check(InspectObject(missingId).Status == LeaseFileStatus.InvalidLease && InspectObject(missingId).Reason.Contains("connectionId"),
+                "Lease without connectionId is invalid");
+            var badGuid = ValidLease(); badGuid["connectionId"] = JsonValue.Create("not-a-guid");
+            Check(InspectObject(badGuid).Status == LeaseFileStatus.InvalidLease, "Lease with non-GUID connectionId is invalid");
+            var badMode = ValidLease(); badMode["mode"] = JsonValue.Create("Sleeping");
+            Check(InspectObject(badMode).Status == LeaseFileStatus.InvalidLease && InspectObject(badMode).Reason.Contains("mode"),
+                "Lease with unknown mode is invalid");
+            var badService = ValidLease(); badService["tunnelServiceName"] = JsonValue.Create("OtherTunnel");
+            Check(InspectObject(badService).Status == LeaseFileStatus.InvalidLease && InspectObject(badService).Reason.Contains("tunnelServiceName"),
+                "Lease with wrong tunnelServiceName is invalid");
+            var badAdapter = ValidLease(); badAdapter["adapterName"] = JsonValue.Create("OtherAdapter");
+            Check(InspectObject(badAdapter).Status == LeaseFileStatus.InvalidLease && InspectObject(badAdapter).Reason.Contains("adapterName"),
+                "Lease with wrong adapterName is invalid");
+            var noExe = ValidLease(); noExe.Remove("exePath");
+            Check(InspectObject(noExe).Status == LeaseFileStatus.InvalidLease && InspectObject(noExe).Reason.Contains("exePath"),
+                "Lease without exePath is invalid");
+            var badHeartbeat = ValidLease(); badHeartbeat["processHeartbeatUtc"] = JsonValue.Create("not-a-timestamp");
+            Check(InspectObject(badHeartbeat).Status == LeaseFileStatus.InvalidLease && InspectObject(badHeartbeat).Reason.Contains("processHeartbeatUtc"),
+                "Lease with invalid processHeartbeatUtc is invalid");
+            var badUpdated = ValidLease(); badUpdated["updatedAtUtc"] = JsonValue.Create("");
+            Check(InspectObject(badUpdated).Status == LeaseFileStatus.InvalidLease && InspectObject(badUpdated).Reason.Contains("updatedAtUtc"),
+                "Lease with empty updatedAtUtc is invalid");
+
+            var ownedZeroPid = ValidLease(LeaseModes.OwnedActive); ownedZeroPid["ownerPid"] = JsonValue.Create(0);
+            Check(InspectObject(ownedZeroPid).Status == LeaseFileStatus.InvalidLease && InspectObject(ownedZeroPid).Reason.Contains("ownerPid"),
+                "OwnedActive lease requires ownerPid > 0");
+            var ownedNoStart = ValidLease(LeaseModes.OwnedActive); ownedNoStart["ownerProcessStartUtc"] = JsonValue.Create("");
+            Check(InspectObject(ownedNoStart).Status == LeaseFileStatus.InvalidLease && InspectObject(ownedNoStart).Reason.Contains("ownerProcessStartUtc"),
+                "OwnedActive lease requires ownerProcessStartUtc");
+            var connectingZeroPid = ValidLease(LeaseModes.Connecting); connectingZeroPid["ownerPid"] = JsonValue.Create(0);
+            Check(InspectObject(connectingZeroPid).Status == LeaseFileStatus.InvalidLease, "Connecting lease requires ownerPid > 0");
+            var detachedZeroPid = ValidLease(LeaseModes.DetachedObserved);
+            Check(InspectObject(detachedZeroPid).Status == LeaseFileStatus.Valid, "Detached lease allows ownerPid 0 and empty start");
+
+            var endpointNoIndex = ValidLease(); endpointNoIndex["endpointIfIndex"] = JsonValue.Create(0);
+            Check(InspectObject(endpointNoIndex).Status == LeaseFileStatus.InvalidLease && InspectObject(endpointNoIndex).Reason.Contains("endpointIfIndex"),
+                "Endpoint metadata requires endpointIfIndex > 0");
+            var endpointBadNextHop = ValidLease(); endpointBadNextHop["endpointNextHop"] = JsonValue.Create("bad-ip");
+            Check(InspectObject(endpointBadNextHop).Status == LeaseFileStatus.InvalidLease && InspectObject(endpointBadNextHop).Reason.Contains("endpointNextHop"),
+                "Endpoint metadata requires a valid next hop");
+            var endpointBadIp = ValidLease(); endpointBadIp["endpointIp"] = JsonValue.Create("300.1.1.1");
+            Check(InspectObject(endpointBadIp).Status == LeaseFileStatus.InvalidLease && InspectObject(endpointBadIp).Reason.Contains("endpointIp"),
+                "Endpoint metadata requires a valid IPv4 endpointIp");
+            var endpointEmpty = ValidLease(LeaseModes.DetachedObserved);
+            endpointEmpty["endpointIp"] = JsonValue.Create("");
+            endpointEmpty["endpointIfIndex"] = JsonValue.Create(0);
+            endpointEmpty["endpointNextHop"] = JsonValue.Create("");
+            Check(InspectObject(endpointEmpty).Status == LeaseFileStatus.Valid,
+                "Detached lease with empty endpoint metadata is accepted");
+            var endpointIndexWithoutIp = ValidLease(LeaseModes.DetachedObserved);
+            endpointIndexWithoutIp["endpointIp"] = JsonValue.Create("");
+            endpointIndexWithoutIp["endpointNextHop"] = JsonValue.Create("");
+            Check(InspectObject(endpointIndexWithoutIp).Status == LeaseFileStatus.InvalidLease,
+                "Empty endpointIp with non-zero endpointIfIndex is invalid");
+
+            var compat = ValidLease();
+            compat["futureUnknownField"] = JsonValue.Create("ignored");
+            compat["monitorHeartbeatUtc"] = JsonValue.Create("");
+            Check(InspectObject(compat).Status == LeaseFileStatus.Valid, "Lease ignores unknown fields and allows empty monitor heartbeat");
+            var pascal = ValidLease();
+            var renamed = new JsonObject();
+            foreach (var kv in pascal)
+            {
+                var name = char.ToUpperInvariant(kv.Key[0]) + kv.Key.Substring(1);
+                renamed[name] = kv.Value?.DeepClone();
+            }
+            Check(InspectObject(renamed).Status == LeaseFileStatus.Valid, "Lease PascalCase property names remain compatible");
+
+            var savedPath = Path.Combine(dir, "saved-lease.json");
+            var lease = LeaseStore.NewLease(LeaseModes.OwnedActive, "connected");
+            lease.EndpointIp = "147.90.21.29";
+            lease.EndpointIfIndex = 5;
+            lease.EndpointNextHop = "10.1.0.1";
+            LeaseStore.Save(lease, savedPath);
+            var loaded = LeaseStore.Load(savedPath);
+            Check(loaded is not null && loaded.ConnectionId == lease.ConnectionId && loaded.Mode == LeaseModes.OwnedActive &&
+                  loaded.HasEndpointMetadata && loaded.UpdatedAtUtc.Length > 0,
+                "LeaseStore Save/Load round trip");
+            Check(!File.Exists(savedPath + ".tmp"), "LeaseStore atomic write leaves no temp file");
+
+            // ---- quarantine behavior
+            var qPath = Path.Combine(dir, "quarantine.json");
+            File.WriteAllText(qPath, "{ not valid json");
+            bool quarantined = LeaseStore.TryQuarantineCorrupt(out var qOut, out var qErr, qPath);
+            Check(quarantined && qErr is null && qOut is not null && !File.Exists(qPath) &&
+                  Path.GetFileName(qOut!).StartsWith(LeaseStore.QuarantinePrefix) &&
+                  Path.GetFileName(qOut!).EndsWith(LeaseStore.QuarantineSuffix) &&
+                  File.ReadAllText(qOut!) == "{ not valid json",
+                "Lease quarantine atomically renames and preserves content");
+            Check(LeaseStore.TryQuarantineCorrupt(out var qMissing, out _, qPath) && qMissing is null,
+                "Lease quarantine of a missing lease is a safe no-op");
+
+            var validPath = Path.Combine(dir, "valid-for-q.json");
+            File.WriteAllText(validPath, ValidLease().ToJsonString());
+            Check(LeaseStore.QuarantineIfInvalid(out var noQ, out _, validPath) && noQ is null && File.Exists(validPath),
+                "QuarantineIfInvalid leaves a valid lease untouched");
+            File.WriteAllText(validPath, "{}");
+            Check(LeaseStore.QuarantineIfInvalid(out var yesQ, out _, validPath) && yesQ is not null && !File.Exists(validPath),
+                "QuarantineIfInvalid quarantines an invalid lease");
+
+            var lockedPath = Path.Combine(dir, "locked-lease.json");
+            File.WriteAllText(lockedPath, "{\"mode\":\"OwnedActive\"}");
+            using (var lockStream = new FileStream(lockedPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                bool lockedQuarantine = LeaseStore.TryQuarantineCorrupt(out var lockedOut, out var lockedError, lockedPath, reason: "unknown mode");
+                Check(!lockedQuarantine && lockedOut is null && !string.IsNullOrEmpty(lockedError),
+                    "Lease quarantine failure reports an error when locked");
+                Check(File.Exists(lockedPath) && File.ReadAllText(lockedPath) == "{\"mode\":\"OwnedActive\"}",
+                    "Lease quarantine failure leaves original file intact");
+            }
+            bool retryQuarantine = LeaseStore.TryQuarantineCorrupt(out var retryPath, out _, lockedPath, reason: "unknown mode");
+            Check(retryQuarantine && retryPath is not null && !File.Exists(lockedPath) &&
+                  File.ReadAllText(retryPath!) == "{\"mode\":\"OwnedActive\"}",
+                "Lease quarantine retry succeeds after lock release");
+
+            var capDir = Path.Combine(dir, "cap");
+            Directory.CreateDirectory(capDir);
+            var capLease = Path.Combine(capDir, "tunnel-lease.json");
+            for (int i = 0; i < 7; i++)
+            {
+                File.WriteAllText(capLease, "{bad " + i + "}");
+                LeaseStore.TryQuarantineCorrupt(out _, out _, capLease);
+            }
+            Check(Directory.GetFiles(capDir, LeaseStore.QuarantinePrefix + "*" + LeaseStore.QuarantineSuffix).Length == 5,
+                "Lease quarantine retains at most five historical corrupt lease files");
+
+            var pruneDir = Path.Combine(dir, "prune");
+            Directory.CreateDirectory(pruneDir);
+            var baseTime = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+            for (int i = 0; i < 7; i++)
+            {
+                var p = Path.Combine(pruneDir, "tunnel-lease.corrupt-20260101T00000" + i + ".000Z.json");
+                File.WriteAllText(p, "x" + i);
+                File.SetLastWriteTimeUtc(p, baseTime.AddMinutes(i));
+            }
+            LeaseStore.PruneQuarantine(pruneDir, 5);
+            var kept = Directory.GetFiles(pruneDir, "tunnel-lease.corrupt-*.json").Select(Path.GetFileName).OrderBy(n => n, StringComparer.Ordinal).ToList();
+            Check(kept.Count == 5 && !kept.Contains("tunnel-lease.corrupt-20260101T000000.000Z.json") &&
+                  !kept.Contains("tunnel-lease.corrupt-20260101T000001.000Z.json") &&
+                  kept.Contains("tunnel-lease.corrupt-20260101T000006.000Z.json"),
+                "Lease quarantine pruning keeps the five newest files");
+
+            var wdPath = Path.Combine(dir, "watchdog-state.json");
+            var wdState = new WatchdogState { ConnectionId = "abc", UnhealthyChecks = 1 };
+            WatchdogStateStore.Save(wdState, wdPath);
+            var wdLoaded = WatchdogStateStore.Load(wdPath);
+            Check(wdLoaded is not null && wdLoaded.ConnectionId == "abc" && wdLoaded.UnhealthyChecks == 1,
+                "WatchdogStateStore Save/Load round trip");
+            File.WriteAllText(wdPath, "{broken");
+            Check(WatchdogStateStore.Load(wdPath) is null, "WatchdogStateStore corrupt file returns null safely");
+            WatchdogStateStore.Delete(wdPath);
+            Check(!File.Exists(wdPath) && WatchdogStateStore.Load(wdPath) is null, "WatchdogStateStore Delete removes file");
+        }
+        finally
+        {
+            try { Directory.Delete(dir, true); } catch { }
+        }
+    }
+
+    private static void TestWatchdogLogic()
+    {
+        var now = new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
+        static LeaseOwnerFacts Facts(bool exists, bool startMatch, int processAgeSec, int monitorAgeSec, DateTimeOffset now)
+        {
+            return new LeaseOwnerFacts
+            {
+                ProcessExists = exists,
+                ProcessStartMatches = startMatch,
+                ProcessHeartbeatUtc = now.AddSeconds(-processAgeSec),
+                MonitorHeartbeatUtc = now.AddSeconds(-monitorAgeSec),
+            };
+        }
+        Check(WatchdogLogic.EvaluateOwner(Facts(true, true, 0, 0, now), now) == OwnerState.Alive, "Watchdog owner fresh heartbeat is Alive");
+        Check(WatchdogLogic.EvaluateOwner(Facts(false, true, 0, 0, now), now) == OwnerState.Lost, "Watchdog owner missing process is Lost");
+        Check(WatchdogLogic.EvaluateOwner(Facts(true, false, 0, 0, now), now) == OwnerState.Lost, "Watchdog owner start-time mismatch is Lost");
+        Check(WatchdogLogic.EvaluateOwner(Facts(true, true, 44, 10, now), now) == OwnerState.Alive, "Watchdog process heartbeat 44s old is Alive");
+        Check(WatchdogLogic.EvaluateOwner(Facts(true, true, 46, 10, now), now) == OwnerState.Lost, "Watchdog process heartbeat 46s old is Lost");
+        Check(WatchdogLogic.EvaluateOwner(Facts(true, true, 10, 119, now), now) == OwnerState.Alive, "Watchdog monitor heartbeat 119s old is Alive");
+        Check(WatchdogLogic.EvaluateOwner(Facts(true, true, 10, 121, now), now) == OwnerState.Unresponsive, "Watchdog monitor heartbeat 121s old is Unresponsive");
+        Check(WatchdogLogic.EvaluateOwner(Facts(true, true, 50, 200, now), now) == OwnerState.Lost, "Watchdog stale process heartbeat takes precedence");
+
+        static TunnelHealthFacts HealthyFacts()
+        {
+            return new TunnelHealthFacts
+            {
+                CaptureOk = true,
+                ServiceExists = true,
+                ServiceRunning = true,
+                AdapterExists = true,
+                AdapterUp = true,
+                AdapterIfIndex = 12,
+                Routes = new List<string> { "0.0.0.0/0|10.1.0.1|5|0", "0.0.0.0/1|0.0.0.0|12|0", "128.0.0.0/1|0.0.0.0|12|0" },
+                Dns = new List<string> { "12|10.0.0.243,10.0.0.242", "5|10.1.0.2" },
+            };
+        }
+        Check(WatchdogLogic.EvaluateHealth(HealthyFacts()).Healthy, "Watchdog structural health accepts complete tunnel");
+        var noService = HealthyFacts(); noService = new TunnelHealthFacts { CaptureOk = true, ServiceRunning = false, ServiceExists = false, AdapterExists = true, AdapterUp = true, AdapterIfIndex = 12, Routes = noService.Routes, Dns = noService.Dns };
+        var noServiceResult = WatchdogLogic.EvaluateHealth(noService);
+        Check(!noServiceResult.Healthy && noServiceResult.Determinate && noServiceResult.Reasons.Contains("service-missing"),
+            "Watchdog health detects missing service");
+        var stopped = new TunnelHealthFacts { CaptureOk = true, ServiceExists = true, ServiceRunning = false, AdapterExists = true, AdapterUp = true, AdapterIfIndex = 12 };
+        Check(WatchdogLogic.EvaluateHealth(stopped).Reasons.Contains("service-not-running"), "Watchdog health detects stopped service");
+        var adapterDown = new TunnelHealthFacts { CaptureOk = true, ServiceExists = true, ServiceRunning = true, AdapterExists = true, AdapterUp = false, AdapterIfIndex = 12 };
+        Check(!WatchdogLogic.EvaluateHealth(adapterDown).Healthy, "Watchdog health detects down adapter");
+        var missingRoute = HealthyFacts();
+        missingRoute = new TunnelHealthFacts
+        {
+            CaptureOk = true, ServiceExists = true, ServiceRunning = true, AdapterExists = true, AdapterUp = true, AdapterIfIndex = 12,
+            Routes = new List<string> { "0.0.0.0/1|0.0.0.0|12|0" },
+            Dns = new List<string> { "12|10.0.0.243" },
+        };
+        var missingRouteResult = WatchdogLogic.EvaluateHealth(missingRoute);
+        Check(!missingRouteResult.Healthy && missingRouteResult.Reasons.Contains("route-128.0.0.0/1-missing"),
+            "Watchdog health detects missing split route");
+        var wrongIfRoute = new TunnelHealthFacts
+        {
+            CaptureOk = true, ServiceExists = true, ServiceRunning = true, AdapterExists = true, AdapterUp = true, AdapterIfIndex = 12,
+            Routes = new List<string> { "0.0.0.0/1|0.0.0.0|5|0", "128.0.0.0/1|0.0.0.0|5|0" },
+            Dns = new List<string> { "12|10.0.0.243" },
+        };
+        Check(!WatchdogLogic.EvaluateHealth(wrongIfRoute).Healthy, "Watchdog health ignores /1 routes on another interface");
+        var missingDns = new TunnelHealthFacts
+        {
+            CaptureOk = true, ServiceExists = true, ServiceRunning = true, AdapterExists = true, AdapterUp = true, AdapterIfIndex = 12,
+            Routes = new List<string> { "0.0.0.0/1|0.0.0.0|12|0", "128.0.0.0/1|0.0.0.0|12|0" },
+            Dns = new List<string> { "12|", "5|10.1.0.2" },
+        };
+        Check(WatchdogLogic.EvaluateHealth(missingDns).Reasons.Contains("dns-missing"), "Watchdog health detects missing tunnel DNS");
+        var captureFailed = new TunnelHealthFacts { CaptureOk = false };
+        var captureResult = WatchdogLogic.EvaluateHealth(captureFailed);
+        Check(!captureResult.Healthy && !captureResult.Determinate && captureResult.Reasons.Contains("capture-failed"),
+            "Watchdog health marks failed capture as indeterminate");
+
+        var routes = new List<string> { "147.90.21.29/32|10.1.0.1|5|1", "0.0.0.0/0|10.1.0.1|5|0" };
+        Check(WatchdogLogic.HasExactEndpointRoute(routes, "147.90.21.29", 5, "10.1.0.1"), "Exact endpoint route tuple is detected");
+        Check(!WatchdogLogic.HasExactEndpointRoute(routes, "147.90.21.29", 6, "10.1.0.1"), "Endpoint route tuple requires matching ifIndex");
+        Check(!WatchdogLogic.HasExactEndpointRoute(routes, "147.90.21.29", 5, "10.1.0.2"), "Endpoint route tuple requires matching next hop");
+
+        static TunnelLease MakeLease(string mode, string id = "lease-1")
+        {
+            return new TunnelLease
+            {
+                ConnectionId = id,
+                Mode = mode,
+                Reason = "connected",
+                OwnerPid = mode == LeaseModes.OwnedActive || mode == LeaseModes.Connecting ? 100 : 0,
+                OwnerProcessStartUtc = mode == LeaseModes.OwnedActive || mode == LeaseModes.Connecting ? "2026-01-01T11:00:00Z" : "",
+                OwnerSessionId = 1,
+                ProcessHeartbeatUtc = "2026-01-01T12:00:00Z",
+                MonitorHeartbeatUtc = "2026-01-01T12:00:00Z",
+                UpdatedAtUtc = "2026-01-01T12:00:00Z",
+                TunnelServiceName = ServiceManager.TunnelName,
+                AdapterName = ServiceManager.TunnelName,
+                ExePath = @"C:\Program Files\PiaConfig\PiaConfig.exe",
+            };
+        }
+        static WatchdogInputs Inputs(LeaseFileStatus status, TunnelLease? lease, TunnelHealthFacts health,
+            OwnerState owner = OwnerState.Lost, bool stateFile = false, bool conf = false,
+            string wdId = "", int prior = 0)
+        {
+            return new WatchdogInputs
+            {
+                LeaseStatus = status,
+                Lease = lease,
+                StateFileExists = stateFile,
+                SessionConfExists = conf,
+                Health = health,
+                Owner = owner,
+                WatchdogConnectionId = wdId,
+                PreviousUnhealthyChecks = prior,
+            };
+        }
+
+        var healthy = HealthyFacts();
+        var dAlive = WatchdogLogic.Decide(Inputs(LeaseFileStatus.Valid, MakeLease(LeaseModes.OwnedActive), healthy, OwnerState.Alive));
+        Check(!dAlive.AdoptDetachedObserved && !dAlive.IncrementUnhealthy && !dAlive.RunCleanup && !dAlive.RemoveTask && !dAlive.ResetUnhealthy,
+            "OwnedActive with live owner is passive even when healthy");
+        var unhealthyFacts = new TunnelHealthFacts { CaptureOk = true, ServiceExists = true, ServiceRunning = false };
+        var dAliveUnhealthy = WatchdogLogic.Decide(Inputs(LeaseFileStatus.Valid, MakeLease(LeaseModes.OwnedActive), unhealthyFacts, OwnerState.Alive));
+        Check(dAliveUnhealthy.Action == "passive-owner-alive" && !dAliveUnhealthy.RunCleanup,
+            "OwnedActive with live owner is passive even when tunnel looks unhealthy");
+        var dAliveReset = WatchdogLogic.Decide(Inputs(LeaseFileStatus.Valid, MakeLease(LeaseModes.OwnedActive), healthy, OwnerState.Alive, prior: 1, wdId: "lease-1"));
+        Check(dAliveReset.ResetUnhealthy && !dAliveReset.RunCleanup, "OwnedActive live owner clears stale unhealthy counter");
+
+        var dLostHealthy = WatchdogLogic.Decide(Inputs(LeaseFileStatus.Valid, MakeLease(LeaseModes.OwnedActive), healthy, OwnerState.Lost));
+        Check(dLostHealthy.AdoptDetachedObserved && dLostHealthy.AdoptReason == "owner-lost" && !dLostHealthy.RunCleanup,
+            "OwnedActive lost owner with healthy tunnel is adopted as DetachedObserved");
+        var dUnresponsiveHealthy = WatchdogLogic.Decide(Inputs(LeaseFileStatus.Valid, MakeLease(LeaseModes.OwnedActive), healthy, OwnerState.Unresponsive));
+        Check(dUnresponsiveHealthy.AdoptDetachedObserved && dUnresponsiveHealthy.AdoptReason == "owner-unresponsive",
+            "OwnedActive unresponsive owner with healthy tunnel is adopted");
+        var dLostUnhealthy1 = WatchdogLogic.Decide(Inputs(LeaseFileStatus.Valid, MakeLease(LeaseModes.OwnedActive), unhealthyFacts, OwnerState.Lost));
+        Check(dLostUnhealthy1.IncrementUnhealthy && !dLostUnhealthy1.RunCleanup && dLostUnhealthy1.NextUnhealthyChecks == 1 &&
+              dLostUnhealthy1.CounterKey == "lease-1",
+            "OwnedActive lost owner with unhealthy tunnel counts first failed check");
+        var dLostUnhealthy2 = WatchdogLogic.Decide(Inputs(LeaseFileStatus.Valid, MakeLease(LeaseModes.OwnedActive), unhealthyFacts, OwnerState.Lost, prior: 1, wdId: "lease-1"));
+        Check(dLostUnhealthy2.RunCleanup && !dLostUnhealthy2.IncrementUnhealthy && !dLostUnhealthy2.AdoptDetachedObserved,
+            "OwnedActive lost owner with unhealthy tunnel cleans up on the second consecutive check");
+        var dLostUnhealthyOther = WatchdogLogic.Decide(Inputs(LeaseFileStatus.Valid, MakeLease(LeaseModes.OwnedActive), unhealthyFacts, OwnerState.Lost, prior: 1, wdId: "other"));
+        Check(dLostUnhealthyOther.IncrementUnhealthy && !dLostUnhealthyOther.RunCleanup,
+            "Unhealthy counter is reset when the connectionId changes");
+
+        var dConnectingAlive = WatchdogLogic.Decide(Inputs(LeaseFileStatus.Valid, MakeLease(LeaseModes.Connecting), unhealthyFacts, OwnerState.Alive));
+        Check(dConnectingAlive.Action == "passive-owner-alive", "Connecting lease with live owner is passive");
+        var dConnectingLostHealthy = WatchdogLogic.Decide(Inputs(LeaseFileStatus.Valid, MakeLease(LeaseModes.Connecting), healthy, OwnerState.Lost));
+        Check(dConnectingLostHealthy.AdoptDetachedObserved, "Connecting lease with dead owner and healthy tunnel is adopted");
+        var dConnectingLostUnhealthy = WatchdogLogic.Decide(Inputs(LeaseFileStatus.Valid, MakeLease(LeaseModes.Connecting), unhealthyFacts, OwnerState.Lost, prior: 1, wdId: "lease-1"));
+        Check(dConnectingLostUnhealthy.RunCleanup, "Connecting lease with dead owner and unhealthy tunnel cleans up after two checks");
+
+        var dDetachedHealthy = WatchdogLogic.Decide(Inputs(LeaseFileStatus.Valid, MakeLease(LeaseModes.DetachedIntentional), healthy, OwnerState.Lost));
+        Check(!dDetachedHealthy.RunCleanup && !dDetachedHealthy.AdoptDetachedObserved && !dDetachedHealthy.RemoveTask,
+            "DetachedIntentional healthy tunnel is preserved regardless of stale heartbeats");
+        var dDetachedReset = WatchdogLogic.Decide(Inputs(LeaseFileStatus.Valid, MakeLease(LeaseModes.DetachedIntentional), healthy, OwnerState.Lost, prior: 1, wdId: "lease-1"));
+        Check(dDetachedReset.ResetUnhealthy, "Detached healthy tunnel resets unhealthy counter");
+        var dObservedUnhealthy1 = WatchdogLogic.Decide(Inputs(LeaseFileStatus.Valid, MakeLease(LeaseModes.DetachedObserved), unhealthyFacts, OwnerState.Lost));
+        Check(dObservedUnhealthy1.IncrementUnhealthy && !dObservedUnhealthy1.RunCleanup, "DetachedObserved unhealthy tunnel needs two checks");
+        var dObservedUnhealthy2 = WatchdogLogic.Decide(Inputs(LeaseFileStatus.Valid, MakeLease(LeaseModes.DetachedObserved), unhealthyFacts, OwnerState.Lost, prior: 1, wdId: "lease-1"));
+        Check(dObservedUnhealthy2.RunCleanup, "DetachedObserved unhealthy tunnel cleans up on second check");
+
+        var dMissingHealthy = WatchdogLogic.Decide(Inputs(LeaseFileStatus.Missing, null, healthy));
+        Check(dMissingHealthy.AdoptDetachedObserved && dMissingHealthy.AdoptReason == "startup-adopt",
+            "Healthy tunnel with missing lease is adopted as DetachedObserved");
+        var dMissingUnhealthy1 = WatchdogLogic.Decide(Inputs(LeaseFileStatus.Missing, null, unhealthyFacts));
+        Check(dMissingUnhealthy1.IncrementUnhealthy && !dMissingUnhealthy1.RunCleanup && dMissingUnhealthy1.CounterKey == WatchdogLogic.OrphanCounterKey,
+            "Orphan unhealthy resources count first failed check");
+        var dMissingUnhealthy2 = WatchdogLogic.Decide(Inputs(LeaseFileStatus.Missing, null, unhealthyFacts, prior: 1, wdId: WatchdogLogic.OrphanCounterKey));
+        Check(dMissingUnhealthy2.RunCleanup, "Orphan unhealthy resources clean up on second check");
+        var noResources = new TunnelHealthFacts { CaptureOk = true };
+        var dStaleState = WatchdogLogic.Decide(Inputs(LeaseFileStatus.Missing, null, noResources, stateFile: true));
+        Check(dStaleState.RunCleanup && !dStaleState.RemoveTask, "State file without resources triggers file cleanup without destructive decisions");
+        var dStaleConf = WatchdogLogic.Decide(Inputs(LeaseFileStatus.Missing, null, noResources, conf: true));
+        Check(dStaleConf.RunCleanup, "session.conf without resources triggers cleanup");
+        var idleHealth = new TunnelHealthFacts { CaptureOk = true };
+        var dIdle = WatchdogLogic.Decide(Inputs(LeaseFileStatus.Missing, null, idleHealth));
+        Check(dIdle.RemoveTask && !dIdle.RunCleanup, "Idle watchdog self-removes the scheduled task");
+        var dInvalidLeaseIdle = WatchdogLogic.Decide(Inputs(LeaseFileStatus.InvalidLease, null, idleHealth));
+        Check(dInvalidLeaseIdle.QuarantineLease && dInvalidLeaseIdle.RunCleanup,
+            "Invalid lease with no resources is quarantined through the stale-file cleanup path");
+        var dInvalidLeaseHealthy = WatchdogLogic.Decide(Inputs(LeaseFileStatus.InvalidLease, null, healthy));
+        Check(dInvalidLeaseHealthy.QuarantineLease && dInvalidLeaseHealthy.AdoptDetachedObserved && dInvalidLeaseHealthy.AdoptReason == "startup-adopt",
+            "Invalid lease with healthy resources is quarantined and the tunnel adopted");
+        var dCorruptLease = WatchdogLogic.Decide(Inputs(LeaseFileStatus.CorruptJson, null, healthy));
+        Check(dCorruptLease.QuarantineLease, "Corrupt lease JSON is quarantined");
+        var dCaptureFailedLease = WatchdogLogic.Decide(Inputs(LeaseFileStatus.Valid, MakeLease(LeaseModes.DetachedIntentional), captureFailed));
+        Check(dCaptureFailedLease.SkipDestructive && !dCaptureFailedLease.RunCleanup && !dCaptureFailedLease.IncrementUnhealthy && !dCaptureFailedLease.RemoveTask,
+            "Failed network capture skips all destructive and counter decisions");
+        var dCaptureFailedInvalidLease = WatchdogLogic.Decide(Inputs(LeaseFileStatus.InvalidLease, null, captureFailed));
+        Check(dCaptureFailedInvalidLease.SkipDestructive && dCaptureFailedInvalidLease.QuarantineLease,
+            "Failed network capture still allows safe lease quarantine");
+
+        var leaseActivity = new RecoveryInspection
+        {
+            StateHealth = StateFileHealth.Missing,
+            LeaseHealth = LeaseFileStatus.Valid,
+            Lease = MakeLease(LeaseModes.DetachedIntentional),
+        };
+        var pLease = RecoveryLogic.DecideStartupRecovery(leaseActivity);
+        Check(pLease.RunDisconnectCleanup && !pLease.PreserveTunnel, "Startup recovery cleans stale lease when no tunnel resources exist");
+        var activeInvalidLease = new RecoveryInspection
+        {
+            StateHealth = StateFileHealth.Missing,
+            LeaseHealth = LeaseFileStatus.InvalidLease,
+            ServiceExists = true,
+            ServiceRunning = true,
+            CaptureOk = true,
+            TunnelAdapterExists = true,
+            TunnelAdapterUp = true,
+        };
+        var pActiveInvalidLease = RecoveryLogic.DecideStartupRecovery(activeInvalidLease);
+        Check(pActiveInvalidLease.PreserveTunnel && pActiveInvalidLease.QuarantineCorruptLease && pActiveInvalidLease.ReportUnresolved && !pActiveInvalidLease.RunDisconnectCleanup,
+            "Startup recovery preserves a healthy active tunnel with an invalid lease and quarantines the lease");
+        var validConnectedInvalidLease = new RecoveryInspection
+        {
+            StateHealth = StateFileHealth.Valid,
+            State = new PiaState { Status = "connected" },
+            LeaseHealth = LeaseFileStatus.CorruptJson,
+            ServiceExists = true,
+            ServiceRunning = true,
+        };
+        var pValidInvalidLease = RecoveryLogic.DecideStartupRecovery(validConnectedInvalidLease);
+        Check(pValidInvalidLease.PreserveTunnel && pValidInvalidLease.QuarantineCorruptLease,
+            "Startup recovery preserves valid connected tunnel and quarantines corrupt lease");
+    }
+
+    private static void TestWatchdogTaskXml()
+    {
+        var expected = WatchdogTaskManager.ExpectedInstalledExe();
+        Check(WatchdogTaskManager.ValidateExecutablePathCore(expected, expected, out _),
+            "Watchdog task accepts the canonical installed executable path");
+        string devPath = Path.Combine(Path.GetTempPath(), "PiaConfig.exe");
+        Check(!WatchdogTaskManager.ValidateExecutablePathCore(devPath, expected, out var reason) && reason.Contains("installed path"),
+            "Watchdog task rejects a non-installed executable path");
+        Check(!WatchdogTaskManager.ValidateExecutablePathCore("", expected, out _), "Watchdog task rejects an empty executable path");
+        Check(!WatchdogTaskManager.ValidateExecutablePathCore(expected, expected, out _) == false, "Watchdog task path validation is deterministic");
+
+        var currentExe = AppPaths.ExePath;
+        if (!WatchdogTaskManager.PathsEqual(currentExe, expected))
+        {
+            Check(!WatchdogTaskManager.ValidateInstalledExecutable(currentExe, out var installReason) &&
+                  installReason.Contains("installed path"),
+                "Watchdog installed executable validation rejects the test/dev location");
+        }
+
+        var xml = WatchdogTaskManager.BuildTaskXml(expected);
+        bool taskXmlValid = WatchdogTaskManager.ValidateTaskXml(xml, expected, out var validReason);
+        Check(taskXmlValid, "Generated watchdog task XML passes validation" + (validReason.Length > 0 ? " (" + validReason + ")" : ""));
+        Check(xml.Contains("<Interval>PT1M</Interval>") && xml.Contains("<MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>") &&
+              xml.Contains("<ExecutionTimeLimit>PT2M</ExecutionTimeLimit>") && xml.Contains("<Hidden>true</Hidden>"),
+            "Watchdog task XML sets 60s repetition, IgnoreNew, PT2M limit and hidden");
+        Check(xml.Contains("<UserId>S-1-5-18</UserId>") && xml.Contains("<LogonType>ServiceAccount</LogonType>") &&
+              xml.Contains("<RunLevel>HighestAvailable</RunLevel>"),
+            "Watchdog task XML runs as SYSTEM service account with highest privileges");
+        Check(xml.Contains("<Arguments>watchdog</Arguments>") && xml.Contains(expected),
+            "Watchdog task XML uses fixed action arguments and installed executable");
+        Check(!xml.Contains("Password", StringComparison.OrdinalIgnoreCase) && !xml.Contains("<Password>"),
+            "Watchdog task XML stores no password");
+
+        var escapedXml = WatchdogTaskManager.BuildTaskXml(@"C:\Program Files\Pia&Config\PiaConfig.exe");
+        Check(WatchdogTaskManager.ValidateTaskXml(escapedXml, @"C:\Program Files\Pia&Config\PiaConfig.exe", out _),
+            "Watchdog task XML escapes special characters in the executable path");
+        Check(!WatchdogTaskManager.ValidateTaskXml(xml, devPath, out var wrongPathReason) && wrongPathReason.Contains("command"),
+            "Watchdog task validator rejects wrong executable path");
+        Check(!WatchdogTaskManager.ValidateTaskXml(xml.Replace("<Arguments>watchdog</Arguments>", "<Arguments>watchdog --free</Arguments>"), expected, out var argsReason) &&
+              argsReason.Contains("arguments"),
+            "Watchdog task validator rejects non-fixed arguments");
+        Check(!WatchdogTaskManager.ValidateTaskXml(xml.Replace("<RunLevel>HighestAvailable</RunLevel>", "<RunLevel>LeastPrivilege</RunLevel>"), expected, out var runReason) &&
+              runReason.Contains("run level"),
+            "Watchdog task validator rejects a non-highest run level");
+        Check(!WatchdogTaskManager.ValidateTaskXml(xml.Replace("<UserId>S-1-5-18</UserId>", "<UserId>S-1-5-19</UserId>"), expected, out var userReason) &&
+              userReason.Contains("SYSTEM"),
+            "Watchdog task validator rejects a non-SYSTEM principal");
+        Check(!WatchdogTaskManager.ValidateTaskXml(xml.Replace("<Interval>PT1M</Interval>", "<Interval>PT5M</Interval>"), expected, out var intervalReason) &&
+              intervalReason.Contains("PT1M"),
+            "Watchdog task validator rejects a wrong repetition interval");
+        Check(!WatchdogTaskManager.ValidateTaskXml(xml.Replace("<MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>", "<MultipleInstancesPolicy>Parallel</MultipleInstancesPolicy>"), expected, out _),
+            "Watchdog task validator rejects non-IgnoreNew multiple instances");
+        Check(!WatchdogTaskManager.ValidateTaskXml(xml.Replace("<ExecutionTimeLimit>PT2M</ExecutionTimeLimit>", "<ExecutionTimeLimit>PT1H</ExecutionTimeLimit>"), expected, out _),
+            "Watchdog task validator rejects a wrong execution time limit");
+        Check(!WatchdogTaskManager.ValidateTaskXml("<Task><broken", expected, out var parseReason) && parseReason.Contains("parsed"),
+            "Watchdog task validator rejects unparseable XML");
+        Check(WatchdogTaskManager.ValidateTaskXml(xml.Replace("<Command>" + expected + "</Command>", "<Command>\"" + expected + "\"</Command>"), expected, out _),
+            "Watchdog task validator accepts a quoted command path");
+    }
+
+    private static void TestNamedMutexGuard()
+    {
+        var name = @"Global\PiaConfigUnitTestMutex-" + Guid.NewGuid().ToString("N");
+        using var first = NamedMutexGuard.TryAcquire(name, 1000, out bool firstTimedOut, out var firstError);
+        Check(first is not null && !firstTimedOut && firstError is null, "NamedMutexGuard acquires a fresh global mutex");
+        if (first is not null)
+        {
+            using var second = NamedMutexGuard.TryAcquire(name, 150, out bool secondTimedOut, out var secondError);
+            Check(second is null && secondTimedOut && secondError is null, "NamedMutexGuard second acquire times out while held");
+        }
+        first?.Dispose();
+        using var third = NamedMutexGuard.TryAcquire(name, 2000, out bool thirdTimedOut, out var thirdError);
+        Check(third is not null && !thirdTimedOut && thirdError is null, "NamedMutexGuard reacquires after release");
     }
 
     private static void TestHealthLogic()

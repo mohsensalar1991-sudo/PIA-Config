@@ -25,15 +25,20 @@ these secrets were removed after the final verification at the user's request.
 Phase 0 recovery verification (no credentials needed):
 
 - `verify-phase0.ps1` runs on a clean Windows runner via `.github/workflows/phase0-verify.yml`
-  (triggered by `desktop/phase0/verify-trigger.txt` or this script). It verifies the existing
-  watchdog executed as a `SYSTEM` scheduled task on a dummy `PIAConfig` service, and the
-  no-tunnel recovery paths with missing, corrupted and stale `state.json` (including a stale
+  (triggered by `desktop/phase0/verify-trigger.txt` or this script). It verifies the watchdog
+  executed as a `SYSTEM` scheduled task on a dummy `PIAConfig` service, the Phase 0.2B in-app
+  `PiaConfig.exe watchdog` command in non-interactive SYSTEM context, lease quarantine and ACL
+  restriction, two-check unhealthy cleanup with dummy `PIAConfigTunnel` resources, operation
+  mutex and duplicate tick serialization, installed-path scheduled-task install/verify/self-remove,
+  and the no-tunnel recovery paths with missing, corrupted and stale `state.json` (including a stale
   ifIndex pointing at the physical adapter), CLI disconnect, tray startup recovery and
   preservation of routes, DNS and unrelated services.
 - Results are committed to `desktop/phase0/results/phase0-recovery.json` and
   `desktop/phase0/results/PHASE0-RECOVERY-REPORT.md`.
-- `PHASE0.1-DESIGN-FA.md` is the accepted Phase 0.1 design (ownership, recovery, task security).
-- `WATCHDOG-DESIGN.md` is the initial proposed independent watchdog design (not implemented).
+- `PHASE0.1-DESIGN-FA.md` is the accepted Phase 0.1 design (ownership, recovery, task security);
+  Phase 0.2B implements its independent watchdog and lease architecture.
+- `WATCHDOG-DESIGN.md` is the initial proposed independent watchdog design (superseded in detail
+  by Phase 0.1/0.2B).
 - `STATE-SCHEMA.md` explains the `state.json` semantic validation rules and the distinction
   between syntactically valid JSON and a semantically valid application state.
 

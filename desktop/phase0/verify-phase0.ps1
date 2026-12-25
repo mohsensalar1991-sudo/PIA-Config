@@ -1,10 +1,12 @@
 # Phase 0 verification on the current desktop app build without PIA credentials.
-# Verifies the SYSTEM scheduled-task watchdog self-test and no-tunnel recovery paths:
-# missing, corrupted and stale state.json (corrupted state is quarantined, never deleted
-# solely because it is invalid), CLI disconnect, tray startup recovery, conservative
-# resource-only cleanup when a PIAConfigTunnel service exists, and preservation of routes,
-# DNS and unrelated services. Requires Administrator and a clean environment (no
-# PIAConfigTunnel service/adapter and no existing state.json). ASCII only.
+# Verifies the SYSTEM scheduled-task watchdog self-test, the in-app watchdog/lease
+# architecture (PiaConfig.exe watchdog in non-interactive SYSTEM context, lease
+# quarantine, two-check cleanup policy, operation mutex serialization, duplicate tick
+# skip, installed-path task install/verify/remove, file ACL restriction) and no-tunnel
+# recovery paths (missing, corrupted and stale state.json, CLI disconnect, tray startup
+# recovery, conservative resource-only cleanup, and preservation of routes, DNS and
+# unrelated services). Requires Administrator and a clean environment (no
+# PIAConfigTunnel service/adapter and no existing state.json/lease). ASCII only.
 param(
     [Parameter(Mandatory = $true)][string]$AppDir,
     [Parameter(Mandatory = $true)][string]$ResultsPath,
@@ -17,11 +19,17 @@ $watchdog = Join-Path $PSScriptRoot 'watchdog.ps1'
 if (-not $RepoRoot) { $RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot) }
 $dataDir = Join-Path $env:ProgramData 'PiaConfig'
 $statePath = Join-Path $dataDir 'state.json'
+$leasePath = Join-Path $dataDir 'tunnel-lease.json'
+$watchdogStatePath = Join-Path $dataDir 'watchdog-state.json'
 $logFile = Join-Path $dataDir 'logs\pia-config.log'
 $markerPath = Join-Path $dataDir 'phase0-marker.txt'
 $watchLog = Join-Path $dataDir 'phase0-watchdog.log'
 $taskName = 'PIAConfigPhase0WatchdogTask'
+$appTaskName = 'PIAConfigPhase0AppWatchdog'
+$appWatchdogTask = 'PIAConfigTunnelWatchdog'
 $dummyName = 'PIAConfigPhase0Dummy'
+$installedDir = Join-Path $env:ProgramFiles 'PiaConfig'
+$lockFlag = Join-Path $dataDir 'phase0-mutex-lock.txt'
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 
 $snapshotsTaken = $false
@@ -31,16 +39,32 @@ $servicesInitial = @()
 $physIf = 0
 $physGw = '0.0.0.0'
 $preExistingQuarantine = @()
+$preExistingLeaseQuarantine = @()
 $createdDummyTunnel = $false
+$installedDirCreated = $false
 
 function Get-QuarantineFiles {
     if (-not (Test-Path -LiteralPath $dataDir)) { return @() }
     return @(Get-ChildItem -LiteralPath $dataDir -Filter 'state.corrupt-*.json' -File -ErrorAction SilentlyContinue | Sort-Object Name)
 }
 
+function Get-LeaseQuarantineFiles {
+    if (-not (Test-Path -LiteralPath $dataDir)) { return @() }
+    return @(Get-ChildItem -LiteralPath $dataDir -Filter 'tunnel-lease.corrupt-*.json' -File -ErrorAction SilentlyContinue | Sort-Object Name)
+}
+
 function Get-NewQuarantineFiles {
     $all = @(Get-QuarantineFiles)
     return @($all | Where-Object { $preExistingQuarantine -notcontains $_.Name })
+}
+
+function Get-NewLeaseQuarantineFiles {
+    $all = @(Get-LeaseQuarantineFiles)
+    return @($all | Where-Object { $preExistingLeaseQuarantine -notcontains $_.Name })
+}
+
+function Get-NewLeaseQuarantineNames {
+    return @(Get-NewLeaseQuarantineFiles | ForEach-Object { $_.Name })
 }
 
 function Get-NewQuarantineNames {
@@ -70,6 +94,14 @@ $res = [ordered]@{
             watchdog_code_exists = $false
             watchdog_installed_by_app_source = $false
             watchdog_app_source_hits = 0
+            app_watchdog_source = [ordered]@{
+                implemented = $false
+                runner_file = $false
+                task_manager_file = $false
+                logic_file = $false
+                lease_file = $false
+                mutex_file = $false
+            }
             watchdog_self_test = [ordered]@{
                 ran = $false
                 task_created = $false
@@ -202,12 +234,99 @@ $res = [ordered]@{
                 marker_kept = $false
                 no_tunnel = $false
             }
+            app_watchdog_fixed_args = [ordered]@{
+                ran = $false
+                exit_code = -1
+                rejected_extra = $false
+                usage_message = $false
+            }
+            app_watchdog_system_tick = [ordered]@{
+                ran = $false
+                task_created = $false
+                task_run_as_system = $false
+                tick_logged = $false
+                summary_logged = $false
+                no_tray_startup_recovery = $false
+                process_exited = $false
+                no_state_lease_created = $false
+                routes_unchanged = $false
+                dns_unchanged = $false
+                task_last_result_zero = $false
+            }
+            app_watchdog_lease_quarantine = [ordered]@{
+                ran = $false
+                exit_code = -1
+                lease_absent_after = $false
+                quarantine_file_created = $false
+                quarantine_content_preserved = $false
+                log_reported = $false
+                routes_unchanged = $false
+                dns_unchanged = $false
+                acl_restricted = $false
+                data_dir_acl_restricted = $false
+            }
+            app_watchdog_unhealthy_two_ticks = [ordered]@{
+                first_exit = -1
+                first_state_saved = $false
+                service_present_after_first = $false
+                first_log_reported = $false
+                second_exit = -1
+                service_removed_after_second = $false
+                watchdog_state_cleared = $false
+                cleanup_log_reported = $false
+                state_lease_absent = $false
+                routes_unchanged = $false
+                dns_unchanged = $false
+            }
+            app_watchdog_operation_mutex_busy = [ordered]@{
+                ran = $false
+                lock_acquired = $false
+                exit_code = -1
+                exited_fast = $false
+                skip_logged = $false
+                summary_not_logged = $false
+                service_untouched = $false
+                no_watchdog_state = $false
+                routes_unchanged = $false
+                dns_unchanged = $false
+            }
+            app_watchdog_duplicate_tick = [ordered]@{
+                ran = $false
+                first_started = $false
+                second_exit = -1
+                duplicate_skip_logged = $false
+                first_exit = -1
+                service_present = $false
+                routes_unchanged = $false
+                dns_unchanged = $false
+            }
+            app_watchdog_task_lifecycle = [ordered]@{
+                installed_copy_ran = $false
+                install_exit_code = -1
+                install_ok_message = $false
+                task_exists = $false
+                task_xml_system = $false
+                task_xml_highest = $false
+                task_xml_action = $false
+                task_xml_schedule = $false
+                task_dacl_checked = $false
+                task_dacl_restricted = $false
+                system_task_ran = $false
+                system_tick_logged = $false
+                system_task_self_removed = $false
+                self_remove_logged = $false
+                reinstall_exit_code = -1
+                disconnect_removed_task = $false
+                installed_dir_removed = $false
+            }
         }
         snapshots = [ordered]@{
             global_routes_unchanged = $false
             global_dns_unchanged = $false
             key_services_unchanged = $false
             no_pia_tunnel_resources = $false
+            no_pia_watchdog_task = $false
+            no_installed_test_copy = $false
             no_stray_test_files = $false
         }
         findings = @()
@@ -222,14 +341,16 @@ function Write-Results {
     [IO.File]::WriteAllText($ResultsPath, $json, $utf8)
 }
 
-function Invoke-App([string[]]$AppArgs, [int]$TimeoutSec = 120) {
+function Invoke-App([string[]]$AppArgs, [int]$TimeoutSec = 120, [string]$ExePath = '', [hashtable]$EnvVars = @{}) {
+    if (-not $ExePath) { $ExePath = $exe }
     $psi = New-Object System.Diagnostics.ProcessStartInfo
-    $psi.FileName = $exe
+    $psi.FileName = $ExePath
     $psi.UseShellExecute = $false
     $psi.RedirectStandardOutput = $true
     $psi.RedirectStandardError = $true
     $psi.RedirectStandardInput = $true
     $psi.CreateNoWindow = $true
+    foreach ($k in @($EnvVars.Keys)) { $psi.EnvironmentVariables[[string]$k] = [string]$EnvVars[$k] }
     foreach ($a in $AppArgs) { $psi.ArgumentList.Add($a) }
     $p = [System.Diagnostics.Process]::Start($psi)
     $p.StandardInput.Close()
@@ -240,6 +361,67 @@ function Invoke-App([string[]]$AppArgs, [int]$TimeoutSec = 120) {
     }
     $p.WaitForExit()
     return [pscustomobject]@{ exit = $p.ExitCode; out = [string]$outTask.Result; err = [string]$errTask.Result }
+}
+
+function Get-LogText {
+    if (-not (Test-Path -LiteralPath $logFile)) { return '' }
+    try { return [IO.File]::ReadAllText($logFile) } catch { return '' }
+}
+
+function Get-AppendedLog([string]$before) {
+    $now = Get-LogText
+    if ($before -and $now.Length -gt $before.Length -and $now.StartsWith($before)) {
+        return $now.Substring($before.Length)
+    }
+    return $now
+}
+
+function Test-AclRestricted([string]$path) {
+    try {
+        if (-not (Test-Path -LiteralPath $path)) { return $false }
+        $acl = Get-Acl -Path $path
+        $sids = @()
+        foreach ($rule in $acl.Access) {
+            try {
+                $sids += $rule.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value
+            } catch {
+                $sids += [string]$rule.IdentityReference
+            }
+        }
+        $unique = @($sids | Sort-Object -Unique)
+        return ($unique.Count -eq 2 -and ($unique -contains 'S-1-5-18') -and ($unique -contains 'S-1-5-32-544'))
+    } catch {
+        return $false
+    }
+}
+
+function Get-TaskQueryXml([string]$name) {
+    $out = & schtasks.exe /query /tn $name /xml 2>$null | Out-String
+    if ($LASTEXITCODE -ne 0) { return '' }
+    return [string]$out
+}
+
+function Test-TaskExists([string]$name) {
+    & schtasks.exe /query /tn $name 2>$null | Out-Null
+    return ($LASTEXITCODE -eq 0)
+}
+
+function Reset-WatchdogFiles {
+    foreach ($f in @($statePath, $leasePath, $watchdogStatePath, $lockFlag)) {
+        try { if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue } } catch { }
+    }
+}
+
+function Ensure-NoDummyTunnel {
+    try { & sc.exe delete 'PIAConfigTunnel' 2>$null | Out-Null } catch { }
+    Wait-Until { -not [bool](Get-Service -Name 'PIAConfigTunnel' -ErrorAction SilentlyContinue) } 15 | Out-Null
+    $script:createdDummyTunnel = $false
+}
+
+function New-DummyTunnelService {
+    Ensure-NoDummyTunnel
+    New-Service -Name 'PIAConfigTunnel' -BinaryPathName 'cmd.exe /c ping -n 120 127.0.0.1' -StartupType Manual | Out-Null
+    $script:createdDummyTunnel = $true
 }
 
 function Get-RouteSnapshot {
@@ -350,15 +532,26 @@ try {
     $srcDir = Join-Path $RepoRoot 'desktop\src\PiaConfig'
     $hits = @()
     if (Test-Path -LiteralPath $srcDir) {
-        $hits = @(Select-String -Path (Join-Path $srcDir '*.cs') -Pattern 'schtasks|ScheduledTask|Register-ScheduledTask|watchdog' -ErrorAction SilentlyContinue)
+        $hits = @(Select-String -Path (Join-Path $srcDir '*.cs') -Pattern 'WatchdogRunner|WatchdogTaskManager|PiaConfigTunnelOperationMutex' -ErrorAction SilentlyContinue)
     }
     $exp.tests.watchdog_app_source_hits = $hits.Count
-    $exp.tests.watchdog_installed_by_app_source = ($hits.Count -eq 0)
+    $source = $exp.tests.app_watchdog_source
+    $source.runner_file = Test-Path -LiteralPath (Join-Path $srcDir 'WatchdogRunner.cs')
+    $source.task_manager_file = Test-Path -LiteralPath (Join-Path $srcDir 'WatchdogTaskManager.cs')
+    $source.logic_file = Test-Path -LiteralPath (Join-Path $srcDir 'WatchdogLogic.cs')
+    $source.lease_file = Test-Path -LiteralPath (Join-Path $srcDir 'TunnelLease.cs')
+    $source.mutex_file = Test-Path -LiteralPath (Join-Path $srcDir 'NamedMutexGuard.cs')
+    $source.implemented = ($source.runner_file -and $source.task_manager_file -and $source.logic_file -and
+                           $source.lease_file -and $source.mutex_file -and ($hits.Count -gt 0))
+    $exp.tests.watchdog_installed_by_app_source = $source.implemented
 
     if (-not (Test-NoTunnel)) { throw 'precondition failed: PIAConfigTunnel service or adapter already exists' }
     if (Test-Path -LiteralPath $statePath) { throw 'precondition failed: state.json already exists' }
+    if (Test-Path -LiteralPath $leasePath) { throw 'precondition failed: tunnel-lease.json already exists' }
+    if (Test-Path -LiteralPath $watchdogStatePath) { throw 'precondition failed: watchdog-state.json already exists' }
     if (Test-Path -LiteralPath $markerPath) { throw 'precondition failed: phase0 marker already exists' }
     $preExistingQuarantine = @(Get-QuarantineFiles | ForEach-Object { $_.Name })
+    $preExistingLeaseQuarantine = @(Get-LeaseQuarantineFiles | ForEach-Object { $_.Name })
 
     $routesInitial = @(Get-RouteSnapshot)
     $dnsInitial = @(Get-DnsSnapshot)
@@ -748,21 +941,320 @@ try {
     } catch {
         $exp.errors += ('quarantine_failure_retry: ' + $_.Exception.Message)
     }
+
+    # ---- 12. in-app watchdog fixed arguments (no free arguments accepted)
+    $t = $exp.tests.app_watchdog_fixed_args
+    try {
+        $r = Invoke-App @('watchdog', 'extra') 15
+        $t.ran = $true
+        $t.exit_code = $r.exit
+        $t.rejected_extra = ($r.exit -eq 2)
+        $t.usage_message = (($r.out + "`n" + $r.err) -match 'watchdog takes no arguments')
+    } catch {
+        $exp.errors += ('app_watchdog_fixed_args: ' + $_.Exception.Message)
+    }
+
+    # ---- 13. in-app watchdog in non-interactive SYSTEM context (clean idle)
+    $t = $exp.tests.app_watchdog_system_tick
+    try {
+        Reset-WatchdogFiles
+        & schtasks.exe /delete /tn $appTaskName /f 2>$null | Out-Null
+        $routesBefore = @(Get-RouteSnapshot)
+        $dnsBefore = @(Get-DnsSnapshot)
+        $logBefore = Get-LogText
+        $action = '"' + $exe + '" watchdog'
+        & schtasks.exe /create /tn $appTaskName /tr $action /sc ONCE /st 00:00 /sd 12/31/2099 /ru SYSTEM /rl HIGHEST /f | Out-Null
+        $t.task_created = ($LASTEXITCODE -eq 0)
+        if (-not $t.task_created) { throw 'could not create app watchdog SYSTEM task' }
+        $q = & schtasks.exe /query /tn $appTaskName /fo list /v 2>$null | Out-String
+        $runAs = ''
+        foreach ($line in ($q -split "`r?`n")) {
+            if ($line -match 'Run As User:\s*(.+)$') { $runAs = $Matches[1].Trim() }
+        }
+        $t.task_run_as_system = ($runAs -match 'SYSTEM')
+        $t.ran = $true
+        & schtasks.exe /run /tn $appTaskName | Out-Null
+        Wait-Until { (Get-AppendedLog $logBefore).Contains('PC-8229') -and (Get-AppendedLog $logBefore).Contains('PC-8230') } 60 | Out-Null
+        Wait-Until { @(Get-Process -Name 'PiaConfig' -ErrorAction SilentlyContinue).Count -eq 0 } 30 | Out-Null
+        $appended = Get-AppendedLog $logBefore
+        $t.tick_logged = $appended.Contains('PC-8229')
+        $t.summary_logged = $appended.Contains('PC-8230')
+        $t.no_tray_startup_recovery = (-not $appended.Contains('PC-8140')) -and (-not $appended.Contains('PC-8141'))
+        $t.process_exited = (@(Get-Process -Name 'PiaConfig' -ErrorAction SilentlyContinue).Count -eq 0)
+        $t.no_state_lease_created = (-not (Test-Path -LiteralPath $statePath)) -and (-not (Test-Path -LiteralPath $leasePath)) -and
+                                    (-not (Test-Path -LiteralPath $watchdogStatePath)) -and (@(Get-NewLeaseQuarantineFiles).Count -eq 0)
+        $q2 = & schtasks.exe /query /tn $appTaskName /fo list /v 2>$null | Out-String
+        $lastResult = -1
+        foreach ($line in ($q2 -split "`r?`n")) {
+            if ($line -match 'Last Result:\s*(-?\d+)') { $lastResult = [int]$Matches[1] }
+        }
+        $t.task_last_result_zero = ($lastResult -eq 0)
+        $routesAfter = @(Get-RouteSnapshot)
+        $dnsAfter = @(Get-DnsSnapshot)
+        $t.routes_unchanged = Test-ListEqual $routesBefore $routesAfter
+        $t.dns_unchanged = Test-ListEqual $dnsBefore $dnsAfter
+    } catch {
+        $exp.errors += ('app_watchdog_system_tick: ' + $_.Exception.Message)
+    } finally {
+        try { & schtasks.exe /delete /tn $appTaskName /f 2>$null | Out-Null } catch { }
+        Reset-WatchdogFiles
+    }
+
+    # ---- 14. corrupt tunnel-lease.json: atomic quarantine, restrictive ACL, no network touch
+    $t = $exp.tests.app_watchdog_lease_quarantine
+    try {
+        Reset-WatchdogFiles
+        Ensure-NoDummyTunnel
+        $corruptLease = '{ broken lease json'
+        [IO.File]::WriteAllText($leasePath, $corruptLease, $utf8)
+        $routesBefore = @(Get-RouteSnapshot)
+        $dnsBefore = @(Get-DnsSnapshot)
+        $logBefore = Get-LogText
+        $r = Invoke-App @('watchdog') 90
+        $t.ran = $true
+        $t.exit_code = $r.exit
+        $t.lease_absent_after = -not (Test-Path -LiteralPath $leasePath)
+        $newLQ = @(Get-NewLeaseQuarantineFiles)
+        $t.quarantine_file_created = ($newLQ.Count -ge 1)
+        $t.quarantine_content_preserved = (@($newLQ | Where-Object { [IO.File]::ReadAllText($_.FullName) -eq $corruptLease }).Count -ge 1)
+        $appended = Get-AppendedLog $logBefore
+        $t.log_reported = ($appended.Contains('PC-8202') -and $appended.Contains('PC-8230'))
+        $routesAfter = @(Get-RouteSnapshot)
+        $dnsAfter = @(Get-DnsSnapshot)
+        $t.routes_unchanged = Test-ListEqual $routesBefore $routesAfter
+        $t.dns_unchanged = Test-ListEqual $dnsBefore $dnsAfter
+        if ($newLQ.Count -ge 1) { $t.acl_restricted = Test-AclRestricted $newLQ[0].FullName }
+        $t.data_dir_acl_restricted = Test-AclRestricted $dataDir
+    } catch {
+        $exp.errors += ('app_watchdog_lease_quarantine: ' + $_.Exception.Message)
+    } finally {
+        Reset-WatchdogFiles
+    }
+
+    # ---- 15. unhealthy detached/orphan tunnel requires two consecutive watchdog checks
+    $t = $exp.tests.app_watchdog_unhealthy_two_ticks
+    try {
+        Reset-WatchdogFiles
+        New-DummyTunnelService
+        $routesBefore = @(Get-RouteSnapshot)
+        $dnsBefore = @(Get-DnsSnapshot)
+        $logBefore = Get-LogText
+        $r1 = Invoke-App @('watchdog') 90
+        $t.first_exit = $r1.exit
+        $t.service_present_after_first = [bool](Get-Service -Name 'PIAConfigTunnel' -ErrorAction SilentlyContinue)
+        $t.first_state_saved = $false
+        if (Test-Path -LiteralPath $watchdogStatePath) {
+            try {
+                $ws = Get-Content -LiteralPath $watchdogStatePath -Raw | ConvertFrom-Json
+                $t.first_state_saved = ([int]$ws.unhealthyChecks -eq 1)
+            } catch { }
+        }
+        $appended1 = Get-AppendedLog $logBefore
+        $t.first_log_reported = ($appended1.Contains('PC-8213') -and (-not $appended1.Contains('PC-8214')))
+        $logBefore2 = Get-LogText
+        $r2 = Invoke-App @('watchdog') 120
+        $t.second_exit = $r2.exit
+        $t.service_removed_after_second = -not [bool](Get-Service -Name 'PIAConfigTunnel' -ErrorAction SilentlyContinue)
+        $t.watchdog_state_cleared = -not (Test-Path -LiteralPath $watchdogStatePath)
+        $appended2 = Get-AppendedLog $logBefore2
+        $t.cleanup_log_reported = $appended2.Contains('PC-8214')
+        $t.state_lease_absent = (-not (Test-Path -LiteralPath $statePath)) -and (-not (Test-Path -LiteralPath $leasePath))
+        $routesAfter = @(Get-RouteSnapshot)
+        $dnsAfter = @(Get-DnsSnapshot)
+        $t.routes_unchanged = Test-ListEqual $routesBefore $routesAfter
+        $t.dns_unchanged = Test-ListEqual $dnsBefore $dnsAfter
+    } catch {
+        $exp.errors += ('app_watchdog_unhealthy_two_ticks: ' + $_.Exception.Message)
+    } finally {
+        Ensure-NoDummyTunnel
+        Reset-WatchdogFiles
+    }
+
+    # ---- 16. watchdog skips safely when another process owns the operation mutex
+    $t = $exp.tests.app_watchdog_operation_mutex_busy
+    $lockProc = $null
+    $lockScriptPath = ''
+    try {
+        Reset-WatchdogFiles
+        New-DummyTunnelService
+        $routesBefore = @(Get-RouteSnapshot)
+        $dnsBefore = @(Get-DnsSnapshot)
+        $lockScriptPath = Join-Path ([IO.Path]::GetTempPath()) ('phase0-hold-mutex-' + [guid]::NewGuid().ToString('N') + '.ps1')
+        $lockScript = @'
+$m = [System.Threading.Mutex]::new($false, 'Global\PiaConfigTunnelOperationMutex')
+[void]$m.WaitOne()
+[IO.File]::WriteAllText('__LOCKFLAG__', 'LOCKED')
+Start-Sleep -Seconds 8
+[void]$m.ReleaseMutex()
+$m.Dispose()
+'@
+        $lockScript = $lockScript.Replace('__LOCKFLAG__', $lockFlag.Replace("'", "''"))
+        [IO.File]::WriteAllText($lockScriptPath, $lockScript, $utf8)
+        $pwshPath = (Get-Process -Id $PID).Path
+        $lockProc = Start-Process -FilePath $pwshPath -ArgumentList '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $lockScriptPath -PassThru -WindowStyle Hidden
+        Wait-Until { Test-Path -LiteralPath $lockFlag } 15 | Out-Null
+        $t.lock_acquired = Test-Path -LiteralPath $lockFlag
+        if (-not $t.lock_acquired) { throw 'could not acquire operation mutex in helper process' }
+        $logBefore = Get-LogText
+        $sw = [System.Diagnostics.Stopwatch]::StartNew()
+        $r = Invoke-App @('watchdog') 15
+        $sw.Stop()
+        $t.ran = $true
+        $t.exit_code = $r.exit
+        $t.exited_fast = ($sw.ElapsedMilliseconds -lt 7000)
+        $appended = Get-AppendedLog $logBefore
+        $t.skip_logged = $appended.Contains('PC-8201')
+        $t.summary_not_logged = (-not $appended.Contains('PC-8230'))
+        $t.service_untouched = [bool](Get-Service -Name 'PIAConfigTunnel' -ErrorAction SilentlyContinue)
+        $t.no_watchdog_state = -not (Test-Path -LiteralPath $watchdogStatePath)
+        $routesAfter = @(Get-RouteSnapshot)
+        $dnsAfter = @(Get-DnsSnapshot)
+        $t.routes_unchanged = Test-ListEqual $routesBefore $routesAfter
+        $t.dns_unchanged = Test-ListEqual $dnsBefore $dnsAfter
+    } catch {
+        $exp.errors += ('app_watchdog_operation_mutex_busy: ' + $_.Exception.Message)
+    } finally {
+        if ($lockProc) {
+            try {
+                if (-not $lockProc.HasExited) { [void]$lockProc.WaitForExit(12000) }
+                if (-not $lockProc.HasExited) { Stop-Process -Id $lockProc.Id -Force -ErrorAction SilentlyContinue }
+            } catch { }
+        }
+        if ($lockScriptPath) { try { Remove-Item -LiteralPath $lockScriptPath -Force -ErrorAction SilentlyContinue } catch { } }
+        Ensure-NoDummyTunnel
+        Reset-WatchdogFiles
+    }
+
+    # ---- 17. duplicate watchdog tick exits safely while another tick holds the watchdog mutex
+    $t = $exp.tests.app_watchdog_duplicate_tick
+    $first = $null
+    $second = $null
+    try {
+        Reset-WatchdogFiles
+        New-DummyTunnelService
+        $routesBefore = @(Get-RouteSnapshot)
+        $dnsBefore = @(Get-DnsSnapshot)
+        $logBefore = Get-LogText
+        $first = Start-Process -FilePath $exe -ArgumentList 'watchdog' -PassThru -WindowStyle Hidden
+        Wait-Until { (Get-AppendedLog $logBefore).Contains('PC-8229') } 20 | Out-Null
+        $t.first_started = (Get-AppendedLog $logBefore).Contains('PC-8229')
+        if (-not $t.first_started) { throw 'first watchdog tick did not start' }
+        $logBefore2 = Get-LogText
+        $second = Start-Process -FilePath $exe -ArgumentList 'watchdog' -PassThru -WindowStyle Hidden
+        if (-not $second.WaitForExit(15000)) { try { $second.Kill($true) } catch { } }
+        $second.WaitForExit()
+        $t.second_exit = $second.ExitCode
+        $t.duplicate_skip_logged = (Get-AppendedLog $logBefore2).Contains('PC-8200')
+        if (-not $first.WaitForExit(90000)) { try { $first.Kill($true) } catch { } }
+        $first.WaitForExit()
+        $t.first_exit = $first.ExitCode
+        $t.service_present = [bool](Get-Service -Name 'PIAConfigTunnel' -ErrorAction SilentlyContinue)
+        $t.ran = $true
+        $routesAfter = @(Get-RouteSnapshot)
+        $dnsAfter = @(Get-DnsSnapshot)
+        $t.routes_unchanged = Test-ListEqual $routesBefore $routesAfter
+        $t.dns_unchanged = Test-ListEqual $dnsBefore $dnsAfter
+    } catch {
+        $exp.errors += ('app_watchdog_duplicate_tick: ' + $_.Exception.Message)
+    } finally {
+        foreach ($p in @($first, $second)) {
+            if ($p) { try { if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } } catch { } }
+        }
+        Ensure-NoDummyTunnel
+        Reset-WatchdogFiles
+    }
+
+    # ---- 18. installed-path watchdog task install/verify, SYSTEM tick self-remove, clean removal
+    $t = $exp.tests.app_watchdog_task_lifecycle
+    try {
+        Reset-WatchdogFiles
+        if (Test-Path -LiteralPath $installedDir) { throw 'precondition failed: Program Files\PiaConfig already exists' }
+        if (Test-TaskExists $appWatchdogTask) { & schtasks.exe /delete /tn $appWatchdogTask /f 2>$null | Out-Null }
+        New-Item -ItemType Directory -Path $installedDir -Force | Out-Null
+        $installedDirCreated = $true
+        Copy-Item -Path (Join-Path $AppDir '*') -Destination $installedDir -Recurse -Force
+        $installedExe = Join-Path $installedDir 'PiaConfig.exe'
+        if (-not (Test-Path -LiteralPath $installedExe)) { throw 'installed copy missing PiaConfig.exe' }
+        $r = Invoke-App -AppArgs @('watchdog') -TimeoutSec 60 -ExePath $installedExe -EnvVars @{ PIACONFIG_TEST_TASK_ENSURE = '1' }
+        $t.installed_copy_ran = $true
+        $t.install_exit_code = $r.exit
+        $t.install_ok_message = (($r.out + "`n" + $r.err) -match 'watchdog task ensure ok')
+        $t.task_exists = Test-TaskExists $appWatchdogTask
+        $taskXml = Get-TaskQueryXml $appWatchdogTask
+        $t.task_xml_system = ($taskXml -match '<UserId>S-1-5-18</UserId>') -and ($taskXml -match '<LogonType>ServiceAccount</LogonType>')
+        $t.task_xml_highest = ($taskXml -match '<RunLevel>HighestAvailable</RunLevel>')
+        $cmdMatch = [regex]::Match($taskXml, '<Command>([^<]*)</Command>')
+        $cmdPath = ''
+        if ($cmdMatch.Success) { $cmdPath = $cmdMatch.Groups[1].Value.Trim().Trim('"') }
+        $t.task_xml_action = ([string]::Equals($cmdPath, $installedExe, [StringComparison]::OrdinalIgnoreCase)) -and ($taskXml -match '<Arguments>watchdog</Arguments>')
+        $t.task_xml_schedule = ($taskXml -match '<Interval>PT1M</Interval>') -and ($taskXml -match '<MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>') -and
+                               ($taskXml -match '<ExecutionTimeLimit>PT2M</ExecutionTimeLimit>') -and ($taskXml -match '<Hidden>true</Hidden>')
+        try {
+            $svc = New-Object -ComObject Schedule.Service
+            $svc.Connect()
+            $rootFolder = $svc.GetFolder('\')
+            $regTask = $rootFolder.GetTask($appWatchdogTask)
+            $sd = $null
+            try { $sd = $regTask.GetSecurityDescriptor(4) } catch { $sd = $null }
+            if (($sd -is [string]) -and ([string]$sd).Length -gt 0) {
+                $t.task_dacl_checked = $true
+                $sdText = [string]$sd
+                $t.task_dacl_restricted = ($sdText -match 'SY') -and ($sdText -match 'BA')
+            }
+        } catch { }
+        $logBefore = Get-LogText
+        & schtasks.exe /run /tn $appWatchdogTask | Out-Null
+        Wait-Until { (Get-AppendedLog $logBefore).Contains('PC-8230') } 60 | Out-Null
+        Wait-Until { @(Get-Process -Name 'PiaConfig' -ErrorAction SilentlyContinue).Count -eq 0 } 30 | Out-Null
+        $appended = Get-AppendedLog $logBefore
+        $t.system_task_ran = $true
+        $t.system_tick_logged = ($appended.Contains('PC-8229') -and $appended.Contains('PC-8230') -and (-not $appended.Contains('PC-8140')))
+        $t.system_task_self_removed = -not (Test-TaskExists $appWatchdogTask)
+        $t.self_remove_logged = $appended.Contains('PC-8217')
+        $r2 = Invoke-App -AppArgs @('watchdog') -TimeoutSec 60 -ExePath $installedExe -EnvVars @{ PIACONFIG_TEST_TASK_ENSURE = '1' }
+        $t.reinstall_exit_code = $r2.exit
+        $taskReinstalled = Test-TaskExists $appWatchdogTask
+        $rd = Invoke-App -AppArgs @('disconnect') -TimeoutSec 90 -ExePath $installedExe
+        $t.disconnect_removed_task = $taskReinstalled -and (-not (Test-TaskExists $appWatchdogTask)) -and ($rd.exit -eq 0)
+    } catch {
+        $exp.errors += ('app_watchdog_task_lifecycle: ' + $_.Exception.Message)
+    } finally {
+        try { if (Test-TaskExists $appWatchdogTask) { & schtasks.exe /delete /tn $appWatchdogTask /f 2>$null | Out-Null } } catch { }
+        try {
+            if ($installedDirCreated -and (Test-Path -LiteralPath $installedDir)) {
+                Remove-Item -LiteralPath $installedDir -Recurse -Force -ErrorAction SilentlyContinue
+            }
+        } catch { }
+        $t.installed_dir_removed = -not (Test-Path -LiteralPath $installedDir)
+        Reset-WatchdogFiles
+    }
 } catch {
     $exp.errors += $_.Exception.Message
 } finally {
     try { & schtasks.exe /delete /tn $taskName /f 2>$null | Out-Null } catch { }
+    try { & schtasks.exe /delete /tn $appTaskName /f 2>$null | Out-Null } catch { }
+    try { if (Test-TaskExists $appWatchdogTask) { & schtasks.exe /delete /tn $appWatchdogTask /f 2>$null | Out-Null } } catch { }
     try { & sc.exe delete $dummyName 2>$null | Out-Null } catch { }
-    if ($createdDummyTunnel) { try { & sc.exe delete 'PIAConfigTunnel' 2>$null | Out-Null } catch { } }
+    try { & sc.exe delete 'PIAConfigTunnel' 2>$null | Out-Null } catch { }
     try {
         Get-Process -Name 'PiaConfig' -ErrorAction SilentlyContinue | ForEach-Object { try { Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue } catch { } }
     } catch { }
-    foreach ($f in @($statePath, $markerPath, $watchLog)) {
+    foreach ($f in @($statePath, $leasePath, $watchdogStatePath, $markerPath, $watchLog, $lockFlag)) {
         try { if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue } } catch { }
     }
     try {
         foreach ($qf in @(Get-NewQuarantineFiles)) {
             Remove-Item -LiteralPath $qf.FullName -Force -ErrorAction SilentlyContinue
+        }
+    } catch { }
+    try {
+        foreach ($lqf in @(Get-NewLeaseQuarantineFiles)) {
+            Remove-Item -LiteralPath $lqf.FullName -Force -ErrorAction SilentlyContinue
+        }
+    } catch { }
+    try {
+        if ($installedDirCreated -and (Test-Path -LiteralPath $installedDir)) {
+            Remove-Item -LiteralPath $installedDir -Recurse -Force -ErrorAction SilentlyContinue
         }
     } catch { }
 
@@ -776,7 +1268,12 @@ try {
     }
     $strayServices = @(Get-Service -Name 'PIAConfig*' -ErrorAction SilentlyContinue)
     $exp.snapshots.no_pia_tunnel_resources = ((Test-NoTunnel) -and ($strayServices.Count -eq 0))
-    $exp.snapshots.no_stray_test_files = ((-not (Test-Path -LiteralPath $statePath)) -and (-not (Test-Path -LiteralPath $markerPath)) -and (-not (Test-Path -LiteralPath $watchLog)) -and (@(Get-NewQuarantineFiles).Count -eq 0))
+    $exp.snapshots.no_pia_watchdog_task = -not (Test-TaskExists $appWatchdogTask)
+    $exp.snapshots.no_installed_test_copy = -not (Test-Path -LiteralPath $installedDir)
+    $exp.snapshots.no_stray_test_files = ((-not (Test-Path -LiteralPath $statePath)) -and (-not (Test-Path -LiteralPath $leasePath)) -and
+        (-not (Test-Path -LiteralPath $watchdogStatePath)) -and (-not (Test-Path -LiteralPath $markerPath)) -and
+        (-not (Test-Path -LiteralPath $watchLog)) -and (-not (Test-Path -LiteralPath $lockFlag)) -and
+        (@(Get-NewQuarantineFiles).Count -eq 0) -and (@(Get-NewLeaseQuarantineFiles).Count -eq 0))
 
     $wd = $exp.tests.watchdog_self_test
     $ms = $exp.tests.missing_state_disconnect
@@ -789,6 +1286,13 @@ try {
     $ss = $exp.tests.stale_state_no_tunnel_disconnect
     $ts = $exp.tests.tray_startup_stale_state
     $tc = $exp.tests.tray_startup_corrupt_state
+    $fa = $exp.tests.app_watchdog_fixed_args
+    $st = $exp.tests.app_watchdog_system_tick
+    $lq = $exp.tests.app_watchdog_lease_quarantine
+    $ut = $exp.tests.app_watchdog_unhealthy_two_ticks
+    $mb = $exp.tests.app_watchdog_operation_mutex_busy
+    $dt = $exp.tests.app_watchdog_duplicate_tick
+    $tl = $exp.tests.app_watchdog_task_lifecycle
     $ok = ($exp.errors.Count -eq 0) -and
           $exp.tests.watchdog_code_exists -and $exp.tests.watchdog_installed_by_app_source -and
           $wd.ran -and $wd.task_created -and $wd.task_run_as_system -and $wd.removed_dummy -and $wd.other_service_untouched -and $wd.watchdog_log_written -and $wd.task_cleaned -and
@@ -803,8 +1307,19 @@ try {
           $ss.ran -and ($ss.exit_code -eq 0) -and $ss.disconnected_message -and $ss.ip_mismatch_reported -and $ss.state_deleted -and $ss.marker_kept -and $ss.no_tunnel -and $ss.routes_unchanged -and $ss.dns_unchanged -and $ss.stale_ifindex_positive -and
           $ts.ran -and $ts.state_deleted -and $ts.startup_recovery_logged -and $ts.marker_kept -and $ts.no_tunnel -and $ts.routes_unchanged -and $ts.dns_unchanged -and
           $tc.ran -and $tc.state_absent_after -and $tc.quarantine_file_created -and $tc.quarantine_logged -and $tc.marker_kept -and $tc.no_tunnel -and $tc.routes_unchanged -and $tc.dns_unchanged -and
+          $fa.ran -and ($fa.exit_code -eq 2) -and $fa.rejected_extra -and $fa.usage_message -and
+          $st.ran -and $st.task_created -and $st.task_run_as_system -and $st.tick_logged -and $st.summary_logged -and $st.no_tray_startup_recovery -and $st.process_exited -and $st.no_state_lease_created -and $st.routes_unchanged -and $st.dns_unchanged -and $st.task_last_result_zero -and
+          $lq.ran -and ($lq.exit_code -eq 0) -and $lq.lease_absent_after -and $lq.quarantine_file_created -and $lq.quarantine_content_preserved -and $lq.log_reported -and $lq.routes_unchanged -and $lq.dns_unchanged -and $lq.acl_restricted -and $lq.data_dir_acl_restricted -and
+          ($ut.first_exit -eq 0) -and $ut.first_state_saved -and $ut.service_present_after_first -and $ut.first_log_reported -and
+          ($ut.second_exit -eq 0) -and $ut.service_removed_after_second -and $ut.watchdog_state_cleared -and $ut.cleanup_log_reported -and $ut.state_lease_absent -and $ut.routes_unchanged -and $ut.dns_unchanged -and
+          $mb.ran -and $mb.lock_acquired -and ($mb.exit_code -eq 0) -and $mb.exited_fast -and $mb.skip_logged -and $mb.summary_not_logged -and $mb.service_untouched -and $mb.no_watchdog_state -and $mb.routes_unchanged -and $mb.dns_unchanged -and
+          $dt.ran -and $dt.first_started -and ($dt.second_exit -eq 0) -and $dt.duplicate_skip_logged -and ($dt.first_exit -eq 0) -and $dt.service_present -and $dt.routes_unchanged -and $dt.dns_unchanged -and
+          $tl.installed_copy_ran -and ($tl.install_exit_code -eq 0) -and $tl.install_ok_message -and $tl.task_exists -and $tl.task_xml_system -and $tl.task_xml_highest -and $tl.task_xml_action -and $tl.task_xml_schedule -and
+          ((-not $tl.task_dacl_checked) -or $tl.task_dacl_restricted) -and
+          $tl.system_task_ran -and $tl.system_tick_logged -and $tl.system_task_self_removed -and $tl.self_remove_logged -and
+          ($tl.reinstall_exit_code -eq 0) -and $tl.disconnect_removed_task -and $tl.installed_dir_removed -and
           $exp.snapshots.global_routes_unchanged -and $exp.snapshots.global_dns_unchanged -and $exp.snapshots.key_services_unchanged -and
-          $exp.snapshots.no_pia_tunnel_resources -and $exp.snapshots.no_stray_test_files
+          $exp.snapshots.no_pia_tunnel_resources -and $exp.snapshots.no_pia_watchdog_task -and $exp.snapshots.no_installed_test_copy -and $exp.snapshots.no_stray_test_files
     if ($ok) { $exp.status = 'passed' } else { $exp.status = 'failed' }
     Write-Results
 }

@@ -22,9 +22,12 @@ public static class Cli
                     return await ServersAsync();
                 case "connect":
                     if (args.Length < 2) return Usage("connect requires <region>");
-                    return await new ConnectionManager().ConnectAsync(args[1]);
+                    return await new ConnectionManager().ConnectAsync(args[1], detachedAfterConnect: true);
                 case "disconnect":
                     return await new ConnectionManager().DisconnectAsync();
+                case "watchdog":
+                    if (args.Length != 1) return Usage("watchdog takes no arguments");
+                    return await WatchdogRunner.RunAsync();
                 case "status":
                     return await new ConnectionManager().StatusAsync();
                 case "diagnose":
@@ -70,6 +73,7 @@ public static class Cli
         Console.WriteLine("  PiaConfig.exe disconnect            Remove the tunnel and restore routes/DNS");
         Console.WriteLine("  PiaConfig.exe status                Show connection state (0=connected, 2=not connected)");
         Console.WriteLine("  PiaConfig.exe diagnose              Print JSON diagnostics (no secrets)");
+        Console.WriteLine("  PiaConfig.exe watchdog              Run one internal tunnel watchdog tick (fixed arguments only)");
     }
 
     private static async Task<int> LoginAsync()

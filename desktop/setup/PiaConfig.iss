@@ -123,18 +123,68 @@ begin
   LayoutWizardButtons();
 end;
 
-procedure RunHiddenAndWait(const FileName, Params: String);
+function ExecHiddenAndWait(const FileName, Params: String): Integer;
 var
   ResultCode: Integer;
 begin
+  Result := -1;
   if not Exec(FileName, Params, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+  begin
     Log('Exec failed: ' + FileName);
+    Exit;
+  end;
+  Result := ResultCode;
+end;
+
+procedure RunHiddenAndWait(const FileName, Params: String);
+begin
+  ExecHiddenAndWait(FileName, Params);
+end;
+
+function WatchdogTaskExists(): Boolean;
+begin
+  Result := ExecHiddenAndWait(ExpandConstant('{sys}\schtasks.exe'), '/query /tn PIAConfigTunnelWatchdog') = 0;
+end;
+
+function RemoveWatchdogTask(): Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 0 to 1 do
+  begin
+    RunHiddenAndWait(ExpandConstant('{sys}\schtasks.exe'), '/delete /tn PIAConfigTunnelWatchdog /f');
+    if not WatchdogTaskExists() then
+    begin
+      Result := True;
+      Break;
+    end;
+    Sleep(500);
+  end;
+  if not Result then
+    Log('could not remove PIAConfigTunnelWatchdog scheduled task');
+end;
+
+function TunnelAdapterExists(): Boolean;
+var
+  Code: Integer;
+begin
+  Code := ExecHiddenAndWait(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+    '-NoProfile -ExecutionPolicy Bypass -Command "if (Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq ''PIAConfigTunnel'' }) { exit 0 } else { exit 1 }"');
+  Result := (Code = 0);
+end;
+
+procedure NotifyCleanupWarning(const Message: String);
+begin
+  if (not WizardSilent()) and (not UninstallSilent()) then
+    MsgBox(Message, mbError, MB_OK);
 end;
 
 procedure StopTunnelAndApp();
 var
   AppDir, DataDir, Exe: String;
-  I: Integer;
+  I, DisconnectCode: Integer;
+  TaskRemoved, TunnelIncomplete: Boolean;
 begin
   AppDir := ExpandConstant('{app}');
   DataDir := ExpandConstant('{commonappdata}\PiaConfig');
@@ -142,10 +192,12 @@ begin
   // Close the tray app (and any tunnel service process) before replacing or removing files.
   RunHiddenAndWait(ExpandConstant('{sys}\taskkill.exe'), '/IM PiaConfig.exe /F /T');
   Sleep(800);
+  DisconnectCode := 0;
   // Use the app's own tested disconnect to remove the tunnel service, adapter, routes and DNS.
-  if FileExists(Exe) and (FileExists(DataDir + '\state.json') or FileExists(DataDir + '\session.conf') or
+  if FileExists(Exe) and (FileExists(DataDir + '\state.json') or FileExists(DataDir + '\tunnel-lease.json') or
+      FileExists(DataDir + '\session.conf') or
       RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\PIAConfigTunnel')) then
-    RunHiddenAndWait(Exe, 'disconnect');
+    DisconnectCode := ExecHiddenAndWait(Exe, 'disconnect');
   if FileExists(DataDir + '\session.conf') then
     if not DeleteFile(DataDir + '\session.conf') then
       Log('could not delete session.conf');
@@ -165,6 +217,21 @@ begin
   // Fallback: remove only our own PIAConfigTunnel adapter if anything remains.
   RunHiddenAndWait(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
     '-NoProfile -ExecutionPolicy Bypass -Command "Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq ''PIAConfigTunnel'' } | ForEach-Object { Disable-NetAdapter -Name $_.Name -Confirm:$false -ErrorAction SilentlyContinue; Remove-NetAdapter -Name $_.Name -Confirm:$false -ErrorAction SilentlyContinue }"');
+  TunnelIncomplete := (DisconnectCode <> 0) or
+    RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\PIAConfigTunnel') or
+    TunnelAdapterExists();
+  if TunnelIncomplete then
+  begin
+    Log('tunnel cleanup incomplete: disconnect exit=' + IntToStr(DisconnectCode));
+    NotifyCleanupWarning('پاکسازی کامل تونل انجام نشد؛ بخشی از منابع PIAConfigTunnel ممکن است باقی مانده باشد. جزییات در لاگ نصب ثبت شد.');
+  end;
+  // Remove the watchdog scheduled task only after the tunnel cleanup attempt, then verify removal.
+  TaskRemoved := RemoveWatchdogTask();
+  if not TaskRemoved then
+  begin
+    Log('watchdog task removal incomplete');
+    NotifyCleanupWarning('حذف تسک watchdog انجام نشد؛ ممکن است بعد از حذف برنامه نیز باقی بماند.');
+  end;
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;

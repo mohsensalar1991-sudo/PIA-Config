@@ -16,6 +16,8 @@ public static class AppPaths
     public static string LogDir => Path.Combine(DataDir, "logs");
     public static string CredentialsFile => Path.Combine(DataDir, "credentials.dat");
     public static string StateFile => Path.Combine(DataDir, "state.json");
+    public static string LeaseFile => Path.Combine(DataDir, "tunnel-lease.json");
+    public static string WatchdogStateFile => Path.Combine(DataDir, "watchdog-state.json");
     public static string SessionConf => Path.Combine(DataDir, "session.conf");
     public static string ServerlistCache => Path.Combine(DataDir, "serverlist-v7.json");
     public static string LogFile => Path.Combine(LogDir, "pia-config.log");

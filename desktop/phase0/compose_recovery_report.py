@@ -27,6 +27,13 @@ def main():
     ids = tests.get("invalid_state_dummy_service", {})
     tis = tests.get("tray_startup_invalid_state", {})
     qfr = tests.get("quarantine_failure_retry", {})
+    fa = tests.get("app_watchdog_fixed_args", {})
+    st = tests.get("app_watchdog_system_tick", {})
+    lq = tests.get("app_watchdog_lease_quarantine", {})
+    ut = tests.get("app_watchdog_unhealthy_two_ticks", {})
+    mb = tests.get("app_watchdog_operation_mutex_busy", {})
+    dt = tests.get("app_watchdog_duplicate_tick", {})
+    tl = tests.get("app_watchdog_task_lifecycle", {})
     ss = tests.get("stale_state_no_tunnel_disconnect", {})
     ts = tests.get("tray_startup_stale_state", {})
     tc = tests.get("tray_startup_corrupt_state", {})
@@ -48,8 +55,11 @@ def main():
     lines.append("## Executed checks")
     lines.append("")
     lines.append("- watchdog code exists: `%s`" % bool_text(tests.get("watchdog_code_exists")))
-    lines.append("- watchdog installed by app source (search for schtasks/ScheduledTask/watchdog in `desktop/src/PiaConfig`): `%s` (source matches: `%s`)" % (
-        bool_text(tests.get("watchdog_installed_by_app_source")), tests.get("watchdog_app_source_hits", 0)))
+    src = tests.get("app_watchdog_source", {})
+    lines.append("- in-app watchdog source implemented (`WatchdogRunner`/`WatchdogTaskManager`/`WatchdogLogic`/`TunnelLease`/`NamedMutexGuard`): `%s` (source matches: `%s`; runner `%s`, task manager `%s`, logic `%s`, lease `%s`, mutex `%s`)" % (
+        bool_text(tests.get("watchdog_installed_by_app_source")), tests.get("watchdog_app_source_hits", 0),
+        bool_text(src.get("runner_file")), bool_text(src.get("task_manager_file")), bool_text(src.get("logic_file")),
+        bool_text(src.get("lease_file")), bool_text(src.get("mutex_file"))))
     lines.append("- watchdog SYSTEM scheduled-task self-test: ran `%s`, task created `%s`, run as user `%s`, run as SYSTEM `%s`, removed dummy `%s`, other service untouched `%s`, watchdog log written `%s`, task cleaned `%s`" % (
         bool_text(wd.get("ran")), bool_text(wd.get("task_created")), wd.get("task_run_as_user", ""),
         bool_text(wd.get("task_run_as_system")), bool_text(wd.get("removed_dummy")),
@@ -109,6 +119,38 @@ def main():
         bool_text(tis.get("ran")), bool_text(tis.get("state_absent_after")), bool_text(tis.get("quarantine_file_created")),
         bool_text(tis.get("quarantine_logged")), bool_text(tis.get("marker_kept")), bool_text(tis.get("no_tunnel")),
         bool_text(tis.get("routes_unchanged")), bool_text(tis.get("dns_unchanged"))))
+    lines.append("- in-app watchdog rejects extra/free arguments (`PiaConfig.exe watchdog extra`): ran `%s`, exit `%s`, rejected `%s`, usage message `%s`" % (
+        bool_text(fa.get("ran")), fa.get("exit_code", -1), bool_text(fa.get("rejected_extra")), bool_text(fa.get("usage_message"))))
+    lines.append("- in-app watchdog `PiaConfig.exe watchdog` in non-interactive SYSTEM scheduled-task context (clean idle): ran `%s`, task created `%s`, run as SYSTEM `%s`, tick logged `%s`, summary logged `%s`, no tray startup recovery `%s`, process exited `%s`, no state/lease created `%s`, routes unchanged `%s`, DNS unchanged `%s`, task last result zero `%s`" % (
+        bool_text(st.get("ran")), bool_text(st.get("task_created")), bool_text(st.get("task_run_as_system")),
+        bool_text(st.get("tick_logged")), bool_text(st.get("summary_logged")), bool_text(st.get("no_tray_startup_recovery")),
+        bool_text(st.get("process_exited")), bool_text(st.get("no_state_lease_created")), bool_text(st.get("routes_unchanged")),
+        bool_text(st.get("dns_unchanged")), bool_text(st.get("task_last_result_zero"))))
+    lines.append("- corrupt tunnel-lease.json quarantined atomically by watchdog: ran `%s`, exit `%s`, lease absent after `%s`, quarantine file created `%s`, content preserved `%s`, log reported `%s`, routes unchanged `%s`, DNS unchanged `%s`, lease quarantine ACL restricted `%s`, data dir ACL restricted `%s`" % (
+        bool_text(lq.get("ran")), lq.get("exit_code", -1), bool_text(lq.get("lease_absent_after")),
+        bool_text(lq.get("quarantine_file_created")), bool_text(lq.get("quarantine_content_preserved")),
+        bool_text(lq.get("log_reported")), bool_text(lq.get("routes_unchanged")), bool_text(lq.get("dns_unchanged")),
+        bool_text(lq.get("acl_restricted")), bool_text(lq.get("data_dir_acl_restricted"))))
+    lines.append("- unhealthy detached/orphan tunnel requires two consecutive watchdog checks (dummy PIAConfigTunnel service): first exit `%s`, state saved `%s`, service present after first `%s`, first log `%s`, second exit `%s`, service removed after second `%s`, watchdog state cleared `%s`, cleanup log `%s`, state/lease absent `%s`, routes unchanged `%s`, DNS unchanged `%s`" % (
+        ut.get("first_exit", -1), bool_text(ut.get("first_state_saved")), bool_text(ut.get("service_present_after_first")),
+        bool_text(ut.get("first_log_reported")), ut.get("second_exit", -1), bool_text(ut.get("service_removed_after_second")),
+        bool_text(ut.get("watchdog_state_cleared")), bool_text(ut.get("cleanup_log_reported")), bool_text(ut.get("state_lease_absent")),
+        bool_text(ut.get("routes_unchanged")), bool_text(ut.get("dns_unchanged"))))
+    lines.append("- watchdog skips safely while another process owns the operation mutex: ran `%s`, lock acquired `%s`, exit `%s`, exited fast `%s`, skip logged `%s`, summary not logged `%s`, service untouched `%s`, no watchdog state `%s`, routes unchanged `%s`, DNS unchanged `%s`" % (
+        bool_text(mb.get("ran")), bool_text(mb.get("lock_acquired")), mb.get("exit_code", -1), bool_text(mb.get("exited_fast")),
+        bool_text(mb.get("skip_logged")), bool_text(mb.get("summary_not_logged")), bool_text(mb.get("service_untouched")),
+        bool_text(mb.get("no_watchdog_state")), bool_text(mb.get("routes_unchanged")), bool_text(mb.get("dns_unchanged"))))
+    lines.append("- duplicate watchdog tick exits safely while another tick holds the watchdog mutex: ran `%s`, first started `%s`, second exit `%s`, duplicate skip logged `%s`, first exit `%s`, service present `%s`, routes unchanged `%s`, DNS unchanged `%s`" % (
+        bool_text(dt.get("ran")), bool_text(dt.get("first_started")), dt.get("second_exit", -1),
+        bool_text(dt.get("duplicate_skip_logged")), dt.get("first_exit", -1), bool_text(dt.get("service_present")),
+        bool_text(dt.get("routes_unchanged")), bool_text(dt.get("dns_unchanged"))))
+    lines.append("- installed-path watchdog scheduled task lifecycle: installed copy ran `%s`, install exit `%s`, install ok message `%s`, task exists `%s`, XML SYSTEM `%s`, XML highest `%s`, XML action `%s`, XML schedule `%s`, task DACL checked `%s`, task DACL restricted `%s`, SYSTEM task ran `%s`, SYSTEM tick logged `%s`, task self-removed `%s`, self-remove log `%s`, reinstall exit `%s`, clean disconnect removed task `%s`, installed test copy removed `%s`" % (
+        bool_text(tl.get("installed_copy_ran")), tl.get("install_exit_code", -1), bool_text(tl.get("install_ok_message")),
+        bool_text(tl.get("task_exists")), bool_text(tl.get("task_xml_system")), bool_text(tl.get("task_xml_highest")),
+        bool_text(tl.get("task_xml_action")), bool_text(tl.get("task_xml_schedule")), bool_text(tl.get("task_dacl_checked")),
+        bool_text(tl.get("task_dacl_restricted")), bool_text(tl.get("system_task_ran")), bool_text(tl.get("system_tick_logged")),
+        bool_text(tl.get("system_task_self_removed")), bool_text(tl.get("self_remove_logged")), tl.get("reinstall_exit_code", -1),
+        bool_text(tl.get("disconnect_removed_task")), bool_text(tl.get("installed_dir_removed"))))
     lines.append("")
     lines.append("## Snapshots and leftover checks")
     lines.append("")
@@ -116,7 +158,9 @@ def main():
     lines.append("- global IPv4+IPv6 DNS unchanged: `%s`" % bool_text(snap.get("global_dns_unchanged")))
     lines.append("- key unrelated services unchanged: `%s`" % bool_text(snap.get("key_services_unchanged")))
     lines.append("- no PIAConfig tunnel service/adapter/custom service left: `%s`" % bool_text(snap.get("no_pia_tunnel_resources")))
-    lines.append("- no stray test files left (state.json, marker, watchdog log, test quarantine files): `%s`" % bool_text(snap.get("no_stray_test_files")))
+    lines.append("- no PIAConfigTunnelWatchdog scheduled task left: `%s`" % bool_text(snap.get("no_pia_watchdog_task")))
+    lines.append("- installed test copy removed: `%s`" % bool_text(snap.get("no_installed_test_copy")))
+    lines.append("- no stray test files left (state.json, lease, watchdog state, marker, watchdog log, test quarantine files): `%s`" % bool_text(snap.get("no_stray_test_files")))
     lines.append("")
     lines.append("## Findings")
     lines.append("")
@@ -143,7 +187,10 @@ def main():
                  "forced termination while connected, restart recovery with an active tunnel, partial connection failure "
                  "cleanup and post-tunnel route/DNS restoration) were NOT TESTED here; they need repository secrets "
                  "`PIA_USER` and `PIA_PASS`, which were removed after the final verification at the user's request.")
-    lines.append("- Corrupted state files are quarantined with atomic rename; a healthy active tunnel is never torn down merely because state.json is invalid.")
+    lines.append("- Corrupted state and lease files are quarantined with atomic rename; a healthy active tunnel is never torn down merely because state.json or tunnel-lease.json is invalid.")
+    lines.append("- These checks cover no-credential recovery paths, unit-tested ownership/health decision logic and dummy PIAConfigTunnel resources. "
+                 "Real-tunnel ownership scenarios (tray intentional exit keeping the tunnel, monitor heartbeat freeze, crashed owner adoption with a real tunnel, "
+                 "real PIA connect/disconnect and standard-user security matrix) remain NOT TESTED until Phase 0.2C/0.2D; no PIA_USER/PIA_PASS secrets are used.")
     lines.append("")
     Path(args.out).write_text("\n".join(lines), encoding="utf-8")
 

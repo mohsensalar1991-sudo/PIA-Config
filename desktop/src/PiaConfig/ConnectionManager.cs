@@ -26,6 +26,10 @@ public sealed class DisconnectResult
     public string StateInvalidReason { get; set; } = "";
     public string QuarantinedStateFile { get; set; } = "";
     public bool ResourceOnlyCleanup { get; set; }
+    public bool LeaseInvalid { get; set; }
+    public string LeaseInvalidReason { get; set; } = "";
+    public string QuarantinedLeaseFile { get; set; } = "";
+    public bool LeaseEndpointMetadataUsed { get; set; }
     public List<string> Notes { get; set; } = new();
 }
 
@@ -35,6 +39,7 @@ public sealed class QuickStatus
     public bool ServiceRunning { get; set; }
     public bool Connected { get; set; }
     public bool StateExists { get; set; }
+    public bool LeaseExists { get; set; }
     public string Region { get; set; } = "";
     public string ServerIp { get; set; } = "";
     public string ExitIp { get; set; } = "";
@@ -70,19 +75,28 @@ public sealed class ConnectionManager
 
     public QuickStatus GetQuickStatus()
     {
-        var state = StateStore.Load();
+        var stateRead = StateStore.Inspect();
+        var state = stateRead.State;
+        var leaseRead = LeaseStore.Inspect();
+        var lease = leaseRead.Lease;
         var (exists, running) = ServiceManager.NativeQuery(ServiceManager.TunnelName);
-        bool connected = running && state != null && string.Equals(state.Status, "connected", StringComparison.OrdinalIgnoreCase);
+        bool stateConnected = state != null && string.Equals(state.Status, "connected", StringComparison.OrdinalIgnoreCase);
+        bool leaseActive = leaseRead.Status == LeaseFileStatus.Valid && lease != null;
+        bool leaseConnected = leaseActive && state is null &&
+                              (LeaseModes.IsDetached(lease!.Mode) ||
+                               string.Equals(lease.Mode, LeaseModes.OwnedActive, StringComparison.OrdinalIgnoreCase));
+        bool connected = running && (stateConnected || leaseConnected);
         return new QuickStatus
         {
             ServiceExists = exists,
             ServiceRunning = running,
-            StateExists = state != null,
+            StateExists = state != null || leaseActive,
+            LeaseExists = leaseRead.Status != LeaseFileStatus.Missing,
             Connected = connected,
             Region = state?.Region ?? "",
             ServerIp = state?.ServerIp ?? "",
             ExitIp = state?.ExitPublicIp ?? "",
-            StateStatus = state?.Status ?? "",
+            StateStatus = state != null ? state.Status : (leaseActive ? "connected" : ""),
         };
     }
 
@@ -215,12 +229,25 @@ public sealed class ConnectionManager
         _out("  WARNING " + code + ": " + message);
     }
 
-    public async Task<int> ConnectAsync(string regionId, IReadOnlyCollection<string>? excludeServerIps = null, string? preferredServerIp = null)
+    public async Task<int> ConnectAsync(string regionId, IReadOnlyCollection<string>? excludeServerIps = null, string? preferredServerIp = null, bool detachedAfterConnect = false)
     {
         await OperationGate.WaitAsync();
         try
         {
-            return await ConnectCoreAsync(regionId, excludeServerIps, preferredServerIp);
+            using var crossProcess = NamedMutexGuard.TryAcquire(NamedMutexGuard.OperationMutexName, 30000, out bool busy, out var mutexError);
+            if (crossProcess is null)
+            {
+                if (!string.IsNullOrEmpty(mutexError))
+                {
+                    _err("ERROR PC-4060: could not acquire the tunnel operation mutex: " + mutexError);
+                    return 1;
+                }
+                _err(busy
+                    ? "ERROR PC-4061: another tunnel operation is in progress; try again shortly."
+                    : "ERROR PC-4060: could not acquire the tunnel operation mutex.");
+                return 1;
+            }
+            return await ConnectCoreAsync(regionId, excludeServerIps, preferredServerIp, detachedAfterConnect);
         }
         finally
         {
@@ -228,7 +255,7 @@ public sealed class ConnectionManager
         }
     }
 
-    private async Task<int> ConnectCoreAsync(string regionId, IReadOnlyCollection<string>? excludeServerIps, string? preferredServerIp)
+    private async Task<int> ConnectCoreAsync(string regionId, IReadOnlyCollection<string>? excludeServerIps, string? preferredServerIp, bool detachedAfterConnect)
     {
         AppPaths.EnsureDataDir();
         if (!AppPaths.IsAdministrator())
@@ -238,7 +265,9 @@ public sealed class ConnectionManager
         }
 
         var preRead = StateStore.Inspect();
-        bool preLeftovers = preRead.Status != StateFileStatus.Missing || ServiceManager.Exists() || File.Exists(AppPaths.SessionConf);
+        var preLease = LeaseStore.Inspect();
+        bool preLeftovers = preRead.Status != StateFileStatus.Missing || preLease.Status != LeaseFileStatus.Missing ||
+                            ServiceManager.Exists() || File.Exists(AppPaths.SessionConf);
         var recovered = await DisconnectCoreAsync();
         if (!recovered.Fully)
         {
@@ -313,7 +342,7 @@ public sealed class ConnectionManager
                 var server = candidates[i];
                 AppLog.Info("PC-3000", $"attempt {i + 1}/{candidates.Count} server={server.Ip} cn={server.Cn} port={server.Port}");
                 _out($"Connecting (attempt {i + 1}/{candidates.Count}) to {server.Ip} ({server.Cn}:{server.Port})...");
-                var outcome = await TryConnectCandidateAsync(region.Id, server, pubB64, privB64, tokenBox, piaRoot, baseline, baselineIp);
+                var outcome = await TryConnectCandidateAsync(region.Id, server, pubB64, privB64, tokenBox, piaRoot, baseline, baselineIp, detachedAfterConnect);
                 if (outcome == AttemptOutcome.Connected) return 0;
                 if (outcome == AttemptOutcome.Abort) return 1;
             }
@@ -352,7 +381,7 @@ public sealed class ConnectionManager
 
     private async Task<AttemptOutcome> TryConnectCandidateAsync(
         string regionId, ServerEntry server, string pubB64, string privB64, TokenBox tokenBox,
-        X509Certificate2 piaRoot, SystemState baseline, string? baselineIp)
+        X509Certificate2 piaRoot, SystemState baseline, string? baselineIp, bool detachedAfterConnect)
     {
         AwgKeyResponse key;
         try
@@ -405,6 +434,22 @@ public sealed class ConnectionManager
             StartedAtUtc = DateTimeOffset.UtcNow,
         };
         StateStore.Save(state);
+
+        // Lease and watchdog task must exist before any tunnel network resource is created.
+        var lease = LeaseStore.NewLease(LeaseModes.Connecting, "connecting");
+        lease.EndpointIp = state.EndpointIp;
+        lease.EndpointIfIndex = state.EndpointIfIndex;
+        lease.EndpointNextHop = state.EndpointNextHop;
+        lease.ExePath = AppPaths.ExePath;
+        LeaseStore.Save(lease);
+        if (!WatchdogTaskManager.EnsureInstalled(out var taskError))
+        {
+            string detail = taskError ?? "unknown task installation error";
+            AppLog.Error("PC-8204", "watchdog task installation failed before tunnel creation: " + detail);
+            _out("  ERROR PC-8204: watchdog scheduled task could not be installed/verified: " + detail);
+            CleanupPreTunnelFiles();
+            return AttemptOutcome.Abort;
+        }
 
         try
         {
@@ -501,6 +546,18 @@ public sealed class ConnectionManager
             state.Status = "connected";
             state.ExitPublicIp = exitIp;
             StateStore.Save(state);
+            lease.Mode = detachedAfterConnect ? LeaseModes.DetachedIntentional : LeaseModes.OwnedActive;
+            lease.Reason = detachedAfterConnect ? "cli-connect" : "connected";
+            lease.EndpointIp = state.EndpointIp;
+            lease.EndpointIfIndex = state.EndpointIfIndex;
+            lease.EndpointNextHop = state.EndpointNextHop;
+            lease.OwnerPid = Environment.ProcessId;
+            lease.OwnerProcessStartUtc = ProcessIdentity.CurrentStartUtcIso();
+            lease.OwnerSessionId = ProcessIdentity.CurrentSessionId();
+            lease.ProcessHeartbeatUtc = LeaseStore.NowIso();
+            lease.MonitorHeartbeatUtc = LeaseStore.NowIso();
+            lease.ExePath = AppPaths.ExePath;
+            LeaseStore.Save(lease);
             var settings = SettingsStore.Load();
             if (!string.Equals(settings.LastRegion, regionId, StringComparison.OrdinalIgnoreCase))
             {
@@ -546,6 +603,25 @@ public sealed class ConnectionManager
         return AttemptOutcome.Abort;
     }
 
+    /// <summary>Removes files created before any tunnel network resource existed (task failure abort path).</summary>
+    private void CleanupPreTunnelFiles()
+    {
+        try
+        {
+            if (File.Exists(AppPaths.SessionConf)) File.Delete(AppPaths.SessionConf);
+        }
+        catch
+        {
+        }
+        StateStore.Delete();
+        LeaseStore.Delete();
+        WatchdogStateStore.Delete();
+        if (!WatchdogTaskManager.TryRemove(out var removeError))
+        {
+            AppLog.Warn("PC-8203", "watchdog task cleanup after aborted connect failed: " + removeError);
+        }
+    }
+
     private async Task<bool> CleanupAttemptAsync(PiaState state)
     {
         try
@@ -581,11 +657,17 @@ public sealed class ConnectionManager
             if (restored)
             {
                 StateStore.Delete();
+                LeaseStore.Delete();
+                WatchdogStateStore.Delete();
+                if (!WatchdogTaskManager.TryRemove(out var removeError))
+                {
+                    AppLog.Warn("PC-8203", "watchdog task removal after failed attempt cleanup failed: " + removeError);
+                }
                 AppLog.Info("PC-4011", "failed attempt cleaned up and baseline restored");
             }
             else
             {
-                AppLog.Error("PC-4012", $"cleanup incomplete: serviceGone={serviceGone} adapterGone={adapterGone} routesOk={routesOk} dnsOk={dnsOk}");
+                AppLog.Error("PC-4012", $"cleanup incomplete: serviceGone={serviceGone} adapterGone={adapterGone} routesOk={routesOk} dnsOk={dnsOk} (state/lease/watchdog task kept)");
             }
             return restored;
         }
@@ -619,6 +701,11 @@ public sealed class ConnectionManager
         return false;
     }
 
+    internal async Task<DisconnectResult> RunCleanupUnderOperationMutexAsync()
+    {
+        return await DisconnectCoreAsync();
+    }
+
     private async Task<DisconnectResult> DisconnectCoreAsync()
     {
         var stateRead = StateStore.Inspect();
@@ -626,8 +713,13 @@ public sealed class ConnectionManager
         bool stateCorruptJson = stateRead.Status == StateFileStatus.CorruptJson;
         bool stateStructurallyInvalid = stateRead.Status == StateFileStatus.InvalidState;
         bool stateInvalid = stateRead.IsInvalid;
+        var leaseRead = LeaseStore.Inspect();
+        var lease = leaseRead.Lease;
+        bool leaseInvalid = leaseRead.IsInvalid;
+        bool hadLease = leaseRead.Status != LeaseFileStatus.Missing;
         var notes = new List<string>();
         var quarantinedPath = "";
+        var quarantinedLeasePath = "";
         if (stateInvalid)
         {
             if (StateStore.TryQuarantineCorrupt(out var qPath, out var qError, reason: stateRead.Reason))
@@ -642,6 +734,22 @@ public sealed class ConnectionManager
                           (string.IsNullOrEmpty(qError) ? "." : ": " + qError) + reasonSuffix);
             }
         }
+        if (leaseInvalid)
+        {
+            if (LeaseStore.TryQuarantineCorrupt(out var lqPath, out var lqError, reason: leaseRead.Reason))
+            {
+                quarantinedLeasePath = lqPath ?? "";
+                lease = null;
+            }
+            else
+            {
+                string reasonSuffix = string.IsNullOrEmpty(leaseRead.Reason) ? "" : " (reason: " + leaseRead.Reason + ")";
+                notes.Add("Invalid tunnel-lease.json could not be quarantined and was left in place" +
+                          (string.IsNullOrEmpty(lqError) ? "." : ": " + lqError) + reasonSuffix);
+                lease = null;
+            }
+        }
+        bool leaseUnresolved = leaseInvalid && string.IsNullOrEmpty(quarantinedLeasePath);
         bool hadState = state != null || stateInvalid;
         bool hadConf = File.Exists(AppPaths.SessionConf);
         bool hadService = ServiceManager.Exists();
@@ -659,7 +767,11 @@ public sealed class ConnectionManager
         }
         bool hadAdapter = beforeCaptureOk && before.Adapters.Any(a => string.Equals(a.Name, ServiceManager.TunnelName, StringComparison.OrdinalIgnoreCase));
         bool hadPiaEvidence = hadService || hadAdapter || hadConf;
-        bool hadAnything = hadState || hadConf || hadService || hadAdapter || !beforeCaptureOk;
+        bool hadAnything = hadState || hadLease || hadConf || hadService || hadAdapter || !beforeCaptureOk;
+        bool leaseEndpointCandidate = lease is not null && lease.HasEndpointMetadata && beforeCaptureOk &&
+            WatchdogLogic.HasExactEndpointRoute(before.Routes, lease.EndpointIp, lease.EndpointIfIndex, lease.EndpointNextHop);
+        bool leaseEndpointMetadataAvailableButNoRoute = lease is not null && lease.HasEndpointMetadata && beforeCaptureOk && !leaseEndpointCandidate;
+        bool leaseEndpointMetadataUsed = false;
 
         ServiceManager.Stop();
         ServiceManager.WaitStopped(8000);
@@ -687,12 +799,13 @@ public sealed class ConnectionManager
                 AppLog.Warn("PC-4010", "route cleanup warning: " + ex.Message);
             }
         }
-        else if (hadPiaEvidence)
+        else if (hadPiaEvidence || hadLease)
         {
             // Missing or corrupted state: only touch resources demonstrably owned by PIAConfig.
             // Tunnel routes are removed only on the current PIAConfigTunnel adapter (never a stale
-            // ifIndex on another card), and the endpoint /32 route is not guessed without valid
-            // ownership metadata. DNS on unrelated adapters is not modified and no baseline is guessed.
+            // ifIndex on another card), and the endpoint /32 route is removed only when a valid lease
+            // carries exact ownership metadata that matches an existing route tuple. DNS on unrelated
+            // adapters is not modified and no baseline is guessed.
             int tunnelIfIndex = 0;
             bool midCaptureOk = true;
             try
@@ -705,19 +818,50 @@ public sealed class ConnectionManager
                 midCaptureOk = false;
                 AppLog.Warn("PC-4010", "disconnect: state capture before conservative route cleanup failed: " + ex.GetType().Name);
             }
-            if (midCaptureOk && tunnelIfIndex > 0)
+            string epIp = "";
+            int epIf = 0;
+            string epHop = "";
+            if (leaseEndpointCandidate)
+            {
+                epIp = lease!.EndpointIp;
+                epIf = lease.EndpointIfIndex;
+                epHop = lease.EndpointNextHop;
+                leaseEndpointMetadataUsed = true;
+            }
+            if (midCaptureOk && (tunnelIfIndex > 0 || (epIp.Length > 0 && epIf > 0)))
             {
                 try
                 {
-                    NetworkOps.CleanupTunnelNetwork("", 0, "", tunnelIfIndex);
+                    NetworkOps.CleanupTunnelNetwork(epIp, epIf, epHop, tunnelIfIndex);
                 }
                 catch (Exception ex)
                 {
                     AppLog.Warn("PC-4010", "conservative route cleanup warning: " + ex.Message);
                 }
             }
+            string endpointStatus;
+            if (leaseEndpointMetadataUsed)
+            {
+                endpointStatus = "verified via tunnel-lease.json metadata and the matching /32 route was removed.";
+            }
+            else if (leaseEndpointMetadataAvailableButNoRoute)
+            {
+                endpointStatus = "not applicable because no matching /32 route existed for the lease endpoint metadata.";
+            }
+            else if (leaseInvalid)
+            {
+                endpointStatus = "not verified because tunnel-lease.json was invalid.";
+            }
+            else if (lease is null)
+            {
+                endpointStatus = "not verified because no valid tunnel-lease.json endpoint metadata was available.";
+            }
+            else
+            {
+                endpointStatus = "not verified because tunnel-lease.json had no endpoint metadata.";
+            }
             notes.Add("state.json was missing or corrupted; only PIAConfig-owned resources were cleaned conservatively; " +
-                      "the original routes/DNS baseline was unavailable, unrelated routes/DNS were not modified, and endpoint /32 route ownership was not verified.");
+                      "the original routes/DNS baseline was unavailable, unrelated routes/DNS were not modified; endpoint /32 route ownership was " + endpointStatus);
         }
         try
         {
@@ -741,7 +885,12 @@ public sealed class ConnectionManager
         }
         bool serviceGone = !ServiceManager.Exists();
         bool adapterGone = nowCaptureOk && !now.Adapters.Any(a => string.Equals(a.Name, ServiceManager.TunnelName, StringComparison.OrdinalIgnoreCase));
-        var residueProbe = new PiaState { EndpointIp = "", EndpointIfIndex = 0, EndpointNextHop = "" };
+        var residueProbe = new PiaState
+        {
+            EndpointIp = leaseEndpointMetadataUsed ? lease!.EndpointIp : "",
+            EndpointIfIndex = leaseEndpointMetadataUsed ? lease!.EndpointIfIndex : 0,
+            EndpointNextHop = leaseEndpointMetadataUsed ? lease!.EndpointNextHop : "",
+        };
         bool routesOk = nowCaptureOk && (state != null
             ? (NetworkOps.SnapshotsEqual(now.Routes, state.BaselineRoutes) || !NetworkOps.HasTunnelRouteResidue(now, state))
             : !NetworkOps.HasTunnelRouteResidue(now, residueProbe));
@@ -763,12 +912,48 @@ public sealed class ConnectionManager
         result.StateInvalidReason = stateRead.Reason;
         result.QuarantinedStateFile = quarantinedPath;
         result.ResourceOnlyCleanup = state == null;
+        result.LeaseInvalid = leaseInvalid;
+        result.LeaseInvalidReason = leaseRead.Reason;
+        result.QuarantinedLeaseFile = quarantinedLeasePath;
+        result.LeaseEndpointMetadataUsed = leaseEndpointMetadataUsed;
+        if (state != null && ShouldDeleteState(result)) StateStore.Delete();
+        if (result.Fully)
+        {
+            bool leaseDeleteOk = true;
+            if (hadLease)
+            {
+                if (leaseUnresolved)
+                {
+                    leaseDeleteOk = false;
+                }
+                else
+                {
+                    leaseDeleteOk = LeaseStore.Delete();
+                    if (!leaseDeleteOk)
+                    {
+                        AppLog.Warn("PC-8202", "could not delete tunnel lease after verified cleanup");
+                    }
+                }
+            }
+            if (leaseDeleteOk)
+            {
+                WatchdogStateStore.Delete();
+                if (!WatchdogTaskManager.TryRemove(out var taskRemoveError))
+                {
+                    notes.Add("Cleanup was verified, but the watchdog scheduled task could not be removed; the next watchdog tick will retry: " + taskRemoveError);
+                    AppLog.Warn("PC-8203", "watchdog task removal failed after verified cleanup: " + taskRemoveError);
+                }
+            }
+            else
+            {
+                notes.Add("Cleanup was verified, but tunnel-lease.json could not be removed/quarantined; the watchdog task was kept so the next tick can retry.");
+            }
+        }
         result.Notes = notes;
         foreach (var note in notes)
         {
             AppLog.Warn("PC-4021", note);
         }
-        if (state != null && ShouldDeleteState(result)) StateStore.Delete();
         if (result.Fully && ipOk == false)
         {
             AppLog.Warn("PC-4010", "disconnect: public IP differs from the session baseline; cleanup is still complete");
@@ -781,6 +966,19 @@ public sealed class ConnectionManager
         await OperationGate.WaitAsync();
         try
         {
+            using var crossProcess = NamedMutexGuard.TryAcquire(NamedMutexGuard.OperationMutexName, 30000, out bool busy, out var mutexError);
+            if (crossProcess is null)
+            {
+                if (!string.IsNullOrEmpty(mutexError))
+                {
+                    _err("ERROR PC-4060: could not acquire the tunnel operation mutex: " + mutexError);
+                    return 1;
+                }
+                _err(busy
+                    ? "ERROR PC-4061: another tunnel operation is in progress; try again shortly."
+                    : "ERROR PC-4060: could not acquire the tunnel operation mutex.");
+                return 1;
+            }
             return await DisconnectInternalAsync();
         }
         finally
@@ -809,6 +1007,11 @@ public sealed class ConnectionManager
             string kind = res.StateStructurallyInvalid ? "Invalid" : "Corrupted";
             string reasonText = string.IsNullOrEmpty(res.StateInvalidReason) ? "" : " (reason: " + res.StateInvalidReason + ")";
             _out("  " + kind + " state file was quarantined as " + Path.GetFileName(res.QuarantinedStateFile) + reasonText);
+        }
+        if (!string.IsNullOrEmpty(res.QuarantinedLeaseFile))
+        {
+            string reasonText = string.IsNullOrEmpty(res.LeaseInvalidReason) ? "" : " (reason: " + res.LeaseInvalidReason + ")";
+            _out("  Invalid tunnel lease was quarantined as " + Path.GetFileName(res.QuarantinedLeaseFile) + reasonText);
         }
         foreach (var note in res.Notes)
         {
