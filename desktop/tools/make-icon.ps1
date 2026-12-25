@@ -214,6 +214,16 @@ function Write-SetupBanner([string]$path) {
     $bmp.Dispose()
 }
 
+function Write-SetupSmallLogo([string]$path) {
+    $bmp = New-IconBitmap 220
+    try {
+        $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
+    }
+    finally {
+        $bmp.Dispose()
+    }
+}
+
 $iconPath = Join-Path $RepoRoot 'desktop\src\PiaConfig\app.ico'
 Write-Ico $iconPath @(16, 24, 32, 48, 64, 128, 256)
 Write-Host ('wrote ' + $iconPath)
@@ -221,3 +231,7 @@ Write-Host ('wrote ' + $iconPath)
 $bannerPath = Join-Path $RepoRoot 'desktop\setup\setup-banner.png'
 Write-SetupBanner $bannerPath
 Write-Host ('wrote ' + $bannerPath)
+
+$smallPath = Join-Path $RepoRoot 'desktop\setup\setup-small.png'
+Write-SetupSmallLogo $smallPath
+Write-Host ('wrote ' + $smallPath)
