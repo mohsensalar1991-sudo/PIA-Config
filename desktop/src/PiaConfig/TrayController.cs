@@ -40,7 +40,6 @@ public sealed class TrayController : IDisposable
     private int _consecutiveProbeFailures;
     private DateTimeOffset? _probeFailureSinceUtc;
     private long _probeFailureRxBytes;
-    private long _probeFailureTxBytes;
     private DateTime _nextProbeUtc = DateTime.MinValue;
     private DateTime _nextTaskEnsureUtc = DateTime.MinValue;
     private LeaseHeartbeat? _leaseHeartbeat;
@@ -509,7 +508,6 @@ public sealed class TrayController : IDisposable
         _consecutiveProbeFailures = 0;
         _probeFailureSinceUtc = null;
         _probeFailureRxBytes = 0;
-        _probeFailureTxBytes = 0;
     }
 
     private void BeginBusy(string text, bool connecting = false)
@@ -676,13 +674,12 @@ public sealed class TrayController : IDisposable
                 _probeFailureSinceUtc = now;
                 var baselineStats = await TunnelStatsReader.QueryAsync(ServiceManager.TunnelName, 1000);
                 _probeFailureRxBytes = baselineStats.RxBytes;
-                _probeFailureTxBytes = baselineStats.TxBytes;
             }
-            bool dataPathAlive = await ConnectionManager.QueryTunnelDataPathAsync(2500);
+            bool dataPathAlive = await ConnectionManager.QueryTunnelDataPathAsync(2500, state?.DnsServers);
             if (_disposed || _exiting || !_monitorActive || _busy || _reconnecting) return;
             var stats = await TunnelStatsReader.QueryAsync(ServiceManager.TunnelName, 1000);
             var verdict = TunnelLogic.EvaluateMonitorHealth(false, dataPathAlive, stats, now, _probeFailureSinceUtc,
-                _probeFailureRxBytes, _probeFailureTxBytes, _consecutiveProbeFailures);
+                _probeFailureRxBytes, _consecutiveProbeFailures);
             string handshakeAge = stats.LastHandshakeUtc.HasValue
                 ? Math.Max(0, (now - stats.LastHandshakeUtc.Value).TotalSeconds).ToString("0") + "s"
                 : "none";

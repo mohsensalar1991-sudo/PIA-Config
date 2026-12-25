@@ -34,10 +34,12 @@ public static class TunnelLogic
         return age >= TimeSpan.FromSeconds(-5) && age <= maxAge;
     }
 
-    public static bool HasDataProgress(TunnelStats? stats, long baselineRx, long baselineTx)
+    public static bool HasDataProgress(TunnelStats? stats, long baselineRx)
     {
         if (stats is null || !stats.Available) return false;
-        return stats.RxBytes > baselineRx || stats.TxBytes > baselineTx;
+        // Only received bytes prove that the remote peer is alive. WireGuard tx_bytes keeps
+        // growing even when the server is dead because local packets are still encrypted and sent.
+        return stats.RxBytes > baselineRx;
     }
 
     /// <summary>
@@ -61,12 +63,11 @@ public static class TunnelLogic
         DateTimeOffset nowUtc,
         DateTimeOffset? failureSinceUtc,
         long baselineRxBytes,
-        long baselineTxBytes,
         int consecutiveProbeFailures)
     {
         if (publicIpHealthy) return TunnelMonitorVerdict.Healthy;
         if (dataPathAlive) return TunnelMonitorVerdict.ProbeFailedTunnelAlive;
-        if (HasDataProgress(stats, baselineRxBytes, baselineTxBytes)) return TunnelMonitorVerdict.ProbeFailedTunnelAlive;
+        if (HasDataProgress(stats, baselineRxBytes)) return TunnelMonitorVerdict.ProbeFailedTunnelAlive;
         if (stats is not null && stats.Available && stats.LastHandshakeUtc is not null &&
             failureSinceUtc.HasValue && stats.LastHandshakeUtc.Value > failureSinceUtc.Value &&
             nowUtc - stats.LastHandshakeUtc.Value <= TimeSpan.FromSeconds(15))

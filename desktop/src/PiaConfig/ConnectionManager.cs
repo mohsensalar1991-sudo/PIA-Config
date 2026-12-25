@@ -175,32 +175,32 @@ public sealed class ConnectionManager
         }
     }
 
-    private static async Task<bool> DnsResolveOkAsync(string host, int timeoutMs)
+    private static async Task<bool> DnsResolveOkAsync(string host, int timeoutMs, IReadOnlyList<string>? dnsServers = null)
     {
-        var task = Dns.GetHostAddressesAsync(host);
-        var done = await Task.WhenAny(task, Task.Delay(timeoutMs));
-        if (done != task) return false;
-        try
+        // Send the query straight to the tunnel DNS servers over UDP. Dns.GetHostAddressesAsync
+        // would consult the Windows DNS client cache, where example.com can still be resolved
+        // from a pre-tunnel cached answer while the tunnel (and its server) is dead.
+        IReadOnlyList<string>? servers = dnsServers;
+        if (servers is null || servers.Count == 0)
         {
-            return task.Result.Length > 0;
+            servers = StateStore.Load()?.DnsServers;
         }
-        catch
-        {
-            return false;
-        }
+        var selected = DnsProbe.SelectServers(servers);
+        if (selected.Count == 0) return false;
+        return await DnsProbe.QueryAsync(host, selected, timeoutMs);
     }
 
-    private static async Task<(bool HttpOk, bool DnsOk)> QueryTunnelChecksAsync(int timeoutMs = 2500)
+    private static async Task<(bool HttpOk, bool DnsOk)> QueryTunnelChecksAsync(int timeoutMs = 2500, IReadOnlyList<string>? dnsServers = null)
     {
         var httpTask = HttpExampleOkAsync(timeoutMs);
-        var dnsTask = DnsResolveOkAsync("example.com", timeoutMs);
+        var dnsTask = DnsResolveOkAsync("example.com", timeoutMs, dnsServers);
         await Task.WhenAll(httpTask, dnsTask);
         return (httpTask.Result, dnsTask.Result);
     }
 
-    public static async Task<bool> QueryTunnelDataPathAsync(int timeoutMs = 2500)
+    public static async Task<bool> QueryTunnelDataPathAsync(int timeoutMs = 2500, IReadOnlyList<string>? dnsServers = null)
     {
-        var checks = await QueryTunnelChecksAsync(timeoutMs);
+        var checks = await QueryTunnelChecksAsync(timeoutMs, dnsServers);
         return checks.HttpOk || checks.DnsOk;
     }
 
@@ -655,7 +655,7 @@ public sealed class ConnectionManager
                     // works if a public IP different from the pre-connect IP was reached. The extra checks
                     // are best-effort diagnostics and must not turn a working tunnel into a timeout.
                     exitIp = ip;
-                    var checks = await QueryTunnelChecksAsync(2500);
+                    var checks = await QueryTunnelChecksAsync(2500, dnsServers);
                     httpOk = checks.HttpOk;
                     dnsOk = checks.DnsOk;
                     if (!httpOk) ShowWarning("PC-3103", "post-connect HTTP check failed; tunnel traffic was verified via HTTPS exit IP");
@@ -664,7 +664,7 @@ public sealed class ConnectionManager
                 }
                 var stats = await TunnelStatsReader.QueryAsync(ServiceManager.TunnelName, 1000);
                 lastStats = stats;
-                var dataChecks = await QueryTunnelChecksAsync(2000);
+                var dataChecks = await QueryTunnelChecksAsync(2000, dnsServers);
                 httpOk = dataChecks.HttpOk;
                 dnsOk = dataChecks.DnsOk;
                 if (TunnelLogic.ShouldAcceptConnectAsUnverified(stats, state.StartedAtUtc, httpOk || dnsOk))

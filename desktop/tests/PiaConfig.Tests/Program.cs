@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.IO;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -41,6 +42,8 @@ internal static class Program
         TestTrayLogic();
         TestTunnelMonitorLogic();
         TestTunnelStatsAndProbePolicy();
+        TestDeadServerAndIdleTunnelHealth();
+        TestDnsProbeBypassesResolverCache();
         TestTrayExitLeaseMutex();
         TestAuditHardening();
         TestIpv6LeakProtection();
@@ -463,8 +466,8 @@ internal static class Program
         };
         Check(TunnelLogic.HasRecentHandshake(fresh, started.AddSeconds(30), TimeSpan.FromSeconds(60)), "TunnelLogic recognizes recent handshake");
         Check(!TunnelLogic.HasRecentHandshake(fresh, started.AddSeconds(200), TimeSpan.FromSeconds(60)), "TunnelLogic rejects stale handshake");
-        Check(TunnelLogic.HasDataProgress(fresh, 50, 100), "TunnelLogic recognizes rx/tx data progress");
-        Check(!TunnelLogic.HasDataProgress(fresh, 100, 200), "TunnelLogic detects no data progress");
+        Check(TunnelLogic.HasDataProgress(fresh, 50), "TunnelLogic recognizes received data progress");
+        Check(!TunnelLogic.HasDataProgress(fresh, 100), "TunnelLogic detects no received data progress");
         Check(TunnelLogic.ShouldAcceptConnectAsUnverified(fresh, started, dataPathOk: false),
             "Connect accepts verified handshake+rx when public IP probe failed");
         var noRx = new TunnelStats { Available = true, LastHandshakeUtc = started.AddSeconds(5), RxBytes = 0, TxBytes = 50 };
@@ -479,22 +482,103 @@ internal static class Program
             "Connect rejects handshake from before this connection attempt");
 
         var failureStart = started;
-        Check(TunnelLogic.EvaluateMonitorHealth(true, false, null, started, failureStart, 0, 0, 0) == TunnelMonitorVerdict.Healthy,
+        Check(TunnelLogic.EvaluateMonitorHealth(true, false, null, started, failureStart, 0, 0) == TunnelMonitorVerdict.Healthy,
             "Monitor public IP success is healthy");
-        Check(TunnelLogic.EvaluateMonitorHealth(false, true, null, started.AddSeconds(20), failureStart, 0, 0, 1) == TunnelMonitorVerdict.ProbeFailedTunnelAlive,
+        Check(TunnelLogic.EvaluateMonitorHealth(false, true, null, started.AddSeconds(20), failureStart, 0, 1) == TunnelMonitorVerdict.ProbeFailedTunnelAlive,
             "Monitor keeps tunnel when public IP probe fails but data path is alive");
         var progressed = new TunnelStats { Available = true, LastHandshakeUtc = started, RxBytes = 500, TxBytes = 500 };
-        Check(TunnelLogic.EvaluateMonitorHealth(false, false, progressed, started.AddSeconds(20), failureStart, 100, 100, 2) == TunnelMonitorVerdict.ProbeFailedTunnelAlive,
-            "Monitor keeps tunnel when AWG rx/tx data progresses");
+        Check(TunnelLogic.EvaluateMonitorHealth(false, false, progressed, started.AddSeconds(20), failureStart, 100, 2) == TunnelMonitorVerdict.ProbeFailedTunnelAlive,
+            "Monitor keeps tunnel when AWG rx data progresses");
         Check(TunnelLogic.EvaluateMonitorHealth(false, false, new TunnelStats { Available = true, LastHandshakeUtc = failedHandshakeTime(), RxBytes = 100, TxBytes = 100 },
-                started.AddSeconds(20), failureStart, 100, 100, 2) == TunnelMonitorVerdict.ProbeFailedTunnelAlive,
+                started.AddSeconds(20), failureStart, 100, 2) == TunnelMonitorVerdict.ProbeFailedTunnelAlive,
             "Monitor keeps tunnel when a new handshake arrives after probe failure");
-        Check(TunnelLogic.EvaluateMonitorHealth(false, false, progressed, started.AddSeconds(20), failureStart, 500, 500, 2) == TunnelMonitorVerdict.DeadServer,
+        Check(TunnelLogic.EvaluateMonitorHealth(false, false, progressed, started.AddSeconds(20), failureStart, 500, 2) == TunnelMonitorVerdict.DeadServer,
             "Monitor declares dead server when probe/data/stat evidence is absent after observation window");
-        Check(TunnelLogic.EvaluateMonitorHealth(false, false, progressed, started.AddSeconds(5), failureStart, 500, 500, 2) == TunnelMonitorVerdict.ProbeFailedUnknown,
+        Check(TunnelLogic.EvaluateMonitorHealth(false, false, progressed, started.AddSeconds(5), failureStart, 500, 2) == TunnelMonitorVerdict.ProbeFailedUnknown,
             "Monitor waits for observation window before dead verdict");
 
         DateTimeOffset failedHandshakeTime() => failureStart.AddSeconds(5);
+    }
+
+    private static void TestDeadServerAndIdleTunnelHealth()
+    {
+        var started = new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
+        var failureStart = started.AddSeconds(10);
+
+        // Dead server: the peer never replies, so rx stays flat while the local stack keeps
+        // transmitting keepalives/retransmits and tx_bytes keeps growing.
+        var deadServerStats = new TunnelStats
+        {
+            Available = true,
+            LastHandshakeUtc = failureStart.AddSeconds(-30),
+            RxBytes = 1200,
+            TxBytes = 9900,
+        };
+        Check(!TunnelLogic.HasDataProgress(deadServerStats, 1200),
+            "HasDataProgress ignores tx-only growth (dead server keeps transmitting)");
+        Check(TunnelLogic.EvaluateMonitorHealth(false, false, deadServerStats, failureStart.AddSeconds(20), failureStart, 1200, 2) == TunnelMonitorVerdict.DeadServer,
+            "Monitor detects dead server even when tx_bytes keeps growing");
+        Check(TunnelLogic.EvaluateMonitorHealth(false, false, deadServerStats, failureStart.AddSeconds(20), failureStart, 1200, 1) == TunnelMonitorVerdict.ProbeFailedUnknown,
+            "Monitor does not declare dead server on the first failed probe");
+
+        // Healthy idle tunnel: no application traffic and no new handshake, but the tunnel's
+        // data path (HTTP through tunnel / direct UDP DNS to the tunnel DNS server) still works.
+        var idleStats = new TunnelStats
+        {
+            Available = true,
+            LastHandshakeUtc = failureStart.AddSeconds(-60),
+            RxBytes = 1200,
+            TxBytes = 1200,
+        };
+        Check(TunnelLogic.EvaluateMonitorHealth(false, true, idleStats, failureStart.AddSeconds(120), failureStart, 1200, 5) == TunnelMonitorVerdict.ProbeFailedTunnelAlive,
+            "Monitor keeps a healthy idle tunnel when only the public IP probe fails");
+        Check(TunnelLogic.EvaluateMonitorHealth(false, true, null, failureStart.AddSeconds(120), failureStart, 0, 5) == TunnelMonitorVerdict.ProbeFailedTunnelAlive,
+            "Monitor keeps a healthy idle tunnel when UAPI stats are unavailable but data path works");
+        Check(TunnelLogic.EvaluateMonitorHealth(true, false, idleStats, failureStart.AddSeconds(120), failureStart, 1200, 5) == TunnelMonitorVerdict.Healthy,
+            "Monitor reports Healthy when the public IP probe itself succeeds");
+    }
+
+    private static void TestDnsProbeBypassesResolverCache()
+    {
+        var query = DnsProbe.BuildQuery("example.com", 0x1234);
+        Check(query.Length == 29 && query[0] == 0x12 && query[1] == 0x34,
+            "DnsProbe builds a DNS query with the requested transaction ID");
+        Check(query[2] == 0x01 && query[3] == 0x00 && query[4] == 0 && query[5] == 1,
+            "DnsProbe query sets recursion-desired and QDCOUNT=1");
+        Check(query[12] == 7 && Encoding.ASCII.GetString(query, 13, 7) == "example" && query[20] == 3 &&
+              Encoding.ASCII.GetString(query, 21, 3) == "com" && query[24] == 0,
+            "DnsProbe encodes the host name as DNS labels");
+        Check(query[25] == 0 && query[26] == 1 && query[27] == 0 && query[28] == 1,
+            "DnsProbe query asks for an IN A record");
+
+        static byte[] Response(ushort id, ushort flags, ushort qd, ushort an)
+        {
+            var bytes = new byte[12];
+            BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(0, 2), id);
+            BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(2, 2), flags);
+            BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(4, 2), qd);
+            BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(6, 2), an);
+            return bytes;
+        }
+        Check(DnsProbe.IsValidResponse(Response(0x1234, 0x8180, 1, 1), 0x1234),
+            "DnsProbe accepts a matching successful DNS response");
+        Check(!DnsProbe.IsValidResponse(Response(0x1235, 0x8180, 1, 1), 0x1234),
+            "DnsProbe rejects a response with a different transaction ID");
+        Check(!DnsProbe.IsValidResponse(Response(0x1234, 0x0100, 1, 1), 0x1234),
+            "DnsProbe rejects a query packet (QR bit not set)");
+        Check(!DnsProbe.IsValidResponse(Response(0x1234, 0x8183, 1, 0), 0x1234),
+            "DnsProbe rejects NXDOMAIN/error responses");
+        Check(!DnsProbe.IsValidResponse(Response(0x1234, 0x8180, 1, 0), 0x1234),
+            "DnsProbe rejects responses with no answer records");
+        Check(!DnsProbe.IsValidResponse(Response(0x1234, 0x8180, 1, 1).AsSpan(0, 8), 0x1234),
+            "DnsProbe rejects truncated DNS responses");
+
+        var servers = DnsProbe.SelectServers(new[] { "10.0.0.243", "bad-ip", "::1", " 10.0.0.243 ", "10.0.0.242" });
+        Check(servers.Count == 2 && servers[0].ToString() == "10.0.0.243" && servers[1].ToString() == "10.0.0.242",
+            "DnsProbe selects only distinct IPv4 tunnel DNS servers");
+        Check(DnsProbe.SelectServers(null).Count == 0, "DnsProbe has no servers when the list is missing");
+        Check(!DnsProbe.QueryAsync("example.com", Array.Empty<System.Net.IPAddress>(), 100).GetAwaiter().GetResult(),
+            "DnsProbe returns false without DNS servers");
     }
 
     private static void TestTrayExitLeaseMutex()
