@@ -2198,7 +2198,7 @@ public sealed class MainWindow : Window
         var status = GetStatusSafe();
         var targets = GetSpeedTargets();
         bool loggedIn = !string.IsNullOrEmpty(CredentialStore.LoadUsername());
-        bool wireproxyExists = File.Exists(Path.Combine(AppPaths.BaseDir, "wireproxy-awg.exe"));
+        bool wireproxyExists = File.Exists(System.IO.Path.Combine(AppPaths.BaseDir, "wireproxy-awg.exe"));
         bool singleConnected = targets.Count == 1 && MainLogic.MatchesConnectedServer(targets[0], status);
         bool canRun = false;
         string readiness;
@@ -2298,7 +2298,7 @@ public sealed class MainWindow : Window
                 _speedStatusText.Text = "برای تست سرورهای دیگر ابتدا وارد حساب کاربری شوید.";
                 return;
             }
-            if (!File.Exists(Path.Combine(AppPaths.BaseDir, "wireproxy-awg.exe")))
+            if (!File.Exists(System.IO.Path.Combine(AppPaths.BaseDir, "wireproxy-awg.exe")))
             {
                 _speedStatusText.Text = "ابزار wireproxy-awg.exe در کنار برنامه پیدا نشد.";
                 return;
