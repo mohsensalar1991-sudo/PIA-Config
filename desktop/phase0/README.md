@@ -32,8 +32,8 @@ Phase 0 recovery verification (no credentials needed):
   preservation of routes, DNS and unrelated services.
 - Results are committed to `desktop/phase0/results/phase0-recovery.json` and
   `desktop/phase0/results/PHASE0-RECOVERY-REPORT.md`.
-- `WATCHDOG-DESIGN.md` is the proposed independent watchdog design for approval (not
-  implemented).
+- `WATCHDOG-DESIGN.md` is the initial proposed independent watchdog design for approval (not
+  implemented; refined in `PHASE0.1-DESIGN-FA.md`).
 
 Safety: every service created by these scripts starts with `PIAConfig`; the
 watchdog only stops/deletes services matching `PIAConfig*`.

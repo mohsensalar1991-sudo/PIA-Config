@@ -3,6 +3,11 @@
 Status: proposal for review. No watchdog code or scheduled-task installation was added in
 Phase 0. This document answers the design questions requested before implementation.
 
+> Superseded in detail by `desktop/phase0/PHASE0.1-DESIGN-FA.md` (Phase 0.1 design review):
+> ownership/heartbeat model, cleanup-only recovery conditions, Scheduled Task security model,
+> corrupted-state startup correction and test matrix are refined there. This file is kept as
+> the initial Phase 0 proposal.
+
 ## 1. Recommended architecture
 
 - No new Windows service and no second background executable.
