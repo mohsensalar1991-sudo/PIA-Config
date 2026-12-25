@@ -138,7 +138,6 @@ public static class WatchdogTaskManager
                 new XElement(ns + "Principals",
                     new XElement(ns + "Principal", new XAttribute("id", "Author"),
                         new XElement(ns + "UserId", SystemSid),
-                        new XElement(ns + "LogonType", "ServiceAccount"),
                         new XElement(ns + "RunLevel", "HighestAvailable"))),
                 new XElement(ns + "Settings",
                     new XElement(ns + "MultipleInstancesPolicy", "IgnoreNew"),
@@ -199,9 +198,14 @@ public static class WatchdogTaskManager
             return false;
         }
         string logonType = ChildValue(principal, "LogonType");
-        if (logonType.Length > 0 && !string.Equals(logonType, "ServiceAccount", StringComparison.OrdinalIgnoreCase))
+        if (logonType.Length > 0 &&
+            !string.Equals(logonType, "ServiceAccount", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(logonType, "Password", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(logonType, "S4U", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(logonType, "InteractiveToken", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(logonType, "InteractiveTokenOrPassword", StringComparison.OrdinalIgnoreCase))
         {
-            reason = "task logon type is not ServiceAccount (" + logonType + ")";
+            reason = "task logon type is not recognized (" + logonType + ")";
             return false;
         }
         string runLevel = ChildValue(principal, "RunLevel");

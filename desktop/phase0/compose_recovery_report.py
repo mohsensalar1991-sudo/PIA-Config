@@ -30,6 +30,8 @@ def main():
     fa = tests.get("app_watchdog_fixed_args", {})
     st = tests.get("app_watchdog_system_tick", {})
     lq = tests.get("app_watchdog_lease_quarantine", {})
+    sq = tests.get("app_watchdog_state_quarantine", {})
+    er = tests.get("lease_endpoint_route_cleanup", {})
     ut = tests.get("app_watchdog_unhealthy_two_ticks", {})
     mb = tests.get("app_watchdog_operation_mutex_busy", {})
     dt = tests.get("app_watchdog_duplicate_tick", {})
@@ -131,6 +133,15 @@ def main():
         bool_text(lq.get("quarantine_file_created")), bool_text(lq.get("quarantine_content_preserved")),
         bool_text(lq.get("log_reported")), bool_text(lq.get("routes_unchanged")), bool_text(lq.get("dns_unchanged")),
         bool_text(lq.get("acl_restricted")), bool_text(lq.get("data_dir_acl_restricted"))))
+    lines.append("- corrupt state.json quarantined atomically by watchdog: ran `%s`, exit `%s`, state absent after `%s`, quarantine file created `%s`, content preserved `%s`, log reported `%s`, routes unchanged `%s`, DNS unchanged `%s`" % (
+        bool_text(sq.get("ran")), sq.get("exit_code", -1), bool_text(sq.get("state_absent_after")),
+        bool_text(sq.get("quarantine_file_created")), bool_text(sq.get("quarantine_content_preserved")),
+        bool_text(sq.get("log_reported")), bool_text(sq.get("routes_unchanged")), bool_text(sq.get("dns_unchanged"))))
+    lines.append("- endpoint /32 route cleanup uses only validated lease ownership metadata and never guesses: metadata exit `%s`, route removed `%s`, lease deleted `%s`, note reported `%s`; unknown-endpoint exit `%s`, unowned route kept `%s`, corrupt lease quarantined `%s`, quarantine reported `%s`, routes unchanged `%s`, DNS unchanged `%s`" % (
+        er.get("metadata_exit_code", -1), bool_text(er.get("metadata_route_removed")), bool_text(er.get("metadata_lease_deleted")),
+        bool_text(er.get("metadata_note_reported")), er.get("unknown_exit_code", -1), bool_text(er.get("unknown_route_kept")),
+        bool_text(er.get("unknown_lease_quarantined")), bool_text(er.get("unknown_quarantine_reported")),
+        bool_text(er.get("routes_unchanged")), bool_text(er.get("dns_unchanged"))))
     lines.append("- unhealthy detached/orphan tunnel requires two consecutive watchdog checks (dummy PIAConfigTunnel service): first exit `%s`, state saved `%s`, service present after first `%s`, first log `%s`, second exit `%s`, service removed after second `%s`, watchdog state cleared `%s`, cleanup log `%s`, state/lease absent `%s`, routes unchanged `%s`, DNS unchanged `%s`" % (
         ut.get("first_exit", -1), bool_text(ut.get("first_state_saved")), bool_text(ut.get("service_present_after_first")),
         bool_text(ut.get("first_log_reported")), ut.get("second_exit", -1), bool_text(ut.get("service_removed_after_second")),

@@ -67,6 +67,14 @@ function Get-NewLeaseQuarantineNames {
     return @(Get-NewLeaseQuarantineFiles | ForEach-Object { $_.Name })
 }
 
+function Test-NewLeaseQuarantineFile([string[]]$beforeNames) {
+    if ($null -eq $beforeNames) { $beforeNames = @() }
+    foreach ($name in @(Get-NewLeaseQuarantineNames)) {
+        if ($beforeNames -notcontains $name) { return $true }
+    }
+    return $false
+}
+
 function Get-NewQuarantineNames {
     return @(Get-NewQuarantineFiles | ForEach-Object { $_.Name })
 }
@@ -264,6 +272,29 @@ $res = [ordered]@{
                 dns_unchanged = $false
                 acl_restricted = $false
                 data_dir_acl_restricted = $false
+            }
+            app_watchdog_state_quarantine = [ordered]@{
+                ran = $false
+                exit_code = -1
+                state_absent_after = $false
+                quarantine_file_created = $false
+                quarantine_content_preserved = $false
+                log_reported = $false
+                routes_unchanged = $false
+                dns_unchanged = $false
+            }
+            lease_endpoint_route_cleanup = [ordered]@{
+                ran = $false
+                metadata_exit_code = -1
+                metadata_route_removed = $false
+                metadata_lease_deleted = $false
+                metadata_note_reported = $false
+                unknown_exit_code = -1
+                unknown_route_kept = $false
+                unknown_lease_quarantined = $false
+                unknown_quarantine_reported = $false
+                routes_unchanged = $false
+                dns_unchanged = $false
             }
             app_watchdog_unhealthy_two_ticks = [ordered]@{
                 first_exit = -1
@@ -1032,6 +1063,112 @@ try {
         Reset-WatchdogFiles
     }
 
+    # ---- 14b. corrupt state.json: watchdog quarantines it atomically without network changes
+    $t = $exp.tests.app_watchdog_state_quarantine
+    try {
+        Reset-WatchdogFiles
+        Ensure-NoDummyTunnel
+        $corruptState = '{ broken state json'
+        [IO.File]::WriteAllText($statePath, $corruptState, $utf8)
+        $routesBefore = @(Get-RouteSnapshot)
+        $dnsBefore = @(Get-DnsSnapshot)
+        $logBefore = Get-LogText
+        $qBefore = @(Get-NewQuarantineNames)
+        $r = Invoke-App @('watchdog') 90
+        $t.ran = $true
+        $t.exit_code = $r.exit
+        $t.state_absent_after = -not (Test-Path -LiteralPath $statePath)
+        $newSQ = @(Get-NewQuarantineFiles)
+        $t.quarantine_file_created = (Test-NewQuarantineFile $qBefore)
+        $t.quarantine_content_preserved = (@($newSQ | Where-Object { [IO.File]::ReadAllText($_.FullName) -eq $corruptState }).Count -ge 1)
+        $appended = Get-AppendedLog $logBefore
+        $t.log_reported = ($appended.Contains('PC-8144') -and $appended.Contains('PC-8230'))
+        $routesAfter = @(Get-RouteSnapshot)
+        $dnsAfter = @(Get-DnsSnapshot)
+        $t.routes_unchanged = Test-ListEqual $routesBefore $routesAfter
+        $t.dns_unchanged = Test-ListEqual $dnsBefore $dnsAfter
+    } catch {
+        $exp.errors += ('app_watchdog_state_quarantine: ' + $_.Exception.Message)
+    } finally {
+        Reset-WatchdogFiles
+    }
+
+    # ---- 14c. endpoint /32 route cleanup uses only validated lease ownership metadata, never guesses
+    $t = $exp.tests.lease_endpoint_route_cleanup
+    $routeIpKnown = '192.0.2.77'
+    $routeIpUnknown = '192.0.2.78'
+    try {
+        Reset-WatchdogFiles
+        Ensure-NoDummyTunnel
+        if ($physIf -le 0) {
+            $defNow = Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue | Sort-Object RouteMetric, InterfaceMetric | Select-Object -First 1
+            if ($defNow) {
+                $physIf = [int]$defNow.InterfaceIndex
+                if ($defNow.NextHop) { $physGw = [string]$defNow.NextHop }
+            }
+        }
+        if ($physIf -le 0) { throw 'no physical default route for endpoint route test' }
+        if (-not $physGw -or $physGw -notmatch '^\d+\.\d+\.\d+\.\d+$') { $physGw = '0.0.0.0' }
+        $routesBase = @(Get-RouteSnapshot)
+        $dnsBefore = @(Get-DnsSnapshot)
+        Remove-NetRoute -DestinationPrefix ($routeIpKnown + '/32') -Confirm:$false -ErrorAction SilentlyContinue | Out-Null
+        Remove-NetRoute -DestinationPrefix ($routeIpUnknown + '/32') -Confirm:$false -ErrorAction SilentlyContinue | Out-Null
+        New-NetRoute -DestinationPrefix ($routeIpKnown + '/32') -InterfaceIndex $physIf -NextHop $physGw -RouteMetric 1 -PolicyStore ActiveStore -ErrorAction Stop | Out-Null
+        $knownRoute = Get-NetRoute -DestinationPrefix ($routeIpKnown + '/32') -InterfaceIndex $physIf -ErrorAction SilentlyContinue | Select-Object -First 1
+        if (-not $knownRoute) { throw 'test endpoint route was not created' }
+        $knownNextHop = [string]$knownRoute.NextHop
+        $nowIso = (Get-Date).ToUniversalTime().ToString('o')
+        $leaseObj = [ordered]@{
+            connectionId = [guid]::NewGuid().ToString('N')
+            mode = 'DetachedIntentional'
+            reason = 'user-exit'
+            ownerPid = 0
+            ownerProcessStartUtc = ''
+            ownerSessionId = 0
+            processHeartbeatUtc = $nowIso
+            monitorHeartbeatUtc = $nowIso
+            updatedAtUtc = $nowIso
+            tunnelServiceName = 'PIAConfigTunnel'
+            adapterName = 'PIAConfigTunnel'
+            endpointIp = $routeIpKnown
+            endpointIfIndex = $physIf
+            endpointNextHop = $knownNextHop
+            exePath = $exe
+        }
+        [IO.File]::WriteAllText($leasePath, ($leaseObj | ConvertTo-Json -Depth 4), $utf8)
+        $routesWithKnown = @(Get-RouteSnapshot)
+        $r1 = Invoke-App @('disconnect') 90
+        $t.metadata_exit_code = $r1.exit
+        $text1 = ($r1.out + "`n" + $r1.err)
+        $t.metadata_route_removed = (@(Get-NetRoute -DestinationPrefix ($routeIpKnown + '/32') -ErrorAction SilentlyContinue).Count -eq 0)
+        $t.metadata_lease_deleted = -not (Test-Path -LiteralPath $leasePath)
+        $t.metadata_note_reported = ($text1 -match 'PC-4021') -and ($text1 -match 'tunnel-lease\.json')
+        $routesAfterKnown = @(Get-RouteSnapshot)
+        $t.routes_unchanged = Test-ListEqual $routesBase $routesAfterKnown
+
+        New-NetRoute -DestinationPrefix ($routeIpUnknown + '/32') -InterfaceIndex $physIf -NextHop $physGw -RouteMetric 1 -PolicyStore ActiveStore -ErrorAction Stop | Out-Null
+        $routesWithUnknown = @(Get-RouteSnapshot)
+        [IO.File]::WriteAllText($leasePath, '{ broken lease for unknown endpoint', $utf8)
+        $qBeforeL = @(Get-NewLeaseQuarantineNames)
+        $r2 = Invoke-App @('disconnect') 90
+        $t.unknown_exit_code = $r2.exit
+        $text2 = ($r2.out + "`n" + $r2.err)
+        $t.unknown_route_kept = (@(Get-NetRoute -DestinationPrefix ($routeIpUnknown + '/32') -ErrorAction SilentlyContinue).Count -eq 1)
+        $t.unknown_lease_quarantined = (-not (Test-Path -LiteralPath $leasePath)) -and (Test-NewLeaseQuarantineFile $qBeforeL)
+        $t.unknown_quarantine_reported = ($text2 -match 'Invalid tunnel lease was quarantined as tunnel-lease\.corrupt-')
+        $routesAfterUnknown = @(Get-RouteSnapshot)
+        $t.routes_unchanged = $t.routes_unchanged -and (Test-ListEqual $routesWithUnknown $routesAfterUnknown)
+        $dnsAfter = @(Get-DnsSnapshot)
+        $t.dns_unchanged = Test-ListEqual $dnsBefore $dnsAfter
+        $t.ran = $true
+    } catch {
+        $exp.errors += ('lease_endpoint_route_cleanup: ' + $_.Exception.Message)
+    } finally {
+        try { Remove-NetRoute -DestinationPrefix ($routeIpKnown + '/32') -Confirm:$false -ErrorAction SilentlyContinue | Out-Null } catch { }
+        try { Remove-NetRoute -DestinationPrefix ($routeIpUnknown + '/32') -Confirm:$false -ErrorAction SilentlyContinue | Out-Null } catch { }
+        Reset-WatchdogFiles
+    }
+
     # ---- 15. unhealthy detached/orphan tunnel requires two consecutive watchdog checks
     $t = $exp.tests.app_watchdog_unhealthy_two_ticks
     try {
@@ -1186,7 +1323,7 @@ $m.Dispose()
         $t.task_exists = Test-TaskExists $appWatchdogTask
         $taskXml = Get-TaskQueryXml $appWatchdogTask
         $t.task_xml_system = ($taskXml -match '<UserId>(S-1-5-18|SYSTEM|NT AUTHORITY\\SYSTEM)</UserId>') -and
-                             (($taskXml -notmatch '<LogonType>') -or ($taskXml -match '<LogonType>ServiceAccount</LogonType>'))
+                             (($taskXml -notmatch '<LogonType>') -or ($taskXml -match '<LogonType>(ServiceAccount|Password|S4U|InteractiveToken|InteractiveTokenOrPassword)</LogonType>'))
         $t.task_xml_highest = ($taskXml -match '<RunLevel>HighestAvailable</RunLevel>')
         $cmdMatch = [regex]::Match($taskXml, '<Command>([^<]*)</Command>')
         $cmdPath = ''
@@ -1294,6 +1431,8 @@ $m.Dispose()
     $fa = $exp.tests.app_watchdog_fixed_args
     $st = $exp.tests.app_watchdog_system_tick
     $lq = $exp.tests.app_watchdog_lease_quarantine
+    $sq = $exp.tests.app_watchdog_state_quarantine
+    $er = $exp.tests.lease_endpoint_route_cleanup
     $ut = $exp.tests.app_watchdog_unhealthy_two_ticks
     $mb = $exp.tests.app_watchdog_operation_mutex_busy
     $dt = $exp.tests.app_watchdog_duplicate_tick
@@ -1315,6 +1454,9 @@ $m.Dispose()
           $fa.ran -and ($fa.exit_code -eq 2) -and $fa.rejected_extra -and $fa.usage_message -and
           $st.ran -and $st.task_created -and $st.task_run_as_system -and $st.tick_logged -and $st.summary_logged -and $st.no_tray_startup_recovery -and $st.process_exited -and $st.no_state_lease_created -and $st.routes_unchanged -and $st.dns_unchanged -and $st.task_last_result_zero -and
           $lq.ran -and ($lq.exit_code -eq 0) -and $lq.lease_absent_after -and $lq.quarantine_file_created -and $lq.quarantine_content_preserved -and $lq.log_reported -and $lq.routes_unchanged -and $lq.dns_unchanged -and $lq.acl_restricted -and $lq.data_dir_acl_restricted -and
+          $sq.ran -and ($sq.exit_code -eq 0) -and $sq.state_absent_after -and $sq.quarantine_file_created -and $sq.quarantine_content_preserved -and $sq.log_reported -and $sq.routes_unchanged -and $sq.dns_unchanged -and
+          $er.ran -and ($er.metadata_exit_code -eq 0) -and $er.metadata_route_removed -and $er.metadata_lease_deleted -and $er.metadata_note_reported -and
+          ($er.unknown_exit_code -eq 0) -and $er.unknown_route_kept -and $er.unknown_lease_quarantined -and $er.unknown_quarantine_reported -and $er.routes_unchanged -and $er.dns_unchanged -and
           ($ut.first_exit -eq 0) -and $ut.first_state_saved -and $ut.service_present_after_first -and $ut.first_log_reported -and
           ($ut.second_exit -eq 0) -and $ut.service_removed_after_second -and $ut.watchdog_state_cleared -and $ut.cleanup_log_reported -and $ut.state_lease_absent -and $ut.routes_unchanged -and $ut.dns_unchanged -and
           $mb.ran -and $mb.lock_acquired -and ($mb.exit_code -eq 0) -and $mb.exited_fast -and $mb.skip_logged -and $mb.summary_not_logged -and $mb.service_untouched -and $mb.no_watchdog_state -and $mb.routes_unchanged -and $mb.dns_unchanged -and

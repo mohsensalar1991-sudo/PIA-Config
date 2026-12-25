@@ -156,6 +156,14 @@ public static class WatchdogRunner
                 AppLog.Warn("PC-8202", "invalid tunnel lease could not be quarantined; leaving it intact for the next tick");
             }
         }
+        if (stateRead.IsInvalid && !decision.RunCleanup)
+        {
+            // Preserve a healthy tunnel, but archive the invalid state file without touching the network.
+            if (!StateStore.TryQuarantineCorrupt(out _, out var stateQError, reason: stateRead.Reason))
+            {
+                AppLog.Warn("PC-8144", "invalid state.json could not be quarantined by watchdog: " + stateQError);
+            }
+        }
 
         if (decision.ResetUnhealthy)
         {

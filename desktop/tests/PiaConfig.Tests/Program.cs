@@ -1510,9 +1510,9 @@ internal static class Program
         Check(xml.Contains("<Interval>PT1M</Interval>") && xml.Contains("<MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>") &&
               xml.Contains("<ExecutionTimeLimit>PT2M</ExecutionTimeLimit>") && xml.Contains("<Hidden>true</Hidden>"),
             "Watchdog task XML sets 60s repetition, IgnoreNew, PT2M limit and hidden");
-        Check(xml.Contains("<UserId>S-1-5-18</UserId>") && xml.Contains("<LogonType>ServiceAccount</LogonType>") &&
-              xml.Contains("<RunLevel>HighestAvailable</RunLevel>"),
-            "Watchdog task XML runs as SYSTEM service account with highest privileges");
+        Check(xml.Contains("<UserId>S-1-5-18</UserId>") && xml.Contains("<RunLevel>HighestAvailable</RunLevel>") &&
+              !xml.Contains("<LogonType>"),
+            "Watchdog task XML runs as SYSTEM service account with highest privileges and no schema-invalid LogonType");
         Check(xml.Contains("<Arguments>watchdog</Arguments>") && xml.Contains(expected),
             "Watchdog task XML uses fixed action arguments and installed executable");
         Check(!xml.Contains("Password", StringComparison.OrdinalIgnoreCase) && !xml.Contains("<Password>"),
@@ -1541,8 +1541,8 @@ internal static class Program
             "Watchdog task validator rejects a wrong execution time limit");
         Check(!WatchdogTaskManager.ValidateTaskXml("<Task><broken", expected, out var parseReason) && parseReason.Contains("parsed"),
             "Watchdog task validator rejects unparseable XML");
-        Check(WatchdogTaskManager.ValidateTaskXml(xml.Replace("<LogonType>ServiceAccount</LogonType>", ""), expected, out _),
-            "Watchdog task validator accepts SYSTEM task XML without normalized LogonType");
+        Check(WatchdogTaskManager.ValidateTaskXml(xml, expected, out _),
+            "Watchdog task validator accepts SYSTEM task XML without an explicit LogonType element");
         Check(WatchdogTaskManager.ValidateTaskXml(xml.Replace("<Command>" + expected + "</Command>", "<Command>\"" + expected + "\"</Command>"), expected, out _),
             "Watchdog task validator accepts a quoted command path");
     }
