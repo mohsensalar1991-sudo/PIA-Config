@@ -780,12 +780,12 @@ public static class LeaseStore
     /// <summary>
     /// Persists DetachedIntentional before an intentional application exit that keeps the tunnel.
     /// </summary>
-    public static bool MarkDetachedIntentional(string reason, PiaState? state, int mutexTimeoutMs = 3000)
+    public static bool MarkDetachedIntentional(string reason, PiaState? state, int mutexTimeoutMs = 3000, string? leasePath = null)
     {
-        return MarkDetachedIntentional(reason, state, out _, mutexTimeoutMs);
+        return MarkDetachedIntentional(reason, state, out _, mutexTimeoutMs, leasePath);
     }
 
-    public static bool MarkDetachedIntentional(string reason, PiaState? state, out string? error, int mutexTimeoutMs = 3000)
+    public static bool MarkDetachedIntentional(string reason, PiaState? state, out string? error, int mutexTimeoutMs = 3000, string? leasePath = null)
     {
         error = null;
         using var guard = AcquireLeaseMutex(mutexTimeoutMs, out var mutexError);
@@ -797,11 +797,11 @@ public static class LeaseStore
         }
         try
         {
-            var read = InspectUnlocked();
+            var read = InspectUnlocked(leasePath);
             TunnelLease? lease = read.Lease;
             if (read.IsInvalid)
             {
-                if (!TryQuarantineCorruptUnlocked(out _, out var qErr, AppPaths.LeaseFile, MaxQuarantineFiles, read.Reason, isDefaultPath: true))
+                if (!TryQuarantineCorruptUnlocked(out _, out var qErr, leasePath ?? AppPaths.LeaseFile, MaxQuarantineFiles, read.Reason, isDefaultPath: leasePath is null))
                 {
                     error = "invalid lease could not be quarantined: " + qErr;
                     AppLog.Warn("PC-8235", "could not quarantine invalid lease before intentional exit: " + qErr);
@@ -827,7 +827,7 @@ public static class LeaseStore
                 lease.Reason = reason;
                 lease.UpdatedAtUtc = now;
             }
-            SaveUnlocked(lease);
+            SaveUnlocked(lease, leasePath);
             return true;
         }
         catch (Exception ex)

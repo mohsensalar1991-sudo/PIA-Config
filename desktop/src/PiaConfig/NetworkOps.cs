@@ -123,6 +123,43 @@ public static class NetworkOps
         Ps.RunPowerShellJson(BuildCleanupScript(endpointIp, endpointIfIndex, endpointNextHop, tunnelIfIndex), 30000);
     }
 
+    /// <summary>Native adapter lookup (no PowerShell) used by connect/disconnect wait loops.</summary>
+    public static bool TryGetAdapter(string name, out AdapterWaitResult? result)
+    {
+        result = null;
+        if (string.IsNullOrWhiteSpace(name)) return false;
+        try
+        {
+            foreach (var ni in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (!string.Equals(ni.Name, name, StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(ni.Description, name, StringComparison.OrdinalIgnoreCase)) continue;
+                string status = ni.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up
+                    ? "Up"
+                    : (ni.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Down ? "Disconnected" : ni.OperationalStatus.ToString());
+                var props = ni.GetIPProperties();
+                bool hasIpv4 = props.UnicastAddresses.Any(a => a.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork);
+                int ifIndex = 0;
+                try { ifIndex = props.GetIPv4Properties()?.Index ?? 0; } catch { }
+                result = new AdapterWaitResult
+                {
+                    Found = true,
+                    Up = string.Equals(status, "Up", StringComparison.OrdinalIgnoreCase),
+                    HasIp = hasIpv4,
+                    Name = ni.Name,
+                    Description = ni.Description,
+                    Status = status,
+                    IfIndex = ifIndex,
+                };
+                return true;
+            }
+        }
+        catch
+        {
+        }
+        return false;
+    }
+
     /// <summary>Returns the current ifIndex of the PIAConfigTunnel adapter, or 0 when it does not exist.</summary>
     public static int CurrentTunnelIfIndex(SystemState state)
     {
@@ -210,6 +247,22 @@ public static class NetworkOps
     {
         int tunnelIfIndex = CurrentTunnelIfIndex(now);
         return tunnelIfIndex > 0 && DnsForInterface(now, tunnelIfIndex).Count > 0;
+    }
+
+    /// <summary>True when an IPv6 default route exists on an adapter other than the IPv4-only tunnel.</summary>
+    public static bool HasIpv6LeakRisk(SystemState state, int tunnelIfIndex)
+    {
+        foreach (var route in state.Ipv6DefaultRoutes)
+        {
+            var parts = route.Split('|');
+            if (parts.Length < 2) continue;
+            if (!int.TryParse(parts[1], out var idx)) continue;
+            if (tunnelIfIndex > 0 && idx == tunnelIfIndex) continue;
+            var adapter = state.Adapters.FirstOrDefault(a => a.IfIndex == idx);
+            if (adapter is not null && !string.Equals(adapter.Status, "Up", StringComparison.OrdinalIgnoreCase)) continue;
+            return true;
+        }
+        return false;
     }
 
     public static bool SnapshotsEqual(IReadOnlyList<string> a, IReadOnlyList<string> b)

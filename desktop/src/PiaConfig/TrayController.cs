@@ -11,7 +11,7 @@ namespace PiaConfig;
 public sealed class TrayController : IDisposable
 {
     private static readonly TimeSpan HealthyProbeInterval = TimeSpan.FromSeconds(12);
-    private static readonly TimeSpan RetryProbeDelay = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan RetryProbeDelay = TimeSpan.FromSeconds(5);
 
     private readonly Dispatcher _dispatcher;
     private readonly WF.NotifyIcon _notifyIcon;
@@ -38,6 +38,9 @@ public sealed class TrayController : IDisposable
     private bool _reconnecting;
     private bool _probing;
     private int _consecutiveProbeFailures;
+    private DateTimeOffset? _probeFailureSinceUtc;
+    private long _probeFailureRxBytes;
+    private long _probeFailureTxBytes;
     private DateTime _nextProbeUtc = DateTime.MinValue;
     private DateTime _nextTaskEnsureUtc = DateTime.MinValue;
     private LeaseHeartbeat? _leaseHeartbeat;
@@ -120,7 +123,7 @@ public sealed class TrayController : IDisposable
         {
             // Start monitoring a tunnel that was already up when the tray started (or connected via CLI).
             _monitorActive = true;
-            _consecutiveProbeFailures = 0;
+            ResetProbeFailureState();
             _nextProbeUtc = DateTime.UtcNow + HealthyProbeInterval;
             EnsureLeaseHeartbeat("startup-adopt");
             AppLog.Info("PC-8110", "tunnel monitor active region=" + _status.Region);
@@ -295,7 +298,7 @@ public sealed class TrayController : IDisposable
             return 1;
         }
         _monitorActive = false;
-        _consecutiveProbeFailures = 0;
+        ResetProbeFailureState();
         StopLeaseHeartbeat();
         var output = new List<string>();
         var errors = new List<string>();
@@ -308,7 +311,7 @@ public sealed class TrayController : IDisposable
             {
                 _userDisconnected = false;
                 _monitorActive = true;
-                _consecutiveProbeFailures = 0;
+                ResetProbeFailureState();
                 _nextProbeUtc = DateTime.UtcNow + HealthyProbeInterval;
                 EnsureLeaseHeartbeat("connected");
             }
@@ -340,7 +343,7 @@ public sealed class TrayController : IDisposable
     {
         if (_busy) return 1;
         _monitorActive = false;
-        _consecutiveProbeFailures = 0;
+        ResetProbeFailureState();
         StopLeaseHeartbeat();
         var output = new List<string>();
         var errors = new List<string>();
@@ -357,7 +360,7 @@ public sealed class TrayController : IDisposable
                 if (still.Connected)
                 {
                     _monitorActive = true;
-                    _consecutiveProbeFailures = 0;
+                    ResetProbeFailureState();
                     EnsureLeaseHeartbeat("startup-adopt");
                 }
                 var msg = UserMessages.PersianError(TrayLogic.LastErrorOrDefault(errors, ""));
@@ -388,7 +391,7 @@ public sealed class TrayController : IDisposable
         {
             _timer.Stop();
             _monitorActive = false;
-            _consecutiveProbeFailures = 0;
+            ResetProbeFailureState();
             var pending = _busy ? _busyCompletion?.Task : null;
             if (pending is not null) await pending;
             if (_disposed) return;
@@ -435,20 +438,18 @@ public sealed class TrayController : IDisposable
                 else
                 {
                     // Intentional exit keeping the tunnel: persist DetachedIntentional before stopping
-                    // the heartbeat and exiting, so the watchdog never treats it as a crash.
+                    // the heartbeat and exiting, so the watchdog never treats it as a crash. If the
+                    // operation mutex cannot be acquired, leave the lease untouched (A18).
                     StopLeaseHeartbeat();
-                    bool marked = await Task.Run(() =>
-                    {
-                        using var operation = NamedMutexGuard.TryAcquire(NamedMutexGuard.OperationMutexName, 10000, out _, out _);
-                        return LeaseStore.MarkDetachedIntentional("user-exit", StateStore.Load());
-                    });
+                    bool marked = await Task.Run(() => TryMarkDetachedIntentional("user-exit", 10000, out bool mutexAcquired, out var markError));
                     if (marked)
                     {
                         AppLog.Info("PC-8236", "intentional exit: tunnel kept and lease marked DetachedIntentional reason=user-exit");
                     }
                     else
                     {
-                        AppLog.Warn("PC-8235", "intentional exit: could not persist DetachedIntentional lease; tunnel was preserved");
+                        AppLog.Warn("PC-8235", "intentional exit: could not persist DetachedIntentional lease; tunnel was preserved" +
+                                               (mutexAcquired ? ": " + (markError ?? "unknown error") : " (operation mutex not acquired; lease unchanged)"));
                     }
                 }
             }
@@ -475,6 +476,36 @@ public sealed class TrayController : IDisposable
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// Marks the lease DetachedIntentional only after acquiring the operation mutex. If the mutex
+    /// is not acquired, the lease file is left completely unchanged (A18).
+    /// </summary>
+    public static bool TryMarkDetachedIntentional(
+        string reason, int operationMutexTimeoutMs, out bool operationMutexAcquired, out string? error,
+        string? leasePath = null, PiaState? state = null)
+    {
+        operationMutexAcquired = false;
+        error = null;
+        using var operation = NamedMutexGuard.TryAcquire(NamedMutexGuard.OperationMutexName, Math.Max(0, operationMutexTimeoutMs), out bool timedOut, out var mutexError);
+        if (operation is null)
+        {
+            error = !string.IsNullOrEmpty(mutexError)
+                ? mutexError
+                : (timedOut ? "operation mutex timeout after " + Math.Max(0, operationMutexTimeoutMs) + " ms" : "operation mutex unavailable");
+            return false;
+        }
+        operationMutexAcquired = true;
+        return LeaseStore.MarkDetachedIntentional(reason, state ?? StateStore.Load(), out error, 3000, leasePath);
+    }
+
+    private void ResetProbeFailureState()
+    {
+        _consecutiveProbeFailures = 0;
+        _probeFailureSinceUtc = null;
+        _probeFailureRxBytes = 0;
+        _probeFailureTxBytes = 0;
     }
 
     private void BeginBusy(string text, bool connecting = false)
@@ -540,7 +571,7 @@ public sealed class TrayController : IDisposable
         if (_shutDown) return;
         _shutDown = true;
         _monitorActive = false;
-        _consecutiveProbeFailures = 0;
+        ResetProbeFailureState();
         try { _timer.Stop(); } catch { }
         try { _window?.Close(); } catch { }
         try { _notifyIcon.Visible = false; } catch { }
@@ -569,7 +600,7 @@ public sealed class TrayController : IDisposable
             {
                 if (_disposed || _exiting || !_monitorActive) return;
                 AppLog.Info("PC-8130", "tunnel monitor check requested: " + reason);
-                _consecutiveProbeFailures = 0;
+                ResetProbeFailureState();
                 _nextProbeUtc = DateTime.UtcNow.AddSeconds(2);
             }));
         }
@@ -614,7 +645,7 @@ public sealed class TrayController : IDisposable
                 // stop monitoring instead of reconnecting behind the user's back.
                 AppLog.Info("PC-8113", "tunnel monitor: tunnel was disconnected externally; stopping monitor");
                 _monitorActive = false;
-                _consecutiveProbeFailures = 0;
+                ResetProbeFailureState();
                 StopLeaseHeartbeat();
             }
             return;
@@ -626,25 +657,44 @@ public sealed class TrayController : IDisposable
             var state = StateStore.Load();
             var ip = await ConnectionManager.QueryPublicIpAsync(4000);
             if (_disposed || _exiting || !_monitorActive || _busy || _reconnecting) return;
-            if (TunnelLogic.IsTunnelHealthy(ip, state?.BaselinePublicIp ?? "", state?.ExitPublicIp ?? ""))
+            bool probeHealthy = TunnelLogic.IsTunnelHealthy(ip, state?.BaselinePublicIp ?? "", state?.ExitPublicIp ?? "");
+            if (probeHealthy)
             {
                 if (_consecutiveProbeFailures > 0) AppLog.Info("PC-8111", "tunnel health probe recovered");
-                _consecutiveProbeFailures = 0;
+                ResetProbeFailureState();
                 _nextProbeUtc = DateTime.UtcNow + HealthyProbeInterval;
+                return;
+            }
+            var now = DateTimeOffset.UtcNow;
+            _consecutiveProbeFailures++;
+            if (!_probeFailureSinceUtc.HasValue)
+            {
+                _probeFailureSinceUtc = now;
+                var baselineStats = await TunnelStatsReader.QueryAsync(ServiceManager.TunnelName, 1000);
+                _probeFailureRxBytes = baselineStats.RxBytes;
+                _probeFailureTxBytes = baselineStats.TxBytes;
+            }
+            bool dataPathAlive = await ConnectionManager.QueryTunnelDataPathAsync(2500);
+            if (_disposed || _exiting || !_monitorActive || _busy || _reconnecting) return;
+            var stats = await TunnelStatsReader.QueryAsync(ServiceManager.TunnelName, 1000);
+            var verdict = TunnelLogic.EvaluateMonitorHealth(false, dataPathAlive, stats, now, _probeFailureSinceUtc,
+                _probeFailureRxBytes, _probeFailureTxBytes, _consecutiveProbeFailures);
+            string handshakeAge = stats.LastHandshakeUtc.HasValue
+                ? Math.Max(0, (now - stats.LastHandshakeUtc.Value).TotalSeconds).ToString("0") + "s"
+                : "none";
+            AppLog.Warn("PC-8112", $"public IP probe failed ({_consecutiveProbeFailures}) public_ip={(ip ?? "null")} data_path_alive={dataPathAlive} stats_available={stats.Available} last_handshake_age={handshakeAge} rx_bytes={stats.RxBytes} tx_bytes={stats.TxBytes} verdict={verdict}");
+            if (verdict == TunnelMonitorVerdict.DeadServer)
+            {
+                ResetProbeFailureState();
+                await TriggerAutoReconnectAsync("tunnel server appears dead: public IP probe failed, no tunnel data path, and no recent handshake/data progress");
             }
             else
             {
-                _consecutiveProbeFailures++;
-                AppLog.Warn("PC-8112", $"tunnel health probe failed ({_consecutiveProbeFailures}/2) public_ip={(ip ?? "null")}");
-                if (_consecutiveProbeFailures >= 2)
+                if (verdict == TunnelMonitorVerdict.ProbeFailedTunnelAlive && _consecutiveProbeFailures == 1)
                 {
-                    _consecutiveProbeFailures = 0;
-                    await TriggerAutoReconnectAsync("tunnel traffic is not going through the tunnel");
+                    AppLog.Info("PC-8114", "public IP probe failed but tunnel data path or handshake/data is alive; keeping tunnel and heartbeat");
                 }
-                else
-                {
-                    _nextProbeUtc = DateTime.UtcNow + RetryProbeDelay;
-                }
+                _nextProbeUtc = DateTime.UtcNow + (verdict == TunnelMonitorVerdict.ProbeFailedTunnelAlive ? HealthyProbeInterval : RetryProbeDelay);
             }
         }
         finally
@@ -682,7 +732,7 @@ public sealed class TrayController : IDisposable
             {
                 _userDisconnected = false;
                 _monitorActive = true;
-                _consecutiveProbeFailures = 0;
+                ResetProbeFailureState();
                 _nextProbeUtc = DateTime.UtcNow + HealthyProbeInterval;
                 EnsureLeaseHeartbeat("connected");
                 AppLog.Info("PC-8122", "tunnel monitor: reconnect succeeded region=" + region);
@@ -707,7 +757,7 @@ public sealed class TrayController : IDisposable
     private async Task RestoreInternetAfterFailedReconnectAsync(string failureDetail)
     {
         _monitorActive = false;
-        _consecutiveProbeFailures = 0;
+        ResetProbeFailureState();
         StopLeaseHeartbeat();
         bool restored = false;
         try

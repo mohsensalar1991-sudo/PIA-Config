@@ -1,5 +1,7 @@
 namespace PiaConfig;
 
+public enum TunnelMonitorVerdict { Healthy, ProbeFailedTunnelAlive, ProbeFailedUnknown, DeadServer }
+
 /// <summary>Pure tunnel-monitor decisions, kept separate so they can be unit tested.</summary>
 public static class TunnelLogic
 {
@@ -23,6 +25,57 @@ public static class TunnelLogic
             return false;
         }
         return true;
+    }
+
+    public static bool HasRecentHandshake(TunnelStats? stats, DateTimeOffset nowUtc, TimeSpan maxAge)
+    {
+        if (stats is null || !stats.Available || stats.LastHandshakeUtc is null) return false;
+        var age = nowUtc - stats.LastHandshakeUtc.Value;
+        return age >= TimeSpan.FromSeconds(-5) && age <= maxAge;
+    }
+
+    public static bool HasDataProgress(TunnelStats? stats, long baselineRx, long baselineTx)
+    {
+        if (stats is null || !stats.Available) return false;
+        return stats.RxBytes > baselineRx || stats.TxBytes > baselineTx;
+    }
+
+    /// <summary>
+    /// A public-IP probe failure alone must not tear down a tunnel. When the probe fails, a working
+    /// data path or fresh tunnel handshake/received data keeps the tunnel; a dead server has neither.
+    /// </summary>
+    public static bool ShouldAcceptConnectAsUnverified(TunnelStats? stats, DateTimeOffset startedAtUtc, bool dataPathOk)
+    {
+        if (stats is not null && stats.Available)
+        {
+            if (stats.LastHandshakeUtc is null || stats.LastHandshakeUtc.Value < startedAtUtc.AddSeconds(-2)) return false;
+            return stats.RxBytes > 0 || dataPathOk;
+        }
+        return dataPathOk;
+    }
+
+    public static TunnelMonitorVerdict EvaluateMonitorHealth(
+        bool publicIpHealthy,
+        bool dataPathAlive,
+        TunnelStats? stats,
+        DateTimeOffset nowUtc,
+        DateTimeOffset? failureSinceUtc,
+        long baselineRxBytes,
+        long baselineTxBytes,
+        int consecutiveProbeFailures)
+    {
+        if (publicIpHealthy) return TunnelMonitorVerdict.Healthy;
+        if (dataPathAlive) return TunnelMonitorVerdict.ProbeFailedTunnelAlive;
+        if (HasDataProgress(stats, baselineRxBytes, baselineTxBytes)) return TunnelMonitorVerdict.ProbeFailedTunnelAlive;
+        if (stats is not null && stats.Available && stats.LastHandshakeUtc is not null &&
+            failureSinceUtc.HasValue && stats.LastHandshakeUtc.Value > failureSinceUtc.Value &&
+            nowUtc - stats.LastHandshakeUtc.Value <= TimeSpan.FromSeconds(15))
+        {
+            return TunnelMonitorVerdict.ProbeFailedTunnelAlive;
+        }
+        bool observedLongEnough = failureSinceUtc.HasValue && nowUtc - failureSinceUtc.Value >= TimeSpan.FromSeconds(12);
+        if (consecutiveProbeFailures >= 2 && observedLongEnough) return TunnelMonitorVerdict.DeadServer;
+        return TunnelMonitorVerdict.ProbeFailedUnknown;
     }
 
     /// <summary>

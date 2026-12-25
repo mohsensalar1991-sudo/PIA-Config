@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 
 using System.Net;
@@ -189,12 +190,26 @@ public sealed class ConnectionManager
         }
     }
 
+    private static async Task<(bool HttpOk, bool DnsOk)> QueryTunnelChecksAsync(int timeoutMs = 2500)
+    {
+        var httpTask = HttpExampleOkAsync(timeoutMs);
+        var dnsTask = DnsResolveOkAsync("example.com", timeoutMs);
+        await Task.WhenAll(httpTask, dnsTask);
+        return (httpTask.Result, dnsTask.Result);
+    }
+
+    public static async Task<bool> QueryTunnelDataPathAsync(int timeoutMs = 2500)
+    {
+        var checks = await QueryTunnelChecksAsync(timeoutMs);
+        return checks.HttpOk || checks.DnsOk;
+    }
+
     public static string ChecksStatusLine(bool httpOk, bool dnsOk)
     {
         var http = httpOk ? "ok" : "failed";
         var dns = dnsOk ? "ok" : "failed";
         return "  Checks: HTTP " + http + ", DNS " + dns +
-               (httpOk && dnsOk ? "" : " (connection verified via HTTPS exit IP)");
+               (httpOk && dnsOk ? "" : " (connection verified via tunnel traffic)");
     }
 
     public static string KillSwitchLine()
@@ -270,6 +285,20 @@ public sealed class ConnectionManager
 
     private async Task<int> ConnectCoreAsync(string regionId, IReadOnlyCollection<string>? excludeServerIps, string? preferredServerIp, bool detachedAfterConnect)
     {
+        var timer = new OperationTimer();
+        try
+        {
+            return await ConnectCoreAsyncCore(regionId, excludeServerIps, preferredServerIp, detachedAfterConnect, timer);
+        }
+        finally
+        {
+            AppLog.Info("PC-3200", "connect timing " + timer.Summary());
+        }
+    }
+
+    private async Task<int> ConnectCoreAsyncCore(string regionId, IReadOnlyCollection<string>? excludeServerIps, string? preferredServerIp, bool detachedAfterConnect, OperationTimer timer)
+    {
+        var preCleanSw = Stopwatch.StartNew();
         AppPaths.EnsureDataDir();
         if (!AppPaths.IsAdministrator())
         {
@@ -282,6 +311,7 @@ public sealed class ConnectionManager
         bool preLeftovers = preRead.Status != StateFileStatus.Missing || preLease.Status != LeaseFileStatus.Missing ||
                             ServiceManager.Exists() || File.Exists(AppPaths.SessionConf);
         var recovered = await DisconnectCoreAsync();
+        timer.Add("preClean", preCleanSw.ElapsedMilliseconds);
         if (!IsCleanupComplete(recovered))
         {
             _err("ERROR PC-4001: previous tunnel leftovers could not be fully removed; run 'disconnect' and check 'diagnose'.");
@@ -298,8 +328,14 @@ public sealed class ConnectionManager
         }
 
         ServerListResult serverList;
+        var serverListSw = Stopwatch.StartNew();
         try { serverList = await PiaApi.GetServerListAsync(); }
-        catch (PiaStepException ex) { return Fail(ex); }
+        catch (PiaStepException ex)
+        {
+            timer.Add("serverList", serverListSw.ElapsedMilliseconds);
+            return Fail(ex);
+        }
+        timer.Add("serverList", serverListSw.ElapsedMilliseconds);
         var region = serverList.Regions.FirstOrDefault(r => string.Equals(r.Id, regionId, StringComparison.OrdinalIgnoreCase));
         if (region is null)
         {
@@ -316,9 +352,17 @@ public sealed class ConnectionManager
         _out($"Region: {region.Id} ({region.Name}, {region.Country}) - {region.AwgServers.Count} AWG servers");
 
         SystemState baseline;
+        var baselineSw = Stopwatch.StartNew();
         try { baseline = NetworkOps.CaptureState(); }
-        catch (PiaStepException ex) { return Fail(ex); }
+        catch (PiaStepException ex)
+        {
+            timer.Add("baselineCapture", baselineSw.ElapsedMilliseconds);
+            return Fail(ex);
+        }
+        timer.Add("baselineCapture", baselineSw.ElapsedMilliseconds);
+        var baselineIpSw = Stopwatch.StartNew();
         var baselineIp = await GetPublicIpAsync(5000);
+        timer.Add("baselineIp", baselineIpSw.ElapsedMilliseconds);
         if (baselineIp is null) ShowWarning("PC-3006", "could not determine the pre-connect public IP; continuing without IP comparison");
         var others = NetworkOps.OtherTunnels(baseline.Adapters);
         if (others.Count > 0)
@@ -332,13 +376,25 @@ public sealed class ConnectionManager
         }
 
         var tokenBox = new TokenBox();
+        var tokenSw = Stopwatch.StartNew();
         try { tokenBox.Value = await PiaSession.GetTokenAsync(creds.Username, creds.Password); }
-        catch (PiaStepException ex) { return Fail(ex); }
+        catch (PiaStepException ex)
+        {
+            timer.Add("token", tokenSw.ElapsedMilliseconds);
+            return Fail(ex);
+        }
+        timer.Add("token", tokenSw.ElapsedMilliseconds);
         AppLog.Info("PC-2010", "token acquired");
 
         X509Certificate2 piaRoot;
+        var rootSw = Stopwatch.StartNew();
         try { piaRoot = PiaApi.LoadPiaRoot(); }
-        catch (PiaStepException ex) { return Fail(ex); }
+        catch (PiaStepException ex)
+        {
+            timer.Add("piaRoot", rootSw.ElapsedMilliseconds);
+            return Fail(ex);
+        }
+        timer.Add("piaRoot", rootSw.ElapsedMilliseconds);
         var (privB64, pubB64) = X25519.GenerateKeyPair();
         int candidateCount = 0;
         using (piaRoot)
@@ -355,7 +411,9 @@ public sealed class ConnectionManager
                 var server = candidates[i];
                 AppLog.Info("PC-3000", $"attempt {i + 1}/{candidates.Count} server={server.Ip} cn={server.Cn} port={server.Port}");
                 _out($"Connecting (attempt {i + 1}/{candidates.Count}) to {server.Ip} ({server.Cn}:{server.Port})...");
-                var outcome = await TryConnectCandidateAsync(region.Id, server, pubB64, privB64, tokenBox, piaRoot, baseline, baselineIp, detachedAfterConnect);
+                var candidateSw = Stopwatch.StartNew();
+                var outcome = await TryConnectCandidateAsync(region.Id, server, pubB64, privB64, tokenBox, piaRoot, baseline, baselineIp, detachedAfterConnect, timer);
+                timer.Add("candidate" + (i + 1), candidateSw.ElapsedMilliseconds);
                 if (outcome == AttemptOutcome.Connected) return 0;
                 if (outcome == AttemptOutcome.Abort) return 1;
             }
@@ -394,19 +452,22 @@ public sealed class ConnectionManager
 
     private async Task<AttemptOutcome> TryConnectCandidateAsync(
         string regionId, ServerEntry server, string pubB64, string privB64, TokenBox tokenBox,
-        X509Certificate2 piaRoot, SystemState baseline, string? baselineIp, bool detachedAfterConnect)
+        X509Certificate2 piaRoot, SystemState baseline, string? baselineIp, bool detachedAfterConnect, OperationTimer timer)
     {
         AwgKeyResponse key;
+        var keySw = Stopwatch.StartNew();
         try
         {
             key = await TryAddKeyAsync(server, pubB64, tokenBox, piaRoot);
         }
         catch (PiaStepException ex)
         {
+            timer.Add("keyRequest", keySw.ElapsedMilliseconds);
             AppLog.Error(ex.Code, "server " + server.Ip + ": " + ex.Message);
             _out("  ERROR " + ex.Code + ": " + ex.Message);
             return AttemptOutcome.Retry;
         }
+        timer.Add("keyRequest", keySw.ElapsedMilliseconds);
         AppLog.Info("PC-2020", $"add-awg-key ok server={key.ServerIp}:{key.ServerPort} peer_ip={key.PeerIp} cert_cn={key.CertSubjectCn} cert_issuer={key.CertIssuer}");
         // Test hook used by the Phase 1 integration test to simulate a dead endpoint; not a user feature.
         var overrideEndpoint = Environment.GetEnvironmentVariable("PIACONFIG_TEST_ENDPOINT_OVERRIDE");
@@ -417,6 +478,7 @@ public sealed class ConnectionManager
         }
         var dnsServers = key.DnsServers.Count > 0 ? key.DnsServers : new List<string> { "10.0.0.243", "10.0.0.242" };
 
+        var configSw = Stopwatch.StartNew();
         try
         {
             File.WriteAllText(AppPaths.SessionConf, built.Text, new UTF8Encoding(false));
@@ -424,11 +486,14 @@ public sealed class ConnectionManager
         }
         catch (Exception ex)
         {
+            timer.Add("writeConfig", configSw.ElapsedMilliseconds);
             AppLog.Error("PC-2030", "writing temporary config failed: " + ex.GetType().Name);
             _out("  ERROR PC-2030: writing temporary config failed (" + ex.GetType().Name + ")");
             return AttemptOutcome.Abort;
         }
+        timer.Add("writeConfig", configSw.ElapsedMilliseconds);
 
+        var prepSw = Stopwatch.StartNew();
         var state = new PiaState
         {
             Status = "connecting",
@@ -456,6 +521,7 @@ public sealed class ConnectionManager
         lease.ExePath = AppPaths.ExePath;
         if (!LeaseStore.Save(lease, null, 3000, out var initialLeaseError))
         {
+            timer.Add("preTunnelPrep", prepSw.ElapsedMilliseconds);
             string detail = initialLeaseError ?? "lease mutex unavailable";
             AppLog.Error("PC-8206", "initial tunnel lease could not be saved; aborting before tunnel creation: " + detail);
             _out("  ERROR PC-8206: initial tunnel lease could not be saved: " + detail);
@@ -464,15 +530,18 @@ public sealed class ConnectionManager
         }
         if (!WatchdogTaskManager.EnsureInstalled(out var taskError))
         {
+            timer.Add("preTunnelPrep", prepSw.ElapsedMilliseconds);
             string detail = taskError ?? "unknown task installation error";
             AppLog.Error("PC-8204", "watchdog task installation failed before tunnel creation: " + detail);
             _out("  ERROR PC-8204: watchdog scheduled task could not be installed/verified: " + detail);
             CleanupPreTunnelFiles();
             return AttemptOutcome.Abort;
         }
+        timer.Add("preTunnelPrep", prepSw.ElapsedMilliseconds);
 
         try
         {
+            var endpointSw = Stopwatch.StartNew();
             try
             {
                 // Add the endpoint host route via the physical gateway BEFORE starting the tunnel so the
@@ -486,30 +555,52 @@ public sealed class ConnectionManager
                 _out("  ERROR PC-3007: adding endpoint route failed");
                 return await CleanupAndOutcomeAsync(state);
             }
+            finally
+            {
+                timer.Add("endpointRoute", endpointSw.ElapsedMilliseconds);
+            }
+            var installSw = Stopwatch.StartNew();
             try
             {
                 ServiceManager.Install(AppPaths.ExePath, AppPaths.SessionConf, ServiceManager.TunnelName);
-                ServiceManager.Start();
             }
             catch (PiaStepException ex)
             {
+                timer.Add("serviceInstall", installSw.ElapsedMilliseconds);
                 AppLog.Error(ex.Code, ex.Message);
                 _out("  ERROR " + ex.Code + ": " + ex.Message);
                 return await CleanupAndOutcomeAsync(state);
             }
+            timer.Add("serviceInstall", installSw.ElapsedMilliseconds);
+            var startSw = Stopwatch.StartNew();
+            try
+            {
+                ServiceManager.Start();
+            }
+            catch (PiaStepException ex)
+            {
+                timer.Add("serviceStart", startSw.ElapsedMilliseconds);
+                AppLog.Error(ex.Code, ex.Message);
+                _out("  ERROR " + ex.Code + ": " + ex.Message);
+                return await CleanupAndOutcomeAsync(state);
+            }
+            timer.Add("serviceStart", startSw.ElapsedMilliseconds);
             AppLog.Info("PC-3001", "tunnel service started");
 
             AdapterWaitResult adapter;
+            var adapterSw = Stopwatch.StartNew();
             try
             {
                 adapter = ServiceManager.WaitForAdapter(20000);
             }
             catch (Exception ex)
             {
+                timer.Add("waitAdapter", adapterSw.ElapsedMilliseconds);
                 AppLog.Error("PC-3003", "waiting for tunnel adapter failed: " + ex.Message);
                 _out("  ERROR PC-3003: waiting for tunnel adapter failed");
                 return await CleanupAndOutcomeAsync(state);
             }
+            timer.Add("waitAdapter", adapterSw.ElapsedMilliseconds);
             if (!adapter.Found || !adapter.Up || !adapter.HasIp)
             {
                 AppLog.Error("PC-3003", $"tunnel adapter did not come up (found={adapter.Found} up={adapter.Up} hasIp={adapter.HasIp})");
@@ -520,51 +611,67 @@ public sealed class ConnectionManager
             StateStore.Save(state);
             AppLog.Info("PC-3002", $"tunnel adapter up ifIndex={adapter.IfIndex}");
 
+            var applySw = Stopwatch.StartNew();
             try
             {
                 NetworkOps.ApplyTunnelNetwork(adapter.IfIndex, key.ServerIp, state.EndpointIfIndex, state.EndpointNextHop, dnsServers);
             }
             catch (Exception ex)
             {
+                timer.Add("applyNetwork", applySw.ElapsedMilliseconds);
                 AppLog.Error("PC-3004", "applying tunnel routes/DNS failed: " + ex.Message);
                 _out("  ERROR PC-3004: applying tunnel routes/DNS failed");
                 return await CleanupAndOutcomeAsync(state);
             }
+            timer.Add("applyNetwork", applySw.ElapsedMilliseconds);
             AppLog.Info("PC-3004", "tunnel routes and DNS applied");
 
             string? exitIp = null;
             bool httpOk = false;
             bool dnsOk = false;
+            bool unverified = false;
+            TunnelStats? lastStats = null;
+            var verifySw = Stopwatch.StartNew();
             var deadline = DateTime.UtcNow.AddSeconds(25);
             while (DateTime.UtcNow < deadline)
             {
-                var ip = await GetPublicIpAsync(3500);
+                var ip = await GetPublicIpAsync(3000);
                 if (ip != null && (string.IsNullOrEmpty(baselineIp) || !string.Equals(ip, baselineIp, StringComparison.Ordinal)))
                 {
                     // Traffic through the tunnel (HTTPS + DNS resolution + IPv4 route + handshake) already
                     // works if a public IP different from the pre-connect IP was reached. The extra checks
                     // are best-effort diagnostics and must not turn a working tunnel into a timeout.
                     exitIp = ip;
-                    var httpTask = HttpExampleOkAsync(2500);
-                    var dnsTask = DnsResolveOkAsync("example.com", 2500);
-                    await Task.WhenAll(httpTask, dnsTask);
-                    httpOk = httpTask.Result;
-                    dnsOk = dnsTask.Result;
+                    var checks = await QueryTunnelChecksAsync(2500);
+                    httpOk = checks.HttpOk;
+                    dnsOk = checks.DnsOk;
                     if (!httpOk) ShowWarning("PC-3103", "post-connect HTTP check failed; tunnel traffic was verified via HTTPS exit IP");
                     if (!dnsOk) ShowWarning("PC-3104", "post-connect DNS check failed; tunnel traffic was verified via HTTPS exit IP");
                     break;
                 }
+                var stats = await TunnelStatsReader.QueryAsync(ServiceManager.TunnelName, 1000);
+                lastStats = stats;
+                var dataChecks = await QueryTunnelChecksAsync(2000);
+                httpOk = dataChecks.HttpOk;
+                dnsOk = dataChecks.DnsOk;
+                if (TunnelLogic.ShouldAcceptConnectAsUnverified(stats, state.StartedAtUtc, httpOk || dnsOk))
+                {
+                    unverified = true;
+                    break;
+                }
                 await Task.Delay(800);
             }
-            if (exitIp is null)
+            timer.Add("verify", verifySw.ElapsedMilliseconds);
+            if (exitIp is null && !unverified)
             {
-                AppLog.Error("PC-3006", "tunnel verification timed out (no handshake/traffic within 25s)");
+                AppLog.Error("PC-3006", $"tunnel verification timed out (no handshake/traffic within 25s; statsAvailable={lastStats?.Available} handshake={lastStats?.LastHandshakeUtc:o} rx_bytes={lastStats?.RxBytes} tx_bytes={lastStats?.TxBytes} statsError={lastStats?.Error})");
                 _out("  ERROR PC-3006: tunnel verification timed out (no handshake/traffic within 25s)");
                 return await CleanupAndOutcomeAsync(state);
             }
 
+            var finalizeSw = Stopwatch.StartNew();
             state.Status = "connected";
-            state.ExitPublicIp = exitIp;
+            state.ExitPublicIp = exitIp ?? "";
             StateStore.Save(state);
             lease.Mode = detachedAfterConnect ? LeaseModes.DetachedIntentional : LeaseModes.OwnedActive;
             lease.Reason = detachedAfterConnect ? "cli-connect" : "connected";
@@ -588,20 +695,28 @@ public sealed class ConnectionManager
                 settings.LastRegion = regionId;
                 SettingsStore.Save(settings);
             }
-            AppLog.Info("PC-3100", $"connected exit_ip={exitIp}");
+            timer.Add("finalize", finalizeSw.ElapsedMilliseconds);
+            if (unverified)
+            {
+                AppLog.Warn("PC-3105", $"public IP probe failed but tunnel is connected (handshake={lastStats?.LastHandshakeUtc:o} rx_bytes={lastStats?.RxBytes} httpOk={httpOk} dnsOk={dnsOk}); exit IP unverified");
+                ShowWarning("PC-3105", "public IP probe failed but the tunnel handshake/data is active; staying connected with unverified exit IP");
+            }
+            AppLog.Info("PC-3100", $"connected exit_ip={(exitIp ?? "unverified")}");
 
             SystemState after;
+            var afterSw = Stopwatch.StartNew();
             try { after = NetworkOps.CaptureState(); } catch { after = baseline; }
+            timer.Add("afterCapture", afterSw.ElapsedMilliseconds);
             _out("Connected.");
             _out("  Region: " + regionId);
             _out($"  Server: {key.ServerIp} ({server.Cn}:{key.ServerPort})");
-            _out("  Exit IP: " + exitIp + (baselineIp != null ? $" (was {baselineIp})" : ""));
+            _out("  Exit IP: " + (exitIp ?? "unverified (public IP probe failed)") + (baselineIp != null ? $" (was {baselineIp})" : ""));
             _out($"  Adapter: {ServiceManager.TunnelName} ifIndex={adapter.IfIndex}");
             _out($"  Routes: 0.0.0.0/1, 128.0.0.0/1 via tunnel; {key.ServerIp}/32 via physical gateway");
             _out("  DNS: " + string.Join(", ", dnsServers) + " (on tunnel adapter)");
             _out(ChecksStatusLine(httpOk, dnsOk));
             _out(KillSwitchLine());
-            if (after.Ipv6DefaultRoutes.Count > 0)
+            if (NetworkOps.HasIpv6LeakRisk(after, adapter.IfIndex))
             {
                 ShowWarning("PC-3101", "IPv6 default route exists outside the tunnel (possible IPv6 leak): " + string.Join("; ", after.Ipv6DefaultRoutes));
             }
@@ -740,6 +855,8 @@ public sealed class ConnectionManager
 
     private async Task<DisconnectResult> DisconnectCoreAsync()
     {
+        var timer = new OperationTimer();
+        var inspectSw = Stopwatch.StartNew();
         var stateRead = StateStore.Inspect();
         var state = stateRead.State;
         bool stateCorruptJson = stateRead.Status == StateFileStatus.CorruptJson;
@@ -782,11 +899,13 @@ public sealed class ConnectionManager
             }
         }
         bool leaseUnresolved = leaseInvalid && string.IsNullOrEmpty(quarantinedLeasePath);
+        timer.Add("inspectQuarantine", inspectSw.ElapsedMilliseconds);
         bool hadState = state != null || stateInvalid;
         bool hadConf = File.Exists(AppPaths.SessionConf);
         bool hadService = ServiceManager.Exists();
         bool beforeCaptureOk = true;
         SystemState before;
+        var beforeSw = Stopwatch.StartNew();
         try
         {
             before = NetworkOps.CaptureState();
@@ -797,6 +916,7 @@ public sealed class ConnectionManager
             before = new SystemState();
             AppLog.Warn("PC-4010", "disconnect: initial network state capture failed: " + ex.GetType().Name);
         }
+        timer.Add("initialCapture", beforeSw.ElapsedMilliseconds);
         bool hadAdapter = beforeCaptureOk && before.Adapters.Any(a => string.Equals(a.Name, ServiceManager.TunnelName, StringComparison.OrdinalIgnoreCase));
         bool hadPiaEvidence = hadService || hadAdapter || hadConf;
         bool hadAnything = hadState || hadLease || hadConf || hadService || hadAdapter || !beforeCaptureOk;
@@ -805,11 +925,14 @@ public sealed class ConnectionManager
         bool leaseEndpointMetadataAvailableButNoRoute = lease is not null && lease.HasEndpointMetadata && beforeCaptureOk && !leaseEndpointCandidate;
         bool leaseEndpointMetadataUsed = false;
 
+        var serviceStopSw = Stopwatch.StartNew();
         ServiceManager.Stop();
         ServiceManager.WaitStopped(8000);
         ServiceManager.Delete();
         ServiceManager.WaitGone(15000);
+        timer.Add("serviceStopDelete", serviceStopSw.ElapsedMilliseconds);
 
+        var routeCleanupSw = Stopwatch.StartNew();
         if (state != null)
         {
             int tunnelIfIndex = 0;
@@ -895,6 +1018,8 @@ public sealed class ConnectionManager
             notes.Add("state.json was missing or corrupted; only PIAConfig-owned resources were cleaned conservatively; " +
                       "the original routes/DNS baseline was unavailable, unrelated routes/DNS were not modified; endpoint /32 route ownership was " + endpointStatus);
         }
+        timer.Add("routeCleanup", routeCleanupSw.ElapsedMilliseconds);
+        var confDeleteSw = Stopwatch.StartNew();
         try
         {
             if (File.Exists(AppPaths.SessionConf)) File.Delete(AppPaths.SessionConf);
@@ -902,9 +1027,11 @@ public sealed class ConnectionManager
         catch
         {
         }
+        timer.Add("sessionConfDelete", confDeleteSw.ElapsedMilliseconds);
 
         bool nowCaptureOk = true;
         SystemState now;
+        var finalCaptureSw = Stopwatch.StartNew();
         try
         {
             now = NetworkOps.CaptureState();
@@ -915,6 +1042,7 @@ public sealed class ConnectionManager
             now = new SystemState();
             AppLog.Error("PC-4010", "disconnect: network state capture failed; cleanup cannot be verified: " + ex.GetType().Name);
         }
+        timer.Add("finalCapture", finalCaptureSw.ElapsedMilliseconds);
         bool serviceGone = !ServiceManager.Exists();
         bool adapterGone = nowCaptureOk && !now.Adapters.Any(a => string.Equals(a.Name, ServiceManager.TunnelName, StringComparison.OrdinalIgnoreCase));
         var residueProbe = new PiaState
@@ -930,6 +1058,7 @@ public sealed class ConnectionManager
             ? (NetworkOps.SnapshotsEqual(now.Dns, state.BaselineDns) || !NetworkOps.HasTunnelDnsResidue(now, state))
             : !NetworkOps.HasTunnelDnsResidue(now, residueProbe));
         bool? ipOk = null;
+        var ipCheckSw = Stopwatch.StartNew();
         if (state != null && !string.IsNullOrEmpty(state.BaselinePublicIp))
         {
             var ip = await GetPublicIpAsync(5000);
@@ -938,6 +1067,7 @@ public sealed class ConnectionManager
                 ipOk = string.Equals(ip, state.BaselinePublicIp, StringComparison.Ordinal);
             }
         }
+        timer.Add("publicIpCheck", ipCheckSw.ElapsedMilliseconds);
         var result = EvaluateDisconnect(serviceGone, adapterGone, routesOk, dnsOk, ipOk, nowCaptureOk, hadAnything, hadState);
         result.StateFileCorrupt = stateCorruptJson;
         result.StateStructurallyInvalid = stateStructurallyInvalid;
@@ -951,6 +1081,7 @@ public sealed class ConnectionManager
         if (result.Fully)
         {
             bool leaseDeleteOk = true;
+            var leaseSw = Stopwatch.StartNew();
             if (hadLease)
             {
                 if (leaseUnresolved)
@@ -966,9 +1097,11 @@ public sealed class ConnectionManager
                     }
                 }
             }
+            timer.Add("leaseDelete", leaseSw.ElapsedMilliseconds);
             result.LeaseCleanupComplete = leaseDeleteOk;
             if (leaseDeleteOk)
             {
+                var cleanupSw = Stopwatch.StartNew();
                 if (state != null && ShouldDeleteStateAfterLeaseCleanup(result, leaseDeleteOk)) StateStore.Delete();
                 WatchdogStateStore.Delete();
                 if (!WatchdogTaskManager.TryRemove(out var taskRemoveError))
@@ -976,6 +1109,7 @@ public sealed class ConnectionManager
                     notes.Add("Cleanup was verified, but the watchdog scheduled task could not be removed; the next watchdog tick will retry: " + taskRemoveError);
                     AppLog.Warn("PC-8203", "watchdog task removal failed after verified cleanup: " + taskRemoveError);
                 }
+                timer.Add("stateWatchdogCleanup", cleanupSw.ElapsedMilliseconds);
             }
             else
             {
@@ -991,6 +1125,7 @@ public sealed class ConnectionManager
         {
             AppLog.Warn("PC-4010", "disconnect: public IP differs from the session baseline; cleanup is still complete");
         }
+        AppLog.Info("PC-4200", "disconnect timing " + timer.Summary());
         return result;
     }
 

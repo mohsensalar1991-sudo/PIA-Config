@@ -40,7 +40,10 @@ internal static class Program
         TestSettingsStore();
         TestTrayLogic();
         TestTunnelMonitorLogic();
+        TestTunnelStatsAndProbePolicy();
+        TestTrayExitLeaseMutex();
         TestAuditHardening();
+        TestReadOnlyTimingDiagnostics();
         TestCorruptedStateRecovery();
         TestLeaseValidationAndQuarantine();
         TestProcessIdentityAndLeaseUpdate();
@@ -433,6 +436,122 @@ internal static class Program
         Check(!TunnelLogic.ShouldReconnectAfterLoss(new QuickStatus { StateExists = true, StateStatus = "connecting" }), "Tunnel monitor ignores non-connected leftover state");
     }
 
+    private static void TestTunnelStatsAndProbePolicy()
+    {
+        const string sample = "private_key=secret\nlisten_port=51820\npublic_key=peer\n" +
+                              "last_handshake_time_sec=1700000000\nlast_handshake_time_nsec=500000000\n" +
+                              "tx_bytes=5678\nrx_bytes=1234\npersistent_keepalive_interval=25\nerrno=0\n\n";
+        var parsed = TunnelStatsReader.Parse(sample);
+        Check(parsed.Available && parsed.RxBytes == 1234 && parsed.TxBytes == 5678, "TunnelStats parses rx/tx bytes");
+        Check(parsed.LastHandshakeUtc == DateTimeOffset.FromUnixTimeSeconds(1700000000).AddTicks(5_000_000),
+            "TunnelStats parses latest handshake timestamp");
+        var noHandshake = TunnelStatsReader.Parse("last_handshake_time_sec=0\nlast_handshake_time_nsec=0\nrx_bytes=10\ntx_bytes=20\nerrno=0\n\n");
+        Check(noHandshake.Available && noHandshake.LastHandshakeUtc is null && noHandshake.RxBytes == 10,
+            "TunnelStats handles zero handshake timestamp");
+        var errStats = TunnelStatsReader.Parse("rx_bytes=0\ntx_bytes=0\nerrno=1\n\n");
+        Check(!errStats.Available && errStats.Error.Contains("errno"), "TunnelStats reports UAPI errno");
+        Check(!TunnelStatsReader.Parse("").Available, "TunnelStats rejects empty response");
+
+        var started = new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
+        var fresh = new TunnelStats
+        {
+            Available = true,
+            LastHandshakeUtc = started.AddSeconds(5),
+            RxBytes = 100,
+            TxBytes = 200,
+        };
+        Check(TunnelLogic.HasRecentHandshake(fresh, started.AddSeconds(30), TimeSpan.FromSeconds(60)), "TunnelLogic recognizes recent handshake");
+        Check(!TunnelLogic.HasRecentHandshake(fresh, started.AddSeconds(200), TimeSpan.FromSeconds(60)), "TunnelLogic rejects stale handshake");
+        Check(TunnelLogic.HasDataProgress(fresh, 50, 100), "TunnelLogic recognizes rx/tx data progress");
+        Check(!TunnelLogic.HasDataProgress(fresh, 100, 200), "TunnelLogic detects no data progress");
+        Check(TunnelLogic.ShouldAcceptConnectAsUnverified(fresh, started, dataPathOk: false),
+            "Connect accepts verified handshake+rx when public IP probe failed");
+        var noRx = new TunnelStats { Available = true, LastHandshakeUtc = started.AddSeconds(5), RxBytes = 0, TxBytes = 50 };
+        Check(!TunnelLogic.ShouldAcceptConnectAsUnverified(noRx, started, dataPathOk: false),
+            "Connect requires received data or working data path when public IP probe failed");
+        Check(TunnelLogic.ShouldAcceptConnectAsUnverified(noRx, started, dataPathOk: true),
+            "Connect accepts working tunnel data path when public IP probe failed");
+        Check(TunnelLogic.ShouldAcceptConnectAsUnverified(null, started, dataPathOk: true),
+            "Connect can fall back to data path when UAPI stats are unavailable");
+        var stale = new TunnelStats { Available = true, LastHandshakeUtc = started.AddSeconds(-10), RxBytes = 100, TxBytes = 100 };
+        Check(!TunnelLogic.ShouldAcceptConnectAsUnverified(stale, started, dataPathOk: false),
+            "Connect rejects handshake from before this connection attempt");
+
+        var failureStart = started;
+        Check(TunnelLogic.EvaluateMonitorHealth(true, false, null, started, failureStart, 0, 0, 0) == TunnelMonitorVerdict.Healthy,
+            "Monitor public IP success is healthy");
+        Check(TunnelLogic.EvaluateMonitorHealth(false, true, null, started.AddSeconds(20), failureStart, 0, 0, 1) == TunnelMonitorVerdict.ProbeFailedTunnelAlive,
+            "Monitor keeps tunnel when public IP probe fails but data path is alive");
+        var progressed = new TunnelStats { Available = true, LastHandshakeUtc = started, RxBytes = 500, TxBytes = 500 };
+        Check(TunnelLogic.EvaluateMonitorHealth(false, false, progressed, started.AddSeconds(20), failureStart, 100, 100, 2) == TunnelMonitorVerdict.ProbeFailedTunnelAlive,
+            "Monitor keeps tunnel when AWG rx/tx data progresses");
+        Check(TunnelLogic.EvaluateMonitorHealth(false, false, new TunnelStats { Available = true, LastHandshakeUtc = failedHandshakeTime(), RxBytes = 100, TxBytes = 100 },
+                started.AddSeconds(20), failureStart, 100, 100, 2) == TunnelMonitorVerdict.ProbeFailedTunnelAlive,
+            "Monitor keeps tunnel when a new handshake arrives after probe failure");
+        Check(TunnelLogic.EvaluateMonitorHealth(false, false, progressed, started.AddSeconds(20), failureStart, 500, 500, 2) == TunnelMonitorVerdict.DeadServer,
+            "Monitor declares dead server when probe/data/stat evidence is absent after observation window");
+        Check(TunnelLogic.EvaluateMonitorHealth(false, false, progressed, started.AddSeconds(5), failureStart, 500, 500, 2) == TunnelMonitorVerdict.ProbeFailedUnknown,
+            "Monitor waits for observation window before dead verdict");
+
+        DateTimeOffset failedHandshakeTime() => failureStart.AddSeconds(5);
+    }
+
+    private static void TestTrayExitLeaseMutex()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "PiaConfigA18Tests-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var leasePath = Path.Combine(dir, "tunnel-lease.json");
+            var lease = LeaseStore.NewLease(LeaseModes.OwnedActive, "connected");
+            lease.EndpointIp = "147.90.21.29";
+            lease.EndpointIfIndex = 5;
+            lease.EndpointNextHop = "10.1.0.1";
+            Check(LeaseStore.Save(lease, leasePath, 2000, out var saveError), "A18 setup saves the lease" + (saveError is not null ? " (" + saveError + ")" : ""));
+            string baseline = File.ReadAllText(leasePath);
+            using (var held = NamedMutexGuard.TryAcquire(NamedMutexGuard.OperationMutexName, 3000, out _, out var heldError))
+            {
+                Check(held is not null, "A18 test holds the operation mutex" + (heldError is not null ? " (" + heldError + ")" : ""));
+                bool marked = TrayController.TryMarkDetachedIntentional("user-exit", 120, out bool mutexAcquired, out var markError, leasePath: leasePath, state: new PiaState());
+                Check(!marked && !mutexAcquired && File.ReadAllText(leasePath) == baseline,
+                    "A18 lease is unchanged when the operation mutex cannot be acquired" + (markError is not null ? " (" + markError + ")" : ""));
+            }
+            bool markedAfter = TrayController.TryMarkDetachedIntentional("user-exit", 3000, out bool acquiredAfter, out var afterError, leasePath: leasePath, state: new PiaState());
+            var updated = LeaseStore.Load(leasePath);
+            Check(markedAfter && acquiredAfter && updated is not null && updated.Mode == LeaseModes.DetachedIntentional,
+                "A18 lease is marked DetachedIntentional only after acquiring the operation mutex" + (afterError is not null ? " (" + afterError + ")" : ""));
+        }
+        finally
+        {
+            try { Directory.Delete(dir, true); } catch { }
+        }
+    }
+
+    private static void TestReadOnlyTimingDiagnostics()
+    {
+        var captureSw = System.Diagnostics.Stopwatch.StartNew();
+        string captureInfo = "";
+        try
+        {
+            var state = NetworkOps.CaptureState();
+            captureInfo = "routes=" + state.Routes.Count + " adapters=" + state.Adapters.Count;
+        }
+        catch (Exception ex)
+        {
+            captureInfo = ex.GetType().Name;
+        }
+        captureSw.Stop();
+        var serviceSw = System.Diagnostics.Stopwatch.StartNew();
+        var nativeService = ServiceManager.NativeQuery(ServiceManager.TunnelName);
+        serviceSw.Stop();
+        var adapterSw = System.Diagnostics.Stopwatch.StartNew();
+        NetworkOps.TryGetAdapter(ServiceManager.TunnelName, out _);
+        adapterSw.Stop();
+        Console.WriteLine("TIMING captureStateMs=" + captureSw.ElapsedMilliseconds + " (" + captureInfo + ")" +
+                          " nativeServiceQueryMs=" + serviceSw.ElapsedMilliseconds + " exists=" + nativeService.Exists +
+                          " nativeAdapterQueryMs=" + adapterSw.ElapsedMilliseconds);
+    }
+
     private static void TestAuditHardening()
     {
         var inject = new AwgKeyResponse
@@ -553,6 +672,26 @@ internal static class Program
         Check(ConnectionManager.ChecksStatusLine(true, false).Contains("HTTP ok") && ConnectionManager.ChecksStatusLine(true, false).Contains("DNS failed"),
             "Checks line reports DNS failure with HTTP ok");
         Check(ConnectionManager.ChecksStatusLine(false, false).Contains("HTTP failed, DNS failed"), "Checks line reports both failures");
+
+        var ipv6Risk = new SystemState
+        {
+            Ipv6DefaultRoutes = new List<string> { "::/0|5|Ethernet" },
+            Adapters = new List<AdapterInfo> { new() { Name = "Ethernet", IfIndex = 5, Status = "Up" } },
+        };
+        Check(NetworkOps.HasIpv6LeakRisk(ipv6Risk, 12), "IPv6 leak risk detects default route outside tunnel");
+        var ipv6TunnelOnly = new SystemState
+        {
+            Ipv6DefaultRoutes = new List<string> { "::/0|12|PIAConfigTunnel" },
+            Adapters = new List<AdapterInfo> { new() { Name = "PIAConfigTunnel", IfIndex = 12, Status = "Up" } },
+        };
+        Check(!NetworkOps.HasIpv6LeakRisk(ipv6TunnelOnly, 12), "IPv6 leak risk ignores route on tunnel interface");
+        var ipv6DownAdapter = new SystemState
+        {
+            Ipv6DefaultRoutes = new List<string> { "::/0|5|Ethernet" },
+            Adapters = new List<AdapterInfo> { new() { Name = "Ethernet", IfIndex = 5, Status = "Disconnected" } },
+        };
+        Check(!NetworkOps.HasIpv6LeakRisk(ipv6DownAdapter, 12), "IPv6 leak risk ignores route on down adapter");
+        Check(!NetworkOps.HasIpv6LeakRisk(new SystemState(), 12), "IPv6 leak risk false when no IPv6 default route");
         var killLine = ConnectionManager.KillSwitchLine();
         Check(killLine.Contains("no firewall rules") && killLine.Contains("may go direct without protection") && !killLine.Contains("0.0.0.0/1"),
             "Kill-switch line is accurate and does not describe routes as kill-switch");

@@ -68,8 +68,12 @@ While the tray app is running and a tunnel is connected, it is monitored continu
 - every 4 seconds the tray checks that the tunnel service and connection state are still up;
 - every ~12 seconds (and immediately after a network change or resume from Sleep) a public-IP
   probe through the default route checks that traffic really goes through the tunnel (an IP equal
-  to the pre-connect baseline, an unexpected exit IP, or a failed request counts as a failure; two
-  consecutive failures trigger recovery);
+  to the pre-connect baseline, an unexpected exit IP, or a failed request counts as a failure);
+  a failed probe alone no longer disconnects: the monitor also checks the tunnel data path
+  (HTTP/DNS through the tunnel) and reads the AmneziaWG UAPI statistics (latest handshake,
+  received/sent bytes), keeps the tunnel and lease heartbeat while data flows or a handshake is
+  fresh, and only treats the server as dead after at least two failed probes and a 12-second
+  observation window with no data path, no rx/tx progress and no new handshake;
 - `NetworkChange` events and `PowerModeChanged` resume from sleep schedule an immediate check;
 - on a detected drop the app logs it, notifies the user, removes the dead tunnel and reconnects to
   another server of the same region (the previous server is excluded from the first 3 candidates;
@@ -213,10 +217,20 @@ out on API or verification requests and the speed test does not measure the phys
 Token and server-list requests fall back to the Windows system proxy if the direct request fails.
 Connect verification (25 s) reaches a public-IP service through the tunnel using several IPv4
 providers and accepts a changed exit IP as proof of handshake/traffic; extra HTTP/DNS checks are
-diagnostic warnings rather than hard failures.
+diagnostic warnings rather than hard failures. If the public-IP probe itself fails, the tunnel is
+still accepted (with an «exit IP unverified» warning) when the UAPI statistics show a handshake
+from this connection and received data, or when the HTTP/DNS data path through the tunnel works;
+without that evidence the attempt still fails and cleans up. Service/adapter existence and wait
+loops use native Windows queries (SCM and `NetworkInterface`) instead of repeated PowerShell
+processes. Connect and disconnect log per-stage timings (`PC-3200`/`PC-4200`).
 
 Without a kill-switch, if the tunnel drops, traffic may go out directly; `connect` and `status`
-say so. PIA has no IPv6; an existing IPv6 default route is reported as a possible leak.
+say so. PIA has no IPv6; an IPv6 default route on an adapter other than the tunnel is reported
+as a possible leak (`PC-3101`). Blocking IPv6 (null routes or firewall while connected, restored
+on disconnect) or adding IPv6 tunnel support is the proposed fix; not implemented.
+
+The intentional-exit lease update acquires the operation mutex first; if the mutex is not
+acquired the lease file is left unchanged (A18).
 
 Secrets: password in DPAPI, temp `session.conf` readable only by Administrators and SYSTEM and
 deleted on disconnect. `%ProgramData%\PiaConfig` holds credentials, state, cache, logs (rotating)
