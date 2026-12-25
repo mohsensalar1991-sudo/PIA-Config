@@ -203,7 +203,8 @@ public static class StateValidation
         int i = 0;
         foreach (var item in el.EnumerateArray())
         {
-            if (item.ValueKind != JsonValueKind.String || !IsValidRouteEntry(item.GetString(), out string why))
+            string why = "";
+            if (item.ValueKind != JsonValueKind.String || !IsValidRouteEntry(item.GetString(), out why))
             {
                 reason = "baselineRoutes entry " + i.ToString(CultureInfo.InvariantCulture) + " is malformed" +
                          (item.ValueKind == JsonValueKind.String && why.Length > 0 ? " (" + why + ")" : "");
@@ -230,7 +231,8 @@ public static class StateValidation
         int i = 0;
         foreach (var item in el.EnumerateArray())
         {
-            if (item.ValueKind != JsonValueKind.String || !IsValidDnsEntry(item.GetString(), out string why))
+            string why = "";
+            if (item.ValueKind != JsonValueKind.String || !IsValidDnsEntry(item.GetString(), out why))
             {
                 reason = "baselineDns entry " + i.ToString(CultureInfo.InvariantCulture) + " is malformed" +
                          (item.ValueKind == JsonValueKind.String && why.Length > 0 ? " (" + why + ")" : "");
