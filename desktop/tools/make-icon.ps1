@@ -192,13 +192,16 @@ function Write-SetupBanner([string]$path) {
         $mutedBrush = New-Object System.Drawing.SolidBrush($muted)
         $sf = New-Object System.Drawing.StringFormat
         $sf.Alignment = [System.Drawing.StringAlignment]::Center
-        $g.DrawString('PiaConfig', $titleFont, $textBrush, (New-Object System.Drawing.RectangleF(0, 420, $w, 70)), $sf)
-        $g.DrawString('Unofficial AmneziaWG client', $subFont, $mutedBrush, (New-Object System.Drawing.RectangleF(0, 494, $w, 40)), $sf)
+        $titleRect = [System.Drawing.RectangleF]::new(0, 420, [single]$w, 70)
+        $subRect = [System.Drawing.RectangleF]::new(0, 494, [single]$w, 40)
+        $noteRect = [System.Drawing.RectangleF]::new(46, 648, [single]($w - 92), 40)
+        $g.DrawString('PiaConfig', $titleFont, $textBrush, $titleRect, $sf)
+        $g.DrawString('Unofficial AmneziaWG client', $subFont, $mutedBrush, $subRect, $sf)
 
         $panelBrush = New-Object System.Drawing.SolidBrush($panel)
-        $g.FillRectangle($panelBrush, 36, 610, $w - 72, 96)
+        $g.FillRectangle($panelBrush, 36, 610, [single]($w - 72), 96)
         $smallFont = New-Object System.Drawing.Font('Segoe UI', 15, [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
-        $g.DrawString('Not affiliated with Private Internet Access', $smallFont, $mutedBrush, (New-Object System.Drawing.RectangleF(46, 648, $w - 92, 40)), $sf)
+        $g.DrawString('Not affiliated with Private Internet Access', $smallFont, $mutedBrush, $noteRect, $sf)
     }
     finally {
         $g.Dispose()
