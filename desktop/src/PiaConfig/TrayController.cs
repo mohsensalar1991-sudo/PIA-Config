@@ -17,8 +17,8 @@ public sealed class TrayController : IDisposable
     private readonly WF.NotifyIcon _notifyIcon;
     private readonly WF.ContextMenuStrip _menu;
     private readonly WF.Timer _timer;
-    private readonly WF.Font _trayFont;
-    private readonly WF.Font _trayFontBold;
+    private readonly Drawing.Font _trayFont;
+    private readonly Drawing.Font _trayFontBold;
     private Drawing.Icon? _currentIcon;
     private TrayVisualState? _currentVisual;
     private MainWindow? _window;
@@ -38,8 +38,8 @@ public sealed class TrayController : IDisposable
     public TrayController(Dispatcher dispatcher)
     {
         _dispatcher = dispatcher;
-        _trayFont = CreateTrayFont(WF.FontStyle.Regular);
-        _trayFontBold = CreateTrayFont(WF.FontStyle.Bold);
+        _trayFont = CreateTrayFont(Drawing.FontStyle.Regular);
+        _trayFontBold = CreateTrayFont(Drawing.FontStyle.Bold);
         _menu = new WF.ContextMenuStrip { RightToLeft = WF.RightToLeft.Yes, Font = _trayFont, ShowImageMargin = false };
         _menu.Renderer = new DarkMenuRenderer();
         _menu.Opening += (_, _) =>
@@ -638,27 +638,27 @@ public sealed class TrayController : IDisposable
             MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign);
     }
 
-    private static WF.Font CreateTrayFont(WF.FontStyle style)
+    private static Drawing.Font CreateTrayFont(Drawing.FontStyle style)
     {
         try
         {
             var path = System.IO.Path.Combine(AppContext.BaseDirectory, "Fonts", "Vazirmatn-Regular.ttf");
             if (System.IO.File.Exists(path))
             {
-                var collection = new WF.PrivateFontCollection();
+                var collection = new Drawing.Text.PrivateFontCollection();
                 collection.AddFontFile(path);
                 if (collection.Families.Length > 0)
                 {
-                    return new WF.Font(collection.Families[0], 10.5f, style);
+                    return new Drawing.Font(collection.Families[0], 10.5f, style);
                 }
             }
         }
         catch
         {
         }
-        var fallback = WF.SystemFonts.MenuFont;
-        var family = fallback is not null ? fallback.FontFamily : WF.FontFamily.GenericSansSerif;
-        return new WF.Font(family, 10f, style);
+        var fallback = Drawing.SystemFonts.MenuFont;
+        var family = fallback is not null ? fallback.FontFamily : Drawing.FontFamily.GenericSansSerif;
+        return new Drawing.Font(family, 10f, style);
     }
 
     public void Dispose()
@@ -689,7 +689,6 @@ public sealed class TrayController : IDisposable
         public override Drawing.Color MenuItemBorder => Drawing.Color.FromArgb(224, 138, 46);
         public override Drawing.Color MenuItemSelected => Hover;
         public override Drawing.Color MenuItemSelectedGradientBegin => Hover;
-        public override Drawing.Color MenuItemSelectedGradientMiddle => Hover;
         public override Drawing.Color MenuItemSelectedGradientEnd => Hover;
         public override Drawing.Color MenuItemPressedGradientBegin => Hover;
         public override Drawing.Color MenuItemPressedGradientMiddle => Hover;
