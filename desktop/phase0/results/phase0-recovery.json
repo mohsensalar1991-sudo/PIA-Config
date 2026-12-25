@@ -1,8 +1,8 @@
 {
   "phase0_verification": {
-    "status": "failed",
-    "started_at": "2026-12-25T13:22:30.4971838Z",
-    "commit": "805f5e71751199c66f67dc1396f8b996af145c6d",
+    "status": "passed",
+    "started_at": "2026-12-25T13:25:56.2665334Z",
+    "commit": "0552a809301ffbe323fe0f58fd4b4bb55a81dabf",
     "app_version": "0.7.0",
     "environment": {
       "os": "Microsoft Windows Server 2025 Datacenter 10.0.26100",
@@ -120,7 +120,7 @@
       "tray_startup_invalid_state": {
         "ran": true,
         "state_absent_after": true,
-        "quarantine_file_created": false,
+        "quarantine_file_created": true,
         "quarantine_logged": true,
         "marker_kept": true,
         "no_tunnel": true,
@@ -137,7 +137,7 @@
         "routes_unchanged_after_failure": true,
         "dns_unchanged_after_failure": true,
         "retry_exit_code": 0,
-        "retry_quarantined": false,
+        "retry_quarantined": true,
         "retry_content_preserved": true,
         "retry_message": true,
         "routes_unchanged_after_retry": true,
