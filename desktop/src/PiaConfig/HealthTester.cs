@@ -47,9 +47,12 @@ public sealed class HealthTester
         {
             var dir = string.IsNullOrWhiteSpace(tempDir) ? Path.Combine(AppPaths.DataDir, "health") : tempDir!;
             if (!Directory.Exists(dir)) return;
-            foreach (var file in Directory.GetFiles(dir, "health-*.conf"))
+            foreach (var pattern in new[] { "health-*.conf", "speed-*.conf" })
             {
-                try { File.Delete(file); } catch { }
+                foreach (var file in Directory.GetFiles(dir, pattern))
+                {
+                    try { File.Delete(file); } catch { }
+                }
             }
         }
         catch

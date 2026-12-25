@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.Net;
 using System.Net.Sockets;
 using System.Text;
 
@@ -26,6 +27,56 @@ public static class Socks5Http
         req[5 + hostBytes.Length] = (byte)(port >> 8);
         req[6 + hostBytes.Length] = (byte)(port & 0xFF);
         return req;
+    }
+
+    /// <summary>
+    /// Opens a TCP stream to targetHost:targetPort through a local SOCKS5 proxy. The returned
+    /// NetworkStream owns the socket and can be used by SocketsHttpHandler.ConnectCallback.
+    /// </summary>
+    public static async Task<Stream> ConnectViaSocks5Async(
+        string proxyHost, int proxyPort, string targetHost, int targetPort, CancellationToken ct)
+    {
+        Socket? socket = null;
+        NetworkStream? stream = null;
+        try
+        {
+            var proxyIp = IPAddress.TryParse(proxyHost, out var parsed) ? parsed : IPAddress.Loopback;
+            socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+            await socket.ConnectAsync(new IPEndPoint(proxyIp, proxyPort), ct);
+            stream = new NetworkStream(socket, ownsSocket: true);
+            var greeting = BuildGreeting();
+            await stream.WriteAsync(greeting, ct);
+            var greetingReply = await ReadExactAsync(stream, 2, ct);
+            if (greetingReply[0] != 5 || greetingReply[1] != 0)
+            {
+                throw new IOException("SOCKS5 greeting rejected");
+            }
+            var request = BuildConnectRequest(targetHost, targetPort);
+            await stream.WriteAsync(request, ct);
+            var head = await ReadExactAsync(stream, 4, ct);
+            if (head[0] != 5) throw new IOException("bad SOCKS5 reply");
+            if (head[1] != 0) throw new IOException("SOCKS5 connect error " + head[1]);
+            int addrLen;
+            if (head[3] == 1) addrLen = 4;
+            else if (head[3] == 4) addrLen = 16;
+            else if (head[3] == 3)
+            {
+                var lenByte = await ReadExactAsync(stream, 1, ct);
+                addrLen = lenByte[0];
+            }
+            else
+            {
+                throw new IOException("unsupported SOCKS5 address type");
+            }
+            await ReadExactAsync(stream, addrLen + 2, ct);
+            return stream;
+        }
+        catch
+        {
+            stream?.Dispose();
+            socket?.Dispose();
+            throw;
+        }
     }
 
     public static async Task<ProbeResult> ProbeAsync(

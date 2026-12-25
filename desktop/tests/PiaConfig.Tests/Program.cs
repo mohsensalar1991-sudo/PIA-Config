@@ -562,11 +562,14 @@ internal static class Program
         try
         {
             var stale = Path.Combine(dir, "health-old.conf");
+            var staleSpeed = Path.Combine(dir, "speed-old.conf");
             var keep = Path.Combine(dir, "other.txt");
             File.WriteAllText(stale, "PrivateKey = dummy");
+            File.WriteAllText(staleSpeed, "PrivateKey = dummy");
             File.WriteAllText(keep, "keep");
             HealthTester.CleanupStaleTempFiles(dir);
             Check(!File.Exists(stale), "HealthTester removes stale health-*.conf files");
+            Check(!File.Exists(staleSpeed), "HealthTester removes stale speed-*.conf files");
             Check(File.Exists(keep), "HealthTester leaves unrelated files intact");
         }
         finally
@@ -2166,8 +2169,29 @@ internal static class Program
         Check(SpeedTester.ComputeMbps(0, 100) == 0, "SpeedTester zero bytes -> 0 Mbps");
         Check(SpeedTester.ComputeMbps(1000, 0) == 0, "SpeedTester zero elapsed -> 0 Mbps");
         var urls = SpeedTester.BuildDownloadUrls(2_000_000);
-        Check(urls.Count >= 2 && urls[0].Contains("speed.cloudflare.com") && urls[0].Contains("2000000"), "SpeedTester primary URL has requested size");
-        Check(urls.Any(u => u.Contains("proof.ovh.net")), "SpeedTester has fallback URL");
+        Check(urls.Count >= 3 && urls[0].Contains("speed.cloudflare.com") && urls[0].Contains("2000000"), "SpeedTester primary URL has requested size");
+        Check(urls.Any(u => u.Contains("ash-speed.hetzner.com") && u.EndsWith("/100MB.bin")), "SpeedTester has Hetzner 100MB fallback");
+        Check(urls.Any(u => u.Contains("speedtest.network.ovh.net") && u.EndsWith("/100Mb.dat")), "SpeedTester has OVH 100MB fallback");
+        var largeUrls = SpeedTester.BuildDownloadUrls(200_000_000);
+        Check(largeUrls.Any(u => u.EndsWith("/1GB.bin")) && largeUrls.Any(u => u.EndsWith("/1Gb.dat")),
+            "SpeedTester offers large-file fallbacks for larger downloads");
+        Check(SpeedTester.TryParseSizeMb("20", out var parsedMb) && parsedMb == 20_000_000, "SpeedTester parses MB size");
+        Check(SpeedTester.TryParseSizeMb("5.5", out var parsedFractionalMb) && parsedFractionalMb == 5_500_000, "SpeedTester parses fractional MB size");
+        Check(SpeedTester.TryParseSizeMb("۱۲", out var parsedPersianMb) && parsedPersianMb == 12_000_000, "SpeedTester parses Persian digits size");
+        Check(!SpeedTester.TryParseSizeMb("0", out _) && !SpeedTester.TryParseSizeMb("501", out _) && !SpeedTester.TryParseSizeMb("abc", out _),
+            "SpeedTester rejects size outside 1..500 MB and non-numeric values");
+        Check(SpeedTester.ClampBytes(0) == SpeedTester.MinDownloadBytes && SpeedTester.ClampBytes(999_000_000_000) == SpeedTester.MaxDownloadBytes,
+            "SpeedTester clamps download size to supported bounds");
+        Check(SpeedTester.TimeoutForBytes(1_000_000).TotalSeconds >= 30 &&
+              SpeedTester.TimeoutForBytes(100_000_000) > SpeedTester.TimeoutForBytes(20_000_000) &&
+              SpeedTester.TimeoutForBytes(500_000_000).TotalSeconds <= 300,
+            "SpeedTester per-source timeout scales with download size and is bounded");
+        var status403 = SpeedTester.DescribeHttpStatus(403, "example.com");
+        Check(status403.Contains("HTTP 403") && status403.Contains("example.com") && status403.Contains("محدود"),
+            "SpeedTester HTTP errors include status, host and blocked hint");
+        var missingWireproxy = new WireproxySpeedTester(5_000_000, Path.Combine(Path.GetTempPath(), "no-such-wireproxy-" + Guid.NewGuid().ToString("N") + ".exe"));
+        var missingResult = missingWireproxy.RunAsync(new ServerTarget(), null, CancellationToken.None).GetAwaiter().GetResult();
+        Check(!missingResult.Ok && missingResult.Error.Contains("PC-6001"), "WireproxySpeedTester reports missing wireproxy");
 
         var target = new ServerTarget
         {

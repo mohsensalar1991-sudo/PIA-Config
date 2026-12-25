@@ -141,14 +141,19 @@ The tray menu's «باز کردن پنجرهٔ اصلی» opens the main window 
   kept in `server-health.json`; a failed server becomes testable again (untested) after 30 minutes
   and is then included in the default test set again. The test configs are temporary files in
   `%ProgramData%\PiaConfig\health` and are deleted after each test.
-- **Speed test:** click a server row to select it; when the tunnel is connected to that same
-  server, «تست سرعت سرور انتخاب‌شده» runs an on-demand download throughput and connection-latency
-  test through the connected tunnel (HTTPS download of 10 MB with progress bar, live Mbps,
-  in-tunnel latency; «لغو تست سرعت» cancels it). It works only for the selected server and only
-  while connected to it; nothing is measured when disconnected or when the selected server is not
-  the connected one. When a new connection is detected the row of the connected server is selected
-  automatically so the speed test is immediately ready. Results show download Mbps, latency and
-  transferred size/time.
+- **Speed test:** choose the download size per server (5, 20, 50 or 100 MB, or a custom value
+  from 1 to 500 MB) and select one server (normal click) or several servers (Ctrl+click or the row
+  context menu). The card shows the approximate data usage before the test and asks for
+  confirmation for multi-server runs. The selected connected server is tested through the current
+  tunnel; other servers and multi-server runs are tested sequentially through a temporary
+  userspace `wireproxy-awg.exe` tunnel so the current connection is not disconnected. «لغو تست
+  سرعت» cancels the run. Latency is a real HTTP request through the tunnel (not ICMP). Download
+  sources are Cloudflare's public speed endpoint and the public Hetzner and OVH test files, with
+  fallbacks and a per-source timeout proportional to the selected size; failures report the exact
+  source/HTTP/timeout reason and do not remove the server or mark it permanently failed. Older
+  results remain in `server-health.json`; measured download speed is shown per server. The public
+  test endpoints are used for user-initiated single downloads within their published testing
+  purpose (no Ookla/Speedtest proprietary API or scraping is used).
 
 ## Login endpoints
 
