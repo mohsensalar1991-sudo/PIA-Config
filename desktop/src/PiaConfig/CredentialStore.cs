@@ -57,6 +57,17 @@ public static class CredentialStore
         }
     }
 
+    public static void Clear()
+    {
+        try
+        {
+            if (File.Exists(AppPaths.CredentialsFile)) File.Delete(AppPaths.CredentialsFile);
+        }
+        catch
+        {
+        }
+    }
+
     public static Credentials? Load()
     {
         try

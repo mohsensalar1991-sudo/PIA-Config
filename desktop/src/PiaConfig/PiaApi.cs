@@ -174,9 +174,43 @@ public static class PiaApi
 
     public static async Task<string> GetTokenAsync(string username, string password, CancellationToken ct = default)
     {
-        var candidates = BuildTokenCandidates();
-        var failures = new List<string>();
         Exception? lastException = null;
+        for (int round = 1; round <= 3; round++)
+        {
+            if (ct.IsCancellationRequested) break;
+            var result = await TokenRoundAsync(username, password, ct).ConfigureAwait(false);
+            if (result.Token is not null) return result.Token;
+            if (result.InvalidCredentials)
+            {
+                throw new PiaStepException("PC-2003", "invalid username or password", result.ErrorException);
+            }
+            lastException = result.ErrorException ?? lastException;
+            if (round < 3)
+            {
+                AppLog.Warn("PC-2003", "all token endpoints failed; retrying (" + (round + 1).ToString(CultureInfo.InvariantCulture) + "/3)");
+                try
+                {
+                    await Task.Delay(1000, ct).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+            }
+        }
+        if (ct.IsCancellationRequested)
+        {
+            throw new PiaStepException("PC-2003", "token request cancelled", lastException);
+        }
+        AppLog.Warn("PC-2003", "token request failed on all endpoints after retry");
+        throw new PiaStepException("PC-2003", "token request failed on all endpoints", lastException);
+    }
+
+    private sealed record TokenRoundResult(string? Token, bool InvalidCredentials, Exception? ErrorException);
+
+    private static async Task<TokenRoundResult> TokenRoundAsync(string username, string password, CancellationToken ct)
+    {
+        var candidates = BuildTokenCandidates();
         using var raceCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         raceCts.CancelAfter(TimeSpan.FromSeconds(20));
         var pending = new List<(TokenCandidate Candidate, Task<TokenAttempt> Task)>();
@@ -184,6 +218,7 @@ public static class PiaApi
         {
             pending.Add((candidate, RunTokenCandidateAsync(candidate, username, password, raceCts.Token)));
         }
+        Exception? lastException = null;
         while (pending.Count > 0)
         {
             var finished = await Task.WhenAny(pending.Select(p => (Task)p.Task)).ConfigureAwait(false);
@@ -197,26 +232,18 @@ public static class PiaApi
             {
                 raceCts.Cancel();
                 AppLog.Info("PC-2003", "token request succeeded via " + candidate.Label);
-                return attempt.Token;
+                return new TokenRoundResult(attempt.Token, false, null);
             }
             if (attempt.InvalidCredentials)
             {
                 raceCts.Cancel();
                 AppLog.Warn("PC-2003", "token endpoint rejected credentials via " + candidate.Label);
-                throw new PiaStepException("PC-2003", "invalid username or password", attempt.ErrorException);
+                return new TokenRoundResult(null, true, attempt.ErrorException);
             }
             lastException = attempt.ErrorException ?? lastException;
-            failures.Add(candidate.Label + ": " + attempt.Error);
             AppLog.Warn("PC-2003", "token request failed via " + candidate.Label + ": " + attempt.Error);
         }
-        if (ct.IsCancellationRequested)
-        {
-            throw new PiaStepException("PC-2003", "token request cancelled", lastException);
-        }
-        string detail = failures.Count == 0
-            ? "no endpoint answered before timeout"
-            : string.Join("; ", failures.Take(4)) + (failures.Count > 4 ? "; +" + (failures.Count - 4).ToString(CultureInfo.InvariantCulture) + " more" : "");
-        throw new PiaStepException("PC-2003", "token request failed (" + detail + ")", lastException);
+        return new TokenRoundResult(null, false, lastException);
     }
 
     private static async Task<TokenAttempt> RunTokenCandidateAsync(TokenCandidate candidate, string username, string password, CancellationToken ct)

@@ -65,11 +65,22 @@ $stage = Join-Path $outFull 'stage'
 if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
 New-Item -ItemType Directory -Path $stage -Force | Out-Null
 
+# Persian installer text must not contain ZWNJ or Arabic diacritics: strip them while staging.
+function ConvertTo-CleanPersian([string]$text) {
+    if ($null -eq $text) { return '' }
+    $clean = [regex]::Replace($text, '[\u200C\u200D]', ' ')
+    $clean = [regex]::Replace($clean, '[\u064B-\u065F\u0670]', '')
+    $clean = [regex]::Replace($clean, ' {2,}', ' ')
+    return $clean
+}
+
 # Inno Setup reads Unicode scripts and language files reliably when they carry a UTF-8 BOM.
 $utf8Bom = New-Object System.Text.UTF8Encoding($true)
 $issDst = Join-Path $stage 'PiaConfig.iss'
-[IO.File]::WriteAllText($issDst, [IO.File]::ReadAllText((Join-Path $setupDir 'PiaConfig.iss'), [Text.Encoding]::UTF8), $utf8Bom)
-[IO.File]::WriteAllText((Join-Path $stage 'Farsi.isl'), [IO.File]::ReadAllText((Join-Path $setupDir 'Farsi.isl'), [Text.Encoding]::UTF8), $utf8Bom)
+$issText = ConvertTo-CleanPersian ([IO.File]::ReadAllText((Join-Path $setupDir 'PiaConfig.iss'), [Text.Encoding]::UTF8))
+[IO.File]::WriteAllText($issDst, $issText, $utf8Bom)
+$islText = ConvertTo-CleanPersian ([IO.File]::ReadAllText((Join-Path $setupDir 'Farsi.isl'), [Text.Encoding]::UTF8))
+[IO.File]::WriteAllText((Join-Path $stage 'Farsi.isl'), $islText, $utf8Bom)
 
 & $iscc '/Q' ('/DAppVersion=' + $Version) ('/DPublishDir=' + $publishFull) ('/DOutputDir=' + $outFull) $issDst
 if ($LASTEXITCODE -ne 0) { throw ('ISCC failed with exit code ' + $LASTEXITCODE) }

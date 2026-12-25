@@ -1,6 +1,6 @@
 ; PiaConfig Setup (Inno Setup 6). Built by desktop/setup/build-setup.ps1.
 #ifndef AppVersion
-  #define AppVersion "0.4.0"
+  #define AppVersion "0.5.0"
 #endif
 #ifndef PublishDir
   #define PublishDir "publish"
@@ -47,14 +47,14 @@ Name: "farsi"; MessagesFile: "Farsi.isl"
 [Messages]
 SetupWindowTitle=نصب PiaConfig
 UninstallAppFullTitle=حذف PiaConfig
-WelcomeLabel1=به نصب‌کنندهٔ [name] خوش آمدید
-WelcomeLabel2=این برنامه [name/ver] را روی رایانهٔ شما نصب می‌کند. PiaConfig یک ابزار غیررسمی برای اتصال به سرورهای AmneziaWG است و وابسته به Private Internet Access یا تأییدشده توسط آن نیست. برای استفاده به نام کاربری و رمز حساب PIA خودتان نیاز دارید.%n%nپیشنهاد می‌شود پیش از ادامه برنامه‌های دیگر را ببندید.
+WelcomeLabel1=به نصب کننده [name] خوش آمدید
+WelcomeLabel2=این برنامه [name/ver] را روی رایانه شما نصب می کند. PiaConfig یک ابزار غیررسمی برای اتصال به سرورهای AmneziaWG است و وابسته به Private Internet Access یا تاییدشده توسط آن نیست. برای استفاده به نام کاربری و رمز حساب PIA خودتان نیاز دارید.%n%nپیشنهاد می شود پیش از ادامه برنامه های دیگر را ببندید.
 FinishedLabel=نصب [name] کامل شد. PiaConfig یک ابزار غیررسمی است و وابسته به Private Internet Access نیست.
 FinishedLabelNoIcons=نصب [name] کامل شد. PiaConfig یک ابزار غیررسمی است و وابسته به Private Internet Access نیست.
-ConfirmUninstall=آیا می‌خواهید %1 را به‌طور کامل حذف کنید؟ در ادامه دربارهٔ نگه‌داشتن یا حذف داده‌ها پرسیده می‌شود.
+ConfirmUninstall=آیا می خواهید %1 را به طور کامل حذف کنید؟ در ادامه درباره نگه داشتن یا حذف داده ها پرسیده می شود.
 
 [CustomMessages]
-PiaAdditionalIcons=آیکون‌های اضافی:
+PiaAdditionalIcons=آیکون های اضافی:
 PiaDesktopIcon=ایجاد آیکون روی دسکتاپ
 PiaLaunchApp=اجرای PiaConfig
 
@@ -141,8 +141,8 @@ begin
   end;
   if UninstallSilent() then
     Exit;
-  Answer := MsgBox('آیا داده‌های PiaConfig (نام کاربری، رمز رمزنگاری‌شده، فهرست سرورها، تنظیمات و لاگ‌ها) هم حذف شوند؟' + #13#10 + #13#10 +
-    'بله: حذف داده‌ها' + #13#10 + 'خیر: نگه‌داشتن داده‌ها' + #13#10 + 'انصراف: لغو حذف برنامه',
+  Answer := MsgBox('آیا داده های PiaConfig (نام کاربری، رمز رمزنگاری شده، فهرست سرورها، تنظیمات و لاگ ها) هم حذف شوند؟' + #13#10 + #13#10 +
+    'بله: حذف داده ها' + #13#10 + 'خیر: نگه داشتن داده ها' + #13#10 + 'انصراف: لغو حذف برنامه',
     mbConfirmation, MB_YESNOCANCEL);
   if Answer = IDCANCEL then
   begin

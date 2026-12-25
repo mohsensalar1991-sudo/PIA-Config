@@ -21,7 +21,7 @@ public static class TrayLogic
             return "متصل — " + status.Region;
         }
         if (status.ServiceExists || status.ServiceRunning || status.StateExists)
-            return "قطع — باقیماندهٔ اتصال قبلی";
+            return "قطع — باقیمانده اتصال قبلی";
         return "قطع";
     }
 

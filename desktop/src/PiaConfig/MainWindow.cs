@@ -1,34 +1,346 @@
 using System.Globalization;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Markup;
 using System.Windows.Media;
+using System.Windows.Shapes;
 using System.Windows.Threading;
 
 namespace PiaConfig;
 
 /// <summary>
-/// Main WPF window in Persian RTL: login, connection status/public IP, server list with search,
-/// favorites filter, per-server health status/latency, sorting, default/full health tests with
-/// progress and cancel.
+/// Main WPF window in Persian RTL: account (login / PIA session / logout), connection status and
+/// public IP, server list with search, favorites filter, per-server health status/latency, sorting,
+/// default/full health tests with progress and cancel, and the on-demand speed test.
 /// </summary>
 public sealed class MainWindow : Window
 {
-    private static readonly Brush MutedBrush = new SolidColorBrush(Color.FromRgb(107, 114, 128));
-    private static readonly Brush CardBrush = new SolidColorBrush(Color.FromRgb(243, 244, 246));
-    private static readonly Brush LineBrush = new SolidColorBrush(Color.FromRgb(229, 231, 235));
-    private static readonly Brush ErrorBrush = new SolidColorBrush(Color.FromRgb(185, 28, 28));
-    private static readonly Brush SuccessBrush = new SolidColorBrush(Color.FromRgb(22, 101, 52));
-    private static readonly Brush SelectionBrush = new SolidColorBrush(Color.FromRgb(219, 234, 254));
+    private static readonly Brush AppBgBrush = Rgb(11, 14, 20);
+    private static readonly Brush PanelBrush = Rgb(18, 23, 34);
+    private static readonly Brush PanelAltBrush = Rgb(23, 29, 43);
+    private static readonly Brush LineBrush = Rgb(35, 43, 58);
+    private static readonly Brush TextBrush = Rgb(233, 238, 247);
+    private static readonly Brush MutedBrush = Rgb(141, 152, 173);
+    private static readonly Brush AccentBrush = Rgb(224, 138, 46);
+    private static readonly Brush SuccessBrush = Rgb(59, 178, 124);
+    private static readonly Brush ErrorBrush = Rgb(229, 107, 107);
+    private static readonly Brush SelectionBrush = Rgb(42, 33, 24);
+    private static readonly Brush HoverRowBrush = Rgb(26, 33, 47);
+
+    private const string ThemeXaml = """
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <SolidColorBrush x:Key="TB" Color="#E9EEF7"/>
+  <SolidColorBrush x:Key="MB" Color="#8D98AD"/>
+  <SolidColorBrush x:Key="BB" Color="#232B3A"/>
+  <SolidColorBrush x:Key="HB" Color="#1B2333"/>
+  <SolidColorBrush x:Key="AB" Color="#E08A2E"/>
+  <SolidColorBrush x:Key="AH" Color="#F09C40"/>
+  <SolidColorBrush x:Key="AD" Color="#12161F"/>
+
+  <Style x:Key="SecondaryButton" TargetType="Button">
+    <Setter Property="Foreground" Value="{StaticResource TB}"/>
+    <Setter Property="Background" Value="#171D2B"/>
+    <Setter Property="BorderBrush" Value="{StaticResource BB}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="Padding" Value="12,7"/>
+    <Setter Property="FontSize" Value="12"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="SnapsToDevicePixels" Value="True"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="4" Padding="{TemplateBinding Padding}">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Bd" Property="Background" Value="{StaticResource HB}"/>
+              <Setter TargetName="Bd" Property="BorderBrush" Value="#3A465E"/>
+            </Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+              <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource AB}"/>
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+              <Setter TargetName="Bd" Property="Opacity" Value="0.85"/>
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter TargetName="Bd" Property="Opacity" Value="0.45"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style x:Key="PrimaryButton" TargetType="Button">
+    <Setter Property="Foreground" Value="{StaticResource AD}"/>
+    <Setter Property="Background" Value="{StaticResource AB}"/>
+    <Setter Property="BorderBrush" Value="{StaticResource AB}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="Padding" Value="12,7"/>
+    <Setter Property="FontSize" Value="12"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="SnapsToDevicePixels" Value="True"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="4" Padding="{TemplateBinding Padding}">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Bd" Property="Background" Value="{StaticResource AH}"/>
+              <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource AH}"/>
+            </Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+              <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource TB}"/>
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+              <Setter TargetName="Bd" Property="Opacity" Value="0.85"/>
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter TargetName="Bd" Property="Opacity" Value="0.4"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style x:Key="DangerButton" TargetType="Button">
+    <Setter Property="Foreground" Value="#F08A8A"/>
+    <Setter Property="Background" Value="#241318"/>
+    <Setter Property="BorderBrush" Value="#6E3038"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="Padding" Value="10,5"/>
+    <Setter Property="FontSize" Value="11"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="SnapsToDevicePixels" Value="True"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="4" Padding="{TemplateBinding Padding}">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Bd" Property="Background" Value="#3A1D21"/>
+              <Setter TargetName="Bd" Property="BorderBrush" Value="#8A3D47"/>
+            </Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+              <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource AB}"/>
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+              <Setter TargetName="Bd" Property="Opacity" Value="0.85"/>
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter TargetName="Bd" Property="Opacity" Value="0.4"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style x:Key="GhostButton" TargetType="Button">
+    <Setter Property="Foreground" Value="{StaticResource MB}"/>
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="BorderBrush" Value="Transparent"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="Padding" Value="6,4"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="SnapsToDevicePixels" Value="True"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="4" Padding="{TemplateBinding Padding}">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Bd" Property="Background" Value="{StaticResource HB}"/>
+              <Setter Property="Foreground" Value="{StaticResource TB}"/>
+            </Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+              <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource AB}"/>
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter TargetName="Bd" Property="Opacity" Value="0.4"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style TargetType="TextBox">
+    <Setter Property="Background" Value="#0E131D"/>
+    <Setter Property="Foreground" Value="{StaticResource TB}"/>
+    <Setter Property="BorderBrush" Value="{StaticResource BB}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="Padding" Value="8,6"/>
+    <Setter Property="FontSize" Value="12"/>
+    <Setter Property="CaretBrush" Value="{StaticResource AB}"/>
+    <Setter Property="SelectionBrush" Value="{StaticResource AB}"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="TextBox">
+          <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="4">
+            <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" VerticalAlignment="Center" Focusable="False" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+              <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource AB}"/>
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter TargetName="Bd" Property="Opacity" Value="0.5"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style TargetType="PasswordBox">
+    <Setter Property="Background" Value="#0E131D"/>
+    <Setter Property="Foreground" Value="{StaticResource TB}"/>
+    <Setter Property="BorderBrush" Value="{StaticResource BB}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="Padding" Value="8,6"/>
+    <Setter Property="FontSize" Value="12"/>
+    <Setter Property="CaretBrush" Value="{StaticResource AB}"/>
+    <Setter Property="SelectionBrush" Value="{StaticResource AB}"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="PasswordBox">
+          <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="4">
+            <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" VerticalAlignment="Center" Focusable="False" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+              <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource AB}"/>
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter TargetName="Bd" Property="Opacity" Value="0.5"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style TargetType="CheckBox">
+    <Setter Property="Foreground" Value="{StaticResource TB}"/>
+    <Setter Property="FontSize" Value="12"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="CheckBox">
+          <StackPanel Orientation="Horizontal" Background="Transparent">
+            <Border x:Name="Box" Width="16" Height="16" CornerRadius="3" Background="#0E131D" BorderBrush="{StaticResource BB}" BorderThickness="1" VerticalAlignment="Center">
+              <Path x:Name="Check" Data="M 3 8 L 6.5 11.5 L 13 4.5" Stroke="{StaticResource AB}" StrokeThickness="2" Visibility="Collapsed"/>
+            </Border>
+            <ContentPresenter Margin="7,0,0,0" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+          </StackPanel>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsChecked" Value="True">
+              <Setter TargetName="Check" Property="Visibility" Value="Visible"/>
+              <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource AB}"/>
+            </Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+              <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource AH}"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style TargetType="ProgressBar">
+    <Setter Property="Height" Value="6"/>
+    <Setter Property="Background" Value="#1B2231"/>
+    <Setter Property="Foreground" Value="{StaticResource AB}"/>
+    <Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ProgressBar">
+          <Grid>
+            <Border x:Name="PART_Track" Background="{TemplateBinding Background}" CornerRadius="3"/>
+            <Border x:Name="PART_Indicator" Background="{TemplateBinding Foreground}" CornerRadius="3" HorizontalAlignment="Left" VerticalAlignment="Stretch"/>
+          </Grid>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style TargetType="ScrollBar">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Width" Value="8"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ScrollBar">
+          <Grid Background="Transparent">
+            <Track x:Name="PART_Track" IsDirectionReversed="True" Orientation="Vertical">
+              <Track.DecreaseRepeatButton>
+                <RepeatButton Command="{x:Static ScrollBar.PageUpCommand}" Focusable="False" Opacity="0">
+                  <RepeatButton.Template>
+                    <ControlTemplate TargetType="RepeatButton"><Border Background="Transparent"/></ControlTemplate>
+                  </RepeatButton.Template>
+                </RepeatButton>
+              </Track.DecreaseRepeatButton>
+              <Track.IncreaseRepeatButton>
+                <RepeatButton Command="{x:Static ScrollBar.PageDownCommand}" Focusable="False" Opacity="0">
+                  <RepeatButton.Template>
+                    <ControlTemplate TargetType="RepeatButton"><Border Background="Transparent"/></ControlTemplate>
+                  </RepeatButton.Template>
+                </RepeatButton>
+              </Track.IncreaseRepeatButton>
+              <Track.Thumb>
+                <Thumb>
+                  <Thumb.Template>
+                    <ControlTemplate TargetType="Thumb">
+                      <Border Background="#2C3648" CornerRadius="4" Margin="1"/>
+                    </ControlTemplate>
+                  </Thumb.Template>
+                </Thumb>
+              </Track.Thumb>
+            </Track>
+          </Grid>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style TargetType="ToolTip">
+    <Setter Property="Background" Value="#1B2333"/>
+    <Setter Property="Foreground" Value="{StaticResource TB}"/>
+    <Setter Property="BorderBrush" Value="{StaticResource BB}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="Padding" Value="8,5"/>
+    <Setter Property="FontSize" Value="11"/>
+  </Style>
+</ResourceDictionary>
+""";
 
     private readonly TextBlock _statusText;
-    private readonly TextBlock _ipText;
+    private readonly Ellipse _statusDot;
+    private readonly TextBlock _publicIpValue;
+    private readonly TextBlock _exitIpValue;
     private readonly TextBlock _loginStateText;
     private readonly TextBlock _loginMessage;
+    private readonly StackPanel _loginFormPanel;
     private readonly TextBox _userBox;
     private readonly PasswordBox _passBox;
     private readonly Button _loginButton;
     private readonly Button _sessionButton;
+    private readonly Button _logoutButton;
     private readonly TextBox _searchBox;
     private readonly CheckBox _favOnlyCheck;
     private readonly TextBlock _listNote;
@@ -72,204 +384,374 @@ public sealed class MainWindow : Window
     {
         _tray = tray;
         _healthStore = ServerHealthStore.Load();
+        Resources.MergedDictionaries.Add((ResourceDictionary)XamlReader.Parse(ThemeXaml));
         Title = "PiaConfig — ابزار غیررسمی";
-        Width = 960;
-        Height = 700;
-        MinWidth = 760;
-        MinHeight = 560;
+        Width = 1120;
+        Height = 780;
+        MinWidth = 940;
+        MinHeight = 640;
         FlowDirection = FlowDirection.RightToLeft;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        Background = AppBgBrush;
+        Foreground = TextBrush;
+        FontFamily = LoadAppFont();
+        TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
 
-        var root = new Grid { Margin = new Thickness(16) };
+        var root = new Grid { Margin = new Thickness(18, 14, 18, 16) };
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // header
-        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // login
-        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // search/filter
-        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // tests
-        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // speed test
-        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }); // list
-        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // footer
+        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }); // body
 
-        // --- header: title + connection status/public IP
-        var header = new StackPanel();
-        header.Children.Add(new TextBlock { Text = "PiaConfig", FontSize = 22, FontWeight = FontWeights.Bold });
-        header.Children.Add(new TextBlock
+        // --- header: title + subtitle + version badge
+        var header = new Grid();
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var titleStack = new StackPanel();
+        titleStack.Children.Add(new TextBlock { Text = "PiaConfig", FontSize = 24, FontWeight = FontWeights.Bold, Foreground = TextBrush });
+        titleStack.Children.Add(new TextBlock
         {
-            Text = "ابزار غیررسمی برای اتصال به سرورهای AmneziaWG — وابسته به Private Internet Access یا تأییدشده توسط آن نیست.",
+            Text = "ابزار غیررسمی برای اتصال به سرورهای AmneziaWG — وابسته به Private Internet Access نیست",
             Foreground = MutedBrush,
             FontSize = 11,
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 2, 0, 0),
         });
-        var statusCard = new Border
+        Grid.SetColumn(titleStack, 0);
+        header.Children.Add(titleStack);
+        var versionBadge = new Border
         {
-            Background = CardBrush,
-            CornerRadius = new CornerRadius(6),
-            Padding = new Thickness(10),
-            Margin = new Thickness(0, 8, 0, 0),
+            Background = PanelBrush,
+            BorderBrush = LineBrush,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(4),
+            Padding = new Thickness(10, 4, 10, 4),
+            VerticalAlignment = VerticalAlignment.Top,
         };
-        var statusStack = new StackPanel();
-        _statusText = new TextBlock { FontSize = 15, FontWeight = FontWeights.SemiBold, Text = "وضعیت اتصال: —" };
-        _ipText = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0), Text = "IP عمومی فعلی: —" };
-        statusStack.Children.Add(_statusText);
-        statusStack.Children.Add(_ipText);
-        var connectRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
-        _connectButton = new Button { Content = "اتصال به سرور انتخاب‌شده", Padding = new Thickness(10, 4, 10, 4) };
-        _connectButton.Click += ConnectButton_Click;
-        connectRow.Children.Add(_connectButton);
-        _disconnectButton = new Button { Content = "قطع اتصال", Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(8, 0, 0, 0) };
-        _disconnectButton.Click += DisconnectButton_Click;
-        connectRow.Children.Add(_disconnectButton);
-        _selectionHintText = new TextBlock
+        versionBadge.Child = new TextBlock
         {
-            Foreground = MutedBrush,
+            Text = "v" + AppPaths.Version,
             FontSize = 12,
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(12, 0, 0, 0),
-            TextWrapping = TextWrapping.Wrap,
-            Text = "ابتدا وارد شوید، سپس یک سرور را از فهرست انتخاب کنید.",
+            FontWeight = FontWeights.SemiBold,
+            Foreground = AccentBrush,
         };
-        connectRow.Children.Add(_selectionHintText);
-        statusStack.Children.Add(connectRow);
-        statusStack.Children.Add(new TextBlock
-        {
-            Text = "بدون kill-switch: اگر تونل قطع شود ممکن است ترافیک مستقیم برود. تست سرورها از تونل userspace (wireproxy) استفاده می‌کند و مسیرهای سیستم را تغییر نمی‌دهد.",
-            Foreground = MutedBrush,
-            FontSize = 11,
-            TextWrapping = TextWrapping.Wrap,
-            Margin = new Thickness(0, 4, 0, 0),
-        });
-        statusCard.Child = statusStack;
-        header.Children.Add(statusCard);
+        Grid.SetColumn(versionBadge, 1);
+        header.Children.Add(versionBadge);
         Grid.SetRow(header, 0);
         root.Children.Add(header);
 
-        // --- login section
-        var loginCard = new Border
-        {
-            BorderBrush = LineBrush,
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(6),
-            Padding = new Thickness(10),
-            Margin = new Thickness(0, 10, 0, 0),
-        };
-        var loginStack = new StackPanel();
-        _loginStateText = new TextBlock { Text = "وارد نشده‌اید.", FontWeight = FontWeights.SemiBold };
-        loginStack.Children.Add(_loginStateText);
-        var loginRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
-        loginRow.Children.Add(new TextBlock { Text = "نام کاربری:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) });
-        _userBox = new TextBox { Width = 170, VerticalAlignment = VerticalAlignment.Center };
-        loginRow.Children.Add(_userBox);
-        loginRow.Children.Add(new TextBlock { Text = "رمز عبور:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 6, 0) });
-        _passBox = new PasswordBox { Width = 170, VerticalAlignment = VerticalAlignment.Center };
-        loginRow.Children.Add(_passBox);
-        _loginButton = new Button { Content = "ورود", Width = 80, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-        _loginButton.Click += LoginButton_Click;
-        loginRow.Children.Add(_loginButton);
-        _sessionButton = new Button
-        {
-            Content = "ورود با نشست PIA",
-            Margin = new Thickness(8, 0, 0, 0),
-            VerticalAlignment = VerticalAlignment.Center,
-            ToolTip = "خواندن توکن از کلاینت رسمی PIA نصب‌شده روی همین سیستم (بدون درخواست شبکه)",
-        };
-        _sessionButton.Click += SessionButton_Click;
-        loginRow.Children.Add(_sessionButton);
-        loginStack.Children.Add(loginRow);
-        _loginMessage = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0), FontSize = 12 };
-        loginStack.Children.Add(_loginMessage);
-        loginCard.Child = loginStack;
-        Grid.SetRow(loginCard, 1);
-        root.Children.Add(loginCard);
+        // --- body: right sidebar (in RTL the first column is on the right) + main server list
+        var body = new Grid { Margin = new Thickness(0, 14, 0, 0) };
+        body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(372) });
+        body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(14) });
+        body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        Grid.SetRow(body, 1);
+        root.Children.Add(body);
 
-        // --- search + filter
-        var searchRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
-        searchRow.Children.Add(new TextBlock { Text = "جستجو:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) });
-        _searchBox = new TextBox { Width = 240, VerticalAlignment = VerticalAlignment.Center };
+        // connection status card
+        var statusStack = new StackPanel();
+        statusStack.Children.Add(Caption("وضعیت اتصال"));
+        var statusRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
+        _statusDot = new Ellipse { Width = 10, Height = 10, Fill = MutedBrush, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
+        statusRow.Children.Add(_statusDot);
+        _statusText = new TextBlock { FontSize = 17, FontWeight = FontWeights.Bold, Foreground = TextBrush, Text = "قطع", VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
+        statusRow.Children.Add(_statusText);
+        statusStack.Children.Add(statusRow);
+
+        var ipGrid = new Grid { Margin = new Thickness(0, 10, 0, 0) };
+        ipGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        ipGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        ipGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        ipGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        var publicIpLabel = Caption("IP عمومی");
+        Grid.SetRow(publicIpLabel, 0);
+        Grid.SetColumn(publicIpLabel, 0);
+        ipGrid.Children.Add(publicIpLabel);
+        _publicIpValue = new TextBlock { Text = "—", Foreground = TextBrush, FontSize = 12, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Left };
+        Grid.SetRow(_publicIpValue, 0);
+        Grid.SetColumn(_publicIpValue, 1);
+        ipGrid.Children.Add(_publicIpValue);
+        var exitIpLabel = Caption("IP خروج تونل");
+        exitIpLabel.Margin = new Thickness(0, 4, 0, 0);
+        Grid.SetRow(exitIpLabel, 1);
+        Grid.SetColumn(exitIpLabel, 0);
+        ipGrid.Children.Add(exitIpLabel);
+        _exitIpValue = new TextBlock { Text = "—", Foreground = TextBrush, FontSize = 12, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 4, 0, 0) };
+        Grid.SetRow(_exitIpValue, 1);
+        Grid.SetColumn(_exitIpValue, 1);
+        ipGrid.Children.Add(_exitIpValue);
+        statusStack.Children.Add(ipGrid);
+
+        var actionGrid = new Grid { Margin = new Thickness(0, 12, 0, 0) };
+        actionGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        actionGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        _connectButton = MakeButton("اتصال به سرور انتخاب شده", "PrimaryButton", ConnectButton_Click);
+        Grid.SetColumn(_connectButton, 0);
+        actionGrid.Children.Add(_connectButton);
+        _disconnectButton = MakeButton("قطع اتصال", "SecondaryButton", DisconnectButton_Click);
+        _disconnectButton.MinWidth = 92;
+        _disconnectButton.Margin = new Thickness(8, 0, 0, 0);
+        Grid.SetColumn(_disconnectButton, 1);
+        actionGrid.Children.Add(_disconnectButton);
+        statusStack.Children.Add(actionGrid);
+
+        _selectionHintText = new TextBlock
+        {
+            Foreground = MutedBrush,
+            FontSize = 11,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 10, 0, 0),
+            Text = "ابتدا وارد شوید، سپس یک سرور را از فهرست انتخاب کنید.",
+        };
+        statusStack.Children.Add(_selectionHintText);
+        var killSwitchNote = Caption("بدون kill-switch: اگر تونل قطع شود ممکن است ترافیک مستقیم برود.");
+        killSwitchNote.Margin = new Thickness(0, 8, 0, 0);
+        statusStack.Children.Add(killSwitchNote);
+        var statusCard = MakeCard(statusStack);
+        var sidebar = new StackPanel();
+        sidebar.Children.Add(statusCard);
+
+        // account card
+        var accountStack = new StackPanel();
+        accountStack.Children.Add(SectionTitle("حساب کاربری"));
+        var accountHeader = new Grid { Margin = new Thickness(0, 8, 0, 0) };
+        accountHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        accountHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        _loginStateText = new TextBlock
+        {
+            Text = "وارد نشده اید.",
+            FontWeight = FontWeights.SemiBold,
+            Foreground = MutedBrush,
+            FontSize = 12,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextWrapping = TextWrapping.Wrap,
+        };
+        Grid.SetColumn(_loginStateText, 0);
+        accountHeader.Children.Add(_loginStateText);
+        _logoutButton = MakeButton("خروج از حساب", "DangerButton", LogoutButton_Click);
+        _logoutButton.Visibility = Visibility.Collapsed;
+        _logoutButton.Margin = new Thickness(8, 0, 0, 0);
+        Grid.SetColumn(_logoutButton, 1);
+        accountHeader.Children.Add(_logoutButton);
+        accountStack.Children.Add(accountHeader);
+
+        _loginFormPanel = new StackPanel();
+        _loginFormPanel.Children.Add(FieldLabel("نام کاربری"));
+        _userBox = new TextBox();
+        AutomationProperties.SetName(_userBox, "نام کاربری");
+        _loginFormPanel.Children.Add(_userBox);
+        _loginFormPanel.Children.Add(FieldLabel("رمز عبور"));
+        _passBox = new PasswordBox();
+        AutomationProperties.SetName(_passBox, "رمز عبور");
+        _loginFormPanel.Children.Add(_passBox);
+        _userBox.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter)
+            {
+                e.Handled = true;
+                _passBox.Focus();
+            }
+        };
+        _passBox.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter)
+            {
+                e.Handled = true;
+                LoginButton_Click(_loginButton, new RoutedEventArgs());
+            }
+        };
+
+        var loginButtons = new Grid { Margin = new Thickness(0, 12, 0, 0) };
+        loginButtons.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        loginButtons.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        _loginButton = MakeButton("ورود", "PrimaryButton", LoginButton_Click);
+        Grid.SetColumn(_loginButton, 0);
+        loginButtons.Children.Add(_loginButton);
+        _sessionButton = MakeButton("ورود با نشست PIA", "SecondaryButton", SessionButton_Click);
+        _sessionButton.Margin = new Thickness(8, 0, 0, 0);
+        _sessionButton.ToolTip = "خواندن توکن از کلاینت رسمی PIA نصب شده روی همین سیستم (بدون درخواست شبکه)";
+        Grid.SetColumn(_sessionButton, 1);
+        loginButtons.Children.Add(_sessionButton);
+        _loginFormPanel.Children.Add(loginButtons);
+        var sessionHint = Caption("اگر کلاینت رسمی PIA روی همین سیستم وارد شده باشد، بدون اینترنت و رمز وارد می شوید.");
+        sessionHint.Margin = new Thickness(0, 8, 0, 0);
+        _loginFormPanel.Children.Add(sessionHint);
+        accountStack.Children.Add(_loginFormPanel);
+
+        _loginMessage = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0), FontSize = 11, Foreground = MutedBrush };
+        accountStack.Children.Add(_loginMessage);
+        var accountCard = MakeCard(accountStack);
+        accountCard.Margin = new Thickness(0, 12, 0, 0);
+        sidebar.Children.Add(accountCard);
+
+        // tools card: health tests + speed test
+        var toolsStack = new StackPanel();
+        toolsStack.Children.Add(SectionTitle("تست سرورها"));
+        var healthLabel = Caption("تست سلامت");
+        healthLabel.Margin = new Thickness(0, 8, 0, 0);
+        toolsStack.Children.Add(healthLabel);
+        var testButtons = new Grid { Margin = new Thickness(0, 8, 0, 0) };
+        testButtons.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        testButtons.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        testButtons.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        _testDefaultButton = MakeButton("تست پیش فرض", "SecondaryButton", TestDefaultButton_Click);
+        _testDefaultButton.FontSize = 11;
+        _testDefaultButton.Padding = new Thickness(6, 6, 6, 6);
+        Grid.SetColumn(_testDefaultButton, 0);
+        testButtons.Children.Add(_testDefaultButton);
+        _testAllButton = MakeButton("تست همه", "SecondaryButton", TestAllButton_Click);
+        _testAllButton.FontSize = 11;
+        _testAllButton.Padding = new Thickness(6, 6, 6, 6);
+        _testAllButton.Margin = new Thickness(6, 0, 0, 0);
+        Grid.SetColumn(_testAllButton, 1);
+        testButtons.Children.Add(_testAllButton);
+        _cancelTestButton = MakeButton("لغو تست", "SecondaryButton", CancelTestButton_Click);
+        _cancelTestButton.FontSize = 11;
+        _cancelTestButton.Padding = new Thickness(6, 6, 6, 6);
+        _cancelTestButton.Margin = new Thickness(6, 0, 0, 0);
+        _cancelTestButton.IsEnabled = false;
+        Grid.SetColumn(_cancelTestButton, 2);
+        testButtons.Children.Add(_cancelTestButton);
+        toolsStack.Children.Add(testButtons);
+        _testProgress = new ProgressBar { Minimum = 0, Maximum = 1, Value = 0, Margin = new Thickness(0, 10, 0, 0) };
+        toolsStack.Children.Add(_testProgress);
+        _testStatusText = new TextBlock
+        {
+            Foreground = MutedBrush,
+            FontSize = 11,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 6, 0, 0),
+            Text = "برای بررسی سلامت سرورها یکی از دکمه های تست را بزنید.",
+        };
+        toolsStack.Children.Add(_testStatusText);
+
+        var divider = new Border { Height = 1, Background = LineBrush, Margin = new Thickness(0, 14, 0, 12) };
+        toolsStack.Children.Add(divider);
+
+        toolsStack.Children.Add(Caption("تست سرعت"));
+        var speedButtons = new Grid { Margin = new Thickness(0, 8, 0, 0) };
+        speedButtons.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        speedButtons.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        _speedTestButton = MakeButton("تست سرعت سرور انتخاب شده", "SecondaryButton", SpeedTestButton_Click);
+        _speedTestButton.FontSize = 11;
+        _speedTestButton.Padding = new Thickness(6, 6, 6, 6);
+        Grid.SetColumn(_speedTestButton, 0);
+        speedButtons.Children.Add(_speedTestButton);
+        _cancelSpeedButton = MakeButton("لغو تست سرعت", "SecondaryButton", CancelSpeedButton_Click);
+        _cancelSpeedButton.FontSize = 11;
+        _cancelSpeedButton.Padding = new Thickness(6, 6, 6, 6);
+        _cancelSpeedButton.Margin = new Thickness(6, 0, 0, 0);
+        _cancelSpeedButton.IsEnabled = false;
+        Grid.SetColumn(_cancelSpeedButton, 1);
+        speedButtons.Children.Add(_cancelSpeedButton);
+        toolsStack.Children.Add(speedButtons);
+        _speedProgress = new ProgressBar { Minimum = 0, Maximum = 1, Value = 0, Margin = new Thickness(0, 10, 0, 0) };
+        toolsStack.Children.Add(_speedProgress);
+        _speedStatusText = new TextBlock
+        {
+            Foreground = MutedBrush,
+            FontSize = 11,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 6, 0, 0),
+            Text = "برای تست سرعت یک سرور را از فهرست انتخاب کنید.",
+        };
+        toolsStack.Children.Add(_speedStatusText);
+        var toolsCard = MakeCard(toolsStack);
+        toolsCard.Margin = new Thickness(0, 12, 0, 0);
+        sidebar.Children.Add(toolsCard);
+
+        var sidebarScroll = new ScrollViewer
+        {
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            Content = sidebar,
+        };
+        Grid.SetColumn(sidebarScroll, 0);
+        body.Children.Add(sidebarScroll);
+
+        // main card: server list
+        var listGrid = new Grid();
+        listGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // header
+        listGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // search/filter
+        listGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // column headers
+        listGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }); // rows
+        listGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // footer
+
+        var listHeader = new Grid();
+        listHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        listHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        listHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var serversTitle = SectionTitle("سرورها");
+        Grid.SetColumn(serversTitle, 0);
+        listHeader.Children.Add(serversTitle);
+        _listNote = new TextBlock
+        {
+            Foreground = MutedBrush,
+            FontSize = 11,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(10, 0, 10, 0),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        };
+        Grid.SetColumn(_listNote, 1);
+        listHeader.Children.Add(_listNote);
+        _refreshButton = MakeButton("بروزرسانی فهرست", "SecondaryButton", RefreshButton_Click);
+        _refreshButton.FontSize = 11;
+        _refreshButton.Padding = new Thickness(10, 5, 10, 5);
+        Grid.SetColumn(_refreshButton, 2);
+        listHeader.Children.Add(_refreshButton);
+        Grid.SetRow(listHeader, 0);
+        listGrid.Children.Add(listHeader);
+
+        var searchRow = new Grid { Margin = new Thickness(0, 10, 0, 0) };
+        searchRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        searchRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        searchRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        searchRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var searchLabel = Caption("جستجو");
+        searchLabel.VerticalAlignment = VerticalAlignment.Center;
+        searchLabel.Margin = new Thickness(0, 0, 8, 0);
+        Grid.SetColumn(searchLabel, 0);
+        searchRow.Children.Add(searchLabel);
+        _searchBox = new TextBox { VerticalAlignment = VerticalAlignment.Center };
+        AutomationProperties.SetName(_searchBox, "جستجو در سرورها");
+        _searchBox.ToolTip = "جستجو در منطقه، کشور، IP یا نام سرور";
         _searchBox.TextChanged += (_, _) => ApplyFilter();
+        Grid.SetColumn(_searchBox, 1);
         searchRow.Children.Add(_searchBox);
-        _favOnlyCheck = new CheckBox { Content = "فقط علاقه‌مندی‌ها", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 0) };
+        _favOnlyCheck = new CheckBox { Content = "فقط علاقه مندی ها", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 0) };
         _favOnlyCheck.Checked += (_, _) => ApplyFilter();
         _favOnlyCheck.Unchecked += (_, _) => ApplyFilter();
+        Grid.SetColumn(_favOnlyCheck, 2);
         searchRow.Children.Add(_favOnlyCheck);
-        _listNote = new TextBlock { Foreground = MutedBrush, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
-        searchRow.Children.Add(_listNote);
-        Grid.SetRow(searchRow, 2);
-        root.Children.Add(searchRow);
+        _lastUpdatedText = new TextBlock { Foreground = MutedBrush, FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 0) };
+        Grid.SetColumn(_lastUpdatedText, 3);
+        searchRow.Children.Add(_lastUpdatedText);
+        Grid.SetRow(searchRow, 1);
+        listGrid.Children.Add(searchRow);
 
-        // --- health test toolbar
-        var testRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
-        _testDefaultButton = new Button { Content = "تست پیش‌فرض", Padding = new Thickness(10, 4, 10, 4) };
-        _testDefaultButton.Click += TestDefaultButton_Click;
-        testRow.Children.Add(_testDefaultButton);
-        _testAllButton = new Button { Content = "تست همه", Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(8, 0, 0, 0) };
-        _testAllButton.Click += TestAllButton_Click;
-        testRow.Children.Add(_testAllButton);
-        _cancelTestButton = new Button { Content = "لغو تست", Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(8, 0, 0, 0), IsEnabled = false };
-        _cancelTestButton.Click += CancelTestButton_Click;
-        testRow.Children.Add(_cancelTestButton);
-        _testProgress = new ProgressBar { Width = 200, Height = 14, Minimum = 0, Maximum = 1, Value = 0, Margin = new Thickness(14, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-        testRow.Children.Add(_testProgress);
-        _testStatusText = new TextBlock { Foreground = MutedBrush, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 0), Text = "برای بررسی سلامت سرورها یکی از دکمه‌های تست را بزنید." };
-        testRow.Children.Add(_testStatusText);
-        Grid.SetRow(testRow, 3);
-        root.Children.Add(testRow);
-
-        // --- speed test toolbar (selected server, connected tunnel)
-        var speedRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
-        _speedTestButton = new Button { Content = "تست سرعت سرور انتخاب‌شده", Padding = new Thickness(10, 4, 10, 4) };
-        _speedTestButton.Click += SpeedTestButton_Click;
-        speedRow.Children.Add(_speedTestButton);
-        _cancelSpeedButton = new Button { Content = "لغو تست سرعت", Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(8, 0, 0, 0), IsEnabled = false };
-        _cancelSpeedButton.Click += CancelSpeedButton_Click;
-        speedRow.Children.Add(_cancelSpeedButton);
-        _speedProgress = new ProgressBar { Width = 200, Height = 14, Minimum = 0, Maximum = 1, Value = 0, Margin = new Thickness(14, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-        speedRow.Children.Add(_speedProgress);
-        _speedStatusText = new TextBlock { Foreground = MutedBrush, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 0), Text = "برای تست سرعت یک سرور را از فهرست انتخاب کنید." };
-        speedRow.Children.Add(_speedStatusText);
-        Grid.SetRow(speedRow, 4);
-        root.Children.Add(speedRow);
-
-        // --- server list
-        var listBorder = new Border
-        {
-            BorderBrush = LineBrush,
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(6),
-            Margin = new Thickness(0, 8, 0, 0),
-        };
-        var listGrid = new Grid();
-        listGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        listGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         var headerRow = BuildGridRow();
-        headerRow.Background = CardBrush;
-        AddCell(headerRow, 0, "علاقه‌مندی", true);
-        AddCell(headerRow, 1, "منطقه", true);
-        AddCell(headerRow, 2, "سرور", true);
-        AddCell(headerRow, 3, "وضعیت", true);
-        AddCell(headerRow, 4, "تأخیر", true);
-        AddCell(headerRow, 5, "آخرین تست", true);
-        Grid.SetRow(headerRow, 0);
+        headerRow.Background = PanelAltBrush;
+        headerRow.Margin = new Thickness(0, 10, 0, 0);
+        AddCell(headerRow, 0, "علاقه", true, true);
+        AddCell(headerRow, 1, "منطقه", true, true);
+        AddCell(headerRow, 2, "سرور", true, true);
+        AddCell(headerRow, 3, "وضعیت", true, true);
+        AddCell(headerRow, 4, "تاخیر", true, true);
+        AddCell(headerRow, 5, "آخرین تست", true, true);
+        Grid.SetRow(headerRow, 2);
         listGrid.Children.Add(headerRow);
-        var scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+
+        var scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Margin = new Thickness(0, 4, 0, 0) };
         _rowsPanel = new StackPanel();
         scroll.Content = _rowsPanel;
-        Grid.SetRow(scroll, 1);
+        Grid.SetRow(scroll, 3);
         listGrid.Children.Add(scroll);
-        listBorder.Child = listGrid;
-        Grid.SetRow(listBorder, 5);
-        root.Children.Add(listBorder);
 
-        // --- footer
-        var footerRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
-        _footerText = new TextBlock { Foreground = MutedBrush, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
-        footerRow.Children.Add(_footerText);
-        _refreshButton = new Button { Content = "به‌روزرسانی فهرست", Padding = new Thickness(8, 2, 8, 2), Margin = new Thickness(14, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-        _refreshButton.Click += RefreshButton_Click;
-        footerRow.Children.Add(_refreshButton);
-        _lastUpdatedText = new TextBlock { Foreground = MutedBrush, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 0) };
-        footerRow.Children.Add(_lastUpdatedText);
-        Grid.SetRow(footerRow, 6);
-        root.Children.Add(footerRow);
+        _footerText = new TextBlock { Foreground = MutedBrush, FontSize = 11, Margin = new Thickness(0, 8, 0, 0) };
+        Grid.SetRow(_footerText, 4);
+        listGrid.Children.Add(_footerText);
+
+        var listCard = MakeCard(listGrid);
+        Grid.SetColumn(listCard, 2);
+        body.Children.Add(listCard);
 
         Content = root;
 
@@ -298,6 +780,60 @@ public sealed class MainWindow : Window
         Activated += (_, _) => UpdateStatus();
     }
 
+    private static Brush Rgb(byte r, byte g, byte b)
+    {
+        var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
+        brush.Freeze();
+        return brush;
+    }
+
+    private static FontFamily LoadAppFont()
+    {
+        try
+        {
+            return new FontFamily(new Uri("pack://application:,,,/"), "./Fonts/#Vazirmatn");
+        }
+        catch
+        {
+            return new FontFamily("Segoe UI");
+        }
+    }
+
+    private Border MakeCard(FrameworkElement content)
+    {
+        return new Border
+        {
+            Background = PanelBrush,
+            BorderBrush = LineBrush,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(4),
+            Padding = new Thickness(14),
+            Child = content,
+        };
+    }
+
+    private Button MakeButton(string text, string styleKey, RoutedEventHandler click)
+    {
+        var button = new Button { Content = text, Style = (Style)FindResource(styleKey) };
+        button.Click += click;
+        return button;
+    }
+
+    private static TextBlock SectionTitle(string text)
+    {
+        return new TextBlock { Text = text, FontSize = 14, FontWeight = FontWeights.Bold, Foreground = TextBrush };
+    }
+
+    private static TextBlock Caption(string text)
+    {
+        return new TextBlock { Text = text, FontSize = 11, Foreground = MutedBrush, TextWrapping = TextWrapping.Wrap };
+    }
+
+    private static TextBlock FieldLabel(string text)
+    {
+        return new TextBlock { Text = text, FontSize = 11, Foreground = MutedBrush, Margin = new Thickness(0, 8, 0, 4) };
+    }
+
     private async void LoginButton_Click(object sender, RoutedEventArgs e)
     {
         string user = _userBox.Text.Trim();
@@ -315,12 +851,12 @@ public sealed class MainWindow : Window
             CredentialStore.Save(user, pass);
             _passBox.Clear();
             UpdateLoginState();
-            SetLoginMessage("ورود موفق بود و رمز به‌صورت رمزنگاری‌شده ذخیره شد.", false, success: true);
+            SetLoginMessage("ورود موفق بود و رمز به صورت رمزنگاری شده ذخیره شد.", false, success: true);
         }
         catch (PiaStepException ex)
         {
             AppLog.Error("PC-2003", "login failed: " + ex.Message);
-            SetLoginMessage("ورود ناموفق بود: " + ex.Message, true);
+            SetLoginMessage(LoginFailureText(ex), true);
         }
         catch (Exception ex)
         {
@@ -331,6 +867,19 @@ public sealed class MainWindow : Window
         {
             _loginButton.IsEnabled = true;
         }
+    }
+
+    private static string LoginFailureText(PiaStepException ex)
+    {
+        if (string.Equals(ex.Message, "invalid username or password", StringComparison.OrdinalIgnoreCase))
+        {
+            return "ورود ناموفق بود: نام کاربری یا رمز عبور نادرست است.";
+        }
+        if (ex.Message.StartsWith("token request failed", StringComparison.OrdinalIgnoreCase))
+        {
+            return "ورود ناموفق بود: اتصال به سرورهای ورود PIA برقرار نشد. چند لحظه بعد دوباره تلاش کنید. جزئیات در لاگ برنامه ثبت شد.";
+        }
+        return "ورود ناموفق بود: " + ex.Message;
     }
 
     private void SessionButton_Click(object sender, RoutedEventArgs e)
@@ -350,14 +899,31 @@ public sealed class MainWindow : Window
         catch (Exception ex)
         {
             AppLog.Error("PC-8101", "saving PIA client session failed: " + ex.GetType().Name + ": " + ex.Message);
-            SetLoginMessage("ذخیرهٔ نشست PIA ناموفق بود: " + ex.Message, true);
+            SetLoginMessage("ذخیره نشست PIA ناموفق بود: " + ex.Message, true);
             return;
         }
         _userBox.Text = session.Username;
         _passBox.Clear();
         UpdateLoginState();
-        SetLoginMessage("از نشست کلاینت PIA وارد شدید؛ توکن به‌صورت رمزنگاری‌شده ذخیره شد.", false, success: true);
+        SetLoginMessage("از نشست کلاینت PIA وارد شدید؛ توکن به صورت رمزنگاری شده ذخیره شد.", false, success: true);
         AppLog.Info("PC-1000", "PIA client session imported");
+    }
+
+    private void LogoutButton_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            CredentialStore.Clear();
+            TokenStore.Delete();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("PC-1004", "logout failed: " + ex.GetType().Name + ": " + ex.Message);
+        }
+        _passBox.Clear();
+        UpdateLoginState();
+        SetLoginMessage("از حساب خارج شدید.", false);
+        AppLog.Info("PC-1000", "logged out");
     }
 
     private void SetLoginMessage(string text, bool isError, bool success = false)
@@ -371,15 +937,20 @@ public sealed class MainWindow : Window
         try
         {
             var username = CredentialStore.LoadUsername();
-            if (string.IsNullOrEmpty(username))
+            bool loggedIn = !string.IsNullOrEmpty(username);
+            if (!loggedIn)
             {
-                _loginStateText.Text = "وارد نشده‌اید.";
+                _loginStateText.Text = "وارد نشده اید.";
+                _loginStateText.Foreground = MutedBrush;
             }
             else
             {
-                _loginStateText.Text = "وارد شده‌اید: " + username;
-                if (string.IsNullOrWhiteSpace(_userBox.Text)) _userBox.Text = username;
+                _loginStateText.Text = "وارد شده اید: " + username;
+                _loginStateText.Foreground = TextBrush;
+                if (string.IsNullOrWhiteSpace(_userBox.Text)) _userBox.Text = username!;
             }
+            _loginFormPanel.Visibility = loggedIn ? Visibility.Collapsed : Visibility.Visible;
+            _logoutButton.Visibility = loggedIn ? Visibility.Visible : Visibility.Collapsed;
         }
         catch
         {
@@ -398,7 +969,7 @@ public sealed class MainWindow : Window
         if (_loadingList) return;
         _loadingList = true;
         _refreshButton.IsEnabled = false;
-        _listNote.Text = "در حال به‌روزرسانی فهرست سرورها…";
+        _listNote.Text = "در حال بروزرسانی فهرست سرورها…";
         try
         {
             var list = await PiaApi.GetServerListAsync();
@@ -406,13 +977,13 @@ public sealed class MainWindow : Window
             _listFetchedAtUtc = list.FetchedAtUtc;
             _listFromCache = list.FromCache;
             _listNote.Text = list.FromCache
-                ? "به‌روزرسانی آنلاین ناموفق بود؛ آخرین نسخهٔ ذخیره‌شده استفاده شد."
-                : "فهرست سرورها به‌روزرسانی شد.";
+                ? "بروزرسانی آنلاین ناموفق بود؛ آخرین نسخه ذخیره شده استفاده شد."
+                : "فهرست سرورها بروزرسانی شد.";
             ApplyFilter();
         }
         catch (Exception ex)
         {
-            _listNote.Text = "به‌روزرسانی فهرست سرورها ناموفق بود: " + ex.Message +
+            _listNote.Text = "بروزرسانی فهرست سرورها ناموفق بود: " + ex.Message +
                              (_allTargets.Count > 0 ? " — فهرست قبلی حفظ شد." : "");
             if (_allTargets.Count == 0)
             {
@@ -431,8 +1002,8 @@ public sealed class MainWindow : Window
 
     private void UpdateLastUpdatedText()
     {
-        var text = "آخرین به‌روزرسانی فهرست: " + MainLogic.FormatLastUpdated(_listFetchedAtUtc);
-        if (_listFromCache) text += " (نسخهٔ ذخیره‌شده)";
+        var text = "آخرین بروزرسانی فهرست: " + MainLogic.FormatLastUpdated(_listFetchedAtUtc);
+        if (_listFromCache) text += " (نسخه ذخیره شده)";
         _lastUpdatedText.Text = text;
     }
 
@@ -451,7 +1022,7 @@ public sealed class MainWindow : Window
             _rowsPanel.Children.Add(BuildRow(target, MainLogic.IsFavorite(settings, target.RegionId), record, now));
         }
         _footerText.Text = "نمایش " + ordered.Count.ToString(CultureInfo.InvariantCulture) + " سرور از " +
-                           _allTargets.Count.ToString(CultureInfo.InvariantCulture) + " | علاقه‌مندی‌ها: " +
+                           _allTargets.Count.ToString(CultureInfo.InvariantCulture) + " | علاقه مندی ها: " +
                            settings.Favorites.Count.ToString(CultureInfo.InvariantCulture);
         UpdateSpeedUi();
     }
@@ -459,41 +1030,46 @@ public sealed class MainWindow : Window
     private FrameworkElement BuildRow(ServerTarget target, bool favorite, ServerHealthRecord? record, DateTimeOffset now)
     {
         var grid = BuildGridRow();
-        grid.Margin = new Thickness(4, 3, 4, 3);
+        grid.Margin = new Thickness(4, 0, 4, 0);
 
         var star = new Button
         {
             Content = favorite ? "★" : "☆",
-            Width = 32,
+            Width = 30,
             Height = 24,
             Padding = new Thickness(0),
-            Foreground = favorite ? Brushes.Goldenrod : Brushes.Gray,
-            ToolTip = favorite ? "حذف منطقه از علاقه‌مندی‌ها" : "افزودن منطقه به علاقه‌مندی‌ها",
+            FontSize = 13,
+            Style = (Style)FindResource("GhostButton"),
+            Foreground = favorite ? AccentBrush : MutedBrush,
+            ToolTip = favorite ? "حذف منطقه از علاقه مندی ها" : "افزودن منطقه به علاقه مندی ها",
             VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Center,
         };
         string regionId = target.RegionId;
         star.Click += (_, _) => ToggleFavorite(regionId);
         Grid.SetColumn(star, 0);
         grid.Children.Add(star);
 
-        AddCell(grid, 1, target.RegionId);
-        AddCell(grid, 2, target.Server.Ip);
+        AddCell(grid, 1, target.RegionId, bold: true);
+        AddCell(grid, 2, target.Server.Ip, muted: true);
 
         var status = ServerHealthLogic.GetStatus(record, now, ServerHealthLogic.FailureCooldown);
         var statusText = status switch
         {
             HealthStatus.Healthy => "سالم",
             HealthStatus.Failed => "ناموفق",
-            _ => "تست‌نشده",
+            _ => "تست نشده",
         };
         var statusColor = status == HealthStatus.Healthy ? SuccessBrush : (status == HealthStatus.Failed ? ErrorBrush : MutedBrush);
         var statusCell = new TextBlock
         {
             Text = statusText,
             Foreground = statusColor,
+            FontSize = 11,
             FontWeight = FontWeights.SemiBold,
             VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(4, 0, 4, 0),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            Margin = new Thickness(6, 0, 6, 0),
             ToolTip = record != null && !string.IsNullOrEmpty(record.Error) ? record.Error : null,
         };
         Grid.SetColumn(statusCell, 3);
@@ -502,20 +1078,30 @@ public sealed class MainWindow : Window
         string latency = status == HealthStatus.Healthy && record != null
             ? record.LatencyMs.ToString(CultureInfo.InvariantCulture) + " ms"
             : "—";
-        AddCell(grid, 4, latency);
+        AddCell(grid, 4, latency, muted: status != HealthStatus.Healthy);
 
         string lastTest = record != null
             ? record.TestedAtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)
             : "—";
-        AddCell(grid, 5, lastTest);
+        AddCell(grid, 5, lastTest, muted: true);
 
-        bool selected = _selectedTarget != null && string.Equals(_selectedTarget.Key, target.Key, StringComparison.OrdinalIgnoreCase);
+        bool selected = IsSelected(target);
         var rowBorder = new Border
         {
             Background = selected ? SelectionBrush : Brushes.Transparent,
-            CornerRadius = new CornerRadius(4),
+            CornerRadius = new CornerRadius(3),
             Child = grid,
             Cursor = Cursors.Hand,
+            Padding = new Thickness(2, 0, 2, 0),
+            MinHeight = 32,
+        };
+        rowBorder.MouseEnter += (_, _) =>
+        {
+            if (!IsSelected(target)) rowBorder.Background = HoverRowBrush;
+        };
+        rowBorder.MouseLeave += (_, _) =>
+        {
+            rowBorder.Background = IsSelected(target) ? SelectionBrush : Brushes.Transparent;
         };
         rowBorder.MouseLeftButtonDown += async (_, e) =>
         {
@@ -526,27 +1112,34 @@ public sealed class MainWindow : Window
         return rowBorder;
     }
 
+    private bool IsSelected(ServerTarget target)
+    {
+        return _selectedTarget != null && string.Equals(_selectedTarget.Key, target.Key, StringComparison.OrdinalIgnoreCase);
+    }
+
     private static Grid BuildGridRow()
     {
         var grid = new Grid();
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(44) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(170) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(38) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(150) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(100) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(80) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(140) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(84) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(72) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(122) });
         return grid;
     }
 
-    private static void AddCell(Grid grid, int column, string text, bool bold = false)
+    private static void AddCell(Grid grid, int column, string text, bool bold = false, bool muted = false)
     {
         var tb = new TextBlock
         {
             Text = text,
             FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal,
+            Foreground = muted ? MutedBrush : TextBrush,
+            FontSize = 12,
             VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis,
-            Margin = new Thickness(4, 0, 4, 0),
+            Margin = new Thickness(6, 0, 6, 0),
         };
         Grid.SetColumn(tb, column);
         grid.Children.Add(tb);
@@ -567,10 +1160,10 @@ public sealed class MainWindow : Window
         var targets = ServerHealthLogic.BuildDefaultTestSet(_allTargets, settings.Favorites, _healthStore.Records, DateTimeOffset.UtcNow, ServerHealthLogic.FailureCooldown);
         if (targets.Count == 0)
         {
-            _testStatusText.Text = "سروری برای تست پیش‌فرض انتخاب نشد (فهرست خالی است یا همهٔ سرورها اخیراً ناموفق بوده‌اند).";
+            _testStatusText.Text = "سروری برای تست پیش فرض انتخاب نشد (فهرست خالی است یا همه سرورها اخیرا ناموفق بوده اند).";
             return;
         }
-        await RunHealthTestsAsync(targets, "تست پیش‌فرض");
+        await RunHealthTestsAsync(targets, "تست پیش فرض");
     }
 
     private async void TestAllButton_Click(object sender, RoutedEventArgs e)
@@ -583,7 +1176,7 @@ public sealed class MainWindow : Window
             return;
         }
         var answer = MessageBox.Show(
-            "همهٔ " + targets.Count.ToString(CultureInfo.InvariantCulture) + " سرور AWG تست می‌شوند؛ ممکن است چند دقیقه طول بکشد. ادامه می‌دهید؟",
+            "همه " + targets.Count.ToString(CultureInfo.InvariantCulture) + " سرور AWG تست می شوند؛ ممکن است چند دقیقه طول بکشد. ادامه می دهید؟",
             "تست همه",
             MessageBoxButton.YesNo,
             MessageBoxImage.Question,
@@ -668,7 +1261,7 @@ public sealed class MainWindow : Window
         }
         else if (canceled)
         {
-            _testStatusText.Text = "تست لغو شد — نتایج تست‌شده ذخیره شد. سالم: " + healthyCount.ToString(CultureInfo.InvariantCulture) +
+            _testStatusText.Text = "تست لغو شد — نتایج تست شده ذخیره شد. سالم: " + healthyCount.ToString(CultureInfo.InvariantCulture) +
                                    "، ناموفق: " + failedCount.ToString(CultureInfo.InvariantCulture);
         }
         else
@@ -676,7 +1269,7 @@ public sealed class MainWindow : Window
             var notRun = targets.Count - results.Count;
             _testStatusText.Text = label + " پایان یافت — سالم: " + healthyCount.ToString(CultureInfo.InvariantCulture) +
                                    "، ناموفق: " + failedCount.ToString(CultureInfo.InvariantCulture) +
-                                   (notRun > 0 ? "، انجام‌نشده: " + notRun.ToString(CultureInfo.InvariantCulture) : "");
+                                   (notRun > 0 ? "، انجام نشده: " + notRun.ToString(CultureInfo.InvariantCulture) : "");
         }
         ApplyFilter();
     }
@@ -686,14 +1279,27 @@ public sealed class MainWindow : Window
         try
         {
             var status = new ConnectionManager().GetQuickStatus();
-            _statusText.Text = "وضعیت اتصال: " + TrayLogic.StatusText(status, false);
-            var currentIp = string.IsNullOrEmpty(_publicIp) ? "نامشخص" : _publicIp;
-            var exitIp = string.IsNullOrEmpty(status.ExitIp) ? "—" : status.ExitIp;
-            _ipText.Text = "IP عمومی فعلی: " + currentIp + "  |  IP خروج تونل: " + exitIp;
+            _statusText.Text = TrayLogic.StatusText(status, false);
+            if (status.Connected)
+            {
+                _statusDot.Fill = SuccessBrush;
+            }
+            else if (TrayLogic.NeedsDisconnectPrompt(status))
+            {
+                _statusDot.Fill = AccentBrush;
+            }
+            else
+            {
+                _statusDot.Fill = MutedBrush;
+            }
+            _statusText.Foreground = TextBrush;
+            _publicIpValue.Text = string.IsNullOrEmpty(_publicIp) ? "—" : _publicIp;
+            _exitIpValue.Text = string.IsNullOrEmpty(status.ExitIp) ? "—" : status.ExitIp;
         }
         catch (Exception ex)
         {
-            _statusText.Text = "وضعیت اتصال: نامشخص (" + ex.GetType().Name + ")";
+            _statusText.Text = "نامشخص (" + ex.GetType().Name + ")";
+            _statusDot.Fill = ErrorBrush;
         }
         UpdateSpeedUi();
         UpdateConnectionButtons();
@@ -715,7 +1321,7 @@ public sealed class MainWindow : Window
         }
         else if (!loggedIn)
         {
-            _selectionHintText.Text = "برای اتصال، ابتدا وارد شوید (نام کاربری و رمز یا «ورود با نشست PIA»).";
+            _selectionHintText.Text = "برای اتصال، ابتدا وارد شوید (نام کاربری و رمز یا ورود با نشست PIA).";
         }
         else if (status.Connected)
         {
@@ -723,7 +1329,7 @@ public sealed class MainWindow : Window
         }
         else
         {
-            _selectionHintText.Text = "سرور انتخاب‌شده: " + _selectedTarget.RegionId + " / " + _selectedTarget.Server.Ip;
+            _selectionHintText.Text = "سرور انتخاب شده: " + _selectedTarget.RegionId + " / " + _selectedTarget.Server.Ip;
         }
     }
 
@@ -743,7 +1349,7 @@ public sealed class MainWindow : Window
         }
         if (CredentialStore.Load() is null)
         {
-            _selectionHintText.Text = "برای اتصال، ابتدا وارد شوید (نام کاربری و رمز یا «ورود با نشست PIA»).";
+            _selectionHintText.Text = "برای اتصال، ابتدا وارد شوید (نام کاربری و رمز یا ورود با نشست PIA).";
             return;
         }
         _connectBusy = true;
@@ -875,9 +1481,9 @@ public sealed class MainWindow : Window
         else if (!MainLogic.MatchesConnectedServer(_selectedTarget, status))
         {
             if (!status.Connected)
-                readiness = "برای تست سرعت ابتدا به سرور انتخاب‌شده وصل شوید.";
+                readiness = "برای تست سرعت ابتدا به سرور انتخاب شده وصل شوید.";
             else
-                readiness = "سرور انتخاب‌شده با سرور متصل یکی نیست (متصل: " + status.Region + " / " + status.ServerIp + ").";
+                readiness = "سرور انتخاب شده با سرور متصل یکی نیست (متصل: " + status.Region + " / " + status.ServerIp + ").";
         }
         else
         {
@@ -959,7 +1565,7 @@ public sealed class MainWindow : Window
         else
         {
             _lastSpeedResult = "نتیجه: دانلود " + result.DownloadMbps.ToString("0.00", CultureInfo.InvariantCulture) +
-                               " Mbps — تأخیر " + result.LatencyMs.ToString(CultureInfo.InvariantCulture) +
+                               " Mbps — تاخیر " + result.LatencyMs.ToString(CultureInfo.InvariantCulture) +
                                " ms — " + FormatMb(result.BytesTransferred) + " مگابایت در " +
                                (result.ElapsedMs / 1000.0).ToString("0.0", CultureInfo.InvariantCulture) + " ثانیه";
             if (result.BytesTransferred > 0)

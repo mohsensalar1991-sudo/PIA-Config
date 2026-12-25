@@ -34,6 +34,7 @@ public sealed class TrayController : IDisposable
     {
         _dispatcher = dispatcher;
         _menu = new WF.ContextMenuStrip { RightToLeft = WF.RightToLeft.Yes };
+        _menu.Renderer = new DarkMenuRenderer();
         _menu.Opening += (_, _) =>
         {
             try
@@ -142,7 +143,7 @@ public sealed class TrayController : IDisposable
         }
         else
         {
-            var chooseItem = new WF.ToolStripMenuItem("اتصال… (انتخاب سرور از پنجرهٔ اصلی)")
+            var chooseItem = new WF.ToolStripMenuItem("اتصال… (انتخاب سرور از پنجره اصلی)")
             {
                 Enabled = !_busy && !_status.Connected,
             };
@@ -157,14 +158,14 @@ public sealed class TrayController : IDisposable
         disconnectItem.Click += async (_, _) => await DisconnectWithUiAsync();
         _menu.Items.Add(disconnectItem);
 
-        var favorites = new WF.ToolStripMenuItem("علاقه‌مندی‌ها");
+        var favorites = new WF.ToolStripMenuItem("علاقه مندی ها");
         var favoriteRegions = settings.Favorites
             .Where(f => !string.IsNullOrWhiteSpace(f))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
         if (favoriteRegions.Count == 0)
         {
-            favorites.DropDownItems.Add(new WF.ToolStripMenuItem("بدون علاقه‌مندی") { Enabled = false });
+            favorites.DropDownItems.Add(new WF.ToolStripMenuItem("بدون علاقه مندی") { Enabled = false });
         }
         else
         {
@@ -179,7 +180,7 @@ public sealed class TrayController : IDisposable
         _menu.Items.Add(favorites);
 
         _menu.Items.Add(new WF.ToolStripSeparator());
-        var openItem = new WF.ToolStripMenuItem("باز کردن پنجرهٔ اصلی");
+        var openItem = new WF.ToolStripMenuItem("باز کردن پنجره اصلی");
         openItem.Click += (_, _) => OpenMainWindow();
         _menu.Items.Add(openItem);
 
@@ -225,7 +226,7 @@ public sealed class TrayController : IDisposable
         if (CredentialStore.Load() is null)
         {
             ShowMessage("ورود لازم است",
-                "هنوز وارد نشده‌اید. ابتدا در پنجرهٔ اصلی وارد شوید (نام کاربری و رمز یا «ورود با نشست PIA»).",
+                "هنوز وارد نشده اید. ابتدا در پنجره اصلی وارد شوید (نام کاربری و رمز یا ورود با نشست PIA).",
                 false);
             return 1;
         }
@@ -253,7 +254,7 @@ public sealed class TrayController : IDisposable
             {
                 var msg = TrayLogic.BestError(output, errors, "اتصال ناموفق بود.");
                 ShowMessage("اتصال ناموفق بود",
-                    msg + "\n\nتونل پاک شد؛ اگر چیزی باقی مانده باشد با «قطع اتصال» پاک می‌شود.\nجزئیات در %ProgramData%\\PiaConfig\\logs\\pia-config.log",
+                    msg + "\n\nتونل پاک شد؛ اگر چیزی باقی مانده باشد با «قطع اتصال» پاک می شود.\nجزئیات در %ProgramData%\\PiaConfig\\logs\\pia-config.log",
                     true);
             }
             return code;
@@ -479,7 +480,7 @@ public sealed class TrayController : IDisposable
             }
             if (string.IsNullOrWhiteSpace(region))
             {
-                await RestoreInternetAfterFailedReconnectAsync("منطقه‌ای برای اتصال مجدد ذخیره نشده است.");
+                await RestoreInternetAfterFailedReconnectAsync("منطقه ای برای اتصال مجدد ذخیره نشده است.");
                 return;
             }
             var output = new List<string>();
@@ -546,7 +547,7 @@ public sealed class TrayController : IDisposable
             else
             {
                 _notifyIcon.ShowBalloonTip(6000, "PiaConfig", "اتصال مجدد ناموفق بود و حذف کامل تونل انجام نشد؛ وضعیت را بررسی کنید.", WF.ToolTipIcon.Error);
-                ShowMessage("اتصال مجدد ناموفق بود", failureDetail + "\n\nحذف کامل تونل انجام نشد؛ لطفاً وضعیت را با diagnose بررسی کنید.", true);
+                ShowMessage("اتصال مجدد ناموفق بود", failureDetail + "\n\nحذف کامل تونل انجام نشد؛ لطفا وضعیت را با diagnose بررسی کنید.", true);
             }
         }
         catch
@@ -578,5 +579,40 @@ public sealed class TrayController : IDisposable
         try { _menu.Dispose(); } catch { }
         try { _currentIcon?.Dispose(); } catch { }
         _currentIcon = null;
+    }
+
+    private sealed class DarkMenuColorTable : WF.ProfessionalColorTable
+    {
+        private static readonly Drawing.Color Panel = Drawing.Color.FromArgb(18, 23, 34);
+        private static readonly Drawing.Color Border = Drawing.Color.FromArgb(35, 43, 58);
+        private static readonly Drawing.Color Hover = Drawing.Color.FromArgb(30, 38, 55);
+
+        public override Drawing.Color ToolStripDropDownBackground => Panel;
+        public override Drawing.Color MenuBorder => Border;
+        public override Drawing.Color MenuItemBorder => Drawing.Color.FromArgb(224, 138, 46);
+        public override Drawing.Color MenuItemSelected => Hover;
+        public override Drawing.Color MenuItemSelectedGradientBegin => Hover;
+        public override Drawing.Color MenuItemSelectedGradientEnd => Hover;
+        public override Drawing.Color ImageMarginGradientBegin => Panel;
+        public override Drawing.Color ImageMarginGradientMiddle => Panel;
+        public override Drawing.Color ImageMarginGradientEnd => Panel;
+        public override Drawing.Color SeparatorDark => Border;
+        public override Drawing.Color SeparatorLight => Border;
+    }
+
+    private sealed class DarkMenuRenderer : WF.ToolStripProfessionalRenderer
+    {
+        public DarkMenuRenderer() : base(new DarkMenuColorTable())
+        {
+            RoundedEdges = false;
+        }
+
+        protected override void OnRenderItemText(WF.ToolStripItemTextRenderEventArgs e)
+        {
+            e.TextColor = e.Item.Enabled
+                ? Drawing.Color.FromArgb(233, 238, 247)
+                : Drawing.Color.FromArgb(120, 132, 153);
+            base.OnRenderItemText(e);
+        }
     }
 }
