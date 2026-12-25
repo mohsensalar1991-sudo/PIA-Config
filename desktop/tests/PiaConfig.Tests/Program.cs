@@ -413,6 +413,7 @@ internal static class Program
         {
             Routes = new List<string> { "0.0.0.0/0|10.1.0.1|5|0", "192.168.1.0/24|0.0.0.0|5|256" },
             Dns = new List<string> { "5|10.1.0.2" },
+            Adapters = new List<AdapterInfo> { new() { Name = "Ethernet", IfIndex = 5, Status = "Up" } },
         };
         Check(!NetworkOps.HasTunnelRouteResidue(clean, state), "NetworkOps no route residue when tunnel routes and endpoint route are gone");
         Check(!NetworkOps.HasTunnelDnsResidue(clean, state), "NetworkOps no DNS residue when tunnel adapter is gone");
@@ -420,15 +421,69 @@ internal static class Program
         {
             Routes = new List<string> { "0.0.0.0/1|0.0.0.0|12|0" },
             Dns = new List<string> { "5|10.1.0.2" },
+            Adapters = new List<AdapterInfo> { new() { Name = ServiceManager.TunnelName, IfIndex = 12, Status = "Up" } },
         };
-        Check(NetworkOps.HasTunnelRouteResidue(tunnelRouteLeft, state), "NetworkOps detects leftover tunnel route by ifIndex");
+        Check(NetworkOps.HasTunnelRouteResidue(tunnelRouteLeft, state), "NetworkOps detects leftover tunnel route on the tunnel adapter");
         var endpointLeft = new SystemState
         {
             Routes = new List<string> { "147.90.21.29/32|10.1.0.1|5|1" },
             Dns = new List<string> { "12|10.0.0.243,10.0.0.242" },
+            Adapters = new List<AdapterInfo> { new() { Name = ServiceManager.TunnelName, IfIndex = 12, Status = "Up" } },
         };
         Check(NetworkOps.HasTunnelRouteResidue(endpointLeft, state), "NetworkOps detects leftover endpoint route");
-        Check(NetworkOps.HasTunnelDnsResidue(endpointLeft, state), "NetworkOps detects leftover tunnel DNS");
+        Check(NetworkOps.HasTunnelDnsResidue(endpointLeft, state), "NetworkOps detects leftover tunnel DNS on the tunnel adapter");
+        var oldIfIndexReused = new SystemState
+        {
+            Routes = new List<string> { "0.0.0.0/1|0.0.0.0|12|0", "128.0.0.0/1|0.0.0.0|12|0" },
+            Dns = new List<string> { "12|10.0.0.243,10.0.0.242" },
+            Adapters = new List<AdapterInfo> { new() { Name = "Ethernet", IfIndex = 12, Status = "Up" } },
+        };
+        Check(!NetworkOps.HasTunnelRouteResidue(oldIfIndexReused, state), "Stale tunnel ifIndex reused by another adapter is not route residue");
+        Check(!NetworkOps.HasTunnelDnsResidue(oldIfIndexReused, state), "Stale tunnel ifIndex reused by another adapter is not DNS residue");
+        Check(NetworkOps.CurrentTunnelIfIndex(oldIfIndexReused) == 0, "CurrentTunnelIfIndex is 0 when no tunnel adapter exists");
+        var tunnelRecreated = new SystemState
+        {
+            Routes = new List<string> { "0.0.0.0/1|0.0.0.0|12|0", "128.0.0.0/1|0.0.0.0|15|0" },
+            Dns = new List<string> { "15|10.0.0.243,10.0.0.242" },
+            Adapters = new List<AdapterInfo> { new() { Name = ServiceManager.TunnelName, IfIndex = 15, Status = "Up" } },
+        };
+        Check(NetworkOps.CurrentTunnelIfIndex(tunnelRecreated) == 15, "CurrentTunnelIfIndex returns the current tunnel adapter index");
+        Check(NetworkOps.HasTunnelRouteResidue(tunnelRecreated, state), "Route residue is checked on the current tunnel adapter index");
+        Check(NetworkOps.HasTunnelDnsResidue(tunnelRecreated, state), "DNS residue is checked on the current tunnel adapter index");
+        var scriptNoTunnel = NetworkOps.BuildCleanupScript("147.90.21.29", 5, "10.1.0.1", 0);
+        Check(scriptNoTunnel.Contains("147.90.21.29/32") && !scriptNoTunnel.Contains("0.0.0.0/1") && !scriptNoTunnel.Contains("128.0.0.0/1"),
+            "Cleanup does not touch tunnel routes when there is no tunnel adapter");
+        var scriptWithTunnel = NetworkOps.BuildCleanupScript("147.90.21.29", 5, "10.1.0.1", 12);
+        Check(scriptWithTunnel.Contains("'0.0.0.0/1' -InterfaceIndex 12") && scriptWithTunnel.Contains("'128.0.0.0/1' -InterfaceIndex 12"),
+            "Cleanup removes tunnel routes only from the current tunnel adapter");
+
+        var changedPublicIp = ConnectionManager.EvaluateDisconnect(
+            serviceGone: true, adapterGone: true, routesOk: true, dnsOk: true, ipOk: false, captureOk: true, hadAnything: true, hadState: true);
+        Check(changedPublicIp.Fully && changedPublicIp.IpOk == false && changedPublicIp.StateCaptured,
+            "Disconnect with a changed public IP is still fully complete");
+        Check(ConnectionManager.ShouldDeleteState(changedPublicIp),
+            "Leftover state is deleted even when the public IP changed (connect can proceed)");
+        var captureFailed = ConnectionManager.EvaluateDisconnect(
+            serviceGone: true, adapterGone: true, routesOk: true, dnsOk: true, ipOk: true, captureOk: false, hadAnything: true, hadState: true);
+        Check(!captureFailed.Fully && !captureFailed.StateCaptured && !captureFailed.RoutesOk && !captureFailed.DnsOk,
+            "Failed CaptureState is never reported as a successful disconnect");
+        Check(!ConnectionManager.ShouldDeleteState(captureFailed), "State file is kept when disconnect could not be verified");
+        var routesLeft = ConnectionManager.EvaluateDisconnect(
+            serviceGone: true, adapterGone: true, routesOk: false, dnsOk: true, ipOk: true, captureOk: true, hadAnything: true, hadState: true);
+        Check(!routesLeft.Fully, "Route residue still makes disconnect incomplete");
+        var adapterLeft = ConnectionManager.EvaluateDisconnect(
+            serviceGone: true, adapterGone: false, routesOk: true, dnsOk: true, ipOk: true, captureOk: true, hadAnything: true, hadState: true);
+        Check(!adapterLeft.Fully, "Tunnel adapter residue still makes disconnect incomplete");
+
+        Check(ConnectionManager.ChecksStatusLine(true, true) == "  Checks: HTTP ok, DNS ok", "Checks line reports real ok/ok");
+        Check(ConnectionManager.ChecksStatusLine(false, true).Contains("HTTP failed") && ConnectionManager.ChecksStatusLine(false, true).Contains("DNS ok"),
+            "Checks line reports HTTP failure with DNS ok");
+        Check(ConnectionManager.ChecksStatusLine(true, false).Contains("HTTP ok") && ConnectionManager.ChecksStatusLine(true, false).Contains("DNS failed"),
+            "Checks line reports DNS failure with HTTP ok");
+        Check(ConnectionManager.ChecksStatusLine(false, false).Contains("HTTP failed, DNS failed"), "Checks line reports both failures");
+        var killLine = ConnectionManager.KillSwitchLine();
+        Check(killLine.Contains("no firewall rules") && killLine.Contains("may go direct without protection") && !killLine.Contains("0.0.0.0/1"),
+            "Kill-switch line is accurate and does not describe routes as kill-switch");
 
         var dir = Path.Combine(Path.GetTempPath(), "PiaConfigHealthCleanup-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);

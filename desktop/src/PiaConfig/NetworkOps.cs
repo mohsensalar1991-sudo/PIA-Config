@@ -99,7 +99,7 @@ public static class NetworkOps
         Ps.RunPowerShellJson(body, 30000);
     }
 
-    public static void CleanupTunnelNetwork(string endpointIp, int endpointIfIndex, string endpointNextHop, int tunnelIfIndex)
+    public static string BuildCleanupScript(string endpointIp, int endpointIfIndex, string endpointNextHop, int tunnelIfIndex)
     {
         var sb = new System.Text.StringBuilder();
         if (!string.IsNullOrEmpty(endpointIp) && endpointIfIndex > 0 && IPAddress.TryParse(endpointIp, out _))
@@ -115,7 +115,19 @@ public static class NetworkOps
             sb.Append("Remove-NetRoute -DestinationPrefix '128.0.0.0/1' -InterfaceIndex " + tunnelIfIndex + " -Confirm:$false -ErrorAction SilentlyContinue | Out-Null; ");
         }
         sb.Append("@{ ok = $true }");
-        Ps.RunPowerShellJson(sb.ToString(), 30000);
+        return sb.ToString();
+    }
+
+    public static void CleanupTunnelNetwork(string endpointIp, int endpointIfIndex, string endpointNextHop, int tunnelIfIndex)
+    {
+        Ps.RunPowerShellJson(BuildCleanupScript(endpointIp, endpointIfIndex, endpointNextHop, tunnelIfIndex), 30000);
+    }
+
+    /// <summary>Returns the current ifIndex of the PIAConfigTunnel adapter, or 0 when it does not exist.</summary>
+    public static int CurrentTunnelIfIndex(SystemState state)
+    {
+        var adapter = state.Adapters.FirstOrDefault(a => string.Equals(a.Name, ServiceManager.TunnelName, StringComparison.OrdinalIgnoreCase));
+        return adapter?.IfIndex ?? 0;
     }
 
     public static List<string> TunnelRouteDestinations(SystemState state, int tunnelIfIndex)
@@ -173,12 +185,13 @@ public static class NetworkOps
 
     public static bool HasTunnelRouteResidue(SystemState now, PiaState state)
     {
-        if (state.TunnelIfIndex > 0)
+        int tunnelIfIndex = CurrentTunnelIfIndex(now);
+        if (tunnelIfIndex > 0)
         {
             foreach (var r in now.Routes)
             {
                 var parts = r.Split('|');
-                if (parts.Length >= 3 && int.TryParse(parts[2], out var idx) && idx == state.TunnelIfIndex) return true;
+                if (parts.Length >= 3 && int.TryParse(parts[2], out var idx) && idx == tunnelIfIndex) return true;
             }
         }
         if (!string.IsNullOrWhiteSpace(state.EndpointIp) && state.EndpointIfIndex > 0)
@@ -195,7 +208,8 @@ public static class NetworkOps
 
     public static bool HasTunnelDnsResidue(SystemState now, PiaState state)
     {
-        return state.TunnelIfIndex > 0 && DnsForInterface(now, state.TunnelIfIndex).Count > 0;
+        int tunnelIfIndex = CurrentTunnelIfIndex(now);
+        return tunnelIfIndex > 0 && DnsForInterface(now, tunnelIfIndex).Count > 0;
     }
 
     public static bool SnapshotsEqual(IReadOnlyList<string> a, IReadOnlyList<string> b)

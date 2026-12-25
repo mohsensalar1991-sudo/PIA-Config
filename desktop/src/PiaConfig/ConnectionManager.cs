@@ -20,6 +20,7 @@ public sealed class DisconnectResult
     public bool RoutesOk { get; set; }
     public bool DnsOk { get; set; }
     public bool? IpOk { get; set; }
+    public bool StateCaptured { get; set; } = true;
 }
 
 public sealed class QuickStatus
@@ -164,6 +165,43 @@ public sealed class ConnectionManager
             return false;
         }
     }
+
+    public static string ChecksStatusLine(bool httpOk, bool dnsOk)
+    {
+        var http = httpOk ? "ok" : "failed";
+        var dns = dnsOk ? "ok" : "failed";
+        return "  Checks: HTTP " + http + ", DNS " + dns +
+               (httpOk && dnsOk ? "" : " (connection verified via HTTPS exit IP)");
+    }
+
+    public static string KillSwitchLine()
+    {
+        return "  Kill-switch: off (no firewall rules); if the tunnel drops, traffic may go direct without protection.";
+    }
+
+    /// <summary>
+    /// Builds the disconnect result. A changed public IP is informational only and never makes the
+    /// cleanup incomplete; a failed network state capture makes it unverifiable, so not successful.
+    /// </summary>
+    public static DisconnectResult EvaluateDisconnect(
+        bool serviceGone, bool adapterGone, bool routesOk, bool dnsOk, bool? ipOk, bool captureOk, bool hadAnything, bool hadState)
+    {
+        bool fully = captureOk && serviceGone && adapterGone && routesOk && dnsOk;
+        return new DisconnectResult
+        {
+            Fully = fully,
+            HadAnything = hadAnything,
+            StateExisted = hadState,
+            ServiceGone = serviceGone,
+            AdapterGone = adapterGone && captureOk,
+            RoutesOk = routesOk && captureOk,
+            DnsOk = dnsOk && captureOk,
+            IpOk = ipOk,
+            StateCaptured = captureOk,
+        };
+    }
+
+    public static bool ShouldDeleteState(DisconnectResult result) => result.Fully;
 
     private void ShowWarning(string code, string message)
     {
@@ -474,8 +512,8 @@ public sealed class ConnectionManager
             _out($"  Adapter: {ServiceManager.TunnelName} ifIndex={adapter.IfIndex}");
             _out($"  Routes: 0.0.0.0/1, 128.0.0.0/1 via tunnel; {key.ServerIp}/32 via physical gateway");
             _out("  DNS: " + string.Join(", ", dnsServers) + " (on tunnel adapter)");
-            _out("  Checks: HTTP ok, DNS ok");
-            _out("  Kill-switch: off (0.0.0.0/1 + 128.0.0.0/1); if the tunnel drops, traffic may go direct.");
+            _out(ChecksStatusLine(httpOk, dnsOk));
+            _out(KillSwitchLine());
             if (after.Ipv6DefaultRoutes.Count > 0)
             {
                 ShowWarning("PC-3101", "IPv6 default route exists outside the tunnel (possible IPv6 leak): " + string.Join("; ", after.Ipv6DefaultRoutes));
@@ -510,9 +548,10 @@ public sealed class ConnectionManager
             ServiceManager.WaitStopped(8000);
             ServiceManager.Delete();
             ServiceManager.WaitGone(12000);
+            var mid = NetworkOps.CaptureState();
             try
             {
-                NetworkOps.CleanupTunnelNetwork(state.EndpointIp, state.EndpointIfIndex, state.EndpointNextHop, state.TunnelIfIndex);
+                NetworkOps.CleanupTunnelNetwork(state.EndpointIp, state.EndpointIfIndex, state.EndpointNextHop, NetworkOps.CurrentTunnelIfIndex(mid));
             }
             catch (Exception ex)
             {
@@ -580,10 +619,20 @@ public sealed class ConnectionManager
         bool hadState = state != null;
         bool hadConf = File.Exists(AppPaths.SessionConf);
         bool hadService = ServiceManager.Exists();
+        bool beforeCaptureOk = true;
         SystemState before;
-        try { before = NetworkOps.CaptureState(); } catch { before = new SystemState(); }
-        bool hadAdapter = before.Adapters.Any(a => string.Equals(a.Name, ServiceManager.TunnelName, StringComparison.OrdinalIgnoreCase));
-        bool hadAnything = hadState || hadConf || hadService || hadAdapter;
+        try
+        {
+            before = NetworkOps.CaptureState();
+        }
+        catch (Exception ex)
+        {
+            beforeCaptureOk = false;
+            before = new SystemState();
+            AppLog.Warn("PC-4010", "disconnect: initial network state capture failed: " + ex.GetType().Name);
+        }
+        bool hadAdapter = beforeCaptureOk && before.Adapters.Any(a => string.Equals(a.Name, ServiceManager.TunnelName, StringComparison.OrdinalIgnoreCase));
+        bool hadAnything = hadState || hadConf || hadService || hadAdapter || !beforeCaptureOk;
 
         ServiceManager.Stop();
         ServiceManager.WaitStopped(8000);
@@ -592,9 +641,19 @@ public sealed class ConnectionManager
 
         if (state != null)
         {
+            int tunnelIfIndex = 0;
             try
             {
-                NetworkOps.CleanupTunnelNetwork(state.EndpointIp, state.EndpointIfIndex, state.EndpointNextHop, state.TunnelIfIndex);
+                var mid = NetworkOps.CaptureState();
+                tunnelIfIndex = NetworkOps.CurrentTunnelIfIndex(mid);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("PC-4010", "disconnect: state capture before route cleanup failed; skipping tunnel route cleanup: " + ex.GetType().Name);
+            }
+            try
+            {
+                NetworkOps.CleanupTunnelNetwork(state.EndpointIp, state.EndpointIfIndex, state.EndpointNextHop, tunnelIfIndex);
             }
             catch (Exception ex)
             {
@@ -609,12 +668,22 @@ public sealed class ConnectionManager
         {
         }
 
+        bool nowCaptureOk = true;
         SystemState now;
-        try { now = NetworkOps.CaptureState(); } catch { now = new SystemState(); }
+        try
+        {
+            now = NetworkOps.CaptureState();
+        }
+        catch (Exception ex)
+        {
+            nowCaptureOk = false;
+            now = new SystemState();
+            AppLog.Error("PC-4010", "disconnect: network state capture failed; cleanup cannot be verified: " + ex.GetType().Name);
+        }
         bool serviceGone = !ServiceManager.Exists();
-        bool adapterGone = !now.Adapters.Any(a => string.Equals(a.Name, ServiceManager.TunnelName, StringComparison.OrdinalIgnoreCase));
-        bool routesOk = state is null || NetworkOps.SnapshotsEqual(now.Routes, state.BaselineRoutes) || !NetworkOps.HasTunnelRouteResidue(now, state);
-        bool dnsOk = state is null || NetworkOps.SnapshotsEqual(now.Dns, state.BaselineDns) || !NetworkOps.HasTunnelDnsResidue(now, state);
+        bool adapterGone = nowCaptureOk && !now.Adapters.Any(a => string.Equals(a.Name, ServiceManager.TunnelName, StringComparison.OrdinalIgnoreCase));
+        bool routesOk = nowCaptureOk && (state is null || NetworkOps.SnapshotsEqual(now.Routes, state.BaselineRoutes) || !NetworkOps.HasTunnelRouteResidue(now, state));
+        bool dnsOk = nowCaptureOk && (state is null || NetworkOps.SnapshotsEqual(now.Dns, state.BaselineDns) || !NetworkOps.HasTunnelDnsResidue(now, state));
         bool? ipOk = null;
         if (state != null && !string.IsNullOrEmpty(state.BaselinePublicIp))
         {
@@ -624,19 +693,13 @@ public sealed class ConnectionManager
                 ipOk = string.Equals(ip, state.BaselinePublicIp, StringComparison.Ordinal);
             }
         }
-        bool fully = serviceGone && adapterGone && routesOk && dnsOk && (ipOk ?? true);
-        if (fully) StateStore.Delete();
-        return new DisconnectResult
+        var result = EvaluateDisconnect(serviceGone, adapterGone, routesOk, dnsOk, ipOk, nowCaptureOk, hadAnything, hadState);
+        if (ShouldDeleteState(result)) StateStore.Delete();
+        if (result.Fully && ipOk == false)
         {
-            Fully = fully,
-            HadAnything = hadAnything,
-            StateExisted = hadState,
-            ServiceGone = serviceGone,
-            AdapterGone = adapterGone,
-            RoutesOk = routesOk,
-            DnsOk = dnsOk,
-            IpOk = ipOk,
-        };
+            AppLog.Warn("PC-4010", "disconnect: public IP differs from the session baseline; cleanup is still complete");
+        }
+        return result;
     }
 
     public async Task<int> DisconnectAsync()
@@ -661,7 +724,7 @@ public sealed class ConnectionManager
             return 1;
         }
         var res = await DisconnectCoreAsync();
-        if (!res.HadAnything)
+        if (!res.HadAnything && res.StateCaptured)
         {
             _out("Already disconnected.");
             AppLog.Info("PC-4000", "disconnect: nothing to remove");
@@ -671,13 +734,17 @@ public sealed class ConnectionManager
         if (res.Fully)
         {
             _out("Disconnected.");
-            _out($"  Service removed: {res.ServiceGone}; adapter removed: {res.AdapterGone}; routes restored: {res.RoutesOk}; DNS restored: {res.DnsOk}; public IP restored: {ipText}");
-            AppLog.Info("PC-4000", "disconnect complete fully=true");
+            _out($"  Service removed: {res.ServiceGone}; adapter removed: {res.AdapterGone}; routes restored: {res.RoutesOk}; DNS restored: {res.DnsOk}; public IP matches session baseline: {ipText}");
+            AppLog.Info("PC-4000", "disconnect complete fully=true" + (res.IpOk == false ? " (public IP changed since connect)" : ""));
             return 0;
         }
         _err("WARNING PC-4020: not fully disconnected; remnants remain:");
-        _err($"  Service removed: {res.ServiceGone}; adapter removed: {res.AdapterGone}; routes restored: {res.RoutesOk}; DNS restored: {res.DnsOk}; public IP restored: {ipText}");
-        AppLog.Error("PC-4020", $"disconnect incomplete serviceGone={res.ServiceGone} adapterGone={res.AdapterGone} routesOk={res.RoutesOk} dnsOk={res.DnsOk}");
+        _err($"  Service removed: {res.ServiceGone}; adapter removed: {res.AdapterGone}; routes restored: {res.RoutesOk}; DNS restored: {res.DnsOk}; public IP matches session baseline: {ipText}");
+        if (!res.StateCaptured)
+        {
+            _err("  Network state could not be captured; cleanup could not be verified.");
+        }
+        AppLog.Error("PC-4020", $"disconnect incomplete serviceGone={res.ServiceGone} adapterGone={res.AdapterGone} routesOk={res.RoutesOk} dnsOk={res.DnsOk} stateCaptured={res.StateCaptured}");
         return 1;
     }
 
@@ -713,7 +780,7 @@ public sealed class ConnectionManager
         {
             var ip = await GetPublicIpAsync(4000);
             if (ip != null) _out("  Public IP: " + ip);
-            _out("  Kill-switch: off (0.0.0.0/1 + 128.0.0.0/1)");
+            _out(KillSwitchLine());
         }
         else if (state != null || svc.Exists || adapter != null)
         {
