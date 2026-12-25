@@ -53,13 +53,14 @@ function Draw-AppIcon([System.Drawing.Graphics]$g, [single]$size) {
     $keyBrush = New-Object System.Drawing.SolidBrush($bg)
     $g.FillEllipse($keyBrush, ([single](112 * $s)), ([single](102 * $s)), ([single](32 * $s)), ([single](32 * $s)))
     $stem = New-Object System.Drawing.Drawing2D.GraphicsPath
-    $stem.AddPolygon(@(
+    [System.Drawing.PointF[]]$stemPoints = @(
         (New-Object System.Drawing.PointF(([single](118 * $s)), ([single](128 * $s)))),
         (New-Object System.Drawing.PointF(([single](138 * $s)), ([single](128 * $s)))),
         (New-Object System.Drawing.PointF(([single](146 * $s)), ([single](168 * $s)))),
         (New-Object System.Drawing.PointF(([single](128 * $s)), ([single](182 * $s)))),
         (New-Object System.Drawing.PointF(([single](110 * $s)), ([single](168 * $s))))
-    ))
+    )
+    $stem.AddPolygon($stemPoints)
     $g.FillPath($keyBrush, $stem)
 
     $gloss = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(38, 255, 255, 255))
