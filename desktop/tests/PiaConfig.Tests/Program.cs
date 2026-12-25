@@ -1288,7 +1288,18 @@ internal static class Program
             };
         }
         Check(WatchdogLogic.EvaluateHealth(HealthyFacts()).Healthy, "Watchdog structural health accepts complete tunnel");
-        var noService = HealthyFacts(); noService = new TunnelHealthFacts { CaptureOk = true, ServiceRunning = false, ServiceExists = false, AdapterExists = true, AdapterUp = true, AdapterIfIndex = 12, Routes = noService.Routes, Dns = noService.Dns };
+        var baseHealthy = HealthyFacts();
+        var noService = new TunnelHealthFacts
+        {
+            CaptureOk = true,
+            ServiceExists = false,
+            ServiceRunning = false,
+            AdapterExists = true,
+            AdapterUp = true,
+            AdapterIfIndex = 12,
+            Routes = baseHealthy.Routes,
+            Dns = baseHealthy.Dns,
+        };
         var noServiceResult = WatchdogLogic.EvaluateHealth(noService);
         Check(!noServiceResult.Healthy && noServiceResult.Determinate && noServiceResult.Reasons.Contains("service-missing"),
             "Watchdog health detects missing service");
@@ -1296,8 +1307,7 @@ internal static class Program
         Check(WatchdogLogic.EvaluateHealth(stopped).Reasons.Contains("service-not-running"), "Watchdog health detects stopped service");
         var adapterDown = new TunnelHealthFacts { CaptureOk = true, ServiceExists = true, ServiceRunning = true, AdapterExists = true, AdapterUp = false, AdapterIfIndex = 12 };
         Check(!WatchdogLogic.EvaluateHealth(adapterDown).Healthy, "Watchdog health detects down adapter");
-        var missingRoute = HealthyFacts();
-        missingRoute = new TunnelHealthFacts
+        var missingRoute = new TunnelHealthFacts
         {
             CaptureOk = true, ServiceExists = true, ServiceRunning = true, AdapterExists = true, AdapterUp = true, AdapterIfIndex = 12,
             Routes = new List<string> { "0.0.0.0/1|0.0.0.0|12|0" },

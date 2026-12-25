@@ -318,7 +318,7 @@ public static class WatchdogTaskManager
         if (!VerifyInstalled(out var verifyError))
         {
             error = verifyError;
-            TryDeleteTask(root, out _, out var deleteError);
+            TryDeleteTask(rootObj!, out _, out var deleteError);
             if (deleteError is not null)
             {
                 error += "; cleanup delete: " + deleteError;
@@ -339,8 +339,7 @@ public static class WatchdogTaskManager
             error = connectError;
             return false;
         }
-        dynamic root = rootObj!;
-        return TryGetTaskExists(root, out installed, out error);
+        return TryGetTaskExists(rootObj!, out installed, out error);
     }
 
     public static bool VerifyInstalled(out string? error)
@@ -352,7 +351,7 @@ public static class WatchdogTaskManager
             return false;
         }
         dynamic root = rootObj!;
-        if (!TryGetTaskExists(root, out bool exists, out var existsError))
+        if (!TryGetTaskExists(rootObj!, out bool exists, out var existsError))
         {
             error = existsError;
             return false;
@@ -389,15 +388,15 @@ public static class WatchdogTaskManager
             error = connectError;
             return false;
         }
-        dynamic root = rootObj!;
-        return TryDeleteTask(root, out _, out error);
+        return TryDeleteTask(rootObj!, out _, out error);
     }
 
-    private static bool TryDeleteTask(dynamic root, out bool existed, out string? error)
+    private static bool TryDeleteTask(object rootObj, out bool existed, out string? error)
     {
         existed = false;
         error = null;
-        if (!TryGetTaskExists(root, out bool exists, out var existsError))
+        dynamic root = rootObj;
+        if (!TryGetTaskExists(rootObj, out bool exists, out var existsError))
         {
             error = existsError;
             return false;
@@ -414,7 +413,7 @@ public static class WatchdogTaskManager
             {
                 error = "DeleteTask failed: " + ex.Message;
             }
-            if (!TryGetTaskExists(root, out bool stillThere, out var checkError))
+            if (!TryGetTaskExists(rootObj, out bool stillThere, out var checkError))
             {
                 error = checkError;
                 return false;
@@ -430,10 +429,11 @@ public static class WatchdogTaskManager
         return false;
     }
 
-    private static bool TryGetTaskExists(dynamic root, out bool exists, out string? error)
+    private static bool TryGetTaskExists(object rootObj, out bool exists, out string? error)
     {
         exists = false;
         error = null;
+        dynamic root = rootObj;
         try
         {
             dynamic task = root.GetTask(TaskName);
