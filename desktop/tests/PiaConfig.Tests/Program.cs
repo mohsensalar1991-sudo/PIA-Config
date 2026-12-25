@@ -43,7 +43,6 @@ internal static class Program
         TestTunnelStatsAndProbePolicy();
         TestTrayExitLeaseMutex();
         TestAuditHardening();
-        TestReadOnlyTimingDiagnostics();
         TestCorruptedStateRecovery();
         TestLeaseValidationAndQuarantine();
         TestProcessIdentityAndLeaseUpdate();
@@ -58,6 +57,7 @@ internal static class Program
         TestHealthLogic();
         TestSpeedLogic();
         TestServerListRefreshLogic();
+        TestReadOnlyTimingDiagnostics();
         if (Environment.GetEnvironmentVariable("PIACONFIG_RUN_HEALTH_INTEGRATION") == "1")
         {
             RunHealthIntegration();
