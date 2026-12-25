@@ -1,8 +1,8 @@
 {
   "phase0_verification": {
     "status": "failed",
-    "started_at": "2026-12-25T14:14:05.1702872Z",
-    "commit": "234fc802553b0d428f2042accbb8279ca1332c00",
+    "started_at": "2026-12-25T14:19:18.6323548Z",
+    "commit": "58c364288ee8b87cd1f97dfbe32a0414c7d0b3c0",
     "app_version": "0.7.0",
     "environment": {
       "os": "Microsoft Windows Server 2025 Datacenter 10.0.26100",
@@ -184,6 +184,29 @@
         "acl_restricted": true,
         "data_dir_acl_restricted": true
       },
+      "app_watchdog_state_quarantine": {
+        "ran": true,
+        "exit_code": 0,
+        "state_absent_after": true,
+        "quarantine_file_created": true,
+        "quarantine_content_preserved": true,
+        "log_reported": true,
+        "routes_unchanged": true,
+        "dns_unchanged": true
+      },
+      "lease_endpoint_route_cleanup": {
+        "ran": true,
+        "metadata_exit_code": 0,
+        "metadata_route_removed": true,
+        "metadata_lease_deleted": true,
+        "metadata_note_reported": true,
+        "unknown_exit_code": 0,
+        "unknown_route_kept": true,
+        "unknown_lease_quarantined": true,
+        "unknown_quarantine_reported": true,
+        "routes_unchanged": true,
+        "dns_unchanged": true
+      },
       "app_watchdog_unhealthy_two_ticks": {
         "first_exit": 0,
         "first_state_saved": true,
@@ -223,7 +246,7 @@
         "installed_copy_ran": true,
         "install_exit_code": 1,
         "install_ok_message": false,
-        "install_detail": "watchdog task ensure failed: RegisterTask failed: COMException: (1,565):LogonType:ServiceAccount (null-password attempt: (1,565):LogonType:ServiceAccount)",
+        "install_detail": "watchdog task ensure failed: task must be enabled; cleanup delete: GetTask failed: FileNotFoundException: The system cannot find the file specified. (0x80070002)",
         "task_exists": false,
         "task_xml_system": false,
         "task_xml_highest": false,
