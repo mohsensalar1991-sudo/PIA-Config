@@ -1,8 +1,8 @@
 {
   "phase0_verification": {
     "status": "passed",
-    "started_at": "2026-12-25T12:13:07.9721025Z",
-    "commit": "9af26ffe69553a3c3dd88913db0420238498b011",
+    "started_at": "2026-12-25T12:54:20.0801705Z",
+    "commit": "7a5f6cdd412c8b1cad60020d03d17a8f12d2c671",
     "app_version": "0.7.0",
     "environment": {
       "os": "Microsoft Windows Server 2025 Datacenter 10.0.26100",
@@ -34,10 +34,28 @@
       "corrupt_state_disconnect": {
         "ran": true,
         "exit_code": 0,
-        "already_disconnected": true,
-        "state_deleted": true,
+        "disconnected_message": true,
+        "quarantine_reported": true,
+        "state_absent_after": true,
+        "quarantine_file_created": true,
+        "quarantine_content_preserved": true,
         "marker_kept": true,
-        "no_tunnel": true
+        "no_tunnel": true,
+        "routes_unchanged": true,
+        "dns_unchanged": true
+      },
+      "corrupt_state_dummy_service": {
+        "ran": true,
+        "exit_code": 0,
+        "disconnected_message": true,
+        "conservative_note_reported": true,
+        "service_removed": true,
+        "state_absent_after": true,
+        "quarantine_file_created": true,
+        "marker_kept": true,
+        "no_tunnel": true,
+        "routes_unchanged": true,
+        "dns_unchanged": true
       },
       "stale_state_no_tunnel_disconnect": {
         "ran": true,
@@ -62,8 +80,13 @@
       },
       "tray_startup_corrupt_state": {
         "ran": true,
-        "state_file_left_after_startup": true,
-        "observation": "corrupted state.json remained after tray startup because QuickStatus.StateExists uses parsed state; CLI disconnect/connect still remove it"
+        "state_absent_after": true,
+        "quarantine_file_created": true,
+        "quarantine_logged": true,
+        "marker_kept": true,
+        "no_tunnel": true,
+        "routes_unchanged": true,
+        "dns_unchanged": true
       }
     },
     "snapshots": {
@@ -73,9 +96,7 @@
       "no_pia_tunnel_resources": true,
       "no_stray_test_files": true
     },
-    "findings": [
-      "tray startup recovery left a corrupted state.json in place (StateExists uses parsed state); CLI disconnect/connect remove it"
-    ],
+    "findings": [],
     "errors": []
   }
 }
