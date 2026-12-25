@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Linq;
+using System.Text.RegularExpressions;
 
 namespace PiaConfig;
 
@@ -63,7 +64,9 @@ public static class MainLogic
             {
                 bool match = Contains(target.RegionId, term) || Contains(target.RegionName, term) ||
                              Contains(target.Country, term) || Contains(target.Server.Ip, term) ||
-                             Contains(target.Server.Cn, term);
+                             Contains(target.Server.Cn, term) ||
+                             Contains(CountryDisplayName(target.Country), term) ||
+                             Contains(CountryEnglishName(target.Country), term);
                 if (!match) continue;
             }
             result.Add(target);
@@ -71,7 +74,7 @@ public static class MainLogic
         return result;
     }
 
-    public sealed record CountryOption(string Code, string Label)
+    public sealed record CountryOption(string Code, string Label, string EnglishName = "", string PersianName = "")
     {
         public override string ToString() => Label;
     }
@@ -83,13 +86,30 @@ public static class MainLogic
             .Select(t => (t.Country ?? "").Trim().ToUpperInvariant())
             .Where(c => c.Length > 0)
             .Distinct()
-            .OrderBy(CountryDisplayName, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(CountryEnglishName, StringComparer.OrdinalIgnoreCase)
             .ToList();
         foreach (var code in codes)
         {
-            list.Add(new CountryOption(code, CountryDisplayName(code)));
+            var english = CountryEnglishName(code);
+            var persian = CountryNames.TryGetValue(code, out var name) ? name : "";
+            var label = persian.Length > 0 && !string.Equals(persian, english, StringComparison.OrdinalIgnoreCase)
+                ? english + " (" + persian + ")"
+                : english;
+            list.Add(new CountryOption(code, label, english, persian));
         }
         return list;
+    }
+
+    /// <summary>Filters the country picker list by English name, Persian name or country code.</summary>
+    public static List<CountryOption> FilterCountryOptions(IEnumerable<CountryOption> options, string? search)
+    {
+        var term = (search ?? "").Trim();
+        if (term.Length == 0) return options.ToList();
+        return options
+            .Where(o => o.Code.Length == 0
+                ? Contains(o.Label, term)
+                : Contains(o.Code, term) || Contains(o.Label, term) || Contains(o.EnglishName, term) || Contains(o.PersianName, term))
+            .ToList();
     }
 
     public static string CountryDisplayName(string code)
@@ -98,11 +118,44 @@ public static class MainLogic
         return CountryNames.TryGetValue(key, out var name) ? name : key;
     }
 
+    public static string CountryEnglishName(string code)
+    {
+        var key = (code ?? "").Trim().ToUpperInvariant();
+        if (key.Length == 0) return "";
+        if (EnglishNames.TryGetValue(key, out var name)) return name;
+        try
+        {
+            return new RegionInfo(key).EnglishName;
+        }
+        catch
+        {
+            return key;
+        }
+    }
+
     public static string RegionDisplayName(ServerTarget target)
     {
         var name = (target.RegionName ?? "").Trim();
-        if (name.Length == 0 || string.Equals(name, target.RegionId, StringComparison.OrdinalIgnoreCase)) return target.RegionId;
-        return name;
+        var id = (target.RegionId ?? "").Trim();
+        bool fromId = name.Length == 0 || string.Equals(name, id, StringComparison.OrdinalIgnoreCase);
+        return CleanRegionName(fromId ? id : name);
+    }
+
+    /// <summary>Turns raw region ids/names such as "nl_amsterdam" into readable "NL Amsterdam".</summary>
+    public static string CleanRegionName(string? raw)
+    {
+        var cleaned = Regex.Replace((raw ?? "").Replace('_', ' ').Replace('-', ' '), @"\s+", " ").Trim();
+        if (cleaned.Length == 0) return "";
+        if (cleaned.Any(char.IsUpper)) return cleaned;
+        var words = cleaned.Split(' ');
+        for (int i = 0; i < words.Length; i++)
+        {
+            var word = words[i];
+            if (word.Length == 0) continue;
+            if (i == 0 && word.Length == 2) words[i] = word.ToUpperInvariant();
+            else words[i] = char.ToUpperInvariant(word[0]) + word.Substring(1);
+        }
+        return string.Join(" ", words);
     }
 
     public static int LatencyBucket(long latencyMs)
@@ -213,6 +266,104 @@ public static class MainLogic
         ["UZ"] = "ازبکستان",
         ["VN"] = "ویتنام",
         ["ZA"] = "آفریقای جنوبی",
+    };
+
+    private static readonly Dictionary<string, string> EnglishNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["AE"] = "United Arab Emirates",
+        ["AL"] = "Albania",
+        ["AM"] = "Armenia",
+        ["AR"] = "Argentina",
+        ["AT"] = "Austria",
+        ["AU"] = "Australia",
+        ["AZ"] = "Azerbaijan",
+        ["BA"] = "Bosnia and Herzegovina",
+        ["BD"] = "Bangladesh",
+        ["BE"] = "Belgium",
+        ["BG"] = "Bulgaria",
+        ["BR"] = "Brazil",
+        ["BY"] = "Belarus",
+        ["CA"] = "Canada",
+        ["CH"] = "Switzerland",
+        ["CL"] = "Chile",
+        ["CN"] = "China",
+        ["CO"] = "Colombia",
+        ["CR"] = "Costa Rica",
+        ["CY"] = "Cyprus",
+        ["CZ"] = "Czech Republic",
+        ["DE"] = "Germany",
+        ["DK"] = "Denmark",
+        ["DZ"] = "Algeria",
+        ["EC"] = "Ecuador",
+        ["EE"] = "Estonia",
+        ["EG"] = "Egypt",
+        ["ES"] = "Spain",
+        ["FI"] = "Finland",
+        ["FR"] = "France",
+        ["GB"] = "United Kingdom",
+        ["GE"] = "Georgia",
+        ["GH"] = "Ghana",
+        ["GR"] = "Greece",
+        ["GT"] = "Guatemala",
+        ["HK"] = "Hong Kong",
+        ["HN"] = "Honduras",
+        ["HR"] = "Croatia",
+        ["HU"] = "Hungary",
+        ["ID"] = "Indonesia",
+        ["IE"] = "Ireland",
+        ["IL"] = "Israel",
+        ["IN"] = "India",
+        ["IQ"] = "Iraq",
+        ["IS"] = "Iceland",
+        ["IT"] = "Italy",
+        ["JO"] = "Jordan",
+        ["JP"] = "Japan",
+        ["KE"] = "Kenya",
+        ["KH"] = "Cambodia",
+        ["KR"] = "South Korea",
+        ["KW"] = "Kuwait",
+        ["KZ"] = "Kazakhstan",
+        ["LB"] = "Lebanon",
+        ["LI"] = "Liechtenstein",
+        ["LT"] = "Lithuania",
+        ["LU"] = "Luxembourg",
+        ["LV"] = "Latvia",
+        ["MA"] = "Morocco",
+        ["MD"] = "Moldova",
+        ["MK"] = "North Macedonia",
+        ["MX"] = "Mexico",
+        ["MY"] = "Malaysia",
+        ["NG"] = "Nigeria",
+        ["NL"] = "Netherlands",
+        ["NO"] = "Norway",
+        ["NP"] = "Nepal",
+        ["NZ"] = "New Zealand",
+        ["OM"] = "Oman",
+        ["PA"] = "Panama",
+        ["PE"] = "Peru",
+        ["PH"] = "Philippines",
+        ["PK"] = "Pakistan",
+        ["PL"] = "Poland",
+        ["PT"] = "Portugal",
+        ["QA"] = "Qatar",
+        ["RO"] = "Romania",
+        ["RS"] = "Serbia",
+        ["RU"] = "Russia",
+        ["SA"] = "Saudi Arabia",
+        ["SE"] = "Sweden",
+        ["SG"] = "Singapore",
+        ["SI"] = "Slovenia",
+        ["SK"] = "Slovakia",
+        ["TH"] = "Thailand",
+        ["TN"] = "Tunisia",
+        ["TR"] = "Turkey",
+        ["TW"] = "Taiwan",
+        ["UA"] = "Ukraine",
+        ["US"] = "United States",
+        ["UY"] = "Uruguay",
+        ["UZ"] = "Uzbekistan",
+        ["VN"] = "Vietnam",
+        ["ZA"] = "South Africa",
     };
 
     public static bool MatchesConnectedServer(ServerTarget target, QuickStatus status)

@@ -27,7 +27,7 @@ public sealed class ServerHealthRecord
     public DateTimeOffset? SpeedTestedAtUtc { get; set; }
 }
 
-public enum ServerSortMode { Default, Latency, Speed, Country, Region }
+public enum ServerSortMode { Default, Latency, Speed, Country, Region, Favorites, Server, LastTest }
 
 public sealed class ServerHealthFile
 {
@@ -159,13 +159,18 @@ public static class ServerHealthLogic
         IReadOnlyDictionary<string, ServerHealthRecord> records,
         DateTimeOffset now,
         TimeSpan cooldown,
-        ServerSortMode mode = ServerSortMode.Default)
+        ServerSortMode mode = ServerSortMode.Default,
+        IReadOnlyCollection<string>? favorites = null,
+        bool descending = false)
     {
+        var favSet = new HashSet<string>(favorites ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase);
         switch (mode)
         {
             case ServerSortMode.Latency:
                 return targets
-                    .OrderBy(t => LatencyKey(t, records, now, cooldown))
+                    .OrderBy(t => LatencyKey(t, records, now, cooldown) == long.MaxValue ? 1 : 0)
+                    .ThenBy(t => descending ? 0 : LatencyKey(t, records, now, cooldown))
+                    .ThenByDescending(t => descending ? LatencyKey(t, records, now, cooldown) : 0)
                     .ThenBy(t => StatusRank(GetStatus(GetRecord(records, t.Key), now, cooldown)))
                     .ThenBy(t => t.RegionId, StringComparer.OrdinalIgnoreCase)
                     .ThenBy(t => t.Server.Ip, StringComparer.OrdinalIgnoreCase)
@@ -173,35 +178,87 @@ public static class ServerHealthLogic
             case ServerSortMode.Speed:
                 return targets
                     .OrderBy(t => SpeedTested(t, records) ? 0 : 1)
-                    .ThenByDescending(t => SpeedValue(t, records))
+                    .ThenBy(t => descending && SpeedTested(t, records) ? 0 : 1)
+                    .ThenByDescending(t => descending ? SpeedValue(t, records) : 0)
+                    .ThenBy(t => descending ? 0 : SpeedValue(t, records))
                     .ThenBy(t => StatusRank(GetStatus(GetRecord(records, t.Key), now, cooldown)))
                     .ThenBy(t => LatencyKey(t, records, now, cooldown))
                     .ThenBy(t => t.RegionId, StringComparer.OrdinalIgnoreCase)
                     .ThenBy(t => t.Server.Ip, StringComparer.OrdinalIgnoreCase)
                     .ToList();
             case ServerSortMode.Country:
-                return targets
-                    .OrderBy(t => string.IsNullOrWhiteSpace(t.Country) ? "zz" : t.Country, StringComparer.OrdinalIgnoreCase)
+                return (descending
+                        ? targets.OrderByDescending(t => string.IsNullOrWhiteSpace(t.Country) ? "" : t.Country, StringComparer.OrdinalIgnoreCase)
+                        : targets.OrderBy(t => string.IsNullOrWhiteSpace(t.Country) ? "zz" : t.Country, StringComparer.OrdinalIgnoreCase))
                     .ThenBy(t => StatusRank(GetStatus(GetRecord(records, t.Key), now, cooldown)))
                     .ThenBy(t => LatencyKey(t, records, now, cooldown))
                     .ThenBy(t => t.RegionId, StringComparer.OrdinalIgnoreCase)
                     .ThenBy(t => t.Server.Ip, StringComparer.OrdinalIgnoreCase)
                     .ToList();
             case ServerSortMode.Region:
-                return targets
-                    .OrderBy(t => string.IsNullOrWhiteSpace(t.RegionName) ? t.RegionId : t.RegionName, StringComparer.OrdinalIgnoreCase)
+                return (descending
+                        ? targets.OrderByDescending(t => string.IsNullOrWhiteSpace(t.RegionName) ? t.RegionId : t.RegionName, StringComparer.OrdinalIgnoreCase)
+                        : targets.OrderBy(t => string.IsNullOrWhiteSpace(t.RegionName) ? t.RegionId : t.RegionName, StringComparer.OrdinalIgnoreCase))
                     .ThenBy(t => StatusRank(GetStatus(GetRecord(records, t.Key), now, cooldown)))
                     .ThenBy(t => LatencyKey(t, records, now, cooldown))
                     .ThenBy(t => t.Server.Ip, StringComparer.OrdinalIgnoreCase)
                     .ToList();
-            default:
+            case ServerSortMode.Favorites:
+                return (descending
+                        ? targets.OrderBy(t => favSet.Contains(t.RegionId) ? 1 : 0)
+                        : targets.OrderBy(t => favSet.Contains(t.RegionId) ? 0 : 1))
+                    .ThenBy(t => StatusRank(GetStatus(GetRecord(records, t.Key), now, cooldown)))
+                    .ThenBy(t => LatencyKey(t, records, now, cooldown))
+                    .ThenBy(t => t.RegionId, StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(t => t.Server.Ip, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+            case ServerSortMode.Server:
+                return (descending
+                        ? targets.OrderByDescending(IpSortKey).ThenBy(t => t.Server.Ip, StringComparer.OrdinalIgnoreCase)
+                        : targets.OrderBy(IpSortKey).ThenBy(t => t.Server.Ip, StringComparer.OrdinalIgnoreCase))
+                    .ThenBy(t => t.RegionId, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+            case ServerSortMode.LastTest:
                 return targets
-                    .OrderBy(t => StatusRank(GetStatus(GetRecord(records, t.Key), now, cooldown)))
+                    .OrderBy(t => HasTestTime(t, records) ? 0 : 1)
+                    .ThenByDescending(t => descending ? TestTimeKey(t, records) : 0)
+                    .ThenBy(t => descending ? 0 : TestTimeKey(t, records))
+                    .ThenBy(t => StatusRank(GetStatus(GetRecord(records, t.Key), now, cooldown)))
+                    .ThenBy(t => t.RegionId, StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(t => t.Server.Ip, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+            default:
+                return (descending
+                        ? targets.OrderByDescending(t => StatusRank(GetStatus(GetRecord(records, t.Key), now, cooldown)))
+                        : targets.OrderBy(t => StatusRank(GetStatus(GetRecord(records, t.Key), now, cooldown))))
                     .ThenBy(t => LatencyKey(t, records, now, cooldown))
                     .ThenBy(t => t.RegionId, StringComparer.OrdinalIgnoreCase)
                     .ThenBy(t => t.Server.Ip, StringComparer.OrdinalIgnoreCase)
                     .ToList();
         }
+    }
+
+    private static long IpSortKey(ServerTarget target)
+    {
+        if (!System.Net.IPAddress.TryParse(target.Server.Ip, out var ip)) return long.MaxValue;
+        var bytes = ip.GetAddressBytes();
+        if (bytes.Length == 4)
+        {
+            return ((long)bytes[0] << 24) | ((long)bytes[1] << 16) | ((long)bytes[2] << 8) | bytes[3];
+        }
+        return long.MaxValue - 1;
+    }
+
+    private static bool HasTestTime(ServerTarget target, IReadOnlyDictionary<string, ServerHealthRecord> records)
+    {
+        var record = GetRecord(records, target.Key);
+        return record != null && record.TestedAtUtc > DateTimeOffset.MinValue;
+    }
+
+    private static long TestTimeKey(ServerTarget target, IReadOnlyDictionary<string, ServerHealthRecord> records)
+    {
+        var record = GetRecord(records, target.Key);
+        return record != null ? record.TestedAtUtc.UtcTicks : 0;
     }
 
     private static bool SpeedTested(ServerTarget target, IReadOnlyDictionary<string, ServerHealthRecord> records)

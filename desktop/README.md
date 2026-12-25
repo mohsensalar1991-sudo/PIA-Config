@@ -97,12 +97,18 @@ The tray menu's «باز کردن پنجرهٔ اصلی» opens the main window 
   app tries the official PIA fallback endpoints automatically (see “Login endpoints” below). The
   «ورود با نشست PIA» button imports the token from a signed-in PIA desktop client on the same
   machine, so login also works without any network request. «خروج از حساب» clears the stored
-  credentials and cached token. The main window uses a dark dashboard theme with a custom title
-  bar (window buttons on the right) and the bundled Vazirmatn font (SIL OFL, see `THIRDPARTY.md`);
-  Persian UI strings contain no half-spaces, diacritics or Arabic letter forms. The server list has
-  a country filter, sorting (default, lowest latency, highest speed, region name, country) and
-  colored latency values; measured download speeds are stored per server. The «رویدادها» tab shows
-  only significant app events (login, connect/disconnect, reconnects, errors) in Persian.
+  credentials and cached token. The main window uses a unified dark dashboard theme (`UiTheme`)
+  with a custom title bar (standard Windows button order: minimize, maximize, close at the far
+  right) and the bundled Vazirmatn font (SIL OFL, see `THIRDPARTY.md`); every window, dialog and
+  menu shares these colours and styles (system `MessageBox` is replaced by `AppDialog`). Persian UI
+  strings contain no half-spaces, diacritics or Arabic letter forms. The server list has a compact
+  search box with a clear button, segmented sorting buttons (default, lowest latency, highest
+  speed, region name, country), a searchable country picker that shows the original country name
+  with its Persian name in parentheses (for example `Turkey (ترکیه)`), clickable column headers
+  for sorting, mouse-resizable columns, a right-click menu per server (connect, disconnect,
+  favorite, health check, speed test, copy IP) and colored latency values; measured download
+  speeds are stored per server. The «رویدادها» tab shows only significant app events (login,
+  connect/disconnect, reconnects, errors) in Persian.
 - **Connect / disconnect:** select a server row and press «اتصال به سرور انتخاب‌شده» (or
   double-click the row) to connect; the selected server is tried first, then other servers of the
   region. «قطع اتصال» removes the tunnel. Before login the button is disabled with a hint; failed
@@ -134,7 +140,9 @@ The tray menu's «باز کردن پنجرهٔ اصلی» opens the main window 
   test through the connected tunnel (HTTPS download of 10 MB with progress bar, live Mbps,
   in-tunnel latency; «لغو تست سرعت» cancels it). It works only for the selected server and only
   while connected to it; nothing is measured when disconnected or when the selected server is not
-  the connected one. Results show download Mbps, latency and transferred size/time.
+  the connected one. When a new connection is detected the row of the connected server is selected
+  automatically so the speed test is immediately ready. Results show download Mbps, latency and
+  transferred size/time.
 
 ## Login endpoints
 

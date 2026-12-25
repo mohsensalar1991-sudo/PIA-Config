@@ -97,6 +97,9 @@ Copy-Item -LiteralPath $iconSource -Destination (Join-Path $stage 'app.ico') -Fo
 $bannerSource = Join-Path $setupDir 'setup-banner.png'
 if (-not (Test-Path -LiteralPath $bannerSource)) { throw 'setup-banner.png is missing (run desktop/tools/make-icon.ps1)' }
 Copy-Item -LiteralPath $bannerSource -Destination (Join-Path $stage 'setup-banner.png') -Force
+$smallSource = Join-Path $setupDir 'setup-small.png'
+if (-not (Test-Path -LiteralPath $smallSource)) { throw 'setup-small.png is missing (run desktop/tools/make-icon.ps1)' }
+Copy-Item -LiteralPath $smallSource -Destination (Join-Path $stage 'setup-small.png') -Force
 
 & $iscc '/Q' ('/DAppVersion=' + $Version) ('/DPublishDir=' + $publishFull) ('/DOutputDir=' + $outFull) $issDst
 if ($LASTEXITCODE -ne 0) { throw ('ISCC failed with exit code ' + $LASTEXITCODE) }

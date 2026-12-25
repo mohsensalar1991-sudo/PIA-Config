@@ -51,13 +51,7 @@ public static class TrayApp
             AppLog.Error("PC-8099", "unhandled UI exception: " + e.Exception.GetType().Name + ": " + e.Exception.Message);
             try
             {
-                System.Windows.MessageBox.Show(
-                    "خطای غیرمنتظره: " + e.Exception.Message,
-                    "PiaConfig",
-                    System.Windows.MessageBoxButton.OK,
-                    System.Windows.MessageBoxImage.Warning,
-                    System.Windows.MessageBoxResult.OK,
-                    System.Windows.MessageBoxOptions.RtlReading | System.Windows.MessageBoxOptions.RightAlign);
+                AppDialog.Error(null, "PiaConfig", "خطای غیرمنتظره: " + e.Exception.Message);
             }
             catch
             {

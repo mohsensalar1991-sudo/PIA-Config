@@ -201,22 +201,52 @@ internal static class Program
         };
         var byLatency = ServerHealthLogic.SortForDisplay(targets, records, now, ServerHealthLogic.FailureCooldown, ServerSortMode.Latency);
         Check(byLatency[0].Key == targets[1].Key && byLatency[1].Key == targets[2].Key && byLatency[2].Key == targets[0].Key, "Sort lateness ascending mode orders by latency");
-        var bySpeed = ServerHealthLogic.SortForDisplay(targets, records, now, ServerHealthLogic.FailureCooldown, ServerSortMode.Speed);
+        var bySpeed = ServerHealthLogic.SortForDisplay(targets, records, now, ServerHealthLogic.FailureCooldown, ServerSortMode.Speed, descending: true);
         Check(bySpeed[0].Key == targets[2].Key && bySpeed[1].Key == targets[0].Key && bySpeed[2].Key == targets[1].Key, "Sort speed mode orders by download speed");
+        var bySpeedAsc = ServerHealthLogic.SortForDisplay(targets, records, now, ServerHealthLogic.FailureCooldown, ServerSortMode.Speed);
+        Check(bySpeedAsc[0].Key == targets[1].Key && bySpeedAsc[2].Key == targets[2].Key, "Sort speed ascending orders slowest first");
         var byCountry = ServerHealthLogic.SortForDisplay(targets, records, now, ServerHealthLogic.FailureCooldown, ServerSortMode.Country);
         Check(byCountry[0].Country == "DE" && byCountry[1].Country == "TR" && byCountry[2].Country == "US", "Sort country mode groups by country");
         var byRegion = ServerHealthLogic.SortForDisplay(targets, records, now, ServerHealthLogic.FailureCooldown, ServerSortMode.Region);
         Check(byRegion[0].RegionId == "de_berlin" && byRegion[1].RegionId == "tr" && byRegion[2].RegionId == "us_california", "Sort region mode orders by region name");
         Check(ServerHealthLogic.SortForDisplay(targets, records, now, ServerHealthLogic.FailureCooldown).Count == 3, "Sort default overload still works");
 
+        var favRecords = new Dictionary<string, ServerHealthRecord>(records, StringComparer.OrdinalIgnoreCase);
+        var favFirst = ServerHealthLogic.SortForDisplay(targets, favRecords, now, ServerHealthLogic.FailureCooldown, ServerSortMode.Favorites, new[] { "tr" });
+        Check(favFirst[0].RegionId == "tr", "Sort favorites mode puts favorite regions first");
+        var favLast = ServerHealthLogic.SortForDisplay(targets, favRecords, now, ServerHealthLogic.FailureCooldown, ServerSortMode.Favorites, new[] { "tr" }, descending: true);
+        Check(favLast[^1].RegionId == "tr", "Sort favorites descending puts favorite regions last");
+        var byServer = ServerHealthLogic.SortForDisplay(targets, records, now, ServerHealthLogic.FailureCooldown, ServerSortMode.Server);
+        Check(byServer[0].Server.Ip == "1.1.1.1" && byServer[1].Server.Ip == "2.2.2.1" && byServer[2].Server.Ip == "3.3.3.1", "Sort server mode orders by IP address");
+        var byServerDesc = ServerHealthLogic.SortForDisplay(targets, records, now, ServerHealthLogic.FailureCooldown, ServerSortMode.Server, descending: true);
+        Check(byServerDesc[0].Server.Ip == "3.3.3.1" && byServerDesc[2].Server.Ip == "1.1.1.1", "Sort server descending reverses IP order");
+        var byLastTestDesc = ServerHealthLogic.SortForDisplay(targets, records, now, ServerHealthLogic.FailureCooldown, ServerSortMode.LastTest, descending: true);
+        Check(byLastTestDesc.Count == 3, "Sort last test descending returns all targets");
+        var byLatencyDesc = ServerHealthLogic.SortForDisplay(targets, records, now, ServerHealthLogic.FailureCooldown, ServerSortMode.Latency, descending: true);
+        Check(byLatencyDesc[0].Key == targets[0].Key, "Sort latency descending orders slowest first");
+
         var countryFiltered = MainLogic.FilterServerTargets(targets, "", false, Array.Empty<string>(), "TR");
         Check(countryFiltered.Count == 1 && countryFiltered[0].RegionId == "tr", "Country filter keeps only selected country");
         var options = MainLogic.BuildCountryOptions(targets);
-        Check(options.Count == 4 && options[0].Code == "" && options.Any(o => o.Code == "TR" && o.Label == "ترکیه"), "Country options list has all-countries entry and Persian names");
+        Check(options.Count == 4 && options[0].Code == "" && options.Any(o => o.Code == "TR" && o.Label == "Turkey (ترکیه)"), "Country options list has all-countries entry and English + Persian names");
+        Check(options.Any(o => o.Code == "TR" && o.EnglishName == "Turkey" && o.PersianName == "ترکیه"), "Country options expose English and Persian search names");
+        var searchByPersian = MainLogic.FilterCountryOptions(options, "ترکیه");
+        Check(searchByPersian.Count == 1 && searchByPersian[0].Code == "TR", "Country list search matches Persian name");
+        var searchByEnglish = MainLogic.FilterCountryOptions(options, "germ");
+        Check(searchByEnglish.Count == 1 && searchByEnglish[0].Code == "DE", "Country list search matches English name");
+        var searchByCode = MainLogic.FilterCountryOptions(options, "us");
+        Check(searchByCode.Any(o => o.Code == "US"), "Country list search matches country code");
+        Check(MainLogic.FilterCountryOptions(options, "").Count == options.Count, "Country list search empty keeps all options");
+        Check(MainLogic.FilterServerTargets(targets, "ترکیه", false, Array.Empty<string>()).Single().RegionId == "tr", "Server search matches Persian country name");
+        Check(MainLogic.FilterServerTargets(targets, "germany", false, Array.Empty<string>()).Single().RegionId == "de_berlin", "Server search matches English country name");
         Check(MainLogic.LatencyBucket(100) == 0 && MainLogic.LatencyBucket(220) == 1 && MainLogic.LatencyBucket(450) == 2 && MainLogic.LatencyBucket(700) == 3 && MainLogic.LatencyBucket(1200) == 4, "Latency color buckets use thresholds");
         Check(MainLogic.LatencyBucket(0) == -1, "Latency bucket ignores zero latency");
         Check(MainLogic.RegionDisplayName(targets[1]) == "Turkey", "Region display name prefers region name");
-        Check(MainLogic.RegionDisplayName(new ServerTarget { Region = new RegionInfo { Id = "no_name", Name = "" } }) == "no_name", "Region display name falls back to id");
+        Check(MainLogic.RegionDisplayName(new ServerTarget { Region = new RegionInfo { Id = "nl_amsterdam", Name = "" } }) == "NL Amsterdam", "Region display name cleans region id fallback");
+        Check(MainLogic.RegionDisplayName(new ServerTarget { Region = new RegionInfo { Id = "us_west", Name = "us_west" } }) == "US West", "Region display name title-cases lowercase ids");
+        Check(MainLogic.CleanRegionName("de_berlin") == "DE Berlin", "Region display name replaces underscores");
+        Check(MainLogic.CleanRegionName("US California") == "US California", "Region display name keeps existing capitalization");
+        Check(UiTheme.BaseFontSize >= 14.5 && UiTheme.LoadResources().Count > 10, "Unified UI theme resources load");
 
         // important events filter and Persian descriptions
         var lines = new[]

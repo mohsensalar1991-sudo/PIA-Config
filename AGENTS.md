@@ -70,5 +70,11 @@ Read it in full before making any change to this repository.
 - **Verification honesty:** state clearly what was run and what was not. Anything that needs a
   real Windows tunnel is tested on Windows (CI `windows-latest` or manually), never reported as
   working from code reading alone.
+- **Unified UI style (standing rule):** every PiaConfig window, dialog, menu and message box uses
+  the shared `UiTheme` palette, bundled Vazirmatn font and control styles; never mix in system
+  `MessageBox.Show` or ad-hoc colours. All UI text is Persian and contains no ZWNJ, Arabic
+  diacritics or Arabic letter forms (use Persian ی and ک); mixed Latin/number values are wrapped
+  with `MainLogic.Ltr`. The title bar keeps the standard Windows button order (minimize,
+  maximize, close with close rightmost).
 - **Approval gate:** stop at the end of each phase and report; later phases only start after the
   user's approval. No merge into `main` and no release without explicit permission.

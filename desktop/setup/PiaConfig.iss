@@ -1,6 +1,6 @@
 ; PiaConfig Setup (Inno Setup 6). Built by desktop/setup/build-setup.ps1.
 #ifndef AppVersion
-  #define AppVersion "0.6.1"
+  #define AppVersion "0.7.0"
 #endif
 #ifndef PublishDir
   #define PublishDir "publish"
@@ -33,6 +33,7 @@ SolidCompression=yes
 WizardStyle=modern dark includetitlebar
 WizardImageFile=setup-banner.png
 WizardImageStretch=yes
+WizardSmallImageFile=setup-small.png
 SetupIconFile=app.ico
 UninstallDisplayName={#AppName}
 UninstallDisplayIcon={app}\{#AppExeName}
@@ -46,6 +47,16 @@ RestartApplications=no
 
 [Languages]
 Name: "farsi"; MessagesFile: "Farsi.isl"
+
+; Larger, readable Persian fonts for every installer page (overrides the language file defaults).
+[LangOptions]
+RightToLeft=yes
+DialogFontName=Segoe UI
+DialogFontSize=11
+DialogFontBaseScaleWidth=8
+DialogFontBaseScaleHeight=18
+WelcomeFontName=Segoe UI
+WelcomeFontSize=17
 
 [Messages]
 SetupWindowTitle=نصب PiaConfig
@@ -77,6 +88,40 @@ Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"; Description: "{cm:PiaLaunc
 [Code]
 var
   DeleteUserData: Boolean;
+
+// Keep the wizard navigation buttons on the right side in Persian RTL layout:
+// Next is rightmost (primary), Back sits to its left, Cancel left of Back.
+procedure LayoutWizardButtons();
+var
+  Margin, Gap, RightEdge, NextWidth, BackWidth, CancelWidth: Integer;
+begin
+  if WizardForm = nil then Exit;
+  Margin := ScaleX(12);
+  Gap := ScaleX(8);
+  RightEdge := WizardForm.ClientWidth - Margin;
+  NextWidth := WizardForm.NextButton.Width;
+  BackWidth := WizardForm.BackButton.Width;
+  CancelWidth := WizardForm.CancelButton.Width;
+  WizardForm.NextButton.Left := RightEdge - NextWidth;
+  WizardForm.BackButton.Left := RightEdge - NextWidth - Gap - BackWidth;
+  WizardForm.CancelButton.Left := RightEdge - NextWidth - Gap - BackWidth - Gap - CancelWidth;
+end;
+
+procedure WizardFormResize(Sender: TObject);
+begin
+  LayoutWizardButtons();
+end;
+
+procedure InitializeWizard();
+begin
+  WizardForm.OnResize := @WizardFormResize;
+  LayoutWizardButtons();
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  LayoutWizardButtons();
+end;
 
 procedure RunHiddenAndWait(const FileName, Params: String);
 var

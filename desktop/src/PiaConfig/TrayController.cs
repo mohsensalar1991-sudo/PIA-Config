@@ -344,19 +344,20 @@ public sealed class TrayController : IDisposable
             RefreshStatus();
             if (TrayLogic.NeedsDisconnectPrompt(_status))
             {
-                var answer = System.Windows.MessageBox.Show(
-                    "آیا هنگام خروج، اتصال امن هم قطع شود؟\nبله: قطع اتصال و خروج\nخیر: خروج بدون قطع اتصال\nانصراف: بازگشت به برنامه",
+                var answer = AppDialog.ConfirmThree(
+                    null,
                     "خروج از PiaConfig",
-                    MessageBoxButton.YesNoCancel,
-                    MessageBoxImage.Question,
-                    MessageBoxResult.Yes,
-                    MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign);
-                if (answer == MessageBoxResult.Cancel || answer == MessageBoxResult.None)
+                    "آیا هنگام خروج، اتصال امن هم قطع شود؟",
+                    "بله: قطع اتصال و خروج",
+                    "خیر: خروج بدون قطع اتصال",
+                    "انصراف",
+                    defaultYes: true);
+                if (!answer.HasValue)
                 {
                     restore = true;
                     return;
                 }
-                if (answer == MessageBoxResult.Yes)
+                if (answer.Value)
                 {
                     var output = new List<string>();
                     var errors = new List<string>();
@@ -627,15 +628,17 @@ public sealed class TrayController : IDisposable
         }
     }
 
-    private static void ShowMessage(string title, string text, bool isError)
+    private void ShowMessage(string title, string text, bool isError)
     {
-        System.Windows.MessageBox.Show(
-            text,
-            title,
-            MessageBoxButton.OK,
-            isError ? MessageBoxImage.Warning : MessageBoxImage.Information,
-            MessageBoxResult.OK,
-            MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign);
+        var owner = _window is not null && _window.IsLoaded ? _window : null;
+        if (isError)
+        {
+            AppDialog.Warning(owner, title, text);
+        }
+        else
+        {
+            AppDialog.Info(owner, title, text);
+        }
     }
 
     private static Drawing.Font CreateTrayFont(Drawing.FontStyle style)
