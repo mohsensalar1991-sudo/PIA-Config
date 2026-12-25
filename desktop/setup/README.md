@@ -55,8 +55,10 @@
 - `Setup.exe` is not code-signed. Windows SmartScreen may show "Windows protected your PC" when
   it is downloaded from the internet; the user should compare its SHA-256 with the published
   value first, then choose **More info → Run anyway** if it matches.
-- The SHA-256 of the built `Setup.exe` is published in `desktop/setup/results/SETUP-REPORT.md`
-  and `desktop/setup/results/setup-results.json` (and printed in the workflow log). Verify with:
+- The SHA-256 of the built `Setup.exe` is published in the CI evidence report for the current
+  version (`desktop/setup/results/SETUP-REPORT-0.7.0.md`) and printed in the workflow log.
+  `desktop/setup/results/SETUP-REPORT.md` and `setup-results.json` are the preserved historical
+  version 0.3.0 report and must not be used as evidence for 0.7.0. Verify with:
 
   ```powershell
   Get-FileHash .\Setup.exe -Algorithm SHA256

@@ -1,0 +1,62 @@
+name: Phase0 verification
+
+on:
+  push:
+    branches: [dev/desktop-app]
+    paths:
+      - '.github/workflows/phase0-verify.yml'
+      - 'desktop/phase0/verify-phase0.ps1'
+      - 'desktop/phase0/compose_recovery_report.py'
+      - 'desktop/phase0/watchdog.ps1'
+      - 'desktop/phase0/verify-trigger.txt'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  verify:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build app
+        shell: pwsh
+        run: |
+          dotnet build desktop/src/PiaConfig/PiaConfig.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Run Phase 0 verification (no PIA credentials)
+        shell: pwsh
+        run: |
+          $work = Join-Path $env:RUNNER_TEMP 'phase0-verify'
+          New-Item -ItemType Directory -Path $work -Force | Out-Null
+          $appDir = Join-Path $PWD 'desktop\src\PiaConfig\bin\Release\net10.0-windows'
+          $results = Join-Path $work 'phase0-recovery.json'
+          & pwsh -NoProfile -ExecutionPolicy Bypass -File desktop/phase0/verify-phase0.ps1 -AppDir $appDir -ResultsPath $results
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Compose report and commit results
+        if: always()
+        shell: pwsh
+        run: |
+          $work = Join-Path $env:RUNNER_TEMP 'phase0-verify'
+          $json = Join-Path $work 'phase0-recovery.json'
+          if (-not (Test-Path -LiteralPath $json)) { Write-Host 'no results file produced'; exit 0 }
+          New-Item -ItemType Directory -Path 'desktop/phase0/results' -Force | Out-Null
+          Copy-Item -LiteralPath $json -Destination 'desktop/phase0/results/phase0-recovery.json' -Force
+          python desktop/phase0/compose_recovery_report.py --json 'desktop/phase0/results/phase0-recovery.json' --out 'desktop/phase0/results/PHASE0-RECOVERY-REPORT.md'
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add desktop/phase0/results/PHASE0-RECOVERY-REPORT.md desktop/phase0/results/phase0-recovery.json
+          git diff --cached --quiet
+          if ($LASTEXITCODE -ne 0) {
+            git commit -m 'chore: update phase0 recovery verification results'
+            git push origin HEAD:refs/heads/dev/desktop-app
+          }
