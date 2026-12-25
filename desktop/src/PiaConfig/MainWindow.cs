@@ -789,7 +789,7 @@ public sealed class MainWindow : Window
             if (e.Key == Key.Enter)
             {
                 e.Handled = true;
-                LoginButton_Click(_loginButton, new RoutedEventArgs());
+                LoginButton_Click(this, new RoutedEventArgs());
             }
         };
 

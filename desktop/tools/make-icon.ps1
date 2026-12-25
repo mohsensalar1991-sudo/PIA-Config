@@ -112,7 +112,7 @@ function Get-IconDibBytes([System.Drawing.Bitmap]$bmp) {
     $bw.Write($pixelBytes)
     $bw.Write($andBytes)
     $bw.Flush()
-    return $ms.ToArray()
+    return ,$ms.ToArray()
 }
 
 function Write-Ico([string]$path, [int[]]$sizes) {
@@ -123,10 +123,12 @@ function Write-Ico([string]$path, [int[]]$sizes) {
             if ($size -ge 256) {
                 $ms = New-Object System.IO.MemoryStream
                 $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
-                $images += [pscustomobject]@{ Size = $size; Data = $ms.ToArray(); IsPng = $true }
+                [byte[]]$pngBytes = $ms.ToArray()
+                $images += [pscustomobject]@{ Size = $size; Data = $pngBytes; IsPng = $true }
             }
             else {
-                $images += [pscustomobject]@{ Size = $size; Data = (Get-IconDibBytes $bmp); IsPng = $false }
+                [byte[]]$dibBytes = Get-IconDibBytes $bmp
+                $images += [pscustomobject]@{ Size = $size; Data = $dibBytes; IsPng = $false }
             }
         }
         finally {
@@ -143,6 +145,7 @@ function Write-Ico([string]$path, [int[]]$sizes) {
         $bw.Write([uint16]$images.Count)
         $offset = 6 + (16 * $images.Count)
         foreach ($img in $images) {
+            [byte[]]$bytes = [byte[]]$img.Data
             $dim = if ($img.Size -ge 256) { 0 } else { $img.Size }
             $bw.Write([byte]$dim)
             $bw.Write([byte]$dim)
@@ -150,12 +153,13 @@ function Write-Ico([string]$path, [int[]]$sizes) {
             $bw.Write([byte]0)
             $bw.Write([uint16]1)
             $bw.Write([uint16]32)
-            $bw.Write([uint32]$img.Data.Length)
+            $bw.Write([uint32]$bytes.Length)
             $bw.Write([uint32]$offset)
-            $offset += $img.Data.Length
+            $offset += $bytes.Length
         }
         foreach ($img in $images) {
-            $bw.Write($img.Data)
+            [byte[]]$bytes = [byte[]]$img.Data
+            $bw.Write($bytes)
         }
     }
     finally {
