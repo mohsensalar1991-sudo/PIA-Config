@@ -1,8 +1,8 @@
 {
   "phase0_verification": {
     "status": "failed",
-    "started_at": "2026-12-25T14:09:58.9840041Z",
-    "commit": "b8773a399389bbf529e325923f0de5f584aec6d5",
+    "started_at": "2026-12-25T14:14:05.1702872Z",
+    "commit": "234fc802553b0d428f2042accbb8279ca1332c00",
     "app_version": "0.7.0",
     "environment": {
       "os": "Microsoft Windows Server 2025 Datacenter 10.0.26100",
@@ -223,6 +223,7 @@
         "installed_copy_ran": true,
         "install_exit_code": 1,
         "install_ok_message": false,
+        "install_detail": "watchdog task ensure failed: RegisterTask failed: COMException: (1,565):LogonType:ServiceAccount (null-password attempt: (1,565):LogonType:ServiceAccount)",
         "task_exists": false,
         "task_xml_system": false,
         "task_xml_highest": false,
