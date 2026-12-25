@@ -27,12 +27,15 @@ public sealed class PiaState
     public DateTimeOffset UpdatedAtUtc { get; set; }
 }
 
-public enum StateFileStatus { Missing, Valid, Corrupt }
+public enum StateFileStatus { Missing, Valid, CorruptJson, InvalidState }
 
 public sealed class StateReadResult
 {
     public StateFileStatus Status { get; init; }
     public PiaState? State { get; init; }
+    public string Reason { get; init; } = "";
+
+    public bool IsInvalid => Status == StateFileStatus.CorruptJson || Status == StateFileStatus.InvalidState;
 }
 
 public static class StateStore
@@ -47,25 +50,26 @@ public static class StateStore
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
     };
 
-    private static readonly JsonSerializerOptions ReadOpts = new()
-    {
-        PropertyNameCaseInsensitive = true,
-    };
-
     public static StateReadResult Inspect(string? path = null)
     {
         var file = path ?? AppPaths.StateFile;
+        if (!File.Exists(file)) return new StateReadResult { Status = StateFileStatus.Missing };
+        string text;
         try
         {
-            if (!File.Exists(file)) return new StateReadResult { Status = StateFileStatus.Missing };
-            var state = JsonSerializer.Deserialize<PiaState>(File.ReadAllText(file), ReadOpts);
-            if (state is null) return new StateReadResult { Status = StateFileStatus.Corrupt };
-            return new StateReadResult { Status = StateFileStatus.Valid, State = state };
+            text = File.ReadAllText(file);
         }
-        catch
+        catch (Exception ex)
         {
-            return new StateReadResult { Status = File.Exists(file) ? StateFileStatus.Corrupt : StateFileStatus.Missing };
+            return new StateReadResult { Status = StateFileStatus.CorruptJson, Reason = "unreadable: " + ex.GetType().Name };
         }
+        var validated = StateValidation.Validate(text);
+        return new StateReadResult
+        {
+            Status = validated.Status,
+            State = validated.State,
+            Reason = validated.Reason,
+        };
     }
 
     public static PiaState? Load(string? path = null)
@@ -78,11 +82,12 @@ public static class StateStore
     /// directory and keeps at most <paramref name="maxFiles"/> historical quarantine files.
     /// The original file content is preserved for diagnostics and unrelated files are untouched.
     /// </summary>
-    public static bool TryQuarantineCorrupt(out string? quarantinedPath, out string? error, string? statePath = null, int maxFiles = MaxQuarantineFiles)
+    public static bool TryQuarantineCorrupt(out string? quarantinedPath, out string? error, string? statePath = null, int maxFiles = MaxQuarantineFiles, string? reason = null)
     {
         quarantinedPath = null;
         error = null;
         var source = statePath ?? AppPaths.StateFile;
+        string reasonText = string.IsNullOrWhiteSpace(reason) ? "" : " (reason: " + reason.Trim() + ")";
         try
         {
             if (!File.Exists(source)) return true;
@@ -108,13 +113,13 @@ public static class StateStore
             }
             PruneQuarantine(dir, maxFiles);
             quarantinedPath = destination;
-            AppLog.Warn("PC-8144", "corrupted state file quarantined as " + Path.GetFileName(destination));
+            AppLog.Warn("PC-8144", "state file quarantined as " + Path.GetFileName(destination) + reasonText);
             return true;
         }
         catch (Exception ex)
         {
             error = ex.GetType().Name + ": " + ex.Message;
-            AppLog.Warn("PC-8144", "could not quarantine corrupted state file: " + error);
+            AppLog.Warn("PC-8144", "could not quarantine state file: " + error + reasonText);
             return false;
         }
     }

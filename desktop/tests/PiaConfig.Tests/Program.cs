@@ -1,8 +1,8 @@
 using System.IO;
-
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using System.Text.Json.Nodes;
 
 namespace PiaConfig.Tests;
 
@@ -557,17 +557,230 @@ internal static class Program
         try
         {
             var statePath = Path.Combine(dir, "state.json");
+
+            static JsonArray StrArray(params string[] values)
+            {
+                var arr = new JsonArray();
+                foreach (var v in values) arr.Add(JsonValue.Create(v));
+                return arr;
+            }
+
+            static JsonObject ValidState(string status = "connected")
+            {
+                bool connected = string.Equals(status, "connected", StringComparison.OrdinalIgnoreCase);
+                var o = new JsonObject
+                {
+                    ["status"] = JsonValue.Create(status),
+                    ["region"] = JsonValue.Create("us_california"),
+                    ["serverIp"] = JsonValue.Create("147.90.21.29"),
+                    ["serverCn"] = JsonValue.Create("Server-11338-4a"),
+                    ["serverPort"] = JsonValue.Create(1338),
+                    ["peerIp"] = JsonValue.Create("10.107.4.142"),
+                    ["dnsServers"] = StrArray("10.0.0.243", "10.0.0.242"),
+                    ["tunnelIfIndex"] = JsonValue.Create(connected ? 12 : 0),
+                    ["endpointIp"] = JsonValue.Create("147.90.21.29"),
+                    ["endpointIfIndex"] = JsonValue.Create(5),
+                    ["endpointNextHop"] = JsonValue.Create("10.1.0.1"),
+                    ["exitPublicIp"] = JsonValue.Create(connected ? "147.90.21.111" : ""),
+                    ["baselinePublicIp"] = JsonValue.Create("172.16.0.10"),
+                    ["baselineRoutes"] = StrArray("0.0.0.0/0|10.1.0.1|5|0", "10.0.0.0/8|0.0.0.0|5|256"),
+                    ["baselineDns"] = StrArray("5|10.1.0.2,10.1.0.3", "6|"),
+                    ["startedAtUtc"] = JsonValue.Create("2026-12-25T10:00:00Z"),
+                    ["updatedAtUtc"] = JsonValue.Create("2026-12-25T10:00:05Z"),
+                };
+                return o;
+            }
+
+            StateReadResult InspectObject(JsonObject obj)
+            {
+                File.WriteAllText(statePath, obj.ToJsonString());
+                return StateStore.Inspect(statePath);
+            }
+
+            StateReadResult InspectRaw(string text)
+            {
+                File.WriteAllText(statePath, text);
+                return StateStore.Inspect(statePath);
+            }
+
             var missing = StateStore.Inspect(statePath);
             Check(missing.Status == StateFileStatus.Missing && missing.State is null, "StateStore Inspect reports missing state");
-            File.WriteAllText(statePath, "{ not valid json");
-            var corrupt = StateStore.Inspect(statePath);
-            Check(corrupt.Status == StateFileStatus.Corrupt && corrupt.State is null, "StateStore Inspect reports corrupted state");
-            File.WriteAllText(statePath, "{\"status\":\"connected\",\"region\":\"us_california\"}");
-            var valid = StateStore.Inspect(statePath);
-            Check(valid.Status == StateFileStatus.Valid && valid.State is not null && valid.State.Status == "connected" && valid.State.Region == "us_california",
-                "StateStore Inspect parses valid state");
+            var corrupt = InspectRaw("{ not valid json");
+            Check(corrupt.Status == StateFileStatus.CorruptJson && corrupt.State is null && corrupt.Reason.Length > 0,
+                "StateStore Inspect reports corrupt JSON");
+            Check(StateStore.Load(statePath) is null, "StateStore Load returns null for corrupt JSON");
+            var nonObject = InspectRaw("[1,2,3]");
+            Check(nonObject.Status == StateFileStatus.InvalidState && nonObject.Reason.Contains("object"),
+                "StateStore Inspect reports non-object JSON as structurally invalid state");
+
+            // ---- 1-3: empty object, missing status, unknown status
+            var emptyObj = InspectRaw("{}");
+            Check(emptyObj.Status == StateFileStatus.InvalidState && emptyObj.State is null && emptyObj.Reason.Contains("status"),
+                "Empty JSON object is structurally invalid state (missing status)");
+            var noStatus = ValidState();
+            noStatus.Remove("status");
+            var noStatusResult = InspectObject(noStatus);
+            Check(noStatusResult.Status == StateFileStatus.InvalidState && noStatusResult.Reason.Contains("status"),
+                "State object with missing status is structurally invalid");
+            var unknownStatus = ValidState();
+            unknownStatus["status"] = JsonValue.Create("disconnected");
+            var unknownResult = InspectObject(unknownStatus);
+            Check(unknownResult.Status == StateFileStatus.InvalidState && unknownResult.Reason.Contains("unknown status"),
+                "State object with unknown status is structurally invalid");
+
+            // ---- 4: connected state with missing endpoint metadata
+            foreach (var field in new[] { "endpointIp", "endpointIfIndex", "endpointNextHop" })
+            {
+                var missingEndpoint = ValidState("connected");
+                missingEndpoint.Remove(field);
+                var r = InspectObject(missingEndpoint);
+                Check(r.Status == StateFileStatus.InvalidState && r.Reason.Contains(field),
+                    "Connected state without " + field + " is structurally invalid");
+            }
+
+            // ---- 5: invalid IP addresses
+            foreach (var pair in new[]
+                     {
+                         ("serverIp", "999.1.1.1"),
+                         ("endpointIp", "not-an-ip"),
+                         ("endpointNextHop", "10.1.0.999"),
+                         ("peerIp", "::1"),
+                         ("baselinePublicIp", "300.1.1.1"),
+                         ("exitPublicIp", "bad-ip"),
+                     })
+            {
+                var badIp = ValidState();
+                badIp[pair.Item1] = JsonValue.Create(pair.Item2);
+                var r = InspectObject(badIp);
+                Check(r.Status == StateFileStatus.InvalidState && r.Reason.Contains(pair.Item1),
+                    "Invalid IPv4 in " + pair.Item1 + " is structurally invalid");
+            }
+            var badDnsList = ValidState();
+            badDnsList["dnsServers"] = StrArray("10.0.0.243", "not-an-ip");
+            var badDnsListResult = InspectObject(badDnsList);
+            Check(badDnsListResult.Status == StateFileStatus.InvalidState && badDnsListResult.Reason.Contains("dnsServers"),
+                "Invalid IP in dnsServers is structurally invalid");
+
+            // ---- 6: invalid interface indexes
+            foreach (var pair in new[]
+                     {
+                         ("endpointIfIndex", 0),
+                         ("endpointIfIndex", -2),
+                         ("tunnelIfIndex", -1),
+                     })
+            {
+                var badIndex = ValidState();
+                badIndex[pair.Item1] = JsonValue.Create(pair.Item2);
+                var r = InspectObject(badIndex);
+                Check(r.Status == StateFileStatus.InvalidState && r.Reason.Contains(pair.Item1),
+                    "Invalid " + pair.Item1 + "=" + pair.Item2 + " is structurally invalid");
+            }
+            var connectedZeroTunnel = ValidState("connected");
+            connectedZeroTunnel["tunnelIfIndex"] = JsonValue.Create(0);
+            var connectedZeroResult = InspectObject(connectedZeroTunnel);
+            Check(connectedZeroResult.Status == StateFileStatus.InvalidState && connectedZeroResult.Reason.Contains("tunnelIfIndex"),
+                "Connected state with tunnelIfIndex 0 is structurally invalid");
+
+            // ---- 7: missing or empty baseline snapshots
+            foreach (var field in new[] { "baselineRoutes", "baselineDns" })
+            {
+                var missingSnapshot = ValidState();
+                missingSnapshot.Remove(field);
+                var r = InspectObject(missingSnapshot);
+                Check(r.Status == StateFileStatus.InvalidState && r.Reason.Contains(field),
+                    "Missing " + field + " is structurally invalid");
+                var emptySnapshot = ValidState();
+                emptySnapshot[field] = new JsonArray();
+                var re = InspectObject(emptySnapshot);
+                Check(re.Status == StateFileStatus.InvalidState && re.Reason.Contains(field),
+                    "Empty " + field + " is structurally invalid");
+            }
+
+            // ---- 8: malformed route snapshot entries
+            foreach (var entry in new[]
+                     {
+                         "0.0.0.0/0|10.1.0.1|5",
+                         "0.0.0.0/33|10.1.0.1|5|0",
+                         "not-an-ip/24|10.1.0.1|5|0",
+                         "10.0.0.0/8|10.1.0.999|5|0",
+                         "10.0.0.0/8|10.1.0.1|0|0",
+                         "10.0.0.0/8|10.1.0.1|5|-1",
+                         "",
+                     })
+            {
+                var badRoute = ValidState();
+                badRoute["baselineRoutes"] = StrArray(entry);
+                var r = InspectObject(badRoute);
+                Check(r.Status == StateFileStatus.InvalidState && r.Reason.Contains("baselineRoutes"),
+                    "Malformed baselineRoutes entry '" + entry + "' is structurally invalid");
+            }
+            var nonStringRoute = ValidState();
+            var routeArray = new JsonArray();
+            routeArray.Add(JsonValue.Create(123));
+            nonStringRoute["baselineRoutes"] = routeArray;
+            Check(InspectObject(nonStringRoute).Status == StateFileStatus.InvalidState,
+                "Non-string baselineRoutes entry is structurally invalid");
+
+            // ---- 9: malformed DNS snapshot entries
+            foreach (var entry in new[]
+                     {
+                         "5",
+                         "abc|1.1.1.1",
+                         "0|1.1.1.1",
+                         "5|10.0.0.999",
+                         "5|10.0.0.1,bad",
+                         "5|10.0.0.1|10.0.0.2",
+                         "",
+                     })
+            {
+                var badDns = ValidState();
+                badDns["baselineDns"] = StrArray(entry);
+                var r = InspectObject(badDns);
+                Check(r.Status == StateFileStatus.InvalidState && r.Reason.Contains("baselineDns"),
+                    "Malformed baselineDns entry '" + entry + "' is structurally invalid");
+            }
+            var nonStringDns = ValidState();
+            var dnsArray = new JsonArray();
+            dnsArray.Add(JsonValue.Create(5));
+            nonStringDns["baselineDns"] = dnsArray;
+            Check(InspectObject(nonStringDns).Status == StateFileStatus.InvalidState,
+                "Non-string baselineDns entry is structurally invalid");
+
+            // ---- 10-11: valid connecting and connected states
+            var validConnecting = InspectObject(ValidState("connecting"));
+            Check(validConnecting.Status == StateFileStatus.Valid && validConnecting.State is not null &&
+                  validConnecting.State.Status == "connecting" && validConnecting.State.TunnelIfIndex == 0 &&
+                  validConnecting.Reason.Length == 0,
+                "Valid connecting state is accepted");
+            var validConnected = InspectObject(ValidState("connected"));
+            Check(validConnected.Status == StateFileStatus.Valid && validConnected.State is not null &&
+                  validConnected.State.Status == "connected" && validConnected.State.TunnelIfIndex == 12 &&
+                  validConnected.State.Region == "us_california",
+                "Valid connected state is accepted");
             Check(StateStore.Load(statePath)?.Region == "us_california", "StateStore Load still works with optional path");
 
+            // ---- 12: existing legitimate historical state compatibility (optional fields absent, unknown fields ignored)
+            var compat = ValidState("connected");
+            compat.Remove("startedAtUtc");
+            compat.Remove("updatedAtUtc");
+            compat["baselinePublicIp"] = JsonValue.Create("");
+            compat["exitPublicIp"] = JsonValue.Create("");
+            compat["futureUnknownField"] = JsonValue.Create("ignored");
+            var compatResult = InspectObject(compat);
+            Check(compatResult.Status == StateFileStatus.Valid && compatResult.State is not null &&
+                  compatResult.State.Status == "connected",
+                "Legitimate historical state without optional timestamps/public IPs stays valid and ignores unknown fields");
+            var pascal = ValidState();
+            var renamed = new JsonObject();
+            foreach (var kv in pascal)
+            {
+                var name = char.ToUpperInvariant(kv.Key[0]) + kv.Key.Substring(1);
+                renamed[name] = kv.Value?.DeepClone();
+            }
+            var pascalResult = InspectObject(renamed);
+            Check(pascalResult.Status == StateFileStatus.Valid, "PascalCase property names remain compatible");
+
+            // ---- quarantine behavior
             File.WriteAllText(statePath, "{ not valid json");
             bool quarantined = StateStore.TryQuarantineCorrupt(out var qPath, out var qError, statePath);
             Check(quarantined && qError is null && !string.IsNullOrEmpty(qPath) && !File.Exists(statePath),
@@ -578,6 +791,23 @@ internal static class Program
                 "Quarantine preserves the corrupted file content");
             Check(StateStore.TryQuarantineCorrupt(out var qPath2, out _, statePath) && qPath2 is null,
                 "Quarantine of a missing state file is a safe no-op");
+
+            var lockedDir = Path.Combine(dir, "locked");
+            Directory.CreateDirectory(lockedDir);
+            var lockedPath = Path.Combine(lockedDir, "state.json");
+            File.WriteAllText(lockedPath, "{}");
+            using (var lockStream = new FileStream(lockedPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                bool lockedQuarantine = StateStore.TryQuarantineCorrupt(out var lockedOut, out var lockedError, lockedPath, reason: "missing required field 'status'");
+                Check(!lockedQuarantine && lockedOut is null && !string.IsNullOrEmpty(lockedError),
+                    "Quarantine failure reports an error when the state file is locked by Windows file sharing");
+                Check(File.Exists(lockedPath) && File.ReadAllText(lockedPath) == "{}",
+                    "Quarantine failure leaves the original invalid state file intact");
+            }
+            bool retryQuarantine = StateStore.TryQuarantineCorrupt(out var retryPath, out _, lockedPath, reason: "missing required field 'status'");
+            Check(retryQuarantine && !string.IsNullOrEmpty(retryPath) && !File.Exists(lockedPath) &&
+                  File.ReadAllText(retryPath!) == "{}",
+                "Quarantine retry succeeds after the file lock is released");
 
             foreach (var f in Directory.GetFiles(dir, StateStore.QuarantinePrefix + "*" + StateStore.QuarantineSuffix))
             {
@@ -616,15 +846,48 @@ internal static class Program
             try { Directory.Delete(dir, true); } catch { }
         }
 
-        // Startup recovery decisions (pure)
-        var corruptNoResources = new RecoveryInspection { StateHealth = StateFileHealth.Corrupt };
+        // ---- 13-15: startup recovery decisions for invalid state (in addition to corrupt JSON)
+        var invalidNoResources = new RecoveryInspection { StateHealth = StateFileHealth.InvalidState };
+        var i1 = RecoveryLogic.DecideStartupRecovery(invalidNoResources);
+        Check(i1.QuarantineCorruptState && !i1.PreserveTunnel && !i1.RunDisconnectCleanup && i1.ReportUnresolved,
+            "Invalid state with no tunnel resources enters quarantine-only recovery without speculative cleanup");
+
+        var invalidActiveResources = new RecoveryInspection
+        {
+            StateHealth = StateFileHealth.InvalidState,
+            ServiceExists = true,
+            ServiceRunning = true,
+            CaptureOk = true,
+            TunnelAdapterExists = true,
+            TunnelAdapterUp = true,
+        };
+        var i2 = RecoveryLogic.DecideStartupRecovery(invalidActiveResources);
+        Check(i2.QuarantineCorruptState && i2.PreserveTunnel && !i2.RunDisconnectCleanup,
+            "Invalid state with an active healthy tunnel resources is preserved and quarantined, not torn down");
+
+        var invalidStoppedResources = new RecoveryInspection
+        {
+            StateHealth = StateFileHealth.InvalidState,
+            ServiceExists = true,
+            ServiceRunning = false,
+            CaptureOk = true,
+            TunnelAdapterIfIndex = 0,
+        };
+        var i3 = RecoveryLogic.DecideStartupRecovery(invalidStoppedResources);
+        Check(i3.QuarantineCorruptState && !i3.PreserveTunnel && i3.RunDisconnectCleanup,
+            "Invalid state with leftover PIAConfig resources triggers conservative cleanup");
+        Check(i3.RunDisconnectCleanup && !i3.PreserveTunnel && !invalidNoResources.HasPiaResources,
+            "Invalid state never authorizes speculative baseline cleanup (resource-only conservative path)");
+
+        // Existing corrupt JSON decisions still behave identically
+        var corruptNoResources = new RecoveryInspection { StateHealth = StateFileHealth.CorruptJson };
         var p1 = RecoveryLogic.DecideStartupRecovery(corruptNoResources);
         Check(p1.QuarantineCorruptState && !p1.PreserveTunnel && !p1.RunDisconnectCleanup && p1.ReportUnresolved,
-            "Startup recovery quarantines corrupt state when no PIAConfig resources exist");
+            "Startup recovery quarantines corrupt JSON state when no PIAConfig resources exist");
 
         var corruptActive = new RecoveryInspection
         {
-            StateHealth = StateFileHealth.Corrupt,
+            StateHealth = StateFileHealth.CorruptJson,
             ServiceExists = true,
             ServiceRunning = true,
             CaptureOk = true,
@@ -633,22 +896,22 @@ internal static class Program
         };
         var p2 = RecoveryLogic.DecideStartupRecovery(corruptActive);
         Check(p2.QuarantineCorruptState && p2.PreserveTunnel && !p2.RunDisconnectCleanup,
-            "Startup recovery preserves a healthy active tunnel with corrupt state");
+            "Startup recovery preserves a healthy active tunnel with corrupt JSON state");
 
         var corruptStoppedService = new RecoveryInspection
         {
-            StateHealth = StateFileHealth.Corrupt,
+            StateHealth = StateFileHealth.CorruptJson,
             ServiceExists = true,
             ServiceRunning = false,
             CaptureOk = true,
         };
         var p3 = RecoveryLogic.DecideStartupRecovery(corruptStoppedService);
         Check(p3.QuarantineCorruptState && !p3.PreserveTunnel && p3.RunDisconnectCleanup,
-            "Startup recovery cleans PIAConfig resources with corrupt state when the tunnel is not up");
+            "Startup recovery cleans PIAConfig resources with corrupt JSON state when the tunnel is not up");
 
         var corruptCaptureFailed = new RecoveryInspection
         {
-            StateHealth = StateFileHealth.Corrupt,
+            StateHealth = StateFileHealth.CorruptJson,
             ServiceRunning = true,
             CaptureOk = false,
         };

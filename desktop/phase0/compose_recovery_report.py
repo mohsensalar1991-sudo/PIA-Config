@@ -23,6 +23,10 @@ def main():
     ms = tests.get("missing_state_disconnect", {})
     cs = tests.get("corrupt_state_disconnect", {})
     cds = tests.get("corrupt_state_dummy_service", {})
+    iss = tests.get("invalid_state_disconnect", {})
+    ids = tests.get("invalid_state_dummy_service", {})
+    tis = tests.get("tray_startup_invalid_state", {})
+    qfr = tests.get("quarantine_failure_retry", {})
     ss = tests.get("stale_state_no_tunnel_disconnect", {})
     ts = tests.get("tray_startup_stale_state", {})
     tc = tests.get("tray_startup_corrupt_state", {})
@@ -66,6 +70,28 @@ def main():
         bool_text(cds.get("state_absent_after")), bool_text(cds.get("quarantine_file_created")),
         bool_text(cds.get("marker_kept")), bool_text(cds.get("no_tunnel")),
         bool_text(cds.get("routes_unchanged")), bool_text(cds.get("dns_unchanged"))))
+    lines.append("- structurally invalid state.json + no tunnel (`disconnect`): ran `%s`, exit `%s`, disconnected message `%s`, invalid quarantine reported `%s`, reason reported `%s`, state absent after `%s`, quarantine file created `%s`, quarantine content preserved `%s`, marker kept `%s`, no tunnel `%s`, routes unchanged `%s`, DNS unchanged `%s`" % (
+        bool_text(iss.get("ran")), iss.get("exit_code", -1), bool_text(iss.get("disconnected_message")),
+        bool_text(iss.get("invalid_quarantine_reported")), bool_text(iss.get("reason_reported")),
+        bool_text(iss.get("state_absent_after")), bool_text(iss.get("quarantine_file_created")),
+        bool_text(iss.get("quarantine_content_preserved")), bool_text(iss.get("marker_kept")),
+        bool_text(iss.get("no_tunnel")), bool_text(iss.get("routes_unchanged")), bool_text(iss.get("dns_unchanged"))))
+    lines.append("- structurally invalid state.json + dummy `PIAConfigTunnel` service + stale ifIndex matching physical adapter: ran `%s`, exit `%s`, disconnected message `%s`, invalid quarantine reported `%s`, conservative note reported `%s`, service removed `%s`, state absent after `%s`, quarantine file created `%s`, marker kept `%s`, no tunnel `%s`, routes unchanged `%s`, DNS unchanged `%s`, stale ifIndex positive `%s`" % (
+        bool_text(ids.get("ran")), ids.get("exit_code", -1), bool_text(ids.get("disconnected_message")),
+        bool_text(ids.get("invalid_quarantine_reported")), bool_text(ids.get("conservative_note_reported")),
+        bool_text(ids.get("service_removed")), bool_text(ids.get("state_absent_after")),
+        bool_text(ids.get("quarantine_file_created")), bool_text(ids.get("marker_kept")),
+        bool_text(ids.get("no_tunnel")), bool_text(ids.get("routes_unchanged")), bool_text(ids.get("dns_unchanged")),
+        bool_text(ids.get("stale_ifindex_positive"))))
+    lines.append("- quarantine failure under a Windows file-sharing lock + retry: ran `%s`, failure exit `%s`, failure reported `%s`, log error reported `%s`, file intact after failure `%s`, no quarantine created on failure `%s`, routes/DNS unchanged after failure `%s`/`%s`, retry exit `%s`, retry quarantined `%s`, retry content preserved `%s`, retry message `%s`, routes/DNS unchanged after retry `%s`/`%s`, marker kept `%s`, no tunnel `%s`" % (
+        bool_text(qfr.get("ran")), qfr.get("failure_exit_code", -1), bool_text(qfr.get("failure_reported")),
+        bool_text(qfr.get("log_error_reported")), bool_text(qfr.get("file_intact_after_failure")),
+        bool_text(qfr.get("no_quarantine_created_on_failure")), bool_text(qfr.get("routes_unchanged_after_failure")),
+        bool_text(qfr.get("dns_unchanged_after_failure")), qfr.get("retry_exit_code", -1),
+        bool_text(qfr.get("retry_quarantined")), bool_text(qfr.get("retry_content_preserved")),
+        bool_text(qfr.get("retry_message")), bool_text(qfr.get("routes_unchanged_after_retry")),
+        bool_text(qfr.get("dns_unchanged_after_retry")), bool_text(qfr.get("marker_kept")),
+        bool_text(qfr.get("no_tunnel"))))
     lines.append("- stale state.json, no service/adapter, changed public IP, stale ifIndex pointing at physical adapter (`disconnect`): ran `%s`, exit `%s`, disconnected message `%s`, IP mismatch reported `%s`, state deleted `%s`, marker kept `%s`, no tunnel `%s`, stale ifIndex positive `%s`, routes unchanged `%s`, DNS unchanged `%s`" % (
         bool_text(ss.get("ran")), ss.get("exit_code", -1), bool_text(ss.get("disconnected_message")),
         bool_text(ss.get("ip_mismatch_reported")), bool_text(ss.get("state_deleted")), bool_text(ss.get("marker_kept")),
@@ -79,6 +105,10 @@ def main():
         bool_text(tc.get("ran")), bool_text(tc.get("state_absent_after")), bool_text(tc.get("quarantine_file_created")),
         bool_text(tc.get("quarantine_logged")), bool_text(tc.get("marker_kept")), bool_text(tc.get("no_tunnel")),
         bool_text(tc.get("routes_unchanged")), bool_text(tc.get("dns_unchanged"))))
+    lines.append("- tray app startup with structurally invalid state.json (`quarantine only`): ran `%s`, state absent after `%s`, quarantine file created `%s`, quarantine logged with reason `%s`, marker kept `%s`, no tunnel `%s`, routes unchanged `%s`, DNS unchanged `%s`" % (
+        bool_text(tis.get("ran")), bool_text(tis.get("state_absent_after")), bool_text(tis.get("quarantine_file_created")),
+        bool_text(tis.get("quarantine_logged")), bool_text(tis.get("marker_kept")), bool_text(tis.get("no_tunnel")),
+        bool_text(tis.get("routes_unchanged")), bool_text(tis.get("dns_unchanged"))))
     lines.append("")
     lines.append("## Snapshots and leftover checks")
     lines.append("")

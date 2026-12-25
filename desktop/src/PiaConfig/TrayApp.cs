@@ -102,7 +102,7 @@ public static class TrayApp
             var plan = RecoveryLogic.DecideStartupRecovery(inspection);
             if (plan.QuarantineCorruptState && !plan.RunDisconnectCleanup)
             {
-                StateStore.TryQuarantineCorrupt(out _, out _);
+                StateStore.TryQuarantineCorrupt(out _, out _, reason: inspection.StateReason);
             }
             if (plan.PreserveTunnel)
             {

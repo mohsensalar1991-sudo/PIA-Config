@@ -133,6 +133,63 @@ $res = [ordered]@{
                 routes_unchanged = $false
                 dns_unchanged = $false
             }
+            invalid_state_disconnect = [ordered]@{
+                ran = $false
+                exit_code = -1
+                disconnected_message = $false
+                invalid_quarantine_reported = $false
+                reason_reported = $false
+                state_absent_after = $false
+                quarantine_file_created = $false
+                quarantine_content_preserved = $false
+                marker_kept = $false
+                no_tunnel = $false
+                routes_unchanged = $false
+                dns_unchanged = $false
+            }
+            invalid_state_dummy_service = [ordered]@{
+                ran = $false
+                exit_code = -1
+                disconnected_message = $false
+                invalid_quarantine_reported = $false
+                conservative_note_reported = $false
+                service_removed = $false
+                state_absent_after = $false
+                quarantine_file_created = $false
+                marker_kept = $false
+                no_tunnel = $false
+                routes_unchanged = $false
+                dns_unchanged = $false
+                stale_ifindex_positive = $false
+            }
+            tray_startup_invalid_state = [ordered]@{
+                ran = $false
+                state_absent_after = $false
+                quarantine_file_created = $false
+                quarantine_logged = $false
+                marker_kept = $false
+                no_tunnel = $false
+                routes_unchanged = $false
+                dns_unchanged = $false
+            }
+            quarantine_failure_retry = [ordered]@{
+                ran = $false
+                failure_exit_code = -1
+                failure_reported = $false
+                log_error_reported = $false
+                file_intact_after_failure = $false
+                no_quarantine_created_on_failure = $false
+                routes_unchanged_after_failure = $false
+                dns_unchanged_after_failure = $false
+                retry_exit_code = -1
+                retry_quarantined = $false
+                retry_content_preserved = $false
+                retry_message = $false
+                routes_unchanged_after_retry = $false
+                dns_unchanged_after_retry = $false
+                marker_kept = $false
+                no_tunnel = $false
+            }
         }
         snapshots = [ordered]@{
             global_routes_unchanged = $false
@@ -241,8 +298,8 @@ function Write-FakeState([int]$ifIndex, [string]$gateway) {
         endpointNextHop = $gateway
         exitPublicIp = '203.0.113.10'
         baselinePublicIp = '203.0.113.1'
-        baselineRoutes = @()
-        baselineDns = @()
+        baselineRoutes = @('0.0.0.0/0|0.0.0.0|1|0')
+        baselineDns = @('1|1.1.1.1')
         startedAtUtc = $now.AddMinutes(-5).ToString('o')
         updatedAtUtc = $now.ToString('o')
     }
@@ -511,6 +568,174 @@ try {
     } finally {
         if ($createdDummyTunnel) { & sc.exe delete 'PIAConfigTunnel' 2>$null | Out-Null }
     }
+
+    # ---- 8. structurally invalid state.json + no tunnel resources: quarantine with explicit reason
+    $t = $exp.tests.invalid_state_disconnect
+    try {
+        $invalidText = '{}'
+        [IO.File]::WriteAllText($statePath, $invalidText, $utf8)
+        $routesBefore = @(Get-RouteSnapshot)
+        $dnsBefore = @(Get-DnsSnapshot)
+        $qBefore = @(Get-NewQuarantineFiles).Count
+        $r = Invoke-App @('disconnect')
+        $t.ran = $true
+        $t.exit_code = $r.exit
+        $text = ($r.out + "`n" + $r.err)
+        $t.disconnected_message = ($text -match 'Disconnected\.')
+        $t.invalid_quarantine_reported = ($text -match 'Invalid state file was quarantined as state\.corrupt-')
+        $t.reason_reported = ($text -match '\(reason: .*status')
+        $t.state_absent_after = -not (Test-Path -LiteralPath $statePath)
+        $newQ = @(Get-NewQuarantineFiles)
+        $t.quarantine_file_created = ($newQ.Count -gt $qBefore)
+        $t.quarantine_content_preserved = (@($newQ | Where-Object { [IO.File]::ReadAllText($_.FullName) -eq $invalidText }).Count -ge 1)
+        $t.marker_kept = Test-Path -LiteralPath $markerPath
+        $t.no_tunnel = Test-NoTunnel
+        $routesAfter = @(Get-RouteSnapshot)
+        $dnsAfter = @(Get-DnsSnapshot)
+        $t.routes_unchanged = Test-ListEqual $routesBefore $routesAfter
+        $t.dns_unchanged = Test-ListEqual $dnsBefore $dnsAfter
+    } catch {
+        $exp.errors += ('invalid_state_disconnect: ' + $_.Exception.Message)
+    }
+
+    # ---- 9. structurally invalid state + dummy PIAConfigTunnel service + stale ifIndex matching the
+    #         physical adapter: conservative resource-only cleanup, no speculative route/DNS cleanup
+    $t = $exp.tests.invalid_state_dummy_service
+    try {
+        & sc.exe delete 'PIAConfigTunnel' 2>$null | Out-Null
+        Wait-Until { -not [bool](Get-Service -Name 'PIAConfigTunnel' -ErrorAction SilentlyContinue) } 15 | Out-Null
+        $def = Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue | Sort-Object RouteMetric, InterfaceMetric | Select-Object -First 1
+        $pif = 0
+        $pgw = '0.0.0.0'
+        if ($def) {
+            $pif = [int]$def.InterfaceIndex
+            if ($def.NextHop) { $pgw = [string]$def.NextHop }
+        }
+        $t.stale_ifindex_positive = ($pif -gt 0)
+        New-Service -Name 'PIAConfigTunnel' -BinaryPathName 'cmd.exe /c ping -n 120 127.0.0.1' -StartupType Manual | Out-Null
+        $createdDummyTunnel = $true
+        $invalidText = '{"status":"connected","region":"us_california","tunnelIfIndex":' + $pif + ',"endpointIfIndex":' + $pif + ',"endpointNextHop":"' + $pgw + '","baselineRoutes":[],"baselineDns":[]}'
+        [IO.File]::WriteAllText($statePath, $invalidText, $utf8)
+        $routesBefore = @(Get-RouteSnapshot)
+        $dnsBefore = @(Get-DnsSnapshot)
+        $qBefore = @(Get-NewQuarantineFiles).Count
+        $r = Invoke-App @('disconnect')
+        $t.ran = $true
+        $t.exit_code = $r.exit
+        $text = ($r.out + "`n" + $r.err)
+        $t.disconnected_message = ($text -match 'Disconnected\.')
+        $t.invalid_quarantine_reported = ($text -match 'Invalid state file was quarantined as state\.corrupt-')
+        $t.conservative_note_reported = ($text -match 'PC-4021')
+        $t.service_removed = -not [bool](Get-Service -Name 'PIAConfigTunnel' -ErrorAction SilentlyContinue)
+        $t.state_absent_after = -not (Test-Path -LiteralPath $statePath)
+        $t.quarantine_file_created = (@(Get-NewQuarantineFiles).Count -gt $qBefore)
+        $t.marker_kept = Test-Path -LiteralPath $markerPath
+        $t.no_tunnel = Test-NoTunnel
+        $routesAfter = @(Get-RouteSnapshot)
+        $dnsAfter = @(Get-DnsSnapshot)
+        $t.routes_unchanged = Test-ListEqual $routesBefore $routesAfter
+        $t.dns_unchanged = Test-ListEqual $dnsBefore $dnsAfter
+    } catch {
+        $exp.errors += ('invalid_state_dummy_service: ' + $_.Exception.Message)
+    } finally {
+        if ($createdDummyTunnel) {
+            & sc.exe delete 'PIAConfigTunnel' 2>$null | Out-Null
+            Wait-Until { -not [bool](Get-Service -Name 'PIAConfigTunnel' -ErrorAction SilentlyContinue) } 15 | Out-Null
+        }
+    }
+
+    # ---- 10. tray startup recovery with structurally invalid state.json: quarantine only, no network cleanup
+    $t = $exp.tests.tray_startup_invalid_state
+    try {
+        [IO.File]::WriteAllText($statePath, '{}', $utf8)
+        $routesBefore = @(Get-RouteSnapshot)
+        $dnsBefore = @(Get-DnsSnapshot)
+        $qBefore = @(Get-NewQuarantineFiles).Count
+        $logBefore = ''
+        if (Test-Path -LiteralPath $logFile) {
+            try { $logBefore = [IO.File]::ReadAllText($logFile) } catch { }
+        }
+        $p = Start-Process -FilePath $exe -PassThru
+        Wait-Until { (-not (Test-Path -LiteralPath $statePath)) -or $p.HasExited } 30 | Out-Null
+        $t.ran = $true
+        $t.state_absent_after = -not (Test-Path -LiteralPath $statePath)
+        $t.quarantine_file_created = (@(Get-NewQuarantineFiles).Count -gt $qBefore)
+        try { if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } } catch { }
+        try { [void]$p.WaitForExit(5000) } catch { }
+        Get-Process -Name 'PiaConfig' -ErrorAction SilentlyContinue | ForEach-Object { try { Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue } catch { } }
+        Start-Sleep -Milliseconds 500
+        if (Test-Path -LiteralPath $logFile) {
+            try {
+                $logText = [IO.File]::ReadAllText($logFile)
+                if ($logText.Length -gt $logBefore.Length) {
+                    $appended = $logText.Substring($logBefore.Length)
+                    $t.quarantine_logged = ($appended.Contains('PC-8144') -and $appended.Contains('reason:'))
+                }
+            } catch { }
+        }
+        $t.marker_kept = Test-Path -LiteralPath $markerPath
+        $t.no_tunnel = Test-NoTunnel
+        $routesAfter = @(Get-RouteSnapshot)
+        $dnsAfter = @(Get-DnsSnapshot)
+        $t.routes_unchanged = Test-ListEqual $routesBefore $routesAfter
+        $t.dns_unchanged = Test-ListEqual $dnsBefore $dnsAfter
+    } catch {
+        $exp.errors += ('tray_startup_invalid_state: ' + $_.Exception.Message)
+    }
+
+    # ---- 11. quarantine failure under a real Windows file-sharing lock, then safe retry
+    $t = $exp.tests.quarantine_failure_retry
+    try {
+        $lockedContent = '{"status":"connected"}'
+        [IO.File]::WriteAllText($statePath, $lockedContent, $utf8)
+        $routesBefore = @(Get-RouteSnapshot)
+        $dnsBefore = @(Get-DnsSnapshot)
+        $qBefore = @(Get-NewQuarantineFiles).Count
+        $logBefore = ''
+        if (Test-Path -LiteralPath $logFile) {
+            try { $logBefore = [IO.File]::ReadAllText($logFile) } catch { }
+        }
+        $lock = [System.IO.File]::Open($statePath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read)
+        try {
+            $r = Invoke-App @('disconnect')
+            $t.ran = $true
+            $t.failure_exit_code = $r.exit
+            $text = ($r.out + "`n" + $r.err)
+            $t.failure_reported = (($text -match 'PC-4021') -and ($text -match 'could not be quarantined'))
+            $t.file_intact_after_failure = ((Test-Path -LiteralPath $statePath) -and ([IO.File]::ReadAllText($statePath) -eq $lockedContent))
+            $t.no_quarantine_created_on_failure = (@(Get-NewQuarantineFiles).Count -eq $qBefore)
+            $routesAfterFail = @(Get-RouteSnapshot)
+            $dnsAfterFail = @(Get-DnsSnapshot)
+            $t.routes_unchanged_after_failure = Test-ListEqual $routesBefore $routesAfterFail
+            $t.dns_unchanged_after_failure = Test-ListEqual $dnsBefore $dnsAfterFail
+        } finally {
+            $lock.Close()
+        }
+        if (Test-Path -LiteralPath $logFile) {
+            try {
+                $logText = [IO.File]::ReadAllText($logFile)
+                if ($logText.Length -gt $logBefore.Length) {
+                    $appended = $logText.Substring($logBefore.Length)
+                    $t.log_error_reported = ($appended.Contains('PC-8144') -and $appended.Contains('could not quarantine'))
+                }
+            } catch { }
+        }
+        $r2 = Invoke-App @('disconnect')
+        $t.retry_exit_code = $r2.exit
+        $text2 = ($r2.out + "`n" + $r2.err)
+        $newQ2 = @(Get-NewQuarantineFiles)
+        $t.retry_quarantined = ((-not (Test-Path -LiteralPath $statePath)) -and ($newQ2.Count -gt $qBefore))
+        $t.retry_content_preserved = (@($newQ2 | Where-Object { [IO.File]::ReadAllText($_.FullName) -eq $lockedContent }).Count -ge 1)
+        $t.retry_message = ($text2 -match 'Invalid state file was quarantined')
+        $routesAfterRetry = @(Get-RouteSnapshot)
+        $dnsAfterRetry = @(Get-DnsSnapshot)
+        $t.routes_unchanged_after_retry = Test-ListEqual $routesBefore $routesAfterRetry
+        $t.dns_unchanged_after_retry = Test-ListEqual $dnsBefore $dnsAfterRetry
+        $t.marker_kept = Test-Path -LiteralPath $markerPath
+        $t.no_tunnel = Test-NoTunnel
+    } catch {
+        $exp.errors += ('quarantine_failure_retry: ' + $_.Exception.Message)
+    }
 } catch {
     $exp.errors += $_.Exception.Message
 } finally {
@@ -545,6 +770,10 @@ try {
     $ms = $exp.tests.missing_state_disconnect
     $cs = $exp.tests.corrupt_state_disconnect
     $cds = $exp.tests.corrupt_state_dummy_service
+    $iss = $exp.tests.invalid_state_disconnect
+    $ids = $exp.tests.invalid_state_dummy_service
+    $tis = $exp.tests.tray_startup_invalid_state
+    $qfr = $exp.tests.quarantine_failure_retry
     $ss = $exp.tests.stale_state_no_tunnel_disconnect
     $ts = $exp.tests.tray_startup_stale_state
     $tc = $exp.tests.tray_startup_corrupt_state
@@ -554,6 +783,11 @@ try {
           $ms.ran -and ($ms.exit_code -eq 0) -and $ms.already_disconnected -and $ms.state_absent_after -and $ms.marker_kept -and $ms.no_tunnel -and
           $cs.ran -and ($cs.exit_code -eq 0) -and $cs.disconnected_message -and $cs.quarantine_reported -and $cs.state_absent_after -and $cs.quarantine_file_created -and $cs.quarantine_content_preserved -and $cs.marker_kept -and $cs.no_tunnel -and $cs.routes_unchanged -and $cs.dns_unchanged -and
           $cds.ran -and ($cds.exit_code -eq 0) -and $cds.disconnected_message -and $cds.conservative_note_reported -and $cds.service_removed -and $cds.state_absent_after -and $cds.quarantine_file_created -and $cds.marker_kept -and $cds.no_tunnel -and $cds.routes_unchanged -and $cds.dns_unchanged -and
+          $iss.ran -and ($iss.exit_code -eq 0) -and $iss.disconnected_message -and $iss.invalid_quarantine_reported -and $iss.reason_reported -and $iss.state_absent_after -and $iss.quarantine_file_created -and $iss.quarantine_content_preserved -and $iss.marker_kept -and $iss.no_tunnel -and $iss.routes_unchanged -and $iss.dns_unchanged -and
+          $ids.ran -and ($ids.exit_code -eq 0) -and $ids.disconnected_message -and $ids.invalid_quarantine_reported -and $ids.conservative_note_reported -and $ids.service_removed -and $ids.state_absent_after -and $ids.quarantine_file_created -and $ids.marker_kept -and $ids.no_tunnel -and $ids.routes_unchanged -and $ids.dns_unchanged -and $ids.stale_ifindex_positive -and
+          $tis.ran -and $tis.state_absent_after -and $tis.quarantine_file_created -and $tis.quarantine_logged -and $tis.marker_kept -and $tis.no_tunnel -and $tis.routes_unchanged -and $tis.dns_unchanged -and
+          $qfr.ran -and ($qfr.failure_exit_code -eq 0) -and $qfr.failure_reported -and $qfr.log_error_reported -and $qfr.file_intact_after_failure -and $qfr.no_quarantine_created_on_failure -and $qfr.routes_unchanged_after_failure -and $qfr.dns_unchanged_after_failure -and
+          ($qfr.retry_exit_code -eq 0) -and $qfr.retry_quarantined -and $qfr.retry_content_preserved -and $qfr.retry_message -and $qfr.routes_unchanged_after_retry -and $qfr.dns_unchanged_after_retry -and $qfr.marker_kept -and $qfr.no_tunnel -and
           $ss.ran -and ($ss.exit_code -eq 0) -and $ss.disconnected_message -and $ss.ip_mismatch_reported -and $ss.state_deleted -and $ss.marker_kept -and $ss.no_tunnel -and $ss.routes_unchanged -and $ss.dns_unchanged -and $ss.stale_ifindex_positive -and
           $ts.ran -and $ts.state_deleted -and $ts.startup_recovery_logged -and $ts.marker_kept -and $ts.no_tunnel -and $ts.routes_unchanged -and $ts.dns_unchanged -and
           $tc.ran -and $tc.state_absent_after -and $tc.quarantine_file_created -and $tc.quarantine_logged -and $tc.marker_kept -and $tc.no_tunnel -and $tc.routes_unchanged -and $tc.dns_unchanged -and

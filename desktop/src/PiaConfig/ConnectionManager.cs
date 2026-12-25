@@ -22,6 +22,8 @@ public sealed class DisconnectResult
     public bool? IpOk { get; set; }
     public bool StateCaptured { get; set; } = true;
     public bool StateFileCorrupt { get; set; }
+    public bool StateStructurallyInvalid { get; set; }
+    public string StateInvalidReason { get; set; } = "";
     public string QuarantinedStateFile { get; set; } = "";
     public bool ResourceOnlyCleanup { get; set; }
     public List<string> Notes { get; set; } = new();
@@ -621,22 +623,26 @@ public sealed class ConnectionManager
     {
         var stateRead = StateStore.Inspect();
         var state = stateRead.State;
-        bool stateCorrupt = stateRead.Status == StateFileStatus.Corrupt;
+        bool stateCorruptJson = stateRead.Status == StateFileStatus.CorruptJson;
+        bool stateStructurallyInvalid = stateRead.Status == StateFileStatus.InvalidState;
+        bool stateInvalid = stateRead.IsInvalid;
         var notes = new List<string>();
         var quarantinedPath = "";
-        if (stateCorrupt)
+        if (stateInvalid)
         {
-            if (StateStore.TryQuarantineCorrupt(out var qPath, out var qError))
+            if (StateStore.TryQuarantineCorrupt(out var qPath, out var qError, reason: stateRead.Reason))
             {
                 quarantinedPath = qPath ?? "";
             }
             else
             {
-                notes.Add("Corrupted state.json could not be quarantined and was left in place" +
-                          (string.IsNullOrEmpty(qError) ? "." : ": " + qError));
+                string kind = stateStructurallyInvalid ? "Invalid state.json" : "Corrupted state.json";
+                string reasonSuffix = string.IsNullOrEmpty(stateRead.Reason) ? "" : " (reason: " + stateRead.Reason + ")";
+                notes.Add(kind + " could not be quarantined and was left in place" +
+                          (string.IsNullOrEmpty(qError) ? "." : ": " + qError) + reasonSuffix);
             }
         }
-        bool hadState = state != null || stateCorrupt;
+        bool hadState = state != null || stateInvalid;
         bool hadConf = File.Exists(AppPaths.SessionConf);
         bool hadService = ServiceManager.Exists();
         bool beforeCaptureOk = true;
@@ -752,7 +758,9 @@ public sealed class ConnectionManager
             }
         }
         var result = EvaluateDisconnect(serviceGone, adapterGone, routesOk, dnsOk, ipOk, nowCaptureOk, hadAnything, hadState);
-        result.StateFileCorrupt = stateCorrupt;
+        result.StateFileCorrupt = stateCorruptJson;
+        result.StateStructurallyInvalid = stateStructurallyInvalid;
+        result.StateInvalidReason = stateRead.Reason;
         result.QuarantinedStateFile = quarantinedPath;
         result.ResourceOnlyCleanup = state == null;
         result.Notes = notes;
@@ -798,7 +806,9 @@ public sealed class ConnectionManager
         }
         if (!string.IsNullOrEmpty(res.QuarantinedStateFile))
         {
-            _out("  Corrupted state file was quarantined as " + Path.GetFileName(res.QuarantinedStateFile));
+            string kind = res.StateStructurallyInvalid ? "Invalid" : "Corrupted";
+            string reasonText = string.IsNullOrEmpty(res.StateInvalidReason) ? "" : " (reason: " + res.StateInvalidReason + ")";
+            _out("  " + kind + " state file was quarantined as " + Path.GetFileName(res.QuarantinedStateFile) + reasonText);
         }
         foreach (var note in res.Notes)
         {
