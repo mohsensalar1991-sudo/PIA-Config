@@ -1,8 +1,8 @@
 {
   "phase0_verification": {
     "status": "passed",
-    "started_at": "2026-12-25T14:57:18.8845317Z",
-    "commit": "25c4752ccaae063187a9eef5f8c24e13f22f3fa0",
+    "started_at": "2026-12-25T15:11:22.3282618Z",
+    "commit": "6e1326a10056ad4b67281a5bfa89a3511f51ed06",
     "app_version": "0.7.0",
     "environment": {
       "os": "Microsoft Windows Server 2025 Datacenter 10.0.26100",
@@ -210,6 +210,7 @@
       "app_watchdog_unhealthy_two_ticks": {
         "first_exit": 0,
         "first_state_saved": true,
+        "watchdog_state_acl_restricted": true,
         "service_present_after_first": true,
         "first_log_reported": true,
         "second_exit": 0,
@@ -244,6 +245,27 @@
         "routes_unchanged": true,
         "dns_unchanged": true
       },
+      "app_watchdog_abandoned_mutex": {
+        "ran": true,
+        "lock_acquired": true,
+        "helper_killed_while_held": true,
+        "exit_code": 0,
+        "summary_logged": true,
+        "not_skipped": true,
+        "exited_fast": true,
+        "no_state_lease": true,
+        "routes_unchanged": true,
+        "dns_unchanged": true
+      },
+      "disconnect_waits_for_operation_mutex": {
+        "ran": true,
+        "lock_acquired": true,
+        "exit_code": 0,
+        "waited_for_lock": true,
+        "already_disconnected": true,
+        "routes_unchanged": true,
+        "dns_unchanged": true
+      },
       "app_watchdog_task_lifecycle": {
         "installed_copy_ran": true,
         "install_exit_code": 0,
@@ -256,6 +278,7 @@
         "task_xml_schedule": true,
         "task_dacl_checked": true,
         "task_dacl_restricted": true,
+        "task_dacl_detail": "D:(A;;FA;;;SY)(A;;FA;;;BA)(A;ID;0x1f019f;;;BA)(A;ID;0x1f019f;;;SY)(A;ID;FA;;;BA)(A;;FR;;;SY)",
         "system_task_ran": true,
         "system_tick_logged": true,
         "system_task_self_removed": true,
