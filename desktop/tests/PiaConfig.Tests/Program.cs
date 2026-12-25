@@ -1035,13 +1035,6 @@ internal static class Program
         {
             var leasePath = Path.Combine(dir, "tunnel-lease.json");
 
-            static JsonArray StrArray(params string[] values)
-            {
-                var arr = new JsonArray();
-                foreach (var v in values) arr.Add(JsonValue.Create(v));
-                return arr;
-            }
-
             static JsonObject ValidLease(string mode = LeaseModes.OwnedActive)
             {
                 bool owned = mode == LeaseModes.OwnedActive || mode == LeaseModes.Connecting;
@@ -1257,6 +1250,7 @@ internal static class Program
         var currentPid = Environment.ProcessId;
         var currentStart = ProcessIdentity.CurrentStartUtcIso();
         var currentSession = ProcessIdentity.CurrentSessionId();
+        var nowIso = LeaseStore.NowIso();
         var lease = new TunnelLease
         {
             ConnectionId = Guid.NewGuid().ToString("N"),
@@ -1265,6 +1259,12 @@ internal static class Program
             OwnerPid = currentPid,
             OwnerProcessStartUtc = currentStart,
             OwnerSessionId = currentSession,
+            ProcessHeartbeatUtc = nowIso,
+            MonitorHeartbeatUtc = nowIso,
+            UpdatedAtUtc = nowIso,
+            TunnelServiceName = ServiceManager.TunnelName,
+            AdapterName = ServiceManager.TunnelName,
+            ExePath = AppPaths.ExePath,
         };
         Check(ProcessIdentity.IsOwnerAlive(lease, out var aliveDetail), "ProcessIdentity accepts the live current owner process" + (aliveDetail.Length > 0 ? " (" + aliveDetail + ")" : ""));
         lease.OwnerProcessStartUtc = "2000-01-01T00:00:00Z";
