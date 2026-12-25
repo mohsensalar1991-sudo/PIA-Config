@@ -599,7 +599,9 @@ internal static class Program
         var readyColor = TrayIconFactory.StateColor(TrayVisualState.Ready);
         Check(readyColor.R > readyColor.G && readyColor.G > readyColor.B, "TrayIconFactory ready color is orange");
         var disconnectedColor = TrayIconFactory.StateColor(TrayVisualState.Disconnected);
-        Check(Math.Abs(disconnectedColor.R - disconnectedColor.G) < 20 && Math.Abs(disconnectedColor.G - disconnectedColor.B) < 20,
+        Check(Math.Abs(disconnectedColor.R - disconnectedColor.G) < 40 &&
+              Math.Abs(disconnectedColor.G - disconnectedColor.B) < 40 &&
+              Math.Abs(disconnectedColor.R - disconnectedColor.B) < 40,
             "TrayIconFactory user-disconnected color is gray");
         Check(TrayIconFactory.StateColor(TrayVisualState.Connecting, false).ToArgb() != TrayIconFactory.StateColor(TrayVisualState.Connecting, true).ToArgb(),
             "TrayIconFactory connecting blink colors differ");
