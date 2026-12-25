@@ -43,6 +43,18 @@ function Get-NewQuarantineFiles {
     return @($all | Where-Object { $preExistingQuarantine -notcontains $_.Name })
 }
 
+function Get-NewQuarantineNames {
+    return @(Get-NewQuarantineFiles | ForEach-Object { $_.Name })
+}
+
+function Test-NewQuarantineFile([string[]]$beforeNames) {
+    if ($null -eq $beforeNames) { $beforeNames = @() }
+    foreach ($name in @(Get-NewQuarantineNames)) {
+        if ($beforeNames -notcontains $name) { return $true }
+    }
+    return $false
+}
+
 $res = [ordered]@{
     phase0_verification = [ordered]@{
         status = 'failed'
@@ -506,7 +518,7 @@ try {
         [IO.File]::WriteAllText($statePath, '{ this is not valid json', $utf8)
         $routesBefore = @(Get-RouteSnapshot)
         $dnsBefore = @(Get-DnsSnapshot)
-        $qBefore = @(Get-NewQuarantineFiles).Count
+        $qBefore = @(Get-NewQuarantineNames)
         $logBefore = ''
         if (Test-Path -LiteralPath $logFile) {
             try { $logBefore = [IO.File]::ReadAllText($logFile) } catch { }
@@ -515,7 +527,7 @@ try {
         Wait-Until { (-not (Test-Path -LiteralPath $statePath)) -or $p.HasExited } 30 | Out-Null
         $t.ran = $true
         $t.state_absent_after = -not (Test-Path -LiteralPath $statePath)
-        $t.quarantine_file_created = (@(Get-NewQuarantineFiles).Count -gt $qBefore)
+        $t.quarantine_file_created = (Test-NewQuarantineFile $qBefore)
         try { if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } } catch { }
         try { [void]$p.WaitForExit(5000) } catch { }
         Get-Process -Name 'PiaConfig' -ErrorAction SilentlyContinue | ForEach-Object { try { Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue } catch { } }
@@ -547,7 +559,7 @@ try {
         [IO.File]::WriteAllText($statePath, '{ broken state with service', $utf8)
         $routesBefore = @(Get-RouteSnapshot)
         $dnsBefore = @(Get-DnsSnapshot)
-        $qBefore = @(Get-NewQuarantineFiles).Count
+        $qBefore = @(Get-NewQuarantineNames)
         $r = Invoke-App @('disconnect')
         $t.ran = $true
         $t.exit_code = $r.exit
@@ -556,7 +568,7 @@ try {
         $t.conservative_note_reported = ($text -match 'PC-4021')
         $t.service_removed = -not [bool](Get-Service -Name 'PIAConfigTunnel' -ErrorAction SilentlyContinue)
         $t.state_absent_after = -not (Test-Path -LiteralPath $statePath)
-        $t.quarantine_file_created = (@(Get-NewQuarantineFiles).Count -gt $qBefore)
+        $t.quarantine_file_created = (Test-NewQuarantineFile $qBefore)
         $t.marker_kept = Test-Path -LiteralPath $markerPath
         $t.no_tunnel = Test-NoTunnel
         $routesAfter = @(Get-RouteSnapshot)
@@ -576,7 +588,7 @@ try {
         [IO.File]::WriteAllText($statePath, $invalidText, $utf8)
         $routesBefore = @(Get-RouteSnapshot)
         $dnsBefore = @(Get-DnsSnapshot)
-        $qBefore = @(Get-NewQuarantineFiles).Count
+        $qBefore = @(Get-NewQuarantineNames)
         $r = Invoke-App @('disconnect')
         $t.ran = $true
         $t.exit_code = $r.exit
@@ -586,7 +598,7 @@ try {
         $t.reason_reported = ($text -match '\(reason: .*status')
         $t.state_absent_after = -not (Test-Path -LiteralPath $statePath)
         $newQ = @(Get-NewQuarantineFiles)
-        $t.quarantine_file_created = ($newQ.Count -gt $qBefore)
+        $t.quarantine_file_created = (Test-NewQuarantineFile $qBefore)
         $t.quarantine_content_preserved = (@($newQ | Where-Object { [IO.File]::ReadAllText($_.FullName) -eq $invalidText }).Count -ge 1)
         $t.marker_kept = Test-Path -LiteralPath $markerPath
         $t.no_tunnel = Test-NoTunnel
@@ -618,7 +630,7 @@ try {
         [IO.File]::WriteAllText($statePath, $invalidText, $utf8)
         $routesBefore = @(Get-RouteSnapshot)
         $dnsBefore = @(Get-DnsSnapshot)
-        $qBefore = @(Get-NewQuarantineFiles).Count
+        $qBefore = @(Get-NewQuarantineNames)
         $r = Invoke-App @('disconnect')
         $t.ran = $true
         $t.exit_code = $r.exit
@@ -628,7 +640,7 @@ try {
         $t.conservative_note_reported = ($text -match 'PC-4021')
         $t.service_removed = -not [bool](Get-Service -Name 'PIAConfigTunnel' -ErrorAction SilentlyContinue)
         $t.state_absent_after = -not (Test-Path -LiteralPath $statePath)
-        $t.quarantine_file_created = (@(Get-NewQuarantineFiles).Count -gt $qBefore)
+        $t.quarantine_file_created = (Test-NewQuarantineFile $qBefore)
         $t.marker_kept = Test-Path -LiteralPath $markerPath
         $t.no_tunnel = Test-NoTunnel
         $routesAfter = @(Get-RouteSnapshot)
@@ -650,7 +662,7 @@ try {
         [IO.File]::WriteAllText($statePath, '{}', $utf8)
         $routesBefore = @(Get-RouteSnapshot)
         $dnsBefore = @(Get-DnsSnapshot)
-        $qBefore = @(Get-NewQuarantineFiles).Count
+        $qBefore = @(Get-NewQuarantineNames)
         $logBefore = ''
         if (Test-Path -LiteralPath $logFile) {
             try { $logBefore = [IO.File]::ReadAllText($logFile) } catch { }
@@ -659,7 +671,7 @@ try {
         Wait-Until { (-not (Test-Path -LiteralPath $statePath)) -or $p.HasExited } 30 | Out-Null
         $t.ran = $true
         $t.state_absent_after = -not (Test-Path -LiteralPath $statePath)
-        $t.quarantine_file_created = (@(Get-NewQuarantineFiles).Count -gt $qBefore)
+        $t.quarantine_file_created = (Test-NewQuarantineFile $qBefore)
         try { if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } } catch { }
         try { [void]$p.WaitForExit(5000) } catch { }
         Get-Process -Name 'PiaConfig' -ErrorAction SilentlyContinue | ForEach-Object { try { Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue } catch { } }
@@ -690,7 +702,7 @@ try {
         [IO.File]::WriteAllText($statePath, $lockedContent, $utf8)
         $routesBefore = @(Get-RouteSnapshot)
         $dnsBefore = @(Get-DnsSnapshot)
-        $qBefore = @(Get-NewQuarantineFiles).Count
+        $qBefore = @(Get-NewQuarantineNames)
         $logBefore = ''
         if (Test-Path -LiteralPath $logFile) {
             try { $logBefore = [IO.File]::ReadAllText($logFile) } catch { }
@@ -703,7 +715,7 @@ try {
             $text = ($r.out + "`n" + $r.err)
             $t.failure_reported = (($text -match 'PC-4021') -and ($text -match 'could not be quarantined'))
             $t.file_intact_after_failure = ((Test-Path -LiteralPath $statePath) -and ([IO.File]::ReadAllText($statePath) -eq $lockedContent))
-            $t.no_quarantine_created_on_failure = (@(Get-NewQuarantineFiles).Count -eq $qBefore)
+            $t.no_quarantine_created_on_failure = (-not (Test-NewQuarantineFile $qBefore))
             $routesAfterFail = @(Get-RouteSnapshot)
             $dnsAfterFail = @(Get-DnsSnapshot)
             $t.routes_unchanged_after_failure = Test-ListEqual $routesBefore $routesAfterFail
@@ -724,7 +736,7 @@ try {
         $t.retry_exit_code = $r2.exit
         $text2 = ($r2.out + "`n" + $r2.err)
         $newQ2 = @(Get-NewQuarantineFiles)
-        $t.retry_quarantined = ((-not (Test-Path -LiteralPath $statePath)) -and ($newQ2.Count -gt $qBefore))
+        $t.retry_quarantined = ((-not (Test-Path -LiteralPath $statePath)) -and (Test-NewQuarantineFile $qBefore))
         $t.retry_content_preserved = (@($newQ2 | Where-Object { [IO.File]::ReadAllText($_.FullName) -eq $lockedContent }).Count -ge 1)
         $t.retry_message = ($text2 -match 'Invalid state file was quarantined')
         $routesAfterRetry = @(Get-RouteSnapshot)
