@@ -17,12 +17,17 @@ public sealed class TrayController : IDisposable
     private readonly WF.NotifyIcon _notifyIcon;
     private readonly WF.ContextMenuStrip _menu;
     private readonly WF.Timer _timer;
+    private readonly WF.Font _trayFont;
+    private readonly WF.Font _trayFontBold;
     private Drawing.Icon? _currentIcon;
     private TrayVisualState? _currentVisual;
     private MainWindow? _window;
     private QuickStatus _status = new();
     private bool _busy;
     private string _busyText = "";
+    private TaskCompletionSource<bool>? _busyCompletion;
+    private bool _exiting;
+    private bool _shutDown;
     private bool _disposed;
     private bool _monitorActive;
     private bool _reconnecting;
@@ -33,7 +38,9 @@ public sealed class TrayController : IDisposable
     public TrayController(Dispatcher dispatcher)
     {
         _dispatcher = dispatcher;
-        _menu = new WF.ContextMenuStrip { RightToLeft = WF.RightToLeft.Yes };
+        _trayFont = CreateTrayFont(WF.FontStyle.Regular);
+        _trayFontBold = CreateTrayFont(WF.FontStyle.Bold);
+        _menu = new WF.ContextMenuStrip { RightToLeft = WF.RightToLeft.Yes, Font = _trayFont, ShowImageMargin = false };
         _menu.Renderer = new DarkMenuRenderer();
         _menu.Opening += (_, _) =>
         {
@@ -91,7 +98,7 @@ public sealed class TrayController : IDisposable
         {
             AppLog.Warn("PC-8002", "tray status refresh failed: " + ex.GetType().Name);
         }
-        if (_status.Connected && !_monitorActive && !_busy && !_reconnecting && !wasConnected)
+        if (_status.Connected && !_monitorActive && !_busy && !_reconnecting && !wasConnected && !_exiting)
         {
             // Start monitoring a tunnel that was already up when the tray started (or connected via CLI).
             _monitorActive = true;
@@ -127,79 +134,98 @@ public sealed class TrayController : IDisposable
         _status = new ConnectionManager().GetQuickStatus();
         UpdateVisuals();
 
-        _menu.Items.Add(new WF.ToolStripMenuItem("وضعیت: " + TrayLogic.StatusText(_status, _busy)) { Enabled = false });
+        var header = MenuItem("PiaConfig");
+        header.Enabled = false;
+        header.Font = _trayFontBold;
+        _menu.Items.Add(header);
+
+        var statusText = _busy
+            ? _busyText
+            : (_status.Connected
+                ? "متصل — " + _status.Region
+                : (TrayLogic.NeedsDisconnectPrompt(_status) ? "قطع — باقیمانده اتصال قبلی" : "قطع"));
+        var statusItem = MenuItem("وضعیت: " + statusText);
+        statusItem.Enabled = false;
+        if (_status.Connected) statusItem.Tag = "ok";
+        else if (TrayLogic.NeedsDisconnectPrompt(_status)) statusItem.Tag = "warn";
+        _menu.Items.Add(statusItem);
         _menu.Items.Add(new WF.ToolStripSeparator());
 
         var settings = SettingsStore.Load();
         var lastRegion = settings.LastRegion;
         if (!string.IsNullOrWhiteSpace(lastRegion))
         {
-            var connectItem = new WF.ToolStripMenuItem(TrayLogic.ConnectMenuLabel(settings))
-            {
-                Enabled = !_busy && !_status.Connected,
-            };
+            var connectItem = MenuItem("اتصال به " + lastRegion, !_busy && !_status.Connected);
             connectItem.Click += async (_, _) => await ConnectWithUiAsync(lastRegion);
             _menu.Items.Add(connectItem);
         }
         else
         {
-            var chooseItem = new WF.ToolStripMenuItem("اتصال… (انتخاب سرور از پنجره اصلی)")
-            {
-                Enabled = !_busy && !_status.Connected,
-            };
+            var chooseItem = MenuItem("انتخاب سرور و اتصال…", !_busy && !_status.Connected);
             chooseItem.Click += (_, _) => OpenMainWindow();
             _menu.Items.Add(chooseItem);
         }
 
-        var disconnectItem = new WF.ToolStripMenuItem("قطع اتصال")
-        {
-            Enabled = !_busy && TrayLogic.NeedsDisconnectPrompt(_status),
-        };
+        var disconnectItem = MenuItem("قطع اتصال", !_busy && TrayLogic.NeedsDisconnectPrompt(_status));
         disconnectItem.Click += async (_, _) => await DisconnectWithUiAsync();
         _menu.Items.Add(disconnectItem);
 
-        var favorites = new WF.ToolStripMenuItem("علاقه مندی ها");
+        var favorites = MenuItem("علاقه مندی ها");
         var favoriteRegions = settings.Favorites
             .Where(f => !string.IsNullOrWhiteSpace(f))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
         if (favoriteRegions.Count == 0)
         {
-            favorites.DropDownItems.Add(new WF.ToolStripMenuItem("بدون علاقه مندی") { Enabled = false });
+            var none = MenuItem("بدون علاقه مندی", false);
+            favorites.DropDownItems.Add(none);
         }
         else
         {
             foreach (var region in favoriteRegions)
             {
-                var item = new WF.ToolStripMenuItem(region) { Enabled = !_busy };
+                var item = MenuItem(region, !_busy);
                 var captured = region;
                 item.Click += async (_, _) => await ConnectWithUiAsync(captured);
                 favorites.DropDownItems.Add(item);
             }
         }
+        favorites.DropDown.Font = _trayFont;
         _menu.Items.Add(favorites);
 
         _menu.Items.Add(new WF.ToolStripSeparator());
-        var openItem = new WF.ToolStripMenuItem("باز کردن پنجره اصلی");
+        var openItem = MenuItem("باز کردن پنجره اصلی");
         openItem.Click += (_, _) => OpenMainWindow();
         _menu.Items.Add(openItem);
 
-        var exitItem = new WF.ToolStripMenuItem("خروج");
+        var eventsItem = MenuItem("گزارش رویدادها");
+        eventsItem.Click += (_, _) => OpenMainWindow(showLog: true);
+        _menu.Items.Add(eventsItem);
+
+        _menu.Items.Add(new WF.ToolStripSeparator());
+        var exitItem = MenuItem("خروج از برنامه");
         exitItem.Click += async (_, _) => await ExitAsync();
         _menu.Items.Add(exitItem);
     }
 
-    private void OpenMainWindow()
+    private WF.ToolStripMenuItem MenuItem(string text, bool enabled = true)
+    {
+        return new WF.ToolStripMenuItem(text) { Enabled = enabled, Font = _trayFont };
+    }
+
+    private void OpenMainWindow(bool showLog = false)
     {
         try
         {
             if (_window is not null && _window.IsLoaded)
             {
+                if (showLog) _window.ShowLogTab();
                 _window.Activate();
                 return;
             }
             _window = new MainWindow(this);
             _window.Show();
+            if (showLog) _window.ShowLogTab();
             _window.Activate();
         }
         catch (Exception ex)
@@ -252,9 +278,9 @@ public sealed class TrayController : IDisposable
             }
             else
             {
-                var msg = TrayLogic.BestError(output, errors, "اتصال ناموفق بود.");
+                var msg = UserMessages.PersianError(TrayLogic.BestError(output, errors, ""));
                 ShowMessage("اتصال ناموفق بود",
-                    msg + "\n\nتونل پاک شد؛ اگر چیزی باقی مانده باشد با «قطع اتصال» پاک می شود.\nجزئیات در %ProgramData%\\PiaConfig\\logs\\pia-config.log",
+                    msg + "\n\nاگر چیزی از اتصال باقی مانده باشد با «قطع اتصال» پاک می شود.\nجزییات در پنجره برنامه، بخش رویدادها ثبت شد.",
                     true);
             }
             return code;
@@ -287,7 +313,7 @@ public sealed class TrayController : IDisposable
             }
             else
             {
-                var msg = TrayLogic.LastErrorOrDefault(errors, "قطع کامل انجام نشد.");
+                var msg = UserMessages.PersianError(TrayLogic.LastErrorOrDefault(errors, ""));
                 ShowMessage("قطع اتصال ناقص بود", msg, true);
             }
             return code;
@@ -303,55 +329,82 @@ public sealed class TrayController : IDisposable
 
     private async Task ExitAsync()
     {
-        if (_busy)
+        if (_exiting) return;
+        _exiting = true;
+        bool restore = false;
+        bool wasMonitor = _monitorActive;
+        try
         {
-            ShowMessage("PiaConfig", "عملیات در حال انجام است؛ چند لحظه صبر کنید.", false);
-            return;
-        }
-        RefreshStatus();
-        if (TrayLogic.NeedsDisconnectPrompt(_status))
-        {
-            var answer = System.Windows.MessageBox.Show(
-                "تونل هم قطع شود؟",
-                "خروج",
-                MessageBoxButton.YesNoCancel,
-                MessageBoxImage.Question,
-                MessageBoxResult.Yes,
-                MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign);
-            if (answer == MessageBoxResult.Cancel || answer == MessageBoxResult.None) return;
-            if (answer == MessageBoxResult.Yes)
+            _timer.Stop();
+            _monitorActive = false;
+            _consecutiveProbeFailures = 0;
+            var pending = _busy ? _busyCompletion?.Task : null;
+            if (pending is not null) await pending;
+            if (_disposed) return;
+            RefreshStatus();
+            if (TrayLogic.NeedsDisconnectPrompt(_status))
             {
-                _monitorActive = false;
-                _consecutiveProbeFailures = 0;
-                var output = new List<string>();
-                var errors = new List<string>();
-                var cm = new ConnectionManager(output.Add, errors.Add);
-                BeginBusy("در حال قطع اتصال…");
-                int code;
-                try
+                var answer = System.Windows.MessageBox.Show(
+                    "آیا هنگام خروج، اتصال امن هم قطع شود؟\nبله: قطع اتصال و خروج\nخیر: خروج بدون قطع اتصال\nانصراف: بازگشت به برنامه",
+                    "خروج از PiaConfig",
+                    MessageBoxButton.YesNoCancel,
+                    MessageBoxImage.Question,
+                    MessageBoxResult.Yes,
+                    MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign);
+                if (answer == MessageBoxResult.Cancel || answer == MessageBoxResult.None)
                 {
-                    code = await Task.Run(() => cm.DisconnectAsync());
-                }
-                finally
-                {
-                    EndBusy();
-                }
-                if (code != 0)
-                {
-                    var msg = TrayLogic.LastErrorOrDefault(errors, "قطع کامل انجام نشد.");
-                    ShowMessage("قطع اتصال ناقص بود", msg + "\nبرنامه بسته نشد تا بتوانید دوباره تلاش کنید.", true);
-                    RefreshStatus();
+                    restore = true;
                     return;
                 }
+                if (answer == MessageBoxResult.Yes)
+                {
+                    var output = new List<string>();
+                    var errors = new List<string>();
+                    var cm = new ConnectionManager(output.Add, errors.Add);
+                    BeginBusy("در حال قطع اتصال و خروج…");
+                    int code;
+                    try
+                    {
+                        code = await Task.Run(() => cm.DisconnectAsync());
+                    }
+                    finally
+                    {
+                        EndBusy();
+                    }
+                    if (code != 0)
+                    {
+                        var msg = UserMessages.PersianError(TrayLogic.LastErrorOrDefault(errors, ""));
+                        ShowMessage("قطع اتصال ناقص بود", msg + "\nبرنامه بسته نشد تا بتوانید دوباره تلاش کنید.", true);
+                        restore = true;
+                        return;
+                    }
+                }
+            }
+            ShutdownCore();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("PC-8030", "exit failed: " + ex.GetType().Name + ": " + ex.Message);
+            ShowMessage("خروج از برنامه", "خروج کامل انجام نشد: " + ex.Message, true);
+            restore = true;
+        }
+        finally
+        {
+            if (restore && !_disposed)
+            {
+                _exiting = false;
+                _monitorActive = wasMonitor;
+                _timer.Start();
+                RefreshStatus();
             }
         }
-        Shutdown();
     }
 
     private void BeginBusy(string text)
     {
         _busy = true;
         _busyText = text;
+        _busyCompletion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         UpdateVisuals();
     }
 
@@ -359,27 +412,45 @@ public sealed class TrayController : IDisposable
     {
         _busy = false;
         _busyText = "";
+        var completion = _busyCompletion;
+        _busyCompletion = null;
         RefreshStatus();
+        completion?.TrySetResult(true);
     }
 
-    private void Shutdown()
+    private void ShutdownCore()
     {
-        if (_disposed) return;
+        if (_shutDown) return;
+        _shutDown = true;
         _monitorActive = false;
-        _timer.Stop();
-        _notifyIcon.Visible = false;
+        _consecutiveProbeFailures = 0;
+        try { _timer.Stop(); } catch { }
+        try { _window?.Close(); } catch { }
+        try { _notifyIcon.Visible = false; } catch { }
         Dispose();
-        System.Windows.Application.Current?.Shutdown(0);
+        var app = System.Windows.Application.Current;
+        if (app is not null)
+        {
+            app.Dispatcher.BeginInvoke(new Action(() =>
+            {
+                try { app.Shutdown(0); } catch { }
+                Environment.Exit(0);
+            }));
+        }
+        else
+        {
+            Environment.Exit(0);
+        }
     }
 
     private void ScheduleMonitorCheck(string reason)
     {
-        if (_disposed) return;
+        if (_disposed || _exiting) return;
         try
         {
             _dispatcher.BeginInvoke(new Action(() =>
             {
-                if (_disposed || !_monitorActive) return;
+                if (_disposed || _exiting || !_monitorActive) return;
                 AppLog.Info("PC-8130", "tunnel monitor check requested: " + reason);
                 _consecutiveProbeFailures = 0;
                 _nextProbeUtc = DateTime.UtcNow.AddSeconds(2);
@@ -407,8 +478,9 @@ public sealed class TrayController : IDisposable
 
     private async Task OnMonitorTickAsync()
     {
+        if (_exiting) return;
         RefreshStatus();
-        if (_disposed || _busy || _reconnecting || !_monitorActive) return;
+        if (_disposed || _exiting || _busy || _reconnecting || !_monitorActive) return;
         if (!_status.Connected)
         {
             if (TunnelLogic.ShouldReconnectAfterLoss(_status))
@@ -431,7 +503,7 @@ public sealed class TrayController : IDisposable
         {
             var state = StateStore.Load();
             var ip = await ConnectionManager.QueryPublicIpAsync(4000);
-            if (_disposed || !_monitorActive || _busy || _reconnecting) return;
+            if (_disposed || _exiting || !_monitorActive || _busy || _reconnecting) return;
             if (TunnelLogic.IsTunnelHealthy(ip, state?.BaselinePublicIp ?? "", state?.ExitPublicIp ?? ""))
             {
                 if (_consecutiveProbeFailures > 0) AppLog.Info("PC-8111", "tunnel health probe recovered");
@@ -461,7 +533,7 @@ public sealed class TrayController : IDisposable
 
     private async Task TriggerAutoReconnectAsync(string reason)
     {
-        if (_disposed || _busy || _reconnecting) return;
+        if (_disposed || _exiting || _busy || _reconnecting) return;
         _reconnecting = true;
         var prev = new ConnectionManager().GetQuickStatus();
         var settings = SettingsStore.Load();
@@ -488,7 +560,7 @@ public sealed class TrayController : IDisposable
             var cm = new ConnectionManager(output.Add, errors.Add);
             var exclude = string.IsNullOrWhiteSpace(previousServer) ? null : new[] { previousServer };
             int code = await Task.Run(() => cm.ConnectAsync(region, exclude));
-            if (_disposed) return;
+            if (_disposed || _exiting) return;
             if (code == 0)
             {
                 _monitorActive = true;
@@ -504,7 +576,7 @@ public sealed class TrayController : IDisposable
                 }
                 return;
             }
-            var detail = TrayLogic.BestError(output, errors, "اتصال مجدد ناموفق بود.");
+            var detail = UserMessages.PersianError(TrayLogic.BestError(output, errors, ""));
             await RestoreInternetAfterFailedReconnectAsync(detail);
         }
         catch (Exception ex)
@@ -547,7 +619,7 @@ public sealed class TrayController : IDisposable
             else
             {
                 _notifyIcon.ShowBalloonTip(6000, "PiaConfig", "اتصال مجدد ناموفق بود و حذف کامل تونل انجام نشد؛ وضعیت را بررسی کنید.", WF.ToolTipIcon.Error);
-                ShowMessage("اتصال مجدد ناموفق بود", failureDetail + "\n\nحذف کامل تونل انجام نشد؛ لطفا وضعیت را با diagnose بررسی کنید.", true);
+                ShowMessage("اتصال مجدد ناموفق بود", failureDetail + "\n\nحذف کامل تونل انجام نشد؛ جزییات در بخش رویدادها است.", true);
             }
         }
         catch
@@ -566,6 +638,29 @@ public sealed class TrayController : IDisposable
             MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign);
     }
 
+    private static WF.Font CreateTrayFont(WF.FontStyle style)
+    {
+        try
+        {
+            var path = System.IO.Path.Combine(AppContext.BaseDirectory, "Fonts", "Vazirmatn-Regular.ttf");
+            if (System.IO.File.Exists(path))
+            {
+                var collection = new WF.PrivateFontCollection();
+                collection.AddFontFile(path);
+                if (collection.Families.Length > 0)
+                {
+                    return new WF.Font(collection.Families[0], 10.5f, style);
+                }
+            }
+        }
+        catch
+        {
+        }
+        var fallback = WF.SystemFonts.MenuFont;
+        var family = fallback is not null ? fallback.FontFamily : WF.FontFamily.GenericSansSerif;
+        return new WF.Font(family, 10f, style);
+    }
+
     public void Dispose()
     {
         if (_disposed) return;
@@ -579,6 +674,8 @@ public sealed class TrayController : IDisposable
         try { _menu.Dispose(); } catch { }
         try { _currentIcon?.Dispose(); } catch { }
         _currentIcon = null;
+        try { _trayFont.Dispose(); } catch { }
+        try { _trayFontBold.Dispose(); } catch { }
     }
 
     private sealed class DarkMenuColorTable : WF.ProfessionalColorTable
@@ -592,7 +689,11 @@ public sealed class TrayController : IDisposable
         public override Drawing.Color MenuItemBorder => Drawing.Color.FromArgb(224, 138, 46);
         public override Drawing.Color MenuItemSelected => Hover;
         public override Drawing.Color MenuItemSelectedGradientBegin => Hover;
+        public override Drawing.Color MenuItemSelectedGradientMiddle => Hover;
         public override Drawing.Color MenuItemSelectedGradientEnd => Hover;
+        public override Drawing.Color MenuItemPressedGradientBegin => Hover;
+        public override Drawing.Color MenuItemPressedGradientMiddle => Hover;
+        public override Drawing.Color MenuItemPressedGradientEnd => Hover;
         public override Drawing.Color ImageMarginGradientBegin => Panel;
         public override Drawing.Color ImageMarginGradientMiddle => Panel;
         public override Drawing.Color ImageMarginGradientEnd => Panel;
@@ -602,16 +703,58 @@ public sealed class TrayController : IDisposable
 
     private sealed class DarkMenuRenderer : WF.ToolStripProfessionalRenderer
     {
+        private static readonly Drawing.Color Panel = Drawing.Color.FromArgb(18, 23, 34);
+        private static readonly Drawing.Color Hover = Drawing.Color.FromArgb(30, 38, 55);
+        private static readonly Drawing.Color Border = Drawing.Color.FromArgb(35, 43, 58);
+        private static readonly Drawing.Color Accent = Drawing.Color.FromArgb(224, 138, 46);
+        private static readonly Drawing.Color TextColor = Drawing.Color.FromArgb(233, 238, 247);
+        private static readonly Drawing.Color MutedColor = Drawing.Color.FromArgb(130, 142, 164);
+        private static readonly Drawing.Color OkColor = Drawing.Color.FromArgb(59, 178, 124);
+        private static readonly Drawing.Color WarnColor = Drawing.Color.FromArgb(224, 138, 46);
+
         public DarkMenuRenderer() : base(new DarkMenuColorTable())
         {
             RoundedEdges = false;
         }
 
+        protected override void OnRenderToolStripBackground(WF.ToolStripRenderEventArgs e)
+        {
+            using var brush = new Drawing.SolidBrush(Panel);
+            e.Graphics.FillRectangle(brush, e.AffectedBounds);
+        }
+
+        protected override void OnRenderToolStripBorder(WF.ToolStripRenderEventArgs e)
+        {
+            using var pen = new Drawing.Pen(Border, 1f);
+            var rect = new Drawing.Rectangle(0, 0, e.ToolStrip.Width - 1, e.ToolStrip.Height - 1);
+            e.Graphics.DrawRectangle(pen, rect);
+        }
+
+        protected override void OnRenderMenuItemBackground(WF.ToolStripItemRenderEventArgs e)
+        {
+            var rect = new Drawing.Rectangle(Drawing.Point.Empty, e.Item.Size);
+            using var brush = new Drawing.SolidBrush(e.Item.Selected ? Hover : Panel);
+            e.Graphics.FillRectangle(brush, rect);
+            if (e.Item.Selected)
+            {
+                using var accentPen = new Drawing.Pen(Accent, 2f);
+                e.Graphics.DrawLine(accentPen, rect.Width - 1, 2, rect.Width - 1, rect.Height - 3);
+            }
+        }
+
+        protected override void OnRenderSeparator(WF.ToolStripSeparatorRenderEventArgs e)
+        {
+            var y = e.Item.Height / 2;
+            using var pen = new Drawing.Pen(Border, 1f);
+            e.Graphics.DrawLine(pen, 6, y, e.Item.Width - 6, y);
+        }
+
         protected override void OnRenderItemText(WF.ToolStripItemTextRenderEventArgs e)
         {
-            e.TextColor = e.Item.Enabled
-                ? Drawing.Color.FromArgb(233, 238, 247)
-                : Drawing.Color.FromArgb(120, 132, 153);
+            var tag = e.Item.Tag as string;
+            if (tag == "ok") e.TextColor = OkColor;
+            else if (tag == "warn") e.TextColor = WarnColor;
+            else e.TextColor = e.Item.Enabled ? TextColor : MutedColor;
             base.OnRenderItemText(e);
         }
     }

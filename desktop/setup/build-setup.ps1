@@ -65,11 +65,21 @@ $stage = Join-Path $outFull 'stage'
 if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
 New-Item -ItemType Directory -Path $stage -Force | Out-Null
 
-# Persian installer text must not contain ZWNJ or Arabic diacritics: strip them while staging.
+# Persian installer text must not contain ZWNJ, Arabic diacritics or Arabic letter forms.
 function ConvertTo-CleanPersian([string]$text) {
     if ($null -eq $text) { return '' }
     $clean = [regex]::Replace($text, '[\u200C\u200D]', ' ')
     $clean = [regex]::Replace($clean, '[\u064B-\u065F\u0670]', '')
+    $clean = [regex]::Replace($clean, '\u064A', [string][char]0x06CC)
+    $clean = [regex]::Replace($clean, '\u0643', [string][char]0x06A9)
+    $clean = [regex]::Replace($clean, '\u0629', [string][char]0x0647)
+    $clean = [regex]::Replace($clean, '\u0649', [string][char]0x06CC)
+    $clean = [regex]::Replace($clean, '\u0623', [string][char]0x0627)
+    $clean = [regex]::Replace($clean, '\u0625', [string][char]0x0627)
+    $clean = [regex]::Replace($clean, '\u0624', [string][char]0x0648)
+    $clean = [regex]::Replace($clean, '\u0626', [string][char]0x06CC)
+    $clean = [regex]::Replace($clean, '\u06C0', [string][char]0x0647)
+    $clean = [regex]::Replace($clean, '\u0640', '')
     $clean = [regex]::Replace($clean, ' {2,}', ' ')
     return $clean
 }
@@ -81,6 +91,12 @@ $issText = ConvertTo-CleanPersian ([IO.File]::ReadAllText((Join-Path $setupDir '
 [IO.File]::WriteAllText($issDst, $issText, $utf8Bom)
 $islText = ConvertTo-CleanPersian ([IO.File]::ReadAllText((Join-Path $setupDir 'Farsi.isl'), [Text.Encoding]::UTF8))
 [IO.File]::WriteAllText((Join-Path $stage 'Farsi.isl'), $islText, $utf8Bom)
+$iconSource = Join-Path $repoRoot 'desktop\src\PiaConfig\app.ico'
+if (-not (Test-Path -LiteralPath $iconSource)) { throw 'app.ico is missing (run desktop/tools/make-icon.ps1)' }
+Copy-Item -LiteralPath $iconSource -Destination (Join-Path $stage 'app.ico') -Force
+$bannerSource = Join-Path $setupDir 'setup-banner.png'
+if (-not (Test-Path -LiteralPath $bannerSource)) { throw 'setup-banner.png is missing (run desktop/tools/make-icon.ps1)' }
+Copy-Item -LiteralPath $bannerSource -Destination (Join-Path $stage 'setup-banner.png') -Force
 
 & $iscc '/Q' ('/DAppVersion=' + $Version) ('/DPublishDir=' + $publishFull) ('/DOutputDir=' + $outFull) $issDst
 if ($LASTEXITCODE -ne 0) { throw ('ISCC failed with exit code ' + $LASTEXITCODE) }

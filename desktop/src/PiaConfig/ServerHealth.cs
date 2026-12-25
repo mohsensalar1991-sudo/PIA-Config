@@ -23,7 +23,11 @@ public sealed class ServerHealthRecord
     public long LatencyMs { get; set; }
     public DateTimeOffset TestedAtUtc { get; set; }
     public string Error { get; set; } = "";
+    public double DownloadMbps { get; set; }
+    public DateTimeOffset? SpeedTestedAtUtc { get; set; }
 }
+
+public enum ServerSortMode { Default, Latency, Speed, Country, Region }
 
 public sealed class ServerHealthFile
 {
@@ -154,14 +158,62 @@ public static class ServerHealthLogic
         IEnumerable<ServerTarget> targets,
         IReadOnlyDictionary<string, ServerHealthRecord> records,
         DateTimeOffset now,
-        TimeSpan cooldown)
+        TimeSpan cooldown,
+        ServerSortMode mode = ServerSortMode.Default)
     {
-        return targets
-            .OrderBy(t => StatusRank(GetStatus(GetRecord(records, t.Key), now, cooldown)))
-            .ThenBy(t => LatencyKey(t, records, now, cooldown))
-            .ThenBy(t => t.RegionId, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(t => t.Server.Ip, StringComparer.OrdinalIgnoreCase)
-            .ToList();
+        switch (mode)
+        {
+            case ServerSortMode.Latency:
+                return targets
+                    .OrderBy(t => LatencyKey(t, records, now, cooldown))
+                    .ThenBy(t => StatusRank(GetStatus(GetRecord(records, t.Key), now, cooldown)))
+                    .ThenBy(t => t.RegionId, StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(t => t.Server.Ip, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+            case ServerSortMode.Speed:
+                return targets
+                    .OrderBy(t => SpeedTested(t, records) ? 0 : 1)
+                    .ThenByDescending(t => SpeedValue(t, records))
+                    .ThenBy(t => StatusRank(GetStatus(GetRecord(records, t.Key), now, cooldown)))
+                    .ThenBy(t => LatencyKey(t, records, now, cooldown))
+                    .ThenBy(t => t.RegionId, StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(t => t.Server.Ip, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+            case ServerSortMode.Country:
+                return targets
+                    .OrderBy(t => string.IsNullOrWhiteSpace(t.Country) ? "zz" : t.Country, StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(t => StatusRank(GetStatus(GetRecord(records, t.Key), now, cooldown)))
+                    .ThenBy(t => LatencyKey(t, records, now, cooldown))
+                    .ThenBy(t => t.RegionId, StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(t => t.Server.Ip, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+            case ServerSortMode.Region:
+                return targets
+                    .OrderBy(t => string.IsNullOrWhiteSpace(t.RegionName) ? t.RegionId : t.RegionName, StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(t => StatusRank(GetStatus(GetRecord(records, t.Key), now, cooldown)))
+                    .ThenBy(t => LatencyKey(t, records, now, cooldown))
+                    .ThenBy(t => t.Server.Ip, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+            default:
+                return targets
+                    .OrderBy(t => StatusRank(GetStatus(GetRecord(records, t.Key), now, cooldown)))
+                    .ThenBy(t => LatencyKey(t, records, now, cooldown))
+                    .ThenBy(t => t.RegionId, StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(t => t.Server.Ip, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+        }
+    }
+
+    private static bool SpeedTested(ServerTarget target, IReadOnlyDictionary<string, ServerHealthRecord> records)
+    {
+        var record = GetRecord(records, target.Key);
+        return record != null && record.DownloadMbps > 0;
+    }
+
+    private static double SpeedValue(ServerTarget target, IReadOnlyDictionary<string, ServerHealthRecord> records)
+    {
+        var record = GetRecord(records, target.Key);
+        return record != null ? record.DownloadMbps : 0;
     }
 
     /// <summary>Default test set: all testable servers of favorite regions, then one testable server per country.</summary>

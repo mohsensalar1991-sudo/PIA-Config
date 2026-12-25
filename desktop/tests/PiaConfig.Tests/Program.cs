@@ -32,6 +32,7 @@ internal static class Program
         TestConfigBuilder();
         TestServerListParsing();
         TestLoginEndpointLogic();
+        TestUiImprovements();
         TestDpapi();
         TestPsQuote();
         TestCertHostMatch();
@@ -177,6 +178,68 @@ internal static class Program
         Check(PiaClientSession.ParseAccountJson("{\"username\":\"u\",\"token\":\"\"}", out _) == null, "PiaClientSession rejects missing token");
         Check(PiaClientSession.ParseAccountJson("bad json", out var badJsonErr) == null && badJsonErr.Length > 0, "PiaClientSession rejects invalid JSON");
         Check(PiaClientSession.TryRead(Path.Combine(Path.GetTempPath(), "no-such-pia-account-" + Guid.NewGuid().ToString("N") + ".json"), out var missingErr) == null && missingErr.Length > 0, "PiaClientSession TryRead reports missing file");
+    }
+
+    private static void TestUiImprovements()
+    {
+        // sorting modes, country filter, latency buckets
+        var regionUs = new RegionInfo { Id = "us_california", Name = "US California", Country = "US", AwgServers = new List<ServerEntry> { new("1.1.1.1", "a", 1338), new("1.1.1.2", "a2", 1338) } };
+        var regionTr = new RegionInfo { Id = "tr", Name = "Turkey", Country = "TR", AwgServers = new List<ServerEntry> { new("2.2.2.1", "b", 1338) } };
+        var regionDe = new RegionInfo { Id = "de_berlin", Name = "DE Berlin", Country = "DE", AwgServers = new List<ServerEntry> { new("3.3.3.1", "c", 1338) } };
+        var targets = ServerHealthLogic.Flatten(new[] { regionUs, regionTr, regionDe });
+        var now = new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
+        var records = new Dictionary<string, ServerHealthRecord>(StringComparer.OrdinalIgnoreCase)
+        {
+            [targets[0].Key] = new ServerHealthRecord { ServerKey = targets[0].Key, Healthy = true, LatencyMs = 420, TestedAtUtc = now, DownloadMbps = 55 },
+            [targets[1].Key] = new ServerHealthRecord { ServerKey = targets[1].Key, Healthy = true, LatencyMs = 120, TestedAtUtc = now, DownloadMbps = 20 },
+            [targets[2].Key] = new ServerHealthRecord { ServerKey = targets[2].Key, Healthy = true, LatencyMs = 250, TestedAtUtc = now, DownloadMbps = 80 },
+        };
+        var byLatency = ServerHealthLogic.SortForDisplay(targets, records, now, ServerHealthLogic.FailureCooldown, ServerSortMode.Latency);
+        Check(byLatency[0].Key == targets[1].Key && byLatency[1].Key == targets[2].Key && byLatency[2].Key == targets[0].Key, "Sort lateness ascending mode orders by latency");
+        var bySpeed = ServerHealthLogic.SortForDisplay(targets, records, now, ServerHealthLogic.FailureCooldown, ServerSortMode.Speed);
+        Check(bySpeed[0].Key == targets[2].Key && bySpeed[1].Key == targets[0].Key && bySpeed[2].Key == targets[1].Key, "Sort speed mode orders by download speed");
+        var byCountry = ServerHealthLogic.SortForDisplay(targets, records, now, ServerHealthLogic.FailureCooldown, ServerSortMode.Country);
+        Check(byCountry[0].Country == "DE" && byCountry[1].Country == "TR" && byCountry[2].Country == "US", "Sort country mode groups by country");
+        var byRegion = ServerHealthLogic.SortForDisplay(targets, records, now, ServerHealthLogic.FailureCooldown, ServerSortMode.Region);
+        Check(byRegion[0].RegionId == "de_berlin" && byRegion[1].RegionId == "tr" && byRegion[2].RegionId == "us_california", "Sort region mode orders by region name");
+        Check(ServerHealthLogic.SortForDisplay(targets, records, now, ServerHealthLogic.FailureCooldown).Count == 3, "Sort default overload still works");
+
+        var countryFiltered = MainLogic.FilterServerTargets(targets, "", false, Array.Empty<string>(), "TR");
+        Check(countryFiltered.Count == 1 && countryFiltered[0].RegionId == "tr", "Country filter keeps only selected country");
+        var options = MainLogic.BuildCountryOptions(targets);
+        Check(options.Count == 4 && options[0].Code == "" && options.Any(o => o.Code == "TR" && o.Label == "ترکیه"), "Country options list has all-countries entry and Persian names");
+        Check(MainLogic.LatencyBucket(100) == 0 && MainLogic.LatencyBucket(220) == 1 && MainLogic.LatencyBucket(450) == 2 && MainLogic.LatencyBucket(700) == 3 && MainLogic.LatencyBucket(1200) == 4, "Latency color buckets use thresholds");
+        Check(MainLogic.LatencyBucket(0) == -1, "Latency bucket ignores zero latency");
+        Check(MainLogic.RegionDisplayName(targets[1]) == "Turkey", "Region display name prefers region name");
+        Check(MainLogic.RegionDisplayName(new ServerTarget { Region = new RegionInfo { Id = "no_name", Name = "" } }) == "no_name", "Region display name falls back to id");
+
+        // important events filter and Persian descriptions
+        var lines = new[]
+        {
+            "2026-12-25T08:16:33.995Z [WARN] [PC-8112] tunnel health probe failed (1/2) public_ip=null",
+            "2026-12-25T08:00:52.587Z [INFO] [PC-3100] connected exit_ip=163.5.90.73",
+            "2026-12-25T08:20:13.203Z [ERR] [PC-3006] tunnel verification timed out (no handshake/traffic within 25s)",
+            "2026-12-25T08:46:01.949Z [INFO] [PC-1010] connect requested region=tr",
+            "2026-12-25T08:57:00.000Z [INFO] [PC-8130] tunnel monitor check requested: network address change",
+            "2026-12-25T07:57:22.094Z [INFO] [PC-2003] token request succeeded via www.piaproxy.net",
+        };
+        var events = ImportantEvents.SelectImportant(lines, 50);
+        Check(events.Count == 4, "ImportantEvents keeps only significant lines");
+        Check(events.Any(e => e.Code == "PC-3006" && e.Level == "ERR" && e.Text.Contains("تایید اتصال")), "ImportantEvents maps tunnel timeout to Persian");
+        Check(events.Any(e => e.Code == "PC-3100" && e.Text.Contains("163.5.90.73")), "ImportantEvents keeps exit IP in connected event");
+        Check(events.Any(e => e.Code == "PC-1010" && e.Text.Contains("tr")), "ImportantEvents describes connect request");
+        Check(events.Any(e => e.Code == "PC-2003" && e.Text.Contains("www.piaproxy.net")), "ImportantEvents describes login endpoint");
+        Check(!events.Any(e => e.Code == "PC-8112"), "ImportantEvents skips noisy probe warnings");
+        Check(!events.Any(e => e.Code == "PC-8130"), "ImportantEvents skips monitor check spam");
+        Check(events[0].TimeUtc > events[events.Count - 1].TimeUtc, "ImportantEvents returns newest first");
+
+        // user messages
+        Check(UserMessages.PersianError("ERROR PC-3006: tunnel verification timed out").Contains("تایید اتصال"), "UserMessages maps PC-3006");
+        Check(UserMessages.PersianError("ERROR PC-4001: previous leftovers").Contains("پاکسازی"), "UserMessages maps PC-4001");
+        Check(UserMessages.PersianError("WARNING PC-4020: not fully disconnected").Contains("قطع اتصال"), "UserMessages maps PC-4020");
+        Check(UserMessages.LoginFailure(new PiaStepException("PC-2003", "invalid username or password")).Contains("نام کاربری"), "LoginFailure maps invalid credentials");
+        Check(UserMessages.LoginFailure(new PiaStepException("PC-2003", "token request failed on all endpoints")).Contains("اتصال به سرورهای ورود"), "LoginFailure maps network failure");
+        Check(UserMessages.SessionImportError("PIA client account.json was not found at C").Contains("پیدا نشد"), "SessionImportError maps missing file");
     }
 
     private static void TestDpapi()

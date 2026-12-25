@@ -1,6 +1,6 @@
 ; PiaConfig Setup (Inno Setup 6). Built by desktop/setup/build-setup.ps1.
 #ifndef AppVersion
-  #define AppVersion "0.5.0"
+  #define AppVersion "0.6.0"
 #endif
 #ifndef PublishDir
   #define PublishDir "publish"
@@ -30,7 +30,10 @@ OutputDir={#OutputDir}
 OutputBaseFilename=Setup
 Compression=lzma2/ultra64
 SolidCompression=yes
-WizardStyle=modern
+WizardStyle=modern dark includetitlebar
+WizardImageFile=setup-banner.png
+WizardImageStretch=yes
+SetupIconFile=app.ico
 UninstallDisplayName={#AppName}
 UninstallDisplayIcon={app}\{#AppExeName}
 VersionInfoCompany=PiaConfig
@@ -69,7 +72,7 @@ Name: "{autoprograms}\PiaConfig"; Filename: "{app}\{#AppExeName}"; WorkingDir: "
 Name: "{autodesktop}\PiaConfig"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"; Description: "{cm:PiaLaunchApp}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"; Description: "{cm:PiaLaunchApp}"; Flags: nowait postinstall skipifsilent shellexec
 
 [Code]
 var

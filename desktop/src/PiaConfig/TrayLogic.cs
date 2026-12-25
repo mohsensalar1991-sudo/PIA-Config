@@ -17,13 +17,15 @@ public static class TrayLogic
         if (status.Connected)
         {
             if (!string.IsNullOrEmpty(status.ExitIp))
-                return "متصل — " + status.Region + " (IP خروج: " + status.ExitIp + ")";
-            return "متصل — " + status.Region;
+                return "متصل — " + Ltr(status.Region) + " (IP خروج: " + Ltr(status.ExitIp) + ")";
+            return "متصل — " + Ltr(status.Region);
         }
         if (status.ServiceExists || status.ServiceRunning || status.StateExists)
             return "قطع — باقیمانده اتصال قبلی";
         return "قطع";
     }
+
+    private static string Ltr(string value) => "\u2066" + value + "\u2069";
 
     public static bool NeedsDisconnectPrompt(QuickStatus status)
     {
@@ -32,7 +34,7 @@ public static class TrayLogic
 
     public static string ConnectMenuLabel(UiSettings settings)
     {
-        return string.IsNullOrWhiteSpace(settings.LastRegion) ? "اتصال" : "اتصال به " + settings.LastRegion;
+        return string.IsNullOrWhiteSpace(settings.LastRegion) ? "اتصال" : "اتصال به " + Ltr(settings.LastRegion);
     }
 
     public static string LastErrorOrDefault(IReadOnlyList<string> errors, string fallback)

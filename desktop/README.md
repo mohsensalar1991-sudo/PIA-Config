@@ -97,8 +97,12 @@ The tray menu's «باز کردن پنجرهٔ اصلی» opens the main window 
   app tries the official PIA fallback endpoints automatically (see “Login endpoints” below). The
   «ورود با نشست PIA» button imports the token from a signed-in PIA desktop client on the same
   machine, so login also works without any network request. «خروج از حساب» clears the stored
-  credentials and cached token. The main window uses a dark dashboard theme with the bundled
-  Vazirmatn font (SIL OFL, see `THIRDPARTY.md`); Persian UI strings contain no ZWNJ or diacritics.
+  credentials and cached token. The main window uses a dark dashboard theme with a custom title
+  bar (window buttons on the right) and the bundled Vazirmatn font (SIL OFL, see `THIRDPARTY.md`);
+  Persian UI strings contain no half-spaces, diacritics or Arabic letter forms. The server list has
+  a country filter, sorting (default, lowest latency, highest speed, region name, country) and
+  colored latency values; measured download speeds are stored per server. The «رویدادها» tab shows
+  only significant app events (login, connect/disconnect, reconnects, errors) in Persian.
 - **Connect / disconnect:** select a server row and press «اتصال به سرور انتخاب‌شده» (or
   double-click the row) to connect; the selected server is tried first, then other servers of the
   region. «قطع اتصال» removes the tunnel. Before login the button is disabled with a hint; failed

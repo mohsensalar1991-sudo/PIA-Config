@@ -12,10 +12,11 @@
     <LangVersion>latest</LangVersion>
     <AssemblyName>PiaConfig</AssemblyName>
     <RootNamespace>PiaConfig</RootNamespace>
-    <Version>0.5.0</Version>
-    <AssemblyVersion>0.5.0.0</AssemblyVersion>
-    <FileVersion>0.5.0.0</FileVersion>
-    <InformationalVersion>0.5.0</InformationalVersion>
+    <Version>0.6.0</Version>
+    <AssemblyVersion>0.6.0.0</AssemblyVersion>
+    <FileVersion>0.6.0.0</FileVersion>
+    <InformationalVersion>0.6.0</InformationalVersion>
+    <ApplicationIcon>app.ico</ApplicationIcon>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Company>PiaConfig</Company>
     <Authors>PiaConfig</Authors>
@@ -32,9 +33,14 @@
 
   <ItemGroup>
     <None Include="..\..\phase0\ca.rsa.4096.crt" Link="ca.rsa.4096.crt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Resource Include="app.ico" />
     <Resource Include="Fonts\Vazirmatn-Regular.ttf" />
     <Resource Include="Fonts\Vazirmatn-Medium.ttf" />
     <Resource Include="Fonts\Vazirmatn-Bold.ttf" />
+    <Content Include="Fonts\Vazirmatn-Regular.ttf">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
   </ItemGroup>
 
 </Project>
