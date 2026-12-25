@@ -1543,6 +1543,8 @@ internal static class Program
             "Watchdog task validator rejects unparseable XML");
         Check(WatchdogTaskManager.ValidateTaskXml(xml, expected, out _),
             "Watchdog task validator accepts SYSTEM task XML without an explicit LogonType element");
+        Check(WatchdogTaskManager.ValidateTaskXml(xml.Replace("<Enabled>true</Enabled><Hidden>true</Hidden>", "<Hidden>true</Hidden>"), expected, out _),
+            "Watchdog task validator accepts task XML where default Enabled is omitted");
         Check(WatchdogTaskManager.ValidateTaskXml(xml.Replace("<Command>" + expected + "</Command>", "<Command>\"" + expected + "\"</Command>"), expected, out _),
             "Watchdog task validator accepts a quoted command path");
     }

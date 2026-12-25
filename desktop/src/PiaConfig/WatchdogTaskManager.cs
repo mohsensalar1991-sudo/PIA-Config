@@ -267,7 +267,8 @@ public static class WatchdogTaskManager
             reason = "task must be hidden";
             return false;
         }
-        if (!string.Equals(SettingValue(root, "Enabled"), "true", StringComparison.OrdinalIgnoreCase))
+        string enabled = SettingValue(root, "Enabled");
+        if (enabled.Length > 0 && !string.Equals(enabled, "true", StringComparison.OrdinalIgnoreCase))
         {
             reason = "task must be enabled";
             return false;
@@ -462,8 +463,10 @@ public static class WatchdogTaskManager
             exists = true;
             return true;
         }
-        catch (COMException ex) when (ex.HResult == unchecked((int)0x80070002) ||
+        catch (Exception ex) when (ex.HResult == unchecked((int)0x80070002) ||
                                       ex.HResult == unchecked((int)0x80070490) ||
+                                      ex is FileNotFoundException ||
+                                      ex is DirectoryNotFoundException ||
                                       ex.Message.Contains("cannot find", StringComparison.OrdinalIgnoreCase) ||
                                       ex.Message.Contains("not exist", StringComparison.OrdinalIgnoreCase))
         {
