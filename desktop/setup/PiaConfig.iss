@@ -88,6 +88,7 @@ Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"; Description: "{cm:PiaLaunc
 [Code]
 var
   DeleteUserData: Boolean;
+  CleanupComplete: Boolean;
 
 // Keep the wizard navigation buttons on the right side in Persian RTL layout:
 // Next is rightmost (primary), Back sits to its left, Cancel left of Back.
@@ -180,12 +181,14 @@ begin
     MsgBox(Message, mbError, MB_OK);
 end;
 
-procedure StopTunnelAndApp();
+function StopTunnelAndApp(): Boolean;
 var
   AppDir, DataDir, Exe: String;
   I, DisconnectCode: Integer;
   TaskRemoved, TunnelIncomplete: Boolean;
+  ServicePresent, AdapterPresent, StatePresent, LeasePresent, WatchdogStatePresent: Boolean;
 begin
+  Result := False;
   AppDir := ExpandConstant('{app}');
   DataDir := ExpandConstant('{commonappdata}\PiaConfig');
   Exe := AppDir + '\{#AppExeName}';
@@ -198,13 +201,6 @@ begin
       FileExists(DataDir + '\session.conf') or
       RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\PIAConfigTunnel')) then
     DisconnectCode := ExecHiddenAndWait(Exe, 'disconnect');
-  if FileExists(DataDir + '\session.conf') then
-    if not DeleteFile(DataDir + '\session.conf') then
-      Log('could not delete session.conf');
-  // Health-test temporary configs also contain generated private keys.
-  if DirExists(DataDir + '\health') then
-    if not DelTree(DataDir + '\health', True, True, True) then
-      Log('could not delete health temp dir');
   // Fallback: remove only our own PIAConfigTunnel service if anything remains.
   for I := 0 to 1 do
   begin
@@ -217,21 +213,40 @@ begin
   // Fallback: remove only our own PIAConfigTunnel adapter if anything remains.
   RunHiddenAndWait(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
     '-NoProfile -ExecutionPolicy Bypass -Command "Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq ''PIAConfigTunnel'' } | ForEach-Object { Disable-NetAdapter -Name $_.Name -Confirm:$false -ErrorAction SilentlyContinue; Remove-NetAdapter -Name $_.Name -Confirm:$false -ErrorAction SilentlyContinue }"');
-  TunnelIncomplete := (DisconnectCode <> 0) or
-    RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\PIAConfigTunnel') or
-    TunnelAdapterExists();
+  ServicePresent := RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\PIAConfigTunnel');
+  AdapterPresent := TunnelAdapterExists();
+  StatePresent := FileExists(DataDir + '\state.json');
+  LeasePresent := FileExists(DataDir + '\tunnel-lease.json');
+  WatchdogStatePresent := FileExists(DataDir + '\watchdog-state.json');
+  TunnelIncomplete := (DisconnectCode <> 0) or ServicePresent or AdapterPresent or
+    StatePresent or LeasePresent or WatchdogStatePresent;
   if TunnelIncomplete then
   begin
     Log('tunnel cleanup incomplete: disconnect exit=' + IntToStr(DisconnectCode));
-    NotifyCleanupWarning('پاکسازی کامل تونل انجام نشد؛ بخشی از منابع PIAConfigTunnel ممکن است باقی مانده باشد. جزییات در لاگ نصب ثبت شد.');
+    if ServicePresent then Log('PIAConfigTunnel service still registered');
+    if AdapterPresent then Log('PIAConfigTunnel adapter still present');
+    if StatePresent then Log('state.json still present');
+    if LeasePresent then Log('tunnel-lease.json still present');
+    if WatchdogStatePresent then Log('watchdog-state.json still present');
+    Log('recovery files, session.conf, health temp dir and watchdog task preserved');
+    Result := False;
+    Exit;
   end;
-  // Remove the watchdog scheduled task only after the tunnel cleanup attempt, then verify removal.
+  if FileExists(DataDir + '\session.conf') then
+    if not DeleteFile(DataDir + '\session.conf') then
+      Log('could not delete session.conf');
+  // Health-test temporary configs also contain generated private keys.
+  if DirExists(DataDir + '\health') then
+    if not DelTree(DataDir + '\health', True, True, True) then
+      Log('could not delete health temp dir');
+  // Remove the watchdog scheduled task only after complete tunnel cleanup, then verify removal.
   TaskRemoved := RemoveWatchdogTask();
   if not TaskRemoved then
   begin
     Log('watchdog task removal incomplete');
     NotifyCleanupWarning('حذف تسک watchdog انجام نشد؛ ممکن است بعد از حذف برنامه نیز باقی بماند.');
   end;
+  Result := True;
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
@@ -240,7 +255,10 @@ begin
   NeedsRestart := False;
   if FileExists(ExpandConstant('{app}\{#AppExeName}')) or
      RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\PIAConfigTunnel') then
-    StopTunnelAndApp();
+  begin
+    if not StopTunnelAndApp() then
+      Result := 'پاکسازی کامل تونل انجام نشد؛ نصب یا ارتقا متوقف شد تا فایل‌های بازیابی، داده‌ها و تسک watchdog حفظ شوند. جزییات در لاگ نصب ثبت شد.';
+  end;
 end;
 
 function InitializeUninstall(): Boolean;
@@ -249,22 +267,28 @@ var
 begin
   Result := True;
   DeleteUserData := False;
+  CleanupComplete := False;
   if ExpandConstant('{param:DELETEDATA|0}') = '1' then
+    DeleteUserData := True
+  else if not UninstallSilent() then
   begin
-    DeleteUserData := True;
-    Exit;
+    Answer := MsgBox('آیا داده های PiaConfig (نام کاربری، رمز رمزنگاری شده، فهرست سرورها، تنظیمات و لاگ ها) هم حذف شوند؟' + #13#10 + #13#10 +
+      'بله: حذف داده ها' + #13#10 + 'خیر: نگه داشتن داده ها' + #13#10 + 'انصراف: لغو حذف برنامه',
+      mbConfirmation, MB_YESNOCANCEL);
+    if Answer = IDCANCEL then
+    begin
+      Result := False;
+      Exit;
+    end;
+    DeleteUserData := (Answer = IDYES);
   end;
-  if UninstallSilent() then
-    Exit;
-  Answer := MsgBox('آیا داده های PiaConfig (نام کاربری، رمز رمزنگاری شده، فهرست سرورها، تنظیمات و لاگ ها) هم حذف شوند؟' + #13#10 + #13#10 +
-    'بله: حذف داده ها' + #13#10 + 'خیر: نگه داشتن داده ها' + #13#10 + 'انصراف: لغو حذف برنامه',
-    mbConfirmation, MB_YESNOCANCEL);
-  if Answer = IDCANCEL then
+  CleanupComplete := StopTunnelAndApp();
+  if not CleanupComplete then
   begin
+    Log('uninstall aborted because tunnel cleanup is incomplete; files, data and watchdog task were preserved');
+    NotifyCleanupWarning('پاکسازی کامل تونل انجام نشد؛ حذف برنامه متوقف شد تا فایل‌های بازیابی، داده‌ها و تسک watchdog حفظ شوند. جزییات در لاگ نصب ثبت شد.');
     Result := False;
-    Exit;
   end;
-  DeleteUserData := (Answer = IDYES);
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
@@ -273,8 +297,7 @@ var
 begin
   if CurUninstallStep = usUninstall then
   begin
-    StopTunnelAndApp();
-    if DeleteUserData then
+    if DeleteUserData and CleanupComplete then
     begin
       DataDir := ExpandConstant('{commonappdata}\PiaConfig');
       if DirExists(DataDir) then

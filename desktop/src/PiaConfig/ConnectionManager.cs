@@ -30,6 +30,7 @@ public sealed class DisconnectResult
     public string LeaseInvalidReason { get; set; } = "";
     public string QuarantinedLeaseFile { get; set; } = "";
     public bool LeaseEndpointMetadataUsed { get; set; }
+    public bool LeaseCleanupComplete { get; set; }
     public List<string> Notes { get; set; } = new();
 }
 
@@ -223,6 +224,16 @@ public sealed class ConnectionManager
 
     public static bool ShouldDeleteState(DisconnectResult result) => result.Fully;
 
+    /// <summary>
+    /// True only after network cleanup and lease/file cleanup both completed. State.json is deleted
+    /// only when this lease-cleanup precondition holds, and the watchdog keeps its recovery files/task
+    /// while either part is incomplete.
+    /// </summary>
+    public static bool IsCleanupComplete(DisconnectResult result) => result.Fully && result.LeaseCleanupComplete;
+
+    public static bool ShouldDeleteStateAfterLeaseCleanup(DisconnectResult result, bool leaseCleanupOk) =>
+        result.Fully && leaseCleanupOk;
+
     private void ShowWarning(string code, string message)
     {
         AppLog.Warn(code, message);
@@ -269,7 +280,7 @@ public sealed class ConnectionManager
         bool preLeftovers = preRead.Status != StateFileStatus.Missing || preLease.Status != LeaseFileStatus.Missing ||
                             ServiceManager.Exists() || File.Exists(AppPaths.SessionConf);
         var recovered = await DisconnectCoreAsync();
-        if (!recovered.Fully)
+        if (!IsCleanupComplete(recovered))
         {
             _err("ERROR PC-4001: previous tunnel leftovers could not be fully removed; run 'disconnect' and check 'diagnose'.");
             return 1;
@@ -624,11 +635,12 @@ public sealed class ConnectionManager
         catch
         {
         }
-        StateStore.Delete();
         if (!LeaseStore.Delete(null, 3000, out var leaseDeleteError))
         {
-            AppLog.Warn("PC-8206", "could not delete tunnel lease during aborted connect cleanup: " + (leaseDeleteError ?? "lease mutex unavailable"));
+            AppLog.Warn("PC-8206", "could not delete tunnel lease during aborted connect cleanup; state/watchdog state/task kept: " + (leaseDeleteError ?? "lease mutex unavailable"));
+            return;
         }
+        StateStore.Delete();
         WatchdogStateStore.Delete();
         if (!WatchdogTaskManager.TryRemove(out var removeError))
         {
@@ -934,7 +946,6 @@ public sealed class ConnectionManager
         result.LeaseInvalidReason = leaseRead.Reason;
         result.QuarantinedLeaseFile = quarantinedLeasePath;
         result.LeaseEndpointMetadataUsed = leaseEndpointMetadataUsed;
-        if (state != null && ShouldDeleteState(result)) StateStore.Delete();
         if (result.Fully)
         {
             bool leaseDeleteOk = true;
@@ -953,8 +964,10 @@ public sealed class ConnectionManager
                     }
                 }
             }
+            result.LeaseCleanupComplete = leaseDeleteOk;
             if (leaseDeleteOk)
             {
+                if (state != null && ShouldDeleteStateAfterLeaseCleanup(result, leaseDeleteOk)) StateStore.Delete();
                 WatchdogStateStore.Delete();
                 if (!WatchdogTaskManager.TryRemove(out var taskRemoveError))
                 {
@@ -964,7 +977,7 @@ public sealed class ConnectionManager
             }
             else
             {
-                notes.Add("Cleanup was verified, but tunnel-lease.json could not be removed/quarantined; the watchdog task was kept so the next tick can retry.");
+                notes.Add("Cleanup was verified, but tunnel-lease.json could not be removed/quarantined; state.json, watchdog state and watchdog task were kept so the next tick can retry.");
             }
         }
         result.Notes = notes;
@@ -1036,7 +1049,7 @@ public sealed class ConnectionManager
             _out("  WARNING PC-4021: " + note);
         }
         var ipText = res.IpOk.HasValue ? (res.IpOk.Value ? "true" : "false") : "unknown";
-        if (res.Fully)
+        if (IsCleanupComplete(res))
         {
             _out("Disconnected.");
             _out($"  Service removed: {res.ServiceGone}; adapter removed: {res.AdapterGone}; routes restored: {res.RoutesOk}; DNS restored: {res.DnsOk}; public IP matches session baseline: {ipText}");
@@ -1049,7 +1062,7 @@ public sealed class ConnectionManager
         {
             _err("  Network state could not be captured; cleanup could not be verified.");
         }
-        AppLog.Error("PC-4020", $"disconnect incomplete serviceGone={res.ServiceGone} adapterGone={res.AdapterGone} routesOk={res.RoutesOk} dnsOk={res.DnsOk} stateCaptured={res.StateCaptured}");
+        AppLog.Error("PC-4020", $"disconnect incomplete serviceGone={res.ServiceGone} adapterGone={res.AdapterGone} routesOk={res.RoutesOk} dnsOk={res.DnsOk} stateCaptured={res.StateCaptured} leaseCleanupComplete={res.LeaseCleanupComplete}");
         return 1;
     }
 

@@ -226,7 +226,7 @@ public static class WatchdogRunner
                 SavePendingCleanup(decision);
                 result = new DisconnectResult { Fully = false };
             }
-            if (result.Fully)
+            if (ConnectionManager.IsCleanupComplete(result))
             {
                 WatchdogStateStore.Delete();
                 AppLog.Info("PC-8214", "watchdog cleanup complete");
@@ -234,7 +234,7 @@ public static class WatchdogRunner
             else
             {
                 SavePendingCleanup(decision);
-                AppLog.Warn("PC-8215", $"watchdog cleanup incomplete; retrying on the next tick (serviceGone={result.ServiceGone} adapterGone={result.AdapterGone} routesOk={result.RoutesOk} dnsOk={result.DnsOk} captured={result.StateCaptured})");
+                AppLog.Warn("PC-8215", $"watchdog cleanup incomplete; retrying on the next tick (serviceGone={result.ServiceGone} adapterGone={result.AdapterGone} routesOk={result.RoutesOk} dnsOk={result.DnsOk} captured={result.StateCaptured} leaseCleanupComplete={result.LeaseCleanupComplete})");
             }
         }
 

@@ -513,6 +513,30 @@ internal static class Program
             serviceGone: true, adapterGone: false, routesOk: true, dnsOk: true, ipOk: true, captureOk: true, hadAnything: true, hadState: true);
         Check(!adapterLeft.Fully, "Tunnel adapter residue still makes disconnect incomplete");
 
+        var leaseNotConfirmed = ConnectionManager.EvaluateDisconnect(
+            serviceGone: true, adapterGone: true, routesOk: true, dnsOk: true, ipOk: true, captureOk: true, hadAnything: true, hadState: true);
+        Check(leaseNotConfirmed.Fully && !leaseNotConfirmed.LeaseCleanupComplete,
+            "DisconnectResult starts with lease cleanup unconfirmed until lease deletion succeeds");
+        Check(!ConnectionManager.IsCleanupComplete(leaseNotConfirmed),
+            "Cleanup is incomplete while lease deletion is unconfirmed");
+        Check(ConnectionManager.ShouldDeleteStateAfterLeaseCleanup(leaseNotConfirmed, true),
+            "State deletion is allowed after verified cleanup and successful lease deletion");
+        Check(!ConnectionManager.ShouldDeleteStateAfterLeaseCleanup(leaseNotConfirmed, false),
+            "State is kept when lease deletion fails after verified network cleanup");
+        leaseNotConfirmed.LeaseCleanupComplete = true;
+        Check(ConnectionManager.IsCleanupComplete(leaseNotConfirmed),
+            "Cleanup is complete only after verified network and lease cleanup");
+        var networkIncompleteLeaseDone = new DisconnectResult { Fully = false, LeaseCleanupComplete = true };
+        Check(!ConnectionManager.IsCleanupComplete(networkIncompleteLeaseDone),
+            "Lease cleanup alone does not make incomplete network cleanup complete");
+        Check(!ConnectionManager.ShouldDeleteStateAfterLeaseCleanup(networkIncompleteLeaseDone, true),
+            "State is kept when network cleanup is incomplete even if lease deletion succeeds");
+        var networkDoneLeaseIncomplete = new DisconnectResult { Fully = true, LeaseCleanupComplete = false };
+        Check(!ConnectionManager.IsCleanupComplete(networkDoneLeaseIncomplete),
+            "Verified network cleanup without lease deletion is incomplete");
+        Check(ConnectionManager.ShouldDeleteState(networkDoneLeaseIncomplete),
+            "Existing ShouldDeleteState contract remains network-baseline only");
+
         Check(ConnectionManager.ChecksStatusLine(true, true) == "  Checks: HTTP ok, DNS ok", "Checks line reports real ok/ok");
         Check(ConnectionManager.ChecksStatusLine(false, true).Contains("HTTP failed") && ConnectionManager.ChecksStatusLine(false, true).Contains("DNS ok"),
             "Checks line reports HTTP failure with DNS ok");
