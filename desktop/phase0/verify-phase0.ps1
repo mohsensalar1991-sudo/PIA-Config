@@ -30,6 +30,7 @@ $appWatchdogTask = 'PIAConfigTunnelWatchdog'
 $dummyName = 'PIAConfigPhase0Dummy'
 $installedDir = Join-Path $env:ProgramFiles 'PiaConfig'
 $lockFlag = Join-Path $dataDir 'phase0-mutex-lock.txt'
+$releaseFlag = Join-Path $dataDir 'phase0-mutex-released.txt'
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 
 $snapshotsTaken = $false
@@ -299,6 +300,7 @@ $res = [ordered]@{
             app_watchdog_unhealthy_two_ticks = [ordered]@{
                 first_exit = -1
                 first_state_saved = $false
+                watchdog_state_acl_restricted = $false
                 service_present_after_first = $false
                 first_log_reported = $false
                 second_exit = -1
@@ -333,6 +335,27 @@ $res = [ordered]@{
                 routes_unchanged = $false
                 dns_unchanged = $false
             }
+            app_watchdog_abandoned_mutex = [ordered]@{
+                ran = $false
+                lock_acquired = $false
+                helper_killed_while_held = $false
+                exit_code = -1
+                summary_logged = $false
+                not_skipped = $false
+                exited_fast = $false
+                no_state_lease = $false
+                routes_unchanged = $false
+                dns_unchanged = $false
+            }
+            disconnect_waits_for_operation_mutex = [ordered]@{
+                ran = $false
+                lock_acquired = $false
+                exit_code = -1
+                waited_for_lock = $false
+                already_disconnected = $false
+                routes_unchanged = $false
+                dns_unchanged = $false
+            }
             app_watchdog_task_lifecycle = [ordered]@{
                 installed_copy_ran = $false
                 install_exit_code = -1
@@ -345,6 +368,7 @@ $res = [ordered]@{
                 task_xml_schedule = $false
                 task_dacl_checked = $false
                 task_dacl_restricted = $false
+                task_dacl_detail = ''
                 system_task_ran = $false
                 system_tick_logged = $false
                 system_task_self_removed = $false
@@ -441,7 +465,7 @@ function Test-TaskExists([string]$name) {
 }
 
 function Reset-WatchdogFiles {
-    foreach ($f in @($statePath, $leasePath, $watchdogStatePath, $lockFlag)) {
+    foreach ($f in @($statePath, $leasePath, $watchdogStatePath, $lockFlag, $releaseFlag)) {
         try { if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue } } catch { }
     }
 }
@@ -1173,6 +1197,7 @@ try {
                 $ws = Get-Content -LiteralPath $watchdogStatePath -Raw | ConvertFrom-Json
                 $t.first_state_saved = ([int]$ws.unhealthyChecks -eq 1)
             } catch { }
+            $t.watchdog_state_acl_restricted = Test-AclRestricted $watchdogStatePath
         }
         $appended1 = Get-AppendedLog $logBefore
         $t.first_log_reported = ($appended1.Contains('PC-8213') -and (-not $appended1.Contains('PC-8214')))
@@ -1305,6 +1330,112 @@ $m.Dispose()
         Reset-WatchdogFiles
     }
 
+    # ---- 17b. watchdog proceeds when a killed operation owner leaves the operation mutex abandoned
+    $t = $exp.tests.app_watchdog_abandoned_mutex
+    $lockProc3 = $null
+    $lockScriptPath3 = ''
+    try {
+        Reset-WatchdogFiles
+        Ensure-NoDummyTunnel
+        $routesBefore = @(Get-RouteSnapshot)
+        $dnsBefore = @(Get-DnsSnapshot)
+        $lockScriptPath3 = Join-Path ([IO.Path]::GetTempPath()) ('phase0-abandon-mutex-' + [guid]::NewGuid().ToString('N') + '.ps1')
+        $lockScript = @'
+$m = [System.Threading.Mutex]::new($false, 'Global\PiaConfigTunnelOperationMutex')
+[void]$m.WaitOne()
+[IO.File]::WriteAllText('__LOCKFLAG__', 'LOCKED')
+Start-Sleep -Seconds 30
+[void]$m.ReleaseMutex()
+$m.Dispose()
+'@
+        $lockScript = $lockScript.Replace('__LOCKFLAG__', $lockFlag.Replace("'", "''"))
+        [IO.File]::WriteAllText($lockScriptPath3, $lockScript, $utf8)
+        $pwshPath3 = (Get-Process -Id $PID).Path
+        $lockProc3 = Start-Process -FilePath $pwshPath3 -ArgumentList '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $lockScriptPath3 -PassThru -WindowStyle Hidden
+        Wait-Until { Test-Path -LiteralPath $lockFlag } 15 | Out-Null
+        $t.lock_acquired = Test-Path -LiteralPath $lockFlag
+        if (-not $t.lock_acquired) { throw 'could not acquire operation mutex in helper process' }
+        $logBefore = Get-LogText
+        $sw = [System.Diagnostics.Stopwatch]::StartNew()
+        $wdProc = Start-Process -FilePath $exe -ArgumentList 'watchdog' -PassThru -WindowStyle Hidden
+        Wait-Until { (Get-AppendedLog $logBefore).Contains('PC-8229') } 15 | Out-Null
+        Start-Sleep -Milliseconds 400
+        try { Stop-Process -Id $lockProc3.Id -Force -ErrorAction SilentlyContinue } catch { }
+        try { [void]$lockProc3.WaitForExit(5000) } catch { }
+        $t.helper_killed_while_held = $lockProc3.HasExited
+        if (-not $wdProc.WaitForExit(30000)) { try { $wdProc.Kill($true) } catch { } }
+        $wdProc.WaitForExit()
+        $sw.Stop()
+        $t.ran = $true
+        $t.exit_code = $wdProc.ExitCode
+        $t.exited_fast = ($sw.ElapsedMilliseconds -lt 9000)
+        $appended = Get-AppendedLog $logBefore
+        $t.summary_logged = ($appended.Contains('PC-8229') -and $appended.Contains('PC-8230'))
+        $t.not_skipped = (-not $appended.Contains('PC-8201')) -and (-not $appended.Contains('PC-8234'))
+        $t.no_state_lease = (-not (Test-Path -LiteralPath $statePath)) -and (-not (Test-Path -LiteralPath $leasePath)) -and
+                            (-not (Test-Path -LiteralPath $watchdogStatePath))
+        $routesAfter = @(Get-RouteSnapshot)
+        $dnsAfter = @(Get-DnsSnapshot)
+        $t.routes_unchanged = Test-ListEqual $routesBefore $routesAfter
+        $t.dns_unchanged = Test-ListEqual $dnsBefore $dnsAfter
+    } catch {
+        $exp.errors += ('app_watchdog_abandoned_mutex: ' + $_.Exception.Message)
+    } finally {
+        if ($lockProc3) { try { if (-not $lockProc3.HasExited) { Stop-Process -Id $lockProc3.Id -Force -ErrorAction SilentlyContinue } } catch { } }
+        if ($lockScriptPath3) { try { Remove-Item -LiteralPath $lockScriptPath3 -Force -ErrorAction SilentlyContinue } catch { } }
+        Ensure-NoDummyTunnel
+        Reset-WatchdogFiles
+    }
+
+    # ---- 17c. disconnect waits for the cross-process operation mutex instead of racing its owner
+    $t = $exp.tests.disconnect_waits_for_operation_mutex
+    $lockProc4 = $null
+    $lockScriptPath4 = ''
+    try {
+        Reset-WatchdogFiles
+        Ensure-NoDummyTunnel
+        $routesBefore = @(Get-RouteSnapshot)
+        $dnsBefore = @(Get-DnsSnapshot)
+        $lockScriptPath4 = Join-Path ([IO.Path]::GetTempPath()) ('phase0-wait-mutex-' + [guid]::NewGuid().ToString('N') + '.ps1')
+        $lockScript = @'
+$m = [System.Threading.Mutex]::new($false, 'Global\PiaConfigTunnelOperationMutex')
+[void]$m.WaitOne()
+[IO.File]::WriteAllText('__LOCKFLAG__', 'LOCKED')
+Start-Sleep -Seconds 10
+[IO.File]::WriteAllText('__RELEASEFLAG__', 'RELEASED')
+[void]$m.ReleaseMutex()
+$m.Dispose()
+'@
+        $lockScript = $lockScript.Replace('__LOCKFLAG__', $lockFlag.Replace("'", "''")).Replace('__RELEASEFLAG__', $releaseFlag.Replace("'", "''"))
+        [IO.File]::WriteAllText($lockScriptPath4, $lockScript, $utf8)
+        $pwshPath4 = (Get-Process -Id $PID).Path
+        $lockProc4 = Start-Process -FilePath $pwshPath4 -ArgumentList '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $lockScriptPath4 -PassThru -WindowStyle Hidden
+        Wait-Until { Test-Path -LiteralPath $lockFlag } 15 | Out-Null
+        $t.lock_acquired = Test-Path -LiteralPath $lockFlag
+        if (-not $t.lock_acquired) { throw 'could not acquire operation mutex in helper process' }
+        $r = Invoke-App @('disconnect') 60
+        $t.ran = $true
+        $t.exit_code = $r.exit
+        $t.waited_for_lock = Test-Path -LiteralPath $releaseFlag
+        $t.already_disconnected = (($r.out + "`n" + $r.err) -match 'Already disconnected\.')
+        $routesAfter = @(Get-RouteSnapshot)
+        $dnsAfter = @(Get-DnsSnapshot)
+        $t.routes_unchanged = Test-ListEqual $routesBefore $routesAfter
+        $t.dns_unchanged = Test-ListEqual $dnsBefore $dnsAfter
+    } catch {
+        $exp.errors += ('disconnect_waits_for_operation_mutex: ' + $_.Exception.Message)
+    } finally {
+        if ($lockProc4) {
+            try {
+                if (-not $lockProc4.HasExited) { [void]$lockProc4.WaitForExit(12000) }
+                if (-not $lockProc4.HasExited) { Stop-Process -Id $lockProc4.Id -Force -ErrorAction SilentlyContinue }
+            } catch { }
+        }
+        if ($lockScriptPath4) { try { Remove-Item -LiteralPath $lockScriptPath4 -Force -ErrorAction SilentlyContinue } catch { } }
+        Ensure-NoDummyTunnel
+        Reset-WatchdogFiles
+    }
+
     # ---- 18. installed-path watchdog task install/verify, SYSTEM tick self-remove, clean removal
     $t = $exp.tests.app_watchdog_task_lifecycle
     try {
@@ -1344,7 +1475,22 @@ $m.Dispose()
             if (($sd -is [string]) -and ([string]$sd).Length -gt 0) {
                 $t.task_dacl_checked = $true
                 $sdText = [string]$sd
-                $t.task_dacl_restricted = ($sdText -match 'SY') -and ($sdText -match 'BA')
+                if ($sdText.Length -gt 240) { $t.task_dacl_detail = $sdText.Substring(0, 240) } else { $t.task_dacl_detail = $sdText }
+                $daclIndex = $sdText.IndexOf('D:')
+                $principals = @()
+                if ($daclIndex -ge 0) {
+                    $daclPart = $sdText.Substring($daclIndex)
+                    foreach ($m in [regex]::Matches($daclPart, '\(([^()]*)\)')) {
+                        $fields = $m.Groups[1].Value -split ';'
+                        if ($fields.Count -ge 6) { $principals += $fields[5] }
+                    }
+                }
+                $uniquePrincipals = @($principals | Sort-Object -Unique)
+                $allowedPrincipals = @('SY', 'BA', 'S-1-5-18', 'S-1-5-32-544')
+                $hasSystem = ($uniquePrincipals -contains 'SY') -or ($uniquePrincipals -contains 'S-1-5-18')
+                $hasAdmin = ($uniquePrincipals -contains 'BA') -or ($uniquePrincipals -contains 'S-1-5-32-544')
+                $otherPrincipals = @($uniquePrincipals | Where-Object { $allowedPrincipals -notcontains $_ })
+                $t.task_dacl_restricted = $hasSystem -and $hasAdmin -and ($otherPrincipals.Count -eq 0)
             }
         } catch { }
         $logBefore = Get-LogText
@@ -1384,7 +1530,7 @@ $m.Dispose()
     try {
         Get-Process -Name 'PiaConfig' -ErrorAction SilentlyContinue | ForEach-Object { try { Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue } catch { } }
     } catch { }
-    foreach ($f in @($statePath, $leasePath, $watchdogStatePath, $markerPath, $watchLog, $lockFlag)) {
+    foreach ($f in @($statePath, $leasePath, $watchdogStatePath, $markerPath, $watchLog, $lockFlag, $releaseFlag)) {
         try { if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue } } catch { }
     }
     try {
@@ -1418,6 +1564,7 @@ $m.Dispose()
     $exp.snapshots.no_stray_test_files = ((-not (Test-Path -LiteralPath $statePath)) -and (-not (Test-Path -LiteralPath $leasePath)) -and
         (-not (Test-Path -LiteralPath $watchdogStatePath)) -and (-not (Test-Path -LiteralPath $markerPath)) -and
         (-not (Test-Path -LiteralPath $watchLog)) -and (-not (Test-Path -LiteralPath $lockFlag)) -and
+        (-not (Test-Path -LiteralPath $releaseFlag)) -and
         (@(Get-NewQuarantineFiles).Count -eq 0) -and (@(Get-NewLeaseQuarantineFiles).Count -eq 0))
 
     $wd = $exp.tests.watchdog_self_test
@@ -1439,6 +1586,8 @@ $m.Dispose()
     $ut = $exp.tests.app_watchdog_unhealthy_two_ticks
     $mb = $exp.tests.app_watchdog_operation_mutex_busy
     $dt = $exp.tests.app_watchdog_duplicate_tick
+    $am = $exp.tests.app_watchdog_abandoned_mutex
+    $dm = $exp.tests.disconnect_waits_for_operation_mutex
     $tl = $exp.tests.app_watchdog_task_lifecycle
     $ok = ($exp.errors.Count -eq 0) -and
           $exp.tests.watchdog_code_exists -and $exp.tests.watchdog_installed_by_app_source -and
@@ -1460,10 +1609,12 @@ $m.Dispose()
           $sq.ran -and ($sq.exit_code -eq 0) -and $sq.state_absent_after -and $sq.quarantine_file_created -and $sq.quarantine_content_preserved -and $sq.log_reported -and $sq.routes_unchanged -and $sq.dns_unchanged -and
           $er.ran -and ($er.metadata_exit_code -eq 0) -and $er.metadata_route_removed -and $er.metadata_lease_deleted -and $er.metadata_note_reported -and
           ($er.unknown_exit_code -eq 0) -and $er.unknown_route_kept -and $er.unknown_lease_quarantined -and $er.unknown_quarantine_reported -and $er.routes_unchanged -and $er.dns_unchanged -and
-          ($ut.first_exit -eq 0) -and $ut.first_state_saved -and $ut.service_present_after_first -and $ut.first_log_reported -and
+          ($ut.first_exit -eq 0) -and $ut.first_state_saved -and $ut.watchdog_state_acl_restricted -and $ut.service_present_after_first -and $ut.first_log_reported -and
           ($ut.second_exit -eq 0) -and $ut.service_removed_after_second -and $ut.watchdog_state_cleared -and $ut.cleanup_log_reported -and $ut.state_lease_absent -and $ut.routes_unchanged -and $ut.dns_unchanged -and
           $mb.ran -and $mb.lock_acquired -and ($mb.exit_code -eq 0) -and $mb.exited_fast -and $mb.skip_logged -and $mb.summary_not_logged -and $mb.service_untouched -and $mb.no_watchdog_state -and $mb.routes_unchanged -and $mb.dns_unchanged -and
           $dt.ran -and $dt.lock_acquired -and ($dt.exit_code -eq 0) -and $dt.exited_fast -and $dt.duplicate_skip_logged -and $dt.summary_not_logged -and $dt.service_present -and $dt.no_watchdog_state -and $dt.routes_unchanged -and $dt.dns_unchanged -and
+          $am.ran -and $am.lock_acquired -and $am.helper_killed_while_held -and ($am.exit_code -eq 0) -and $am.summary_logged -and $am.not_skipped -and $am.exited_fast -and $am.no_state_lease -and $am.routes_unchanged -and $am.dns_unchanged -and
+          $dm.ran -and $dm.lock_acquired -and ($dm.exit_code -eq 0) -and $dm.waited_for_lock -and $dm.already_disconnected -and $dm.routes_unchanged -and $dm.dns_unchanged -and
           $tl.installed_copy_ran -and ($tl.install_exit_code -eq 0) -and $tl.install_ok_message -and $tl.task_exists -and $tl.task_xml_system -and $tl.task_xml_highest -and $tl.task_xml_action -and $tl.task_xml_schedule -and
           ((-not $tl.task_dacl_checked) -or $tl.task_dacl_restricted) -and
           $tl.system_task_ran -and $tl.system_tick_logged -and $tl.system_task_self_removed -and $tl.self_remove_logged -and

@@ -43,6 +43,7 @@ internal static class Program
         TestAuditHardening();
         TestCorruptedStateRecovery();
         TestLeaseValidationAndQuarantine();
+        TestProcessIdentityAndLeaseUpdate();
         TestWatchdogLogic();
         TestWatchdogTaskXml();
         TestNamedMutexGuard();
@@ -1244,6 +1245,80 @@ internal static class Program
             Check(WatchdogStateStore.Load(wdPath) is null, "WatchdogStateStore corrupt file returns null safely");
             WatchdogStateStore.Delete(wdPath);
             Check(!File.Exists(wdPath) && WatchdogStateStore.Load(wdPath) is null, "WatchdogStateStore Delete removes file");
+        }
+        finally
+        {
+            try { Directory.Delete(dir, true); } catch { }
+        }
+    }
+
+    private static void TestProcessIdentityAndLeaseUpdate()
+    {
+        var currentPid = Environment.ProcessId;
+        var currentStart = ProcessIdentity.CurrentStartUtcIso();
+        var currentSession = ProcessIdentity.CurrentSessionId();
+        var lease = new TunnelLease
+        {
+            ConnectionId = Guid.NewGuid().ToString("N"),
+            Mode = LeaseModes.OwnedActive,
+            Reason = "connected",
+            OwnerPid = currentPid,
+            OwnerProcessStartUtc = currentStart,
+            OwnerSessionId = currentSession,
+        };
+        Check(ProcessIdentity.IsOwnerAlive(lease, out var aliveDetail), "ProcessIdentity accepts the live current owner process" + (aliveDetail.Length > 0 ? " (" + aliveDetail + ")" : ""));
+        lease.OwnerProcessStartUtc = "2000-01-01T00:00:00Z";
+        Check(!ProcessIdentity.IsOwnerAlive(lease, out var startDetail) && startDetail.Contains("process-start-mismatch"),
+            "ProcessIdentity rejects a reused PID with a different start time");
+        lease.OwnerProcessStartUtc = currentStart;
+        lease.OwnerSessionId = currentSession + 50;
+        Check(!ProcessIdentity.IsOwnerAlive(lease, out var sessionDetail) && sessionDetail.Contains("session-mismatch"),
+            "ProcessIdentity rejects a different process session id");
+        lease.OwnerSessionId = currentSession;
+        lease.OwnerPid = 0;
+        Check(!ProcessIdentity.IsOwnerAlive(lease, out var pidDetail) && pidDetail.Contains("no-owner-pid"),
+            "ProcessIdentity treats ownerPid 0 as no live owner");
+        int deadPid = 2000000000;
+        var runningPids = new HashSet<int>(System.Diagnostics.Process.GetProcesses().Select(p => p.Id));
+        while (runningPids.Contains(deadPid)) deadPid--;
+        lease.OwnerPid = deadPid;
+        Check(!ProcessIdentity.IsOwnerAlive(lease, out var deadDetail) && deadDetail.Contains("pid-not-found"),
+            "ProcessIdentity rejects a missing owner process");
+        lease.OwnerPid = currentPid;
+
+        var dir = Path.Combine(Path.GetTempPath(), "PiaConfigLeaseUpdateTests-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var path = Path.Combine(dir, "tunnel-lease.json");
+            LeaseStore.Save(lease, path);
+            var before = LeaseStore.Load(path);
+            string originalHeartbeat = before?.ProcessHeartbeatUtc ?? "";
+            bool updated = LeaseStore.Update(l =>
+            {
+                l.ProcessHeartbeatUtc = "2026-12-25T12:34:56.0000000+00:00";
+                l.MonitorHeartbeatUtc = "2026-12-25T12:34:57.0000000+00:00";
+                return true;
+            }, path);
+            var after = LeaseStore.Load(path);
+            Check(updated && after is not null &&
+                  after.ProcessHeartbeatUtc == "2026-12-25T12:34:56.0000000+00:00" &&
+                  after.MonitorHeartbeatUtc == "2026-12-25T12:34:57.0000000+00:00" &&
+                  after.ConnectionId == lease.ConnectionId,
+                "LeaseStore Update atomically updates heartbeat fields and preserves identity");
+            Check(originalHeartbeat.Length > 0, "LeaseStore Save writes a process heartbeat timestamp");
+            bool unchanged = LeaseStore.Update(l =>
+            {
+                l.ProcessHeartbeatUtc = "2030-01-01T00:00:00Z";
+                return false;
+            }, path);
+            var afterNoop = LeaseStore.Load(path);
+            Check(unchanged && afterNoop is not null && afterNoop.ProcessHeartbeatUtc == "2026-12-25T12:34:56.0000000+00:00",
+                "LeaseStore Update leaves the lease unchanged when the mutator declines");
+            File.Delete(path);
+            Check(!LeaseStore.Update(l => true, path), "LeaseStore Update returns false when the lease is missing");
+            File.WriteAllText(path, "{broken lease");
+            Check(!LeaseStore.Update(l => true, path), "LeaseStore Update returns false for an invalid lease");
         }
         finally
         {
