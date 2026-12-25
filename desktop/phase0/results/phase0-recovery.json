@@ -1,8 +1,8 @@
 {
   "phase0_verification": {
-    "status": "passed",
-    "started_at": "2026-12-25T13:25:56.2665334Z",
-    "commit": "0552a809301ffbe323fe0f58fd4b4bb55a81dabf",
+    "status": "failed",
+    "started_at": "2026-12-25T14:09:58.9840041Z",
+    "commit": "b8773a399389bbf529e325923f0de5f584aec6d5",
     "app_version": "0.7.0",
     "environment": {
       "os": "Microsoft Windows Server 2025 Datacenter 10.0.26100",
@@ -12,7 +12,15 @@
     "tests": {
       "watchdog_code_exists": true,
       "watchdog_installed_by_app_source": true,
-      "watchdog_app_source_hits": 0,
+      "watchdog_app_source_hits": 13,
+      "app_watchdog_source": {
+        "implemented": true,
+        "runner_file": true,
+        "task_manager_file": true,
+        "logic_file": true,
+        "lease_file": true,
+        "mutex_file": true
+      },
       "watchdog_self_test": {
         "ran": true,
         "task_created": true,
@@ -144,6 +152,91 @@
         "dns_unchanged_after_retry": true,
         "marker_kept": true,
         "no_tunnel": true
+      },
+      "app_watchdog_fixed_args": {
+        "ran": true,
+        "exit_code": 2,
+        "rejected_extra": true,
+        "usage_message": true
+      },
+      "app_watchdog_system_tick": {
+        "ran": true,
+        "task_created": true,
+        "task_run_as_system": true,
+        "tick_logged": true,
+        "summary_logged": true,
+        "no_tray_startup_recovery": true,
+        "process_exited": true,
+        "no_state_lease_created": true,
+        "routes_unchanged": true,
+        "dns_unchanged": true,
+        "task_last_result_zero": true
+      },
+      "app_watchdog_lease_quarantine": {
+        "ran": true,
+        "exit_code": 0,
+        "lease_absent_after": true,
+        "quarantine_file_created": true,
+        "quarantine_content_preserved": true,
+        "log_reported": true,
+        "routes_unchanged": true,
+        "dns_unchanged": true,
+        "acl_restricted": true,
+        "data_dir_acl_restricted": true
+      },
+      "app_watchdog_unhealthy_two_ticks": {
+        "first_exit": 0,
+        "first_state_saved": true,
+        "service_present_after_first": true,
+        "first_log_reported": true,
+        "second_exit": 0,
+        "service_removed_after_second": true,
+        "watchdog_state_cleared": true,
+        "cleanup_log_reported": true,
+        "state_lease_absent": true,
+        "routes_unchanged": true,
+        "dns_unchanged": true
+      },
+      "app_watchdog_operation_mutex_busy": {
+        "ran": true,
+        "lock_acquired": true,
+        "exit_code": 0,
+        "exited_fast": true,
+        "skip_logged": true,
+        "summary_not_logged": true,
+        "service_untouched": true,
+        "no_watchdog_state": true,
+        "routes_unchanged": true,
+        "dns_unchanged": true
+      },
+      "app_watchdog_duplicate_tick": {
+        "ran": true,
+        "first_started": true,
+        "second_exit": 0,
+        "duplicate_skip_logged": true,
+        "first_exit": 0,
+        "service_present": true,
+        "routes_unchanged": true,
+        "dns_unchanged": true
+      },
+      "app_watchdog_task_lifecycle": {
+        "installed_copy_ran": true,
+        "install_exit_code": 1,
+        "install_ok_message": false,
+        "task_exists": false,
+        "task_xml_system": false,
+        "task_xml_highest": false,
+        "task_xml_action": false,
+        "task_xml_schedule": false,
+        "task_dacl_checked": false,
+        "task_dacl_restricted": false,
+        "system_task_ran": true,
+        "system_tick_logged": false,
+        "system_task_self_removed": true,
+        "self_remove_logged": false,
+        "reinstall_exit_code": 1,
+        "disconnect_removed_task": false,
+        "installed_dir_removed": true
       }
     },
     "snapshots": {
@@ -151,6 +244,8 @@
       "global_dns_unchanged": true,
       "key_services_unchanged": true,
       "no_pia_tunnel_resources": true,
+      "no_pia_watchdog_task": true,
+      "no_installed_test_copy": true,
       "no_stray_test_files": true
     },
     "findings": [],
