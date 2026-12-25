@@ -405,21 +405,20 @@ public static class ProcessIdentity
         }
         using (proc)
         {
-            if (lease.OwnerSessionId > 0)
+            try
             {
-                try
+                // Compare session ID even when it is 0: session 0 is a valid Windows session (services/SYSTEM)
+                // and skipping the check for 0 would allow a mismatched session owner to be accepted.
+                if (proc.SessionId != lease.OwnerSessionId)
                 {
-                    if (proc.SessionId != lease.OwnerSessionId)
-                    {
-                        detail = "session-mismatch";
-                        return false;
-                    }
-                }
-                catch
-                {
-                    detail = "session-query-failed";
+                    detail = "session-mismatch";
                     return false;
                 }
+            }
+            catch
+            {
+                detail = "session-query-failed";
+                return false;
             }
             if (!string.IsNullOrWhiteSpace(lease.OwnerProcessStartUtc))
             {
@@ -482,6 +481,13 @@ public static class LeaseStore
         };
     }
 
+    private static string ReadAllTextShared(string file)
+    {
+        using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        return reader.ReadToEnd();
+    }
+
     public static LeaseReadResult InspectUnlocked(string? path = null)
     {
         var file = path ?? AppPaths.LeaseFile;
@@ -489,7 +495,7 @@ public static class LeaseStore
         string text;
         try
         {
-            text = File.ReadAllText(file);
+            text = ReadAllTextShared(file);
         }
         catch (Exception ex)
         {
@@ -526,26 +532,63 @@ public static class LeaseStore
         File.Move(tmp, file, true);
     }
 
-    public static void Save(TunnelLease lease, string? path = null)
+    private static NamedMutexGuard? AcquireLeaseMutex(int timeoutMs, out string? error)
     {
-        if (path is not null)
+        int waitMs = Math.Max(0, timeoutMs);
+        var guard = NamedMutexGuard.TryAcquire(NamedMutexGuard.LeaseMutexName, waitMs, out bool timedOut, out var mutexError);
+        if (guard is not null)
+        {
+            error = null;
+            return guard;
+        }
+        if (!string.IsNullOrEmpty(mutexError))
+        {
+            error = "lease mutex error: " + mutexError;
+        }
+        else if (timedOut)
+        {
+            error = "lease mutex timeout after " + waitMs.ToString(CultureInfo.InvariantCulture) + " ms";
+        }
+        else
+        {
+            error = "lease mutex unavailable";
+        }
+        return null;
+    }
+
+    public static bool Save(TunnelLease lease, string? path = null, int timeoutMs = 3000)
+    {
+        return Save(lease, path, timeoutMs, out _);
+    }
+
+    public static bool Save(TunnelLease lease, string? path, int timeoutMs, out string? error)
+    {
+        error = null;
+        using var guard = AcquireLeaseMutex(timeoutMs, out error);
+        if (guard is null) return false;
+        try
         {
             SaveUnlocked(lease, path);
-            return;
+            return true;
         }
-        using var guard = NamedMutexGuard.TryAcquire(NamedMutexGuard.LeaseMutexName, 3000);
-        SaveUnlocked(lease, null);
+        catch (Exception ex)
+        {
+            error = ex.GetType().Name + ": " + ex.Message;
+            return false;
+        }
     }
 
     public static bool Update(Func<TunnelLease, bool> mutate, string? path = null, int timeoutMs = 1500)
     {
-        NamedMutexGuard? guard = null;
-        if (path is null)
-        {
-            guard = NamedMutexGuard.TryAcquire(NamedMutexGuard.LeaseMutexName, timeoutMs, out _, out _);
-            if (guard is null) return false;
-        }
-        using (guard)
+        return Update(mutate, path, timeoutMs, out _);
+    }
+
+    public static bool Update(Func<TunnelLease, bool> mutate, string? path, int timeoutMs, out string? error)
+    {
+        error = null;
+        using var guard = AcquireLeaseMutex(timeoutMs, out error);
+        if (guard is null) return false;
+        try
         {
             var read = InspectUnlocked(path);
             if (read.Status != LeaseFileStatus.Valid || read.Lease is null) return false;
@@ -553,62 +596,54 @@ public static class LeaseStore
             SaveUnlocked(read.Lease, path);
             return true;
         }
+        catch (Exception ex)
+        {
+            error = ex.GetType().Name + ": " + ex.Message;
+            return false;
+        }
     }
 
-    public static bool Delete(string? path = null)
+    public static bool Delete(string? path = null, int timeoutMs = 3000)
     {
+        return Delete(path, timeoutMs, out _);
+    }
+
+    public static bool Delete(string? path, int timeoutMs, out string? error)
+    {
+        error = null;
+        using var guard = AcquireLeaseMutex(timeoutMs, out error);
+        if (guard is null) return false;
         var file = path ?? AppPaths.LeaseFile;
-        NamedMutexGuard? guard = null;
-        if (path is null)
+        try
         {
-            guard = NamedMutexGuard.TryAcquire(NamedMutexGuard.LeaseMutexName, 3000, out _, out _);
+            if (File.Exists(file)) File.Delete(file);
+            return true;
         }
-        using (guard)
+        catch (Exception ex)
         {
-            try
-            {
-                if (File.Exists(file)) File.Delete(file);
-                return true;
-            }
-            catch
-            {
-                return false;
-            }
+            error = ex.GetType().Name + ": " + ex.Message;
+            return false;
         }
     }
 
-    public static bool TryQuarantineCorrupt(out string? quarantinedPath, out string? error, string? leasePath = null, int maxFiles = MaxQuarantineFiles, string? reason = null)
+    public static bool TryQuarantineCorrupt(out string? quarantinedPath, out string? error, string? leasePath = null, int maxFiles = MaxQuarantineFiles, string? reason = null, int timeoutMs = 3000)
     {
         quarantinedPath = null;
-        error = null;
+        using var guard = AcquireLeaseMutex(timeoutMs, out error);
+        if (guard is null) return false;
         var source = leasePath ?? AppPaths.LeaseFile;
-        NamedMutexGuard? guard = null;
-        if (leasePath is null)
-        {
-            guard = NamedMutexGuard.TryAcquire(NamedMutexGuard.LeaseMutexName, 3000, out _, out _);
-        }
-        using (guard)
-        {
-            return TryQuarantineCorruptUnlocked(out quarantinedPath, out error, source, maxFiles, reason, leasePath is null);
-        }
+        return TryQuarantineCorruptUnlocked(out quarantinedPath, out error, source, maxFiles, reason, leasePath is null);
     }
 
-    public static bool QuarantineIfInvalid(out string? quarantinedPath, out string? error, string? leasePath = null, int maxFiles = MaxQuarantineFiles)
+    public static bool QuarantineIfInvalid(out string? quarantinedPath, out string? error, string? leasePath = null, int maxFiles = MaxQuarantineFiles, int timeoutMs = 3000)
     {
         quarantinedPath = null;
-        error = null;
+        using var guard = AcquireLeaseMutex(timeoutMs, out error);
+        if (guard is null) return false;
         var source = leasePath ?? AppPaths.LeaseFile;
-        NamedMutexGuard? guard = null;
-        if (leasePath is null)
-        {
-            guard = NamedMutexGuard.TryAcquire(NamedMutexGuard.LeaseMutexName, 3000, out _, out _);
-        }
-        using (guard)
-        {
-            var read = InspectUnlocked(source);
-            if (!read.IsInvalid) return true;
-            return TryQuarantineCorruptUnlocked(out quarantinedPath, out error, source, maxFiles, read.Reason, leasePath is null);
-        }
+        var read = InspectUnlocked(source);
+        if (!read.IsInvalid) return true;
+        return TryQuarantineCorruptUnlocked(out quarantinedPath, out error, source, maxFiles, read.Reason, leasePath is null);
     }
 
     private static bool TryQuarantineCorruptUnlocked(out string? quarantinedPath, out string? error, string source, int maxFiles, string? reason, bool isDefaultPath)
@@ -677,111 +712,128 @@ public static class LeaseStore
     /// Adopts the active tunnel for this process. Keeps an existing valid connectionId and endpoint
     /// metadata, quarantines an invalid lease, or creates a fresh lease when missing.
     /// </summary>
-    public static TunnelLease? AdoptForCurrentProcess(PiaState? state, string reason, out bool adoptedExisting, out string? error)
+    public static TunnelLease? AdoptForCurrentProcess(PiaState? state, string reason, out bool adoptedExisting, out string? error, int mutexTimeoutMs = 3000)
     {
         adoptedExisting = false;
         error = null;
-        using var guard = NamedMutexGuard.TryAcquire(NamedMutexGuard.LeaseMutexName, 3000, out _, out _);
+        using var guard = AcquireLeaseMutex(mutexTimeoutMs, out var mutexError);
         if (guard is null)
         {
-            error = "lease mutex busy";
+            error = mutexError ?? "lease mutex unavailable";
             return null;
         }
-        var read = InspectUnlocked();
-        TunnelLease? lease = read.Lease;
-        if (read.IsInvalid)
+        try
         {
-            if (!TryQuarantineCorruptUnlocked(out _, out var qErr, AppPaths.LeaseFile, MaxQuarantineFiles, read.Reason, isDefaultPath: true))
+            var read = InspectUnlocked();
+            TunnelLease? lease = read.Lease;
+            if (read.IsInvalid)
             {
-                error = "invalid lease could not be quarantined: " + qErr;
-                return null;
+                if (!TryQuarantineCorruptUnlocked(out _, out var qErr, AppPaths.LeaseFile, MaxQuarantineFiles, read.Reason, isDefaultPath: true))
+                {
+                    error = "invalid lease could not be quarantined: " + qErr;
+                    return null;
+                }
+                lease = null;
             }
-            lease = null;
+            var now = NowIso();
+            if (lease is null)
+            {
+                lease = NewLease(LeaseModes.OwnedActive, reason);
+                if (state is not null && !string.IsNullOrWhiteSpace(state.EndpointIp) && state.EndpointIfIndex > 0 &&
+                    !string.IsNullOrWhiteSpace(state.EndpointNextHop))
+                {
+                    lease.EndpointIp = state.EndpointIp;
+                    lease.EndpointIfIndex = state.EndpointIfIndex;
+                    lease.EndpointNextHop = state.EndpointNextHop;
+                }
+            }
+            else
+            {
+                adoptedExisting = true;
+                lease.Mode = LeaseModes.OwnedActive;
+                lease.Reason = reason;
+                lease.OwnerPid = Environment.ProcessId;
+                lease.OwnerProcessStartUtc = ProcessIdentity.CurrentStartUtcIso();
+                lease.OwnerSessionId = ProcessIdentity.CurrentSessionId();
+                lease.ProcessHeartbeatUtc = now;
+                lease.MonitorHeartbeatUtc = now;
+                lease.ExePath = AppPaths.ExePath;
+                if (!lease.HasEndpointMetadata && state is not null &&
+                    !string.IsNullOrWhiteSpace(state.EndpointIp) && state.EndpointIfIndex > 0 &&
+                    !string.IsNullOrWhiteSpace(state.EndpointNextHop))
+                {
+                    lease.EndpointIp = state.EndpointIp;
+                    lease.EndpointIfIndex = state.EndpointIfIndex;
+                    lease.EndpointNextHop = state.EndpointNextHop;
+                }
+            }
+            SaveUnlocked(lease);
+            return lease;
         }
-        var now = NowIso();
-        if (lease is null)
+        catch (Exception ex)
         {
-            lease = NewLease(LeaseModes.OwnedActive, reason);
-            if (state is not null && !string.IsNullOrWhiteSpace(state.EndpointIp) && state.EndpointIfIndex > 0 &&
-                !string.IsNullOrWhiteSpace(state.EndpointNextHop))
-            {
-                lease.EndpointIp = state.EndpointIp;
-                lease.EndpointIfIndex = state.EndpointIfIndex;
-                lease.EndpointNextHop = state.EndpointNextHop;
-            }
+            error = ex.GetType().Name + ": " + ex.Message;
+            return null;
         }
-        else
-        {
-            adoptedExisting = true;
-            lease.Mode = LeaseModes.OwnedActive;
-            lease.Reason = reason;
-            lease.OwnerPid = Environment.ProcessId;
-            lease.OwnerProcessStartUtc = ProcessIdentity.CurrentStartUtcIso();
-            lease.OwnerSessionId = ProcessIdentity.CurrentSessionId();
-            lease.ProcessHeartbeatUtc = now;
-            lease.MonitorHeartbeatUtc = now;
-            lease.ExePath = AppPaths.ExePath;
-            if (!lease.HasEndpointMetadata && state is not null &&
-                !string.IsNullOrWhiteSpace(state.EndpointIp) && state.EndpointIfIndex > 0 &&
-                !string.IsNullOrWhiteSpace(state.EndpointNextHop))
-            {
-                lease.EndpointIp = state.EndpointIp;
-                lease.EndpointIfIndex = state.EndpointIfIndex;
-                lease.EndpointNextHop = state.EndpointNextHop;
-            }
-        }
-        SaveUnlocked(lease);
-        return lease;
     }
 
     /// <summary>
     /// Persists DetachedIntentional before an intentional application exit that keeps the tunnel.
     /// </summary>
-    public static bool MarkDetachedIntentional(string reason, PiaState? state)
+    public static bool MarkDetachedIntentional(string reason, PiaState? state, int mutexTimeoutMs = 3000)
     {
-        using var guard = NamedMutexGuard.TryAcquire(NamedMutexGuard.LeaseMutexName, 3000, out _, out _);
+        return MarkDetachedIntentional(reason, state, out _, mutexTimeoutMs);
+    }
+
+    public static bool MarkDetachedIntentional(string reason, PiaState? state, out string? error, int mutexTimeoutMs = 3000)
+    {
+        error = null;
+        using var guard = AcquireLeaseMutex(mutexTimeoutMs, out var mutexError);
         if (guard is null)
         {
-            AppLog.Warn("PC-8235", "could not persist DetachedIntentional lease: lease mutex busy");
+            error = mutexError ?? "lease mutex unavailable";
+            AppLog.Warn("PC-8235", "could not persist DetachedIntentional lease: " + error);
             return false;
-        }
-        var read = InspectUnlocked();
-        TunnelLease? lease = read.Lease;
-        if (read.IsInvalid)
-        {
-            if (!TryQuarantineCorruptUnlocked(out _, out var qErr, AppPaths.LeaseFile, MaxQuarantineFiles, read.Reason, isDefaultPath: true))
-            {
-                AppLog.Warn("PC-8235", "could not quarantine invalid lease before intentional exit: " + qErr);
-                return false;
-            }
-            lease = null;
-        }
-        var now = NowIso();
-        if (lease is null)
-        {
-            lease = NewLease(LeaseModes.DetachedIntentional, reason);
-            if (state is not null && !string.IsNullOrWhiteSpace(state.EndpointIp) && state.EndpointIfIndex > 0 &&
-                !string.IsNullOrWhiteSpace(state.EndpointNextHop))
-            {
-                lease.EndpointIp = state.EndpointIp;
-                lease.EndpointIfIndex = state.EndpointIfIndex;
-                lease.EndpointNextHop = state.EndpointNextHop;
-            }
-        }
-        else
-        {
-            lease.Mode = LeaseModes.DetachedIntentional;
-            lease.Reason = reason;
-            lease.UpdatedAtUtc = now;
         }
         try
         {
+            var read = InspectUnlocked();
+            TunnelLease? lease = read.Lease;
+            if (read.IsInvalid)
+            {
+                if (!TryQuarantineCorruptUnlocked(out _, out var qErr, AppPaths.LeaseFile, MaxQuarantineFiles, read.Reason, isDefaultPath: true))
+                {
+                    error = "invalid lease could not be quarantined: " + qErr;
+                    AppLog.Warn("PC-8235", "could not quarantine invalid lease before intentional exit: " + qErr);
+                    return false;
+                }
+                lease = null;
+            }
+            var now = NowIso();
+            if (lease is null)
+            {
+                lease = NewLease(LeaseModes.DetachedIntentional, reason);
+                if (state is not null && !string.IsNullOrWhiteSpace(state.EndpointIp) && state.EndpointIfIndex > 0 &&
+                    !string.IsNullOrWhiteSpace(state.EndpointNextHop))
+                {
+                    lease.EndpointIp = state.EndpointIp;
+                    lease.EndpointIfIndex = state.EndpointIfIndex;
+                    lease.EndpointNextHop = state.EndpointNextHop;
+                }
+            }
+            else
+            {
+                lease.Mode = LeaseModes.DetachedIntentional;
+                lease.Reason = reason;
+                lease.UpdatedAtUtc = now;
+            }
             SaveUnlocked(lease);
             return true;
         }
         catch (Exception ex)
         {
-            AppLog.Warn("PC-8235", "could not persist DetachedIntentional lease: " + ex.GetType().Name);
+            error = ex.GetType().Name + ": " + ex.Message;
+            AppLog.Warn("PC-8235", "could not persist DetachedIntentional lease: " + error);
             return false;
         }
     }

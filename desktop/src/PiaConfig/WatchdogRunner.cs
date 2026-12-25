@@ -150,10 +150,10 @@ public static class WatchdogRunner
 
         if (decision.QuarantineLease)
         {
-            if (!LeaseStore.TryQuarantineCorrupt(out _, out _, reason: leaseRead.Reason))
+            if (!LeaseStore.TryQuarantineCorrupt(out _, out var leaseQuarantineError, reason: leaseRead.Reason))
             {
                 leaseUnresolved = true;
-                AppLog.Warn("PC-8202", "invalid tunnel lease could not be quarantined; leaving it intact for the next tick");
+                AppLog.Warn("PC-8202", "invalid tunnel lease could not be quarantined; leaving it intact for the next tick: " + (leaseQuarantineError ?? "lease mutex unavailable"));
             }
         }
         if (stateRead.IsInvalid && !decision.RunCleanup)
@@ -190,18 +190,24 @@ public static class WatchdogRunner
                 var adopted = BuildDetachedObservedLease(leaseRead, stateRead, decision.AdoptReason);
                 try
                 {
-                    LeaseStore.Save(adopted);
-                    string code = decision.AdoptReason switch
+                    if (!LeaseStore.Save(adopted, null, 3000, out var adoptSaveError))
                     {
-                        "owner-unresponsive" => "PC-8211",
-                        "owner-lost" => "PC-8210",
-                        _ => "PC-8212",
-                    };
-                    AppLog.Info(code, $"healthy tunnel adopted as DetachedObserved reason={decision.AdoptReason}");
+                        AppLog.Warn("PC-8212", "healthy tunnel preserved; lease adoption write failed: " + (adoptSaveError ?? "lease mutex unavailable"));
+                    }
+                    else
+                    {
+                        string code = decision.AdoptReason switch
+                        {
+                            "owner-unresponsive" => "PC-8211",
+                            "owner-lost" => "PC-8210",
+                            _ => "PC-8212",
+                        };
+                        AppLog.Info(code, $"healthy tunnel adopted as DetachedObserved reason={decision.AdoptReason}");
+                    }
                 }
                 catch (Exception ex)
                 {
-                    AppLog.Warn("PC-8212", "healthy tunnel preserved; lease adoption write failed: " + ex.GetType().Name);
+                    AppLog.Warn("PC-8212", "healthy tunnel preserved; lease adoption write failed: " + ex.GetType().Name + ": " + ex.Message);
                 }
             }
         }

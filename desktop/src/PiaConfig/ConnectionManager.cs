@@ -441,7 +441,14 @@ public sealed class ConnectionManager
         lease.EndpointIfIndex = state.EndpointIfIndex;
         lease.EndpointNextHop = state.EndpointNextHop;
         lease.ExePath = AppPaths.ExePath;
-        LeaseStore.Save(lease);
+        if (!LeaseStore.Save(lease, null, 3000, out var initialLeaseError))
+        {
+            string detail = initialLeaseError ?? "lease mutex unavailable";
+            AppLog.Error("PC-8206", "initial tunnel lease could not be saved; aborting before tunnel creation: " + detail);
+            _out("  ERROR PC-8206: initial tunnel lease could not be saved: " + detail);
+            CleanupPreTunnelFiles();
+            return AttemptOutcome.Abort;
+        }
         if (!WatchdogTaskManager.EnsureInstalled(out var taskError))
         {
             string detail = taskError ?? "unknown task installation error";
@@ -557,7 +564,11 @@ public sealed class ConnectionManager
             lease.ProcessHeartbeatUtc = LeaseStore.NowIso();
             lease.MonitorHeartbeatUtc = LeaseStore.NowIso();
             lease.ExePath = AppPaths.ExePath;
-            LeaseStore.Save(lease);
+            if (!LeaseStore.Save(lease, null, 3000, out var leaseUpdateError))
+            {
+                AppLog.Warn("PC-8206", "connected tunnel lease ownership update failed: " + (leaseUpdateError ?? "lease mutex unavailable"));
+                _out("  WARNING PC-8206: connected tunnel lease ownership could not be updated: " + (leaseUpdateError ?? "lease mutex unavailable"));
+            }
             var settings = SettingsStore.Load();
             if (!string.Equals(settings.LastRegion, regionId, StringComparison.OrdinalIgnoreCase))
             {
@@ -614,7 +625,10 @@ public sealed class ConnectionManager
         {
         }
         StateStore.Delete();
-        LeaseStore.Delete();
+        if (!LeaseStore.Delete(null, 3000, out var leaseDeleteError))
+        {
+            AppLog.Warn("PC-8206", "could not delete tunnel lease during aborted connect cleanup: " + (leaseDeleteError ?? "lease mutex unavailable"));
+        }
         WatchdogStateStore.Delete();
         if (!WatchdogTaskManager.TryRemove(out var removeError))
         {
@@ -656,8 +670,12 @@ public sealed class ConnectionManager
             bool restored = serviceGone && adapterGone && routesOk && dnsOk;
             if (restored)
             {
+                if (!LeaseStore.Delete(null, 3000, out var leaseDeleteError))
+                {
+                    AppLog.Error("PC-4012", "cleanup incomplete: could not delete tunnel lease: " + (leaseDeleteError ?? "lease mutex unavailable") + " (state/lease/watchdog task kept)");
+                    return false;
+                }
                 StateStore.Delete();
-                LeaseStore.Delete();
                 WatchdogStateStore.Delete();
                 if (!WatchdogTaskManager.TryRemove(out var removeError))
                 {
@@ -928,10 +946,10 @@ public sealed class ConnectionManager
                 }
                 else
                 {
-                    leaseDeleteOk = LeaseStore.Delete();
+                    leaseDeleteOk = LeaseStore.Delete(null, 3000, out var leaseDeleteError);
                     if (!leaseDeleteOk)
                     {
-                        AppLog.Warn("PC-8202", "could not delete tunnel lease after verified cleanup");
+                        AppLog.Warn("PC-8202", "could not delete tunnel lease after verified cleanup: " + (leaseDeleteError ?? "lease mutex unavailable"));
                     }
                 }
             }

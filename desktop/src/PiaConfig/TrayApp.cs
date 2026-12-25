@@ -108,7 +108,7 @@ public static class TrayApp
             {
                 if (!LeaseStore.QuarantineIfInvalid(out _, out var leaseError))
                 {
-                    AppLog.Warn("PC-8202", "startup recovery: invalid tunnel lease could not be quarantined: " + leaseError);
+                    AppLog.Warn("PC-8202", "startup recovery: invalid tunnel lease could not be quarantined: " + (leaseError ?? "lease mutex unavailable"));
                 }
             }
             if (plan.PreserveTunnel)

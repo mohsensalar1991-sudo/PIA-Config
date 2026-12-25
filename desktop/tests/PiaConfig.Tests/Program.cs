@@ -44,6 +44,8 @@ internal static class Program
         TestCorruptedStateRecovery();
         TestLeaseValidationAndQuarantine();
         TestProcessIdentityAndLeaseUpdate();
+        TestLeaseMutexContentionAndTimeout();
+        TestHeartbeatConcurrency();
         TestWatchdogLogic();
         TestWatchdogTaskXml();
         TestNamedMutexGuard();
@@ -1271,9 +1273,10 @@ internal static class Program
         Check(!ProcessIdentity.IsOwnerAlive(lease, out var startDetail) && startDetail.Contains("process-start-mismatch"),
             "ProcessIdentity rejects a reused PID with a different start time");
         lease.OwnerProcessStartUtc = currentStart;
-        lease.OwnerSessionId = currentSession + 50;
+        int wrongSession = currentSession == 0 ? 1 : 0;
+        lease.OwnerSessionId = wrongSession;
         Check(!ProcessIdentity.IsOwnerAlive(lease, out var sessionDetail) && sessionDetail.Contains("session-mismatch"),
-            "ProcessIdentity rejects a different process session id");
+            "ProcessIdentity rejects a different process session id (including session 0)");
         lease.OwnerSessionId = currentSession;
         lease.OwnerPid = 0;
         Check(!ProcessIdentity.IsOwnerAlive(lease, out var pidDetail) && pidDetail.Contains("no-owner-pid"),
@@ -1322,6 +1325,214 @@ internal static class Program
         }
         finally
         {
+            try { Directory.Delete(dir, true); } catch { }
+        }
+    }
+
+    private static void TestLeaseMutexContentionAndTimeout()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "PiaConfigLeaseMutexTests-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var path = Path.Combine(dir, "tunnel-lease.json");
+            var lease = LeaseStore.NewLease(LeaseModes.OwnedActive, "connected");
+            lease.EndpointIp = "147.90.21.29";
+            lease.EndpointIfIndex = 5;
+            lease.EndpointNextHop = "10.1.0.1";
+            bool initialSave = LeaseStore.Save(lease, path, 2000, out var initialError);
+            Check(initialSave && File.Exists(path), "Lease Save succeeds when lease mutex is free" + (initialError is not null ? " (" + initialError + ")" : ""));
+            string baseline = File.ReadAllText(path);
+            const int shortTimeout = 120;
+            var changedLease = LeaseStore.NewLease(LeaseModes.OwnedActive, "changed");
+            {
+                using var held = NamedMutexGuard.TryAcquire(NamedMutexGuard.LeaseMutexName, 5000, out bool heldTimedOut, out var heldError);
+                Check(held is not null && !heldTimedOut && heldError is null, "test holds the lease mutex for contention checks" + (heldError is not null ? " (" + heldError + ")" : ""));
+
+                bool saveOk = LeaseStore.Save(changedLease, path, shortTimeout, out var saveErr);
+                Check(!saveOk && saveErr is not null && saveErr.Contains("timeout") && File.ReadAllText(path) == baseline,
+                    "Lease Save fails closed on lease mutex timeout and leaves the file unchanged" + (saveErr is not null ? " (" + saveErr + ")" : ""));
+
+                bool deleteOk = LeaseStore.Delete(path, shortTimeout, out var delErr);
+                Check(!deleteOk && delErr is not null && delErr.Contains("timeout") && File.Exists(path) && File.ReadAllText(path) == baseline,
+                    "Lease Delete fails closed on lease mutex timeout and leaves the file unchanged" + (delErr is not null ? " (" + delErr + ")" : ""));
+
+                bool updateOk = LeaseStore.Update(l =>
+                {
+                    l.Reason = "should-not-write";
+                    return true;
+                }, path, shortTimeout, out var updErr);
+                Check(!updateOk && updErr is not null && updErr.Contains("timeout") && File.ReadAllText(path) == baseline,
+                    "Lease Update fails closed on lease mutex timeout and leaves the file unchanged" + (updErr is not null ? " (" + updErr + ")" : ""));
+
+                bool qOk = LeaseStore.TryQuarantineCorrupt(out var qOut, out var qErr, path, timeoutMs: shortTimeout);
+                Check(!qOk && qOut is null && qErr is not null && qErr.Contains("timeout") && File.Exists(path) && File.ReadAllText(path) == baseline,
+                    "Lease TryQuarantineCorrupt fails closed on lease mutex timeout and leaves the file unchanged" + (qErr is not null ? " (" + qErr + ")" : ""));
+
+                bool qiOk = LeaseStore.QuarantineIfInvalid(out var qiOut, out var qiErr, path, timeoutMs: shortTimeout);
+                Check(!qiOk && qiOut is null && qiErr is not null && qiErr.Contains("timeout") && File.Exists(path) && File.ReadAllText(path) == baseline,
+                    "Lease QuarantineIfInvalid fails closed on lease mutex timeout and leaves the file unchanged" + (qiErr is not null ? " (" + qiErr + ")" : ""));
+
+                var adoptedLease = LeaseStore.AdoptForCurrentProcess(null, "startup-adopt", out bool adoptedExisting, out var adoptErr, mutexTimeoutMs: shortTimeout);
+                Check(adoptedLease is null && !adoptedExisting && adoptErr is not null && adoptErr.Contains("timeout"),
+                    "Lease AdoptForCurrentProcess fails closed on lease mutex timeout" + (adoptErr is not null ? " (" + adoptErr + ")" : ""));
+
+                bool marked = LeaseStore.MarkDetachedIntentional("user-exit", null, out var markErr, mutexTimeoutMs: shortTimeout);
+                Check(!marked && markErr is not null && markErr.Contains("timeout"),
+                    "Lease MarkDetachedIntentional fails closed on lease mutex timeout" + (markErr is not null ? " (" + markErr + ")" : ""));
+
+                Check(File.Exists(path) && File.ReadAllText(path) == baseline,
+                    "All failed-closed lease operations leave the lease file unchanged");
+            }
+            bool retrySave = LeaseStore.Save(changedLease, path, 2000, out var retrySaveErr);
+            Check(retrySave && LeaseStore.Load(path)?.ConnectionId == changedLease.ConnectionId,
+                "Lease Save succeeds after lease mutex contention clears" + (retrySaveErr is not null ? " (" + retrySaveErr + ")" : ""));
+            bool retryDelete = LeaseStore.Delete(path, 2000, out var retryDelErr);
+            Check(retryDelete && !File.Exists(path), "Lease Delete succeeds after lease mutex contention clears" + (retryDelErr is not null ? " (" + retryDelErr + ")" : ""));
+        }
+        finally
+        {
+            try { Directory.Delete(dir, true); } catch { }
+        }
+    }
+
+    private static void TestHeartbeatConcurrency()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "PiaConfigHeartbeatConcurrencyTests-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        LeaseHeartbeat? heartbeat = null;
+        try
+        {
+            var path = Path.Combine(dir, "tunnel-lease.json");
+            var lease = LeaseStore.NewLease(LeaseModes.OwnedActive, "connected");
+            lease.EndpointIp = "147.90.21.29";
+            lease.EndpointIfIndex = 5;
+            lease.EndpointNextHop = "10.1.0.1";
+            bool setupSaved = LeaseStore.Save(lease, path, 2000, out var setupErr);
+            Check(setupSaved, "Heartbeat concurrency setup saves the initial lease" + (setupErr is not null ? " (" + setupErr + ")" : ""));
+            string connectionId = lease.ConnectionId;
+            heartbeat = new LeaseHeartbeat(connectionId, path, periodMs: 20);
+            heartbeat.Start();
+
+            bool heartbeatObserved = false;
+            var deadline = DateTime.UtcNow.AddSeconds(3);
+            while (DateTime.UtcNow < deadline)
+            {
+                var current = LeaseStore.Load(path);
+                if (current is not null && current.ConnectionId == connectionId &&
+                    current.ProcessHeartbeatUtc != lease.ProcessHeartbeatUtc)
+                {
+                    heartbeatObserved = true;
+                    break;
+                }
+                System.Threading.Thread.Sleep(25);
+            }
+            Check(heartbeatObserved, "LeaseHeartbeat updates processHeartbeatUtc concurrently on the lease file");
+
+            bool serialized = true;
+            string failure = "";
+            for (int i = 0; i < 12 && serialized; i++)
+            {
+                var current = LeaseStore.Load(path);
+                if (current is null || current.ConnectionId != connectionId)
+                {
+                    serialized = false;
+                    failure = "lease invalid before save";
+                    break;
+                }
+                current.Reason = "save-" + i;
+                if (!LeaseStore.Save(current, path, 2000, out var saveErr))
+                {
+                    serialized = false;
+                    failure = "save failed: " + (saveErr ?? "unknown");
+                    break;
+                }
+                var afterSave = LeaseStore.Load(path);
+                if (afterSave is null || afterSave.ConnectionId != connectionId || afterSave.Reason != "save-" + i)
+                {
+                    serialized = false;
+                    failure = "lease mismatch after save";
+                    break;
+                }
+                if (!LeaseStore.Delete(path, 2000, out var delErr) || File.Exists(path))
+                {
+                    serialized = false;
+                    failure = "delete failed: " + (delErr ?? "unknown");
+                    break;
+                }
+                System.Threading.Thread.Sleep(25);
+                if (File.Exists(path))
+                {
+                    serialized = false;
+                    failure = "heartbeat resurrected lease after delete";
+                    break;
+                }
+                var fresh = LeaseStore.NewLease(LeaseModes.OwnedActive, "resume-" + i);
+                fresh.ConnectionId = connectionId;
+                if (!LeaseStore.Save(fresh, path, 2000, out var resumeErr))
+                {
+                    serialized = false;
+                    failure = "re-save failed: " + (resumeErr ?? "unknown");
+                    break;
+                }
+            }
+            Check(serialized, "Heartbeat updates serialize with Lease Save and Delete" + (failure.Length > 0 ? " (" + failure + ")" : ""));
+
+            bool quarantineOk = false;
+            string quarantineFailure = "";
+            using (var guard = NamedMutexGuard.TryAcquire(NamedMutexGuard.LeaseMutexName, 2000, out _, out var guardError))
+            {
+                if (guard is null)
+                {
+                    quarantineFailure = "could not hold lease mutex: " + (guardError ?? "unknown");
+                }
+                else
+                {
+                    File.WriteAllText(path, "{corrupt lease concurrency", new UTF8Encoding(false));
+                }
+            }
+            if (quarantineFailure.Length == 0)
+            {
+                bool qOk = LeaseStore.TryQuarantineCorrupt(out var qPath, out var qErr, path, timeoutMs: 2000);
+                if (qOk && qPath is not null && !File.Exists(path) && File.ReadAllText(qPath) == "{corrupt lease concurrency")
+                {
+                    quarantineOk = true;
+                }
+                else
+                {
+                    quarantineFailure = "qOk=" + qOk + " err=" + (qErr ?? "unknown");
+                }
+            }
+            Check(quarantineOk, "Heartbeat updates serialize with lease quarantine" + (quarantineFailure.Length > 0 ? " (" + quarantineFailure + ")" : ""));
+
+            var resumeLease = LeaseStore.NewLease(LeaseModes.OwnedActive, "after-quarantine");
+            resumeLease.ConnectionId = connectionId;
+            bool resumeSaved = LeaseStore.Save(resumeLease, path, 2000, out var afterQuarantineSaveErr);
+            Check(resumeSaved, "Lease can be saved again after concurrent quarantine" + (afterQuarantineSaveErr is not null ? " (" + afterQuarantineSaveErr + ")" : ""));
+            bool resumed = false;
+            deadline = DateTime.UtcNow.AddSeconds(3);
+            while (DateTime.UtcNow < deadline)
+            {
+                var current = LeaseStore.Load(path);
+                if (current is not null && current.ConnectionId == connectionId &&
+                    current.ProcessHeartbeatUtc != resumeLease.ProcessHeartbeatUtc)
+                {
+                    resumed = true;
+                    break;
+                }
+                System.Threading.Thread.Sleep(25);
+            }
+            Check(resumed, "LeaseHeartbeat resumes updating after quarantine and re-save");
+
+            heartbeat.Dispose();
+            heartbeat = null;
+            Check(Directory.GetFiles(dir, "*.tmp").Length == 0, "Heartbeat concurrency leaves no temporary lease files");
+            var finalLease = LeaseStore.Load(path);
+            Check(finalLease is not null && finalLease.ConnectionId == connectionId, "Lease remains valid after concurrent heartbeat operations");
+        }
+        finally
+        {
+            try { heartbeat?.Dispose(); } catch { }
             try { Directory.Delete(dir, true); } catch { }
         }
     }
