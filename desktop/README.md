@@ -93,7 +93,10 @@ The tray menu's «باز کردن پنجرهٔ اصلی» opens the main window 
 
 - **Login:** username/password form that validates against the PIA token endpoint and stores the
   password with the existing DPAPI store (the password and token are never shown or logged;
-  the saved username is shown as the login state).
+  the saved username is shown as the login state). If the standard token host is unreachable, the
+  app tries the official PIA fallback endpoints automatically (see “Login endpoints” below). The
+  «ورود با نشست PIA» button imports the token from a signed-in PIA desktop client on the same
+  machine, so login also works without any network request.
 - **Connect / disconnect:** select a server row and press «اتصال به سرور انتخاب‌شده» (or
   double-click the row) to connect; the selected server is tried first, then other servers of the
   region. «قطع اتصال» removes the tunnel. Before login the button is disabled with a hint; failed
@@ -126,6 +129,24 @@ The tray menu's «باز کردن پنجرهٔ اصلی» opens the main window 
   in-tunnel latency; «لغو تست سرعت» cancels it). It works only for the selected server and only
   while connected to it; nothing is measured when disconnected or when the selected server is not
   the connected one. Results show download Mbps, latency and transferred size/time.
+
+## Login endpoints
+
+Login requests race several endpoints in parallel and use the first decisive answer (a token, or
+an explicit “invalid username or password”): the standard `www.privateinternetaccess.com` token
+endpoint (direct, plus the Windows system proxy when one is configured), the official PIA fallback
+domain `piaproxy.net` (`www.piaproxy.net` and `apiv2.piaproxy.net`, trying each resolved address
+with a short timeout), and the `meta` servers listed in the cached serverlist v7. Meta requests
+connect to the server IP using the serverlist `cn` as SNI/Host, verify the certificate against the
+bundled `ca.rsa.4096.crt` and `cn` **before** sending the credentials, and try ports 443 and 8080.
+Each endpoint's failure reason is logged (never credentials or tokens), and the final error
+includes a short summary of the failed endpoints.
+
+«ورود با نشست PIA» in the main window reads `C:\Program Files\Private Internet Access\data\account.json`
+(Administrator-only, as the app already runs elevated), takes the `username` and `token` of a
+signed-in PIA desktop client, and stores the token with DPAPI (the same 20-hour token cache as a
+normal login). No password is stored in that case; when the cached token expires the user signs in
+again or imports the session again.
 
 ## Commands
 

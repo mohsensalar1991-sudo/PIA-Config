@@ -31,6 +31,7 @@ internal static class Program
         TestX25519();
         TestConfigBuilder();
         TestServerListParsing();
+        TestLoginEndpointLogic();
         TestDpapi();
         TestPsQuote();
         TestCertHostMatch();
@@ -138,6 +139,44 @@ internal static class Program
         Check(ca != null && ca.AwgServers[1].Port == 1338, "Serverlist AWG entry default port");
         var noAwg = regions.FirstOrDefault(r => r.Id == "no_awg");
         Check(noAwg != null && noAwg.AwgServers.Count == 0 && noAwg.Geo, "Serverlist region without AWG");
+    }
+
+    private static void TestLoginEndpointLogic()
+    {
+        var sample = "{\"regions\":[" +
+                     "{\"id\":\"lu\",\"name\":\"Luxembourg\",\"country\":\"LU\",\"geo\":true,\"servers\":{\"meta\":[{\"ip\":\"45.132.195.35\",\"cn\":\"Server-12692-0a\"},{\"ip\":\"45.132.195.244\",\"cn\":\"Server-12691-0a\"}],\"awg\":[{\"ip\":\"147.90.21.29\",\"cn\":\"Server-11338-4a\",\"port\":1338}]}}," +
+                     "{\"id\":\"single\",\"name\":\"Single\",\"country\":\"XX\",\"servers\":{\"meta\":{\"ip\":\"1.2.3.4\",\"cn\":\"Server-1-0a\"}}}" +
+                     "]}\nSIGNATURE";
+        var regions = PiaApi.ParseServerList(sample);
+        var lu = regions.FirstOrDefault(r => r.Id == "lu");
+        Check(lu != null && lu.MetaServers.Count == 2, "Serverlist parses meta servers array");
+        Check(lu != null && lu.MetaServers[0].Ip == "45.132.195.35" && lu.MetaServers[0].Cn == "Server-12692-0a", "Serverlist meta entry fields");
+        Check(lu != null && lu.AwgServers.Count == 1, "Serverlist still parses AWG servers with meta present");
+        var single = regions.FirstOrDefault(r => r.Id == "single");
+        Check(single != null && single.MetaServers.Count == 1 && single.MetaServers[0].Ip == "1.2.3.4", "Serverlist parses single meta object");
+
+        var picked = PiaApi.SelectMetaEndpoints(regions, 2);
+        Check(picked.Count == 2 && picked[0].Ip == "45.132.195.35" && picked[1].Ip == "45.132.195.244", "SelectMetaEndpoints limits and keeps order");
+        var deduped = PiaApi.SelectMetaEndpoints(new[]
+        {
+            new RegionInfo { Id = "a", MetaServers = new List<MetaServer> { new("1.1.1.1", "Server-1"), new("1.1.1.1", "Server-1") } },
+            new RegionInfo { Id = "b", MetaServers = new List<MetaServer> { new("2.2.2.2", "Server-2"), new("", "Server-3") } },
+        }, 5);
+        Check(deduped.Count == 2 && deduped[1].Ip == "2.2.2.2", "SelectMetaEndpoints dedupes and skips empty entries");
+        Check(PiaApi.SelectMetaEndpoints(regions, 0).Count == 0, "SelectMetaEndpoints max 0 returns empty");
+
+        Check(PiaApi.TryExtractToken("{\"token\":\"abc123\"}") == "abc123", "TryExtractToken parses token");
+        Check(PiaApi.TryExtractToken("{\"token\":\"\"}") == null, "TryExtractToken rejects empty token");
+        Check(PiaApi.TryExtractToken("{\"other\":1}") == null, "TryExtractToken rejects missing token");
+        Check(PiaApi.TryExtractToken("not json") == null, "TryExtractToken rejects invalid JSON");
+
+        var validAccount = "{\"username\":\"p6658527\",\"token\":\"tok-128\",\"loggedIn\":true,\"password\":\"\"}";
+        var parsed = PiaClientSession.ParseAccountJson(validAccount, out var err);
+        Check(parsed != null && parsed.Username == "p6658527" && parsed.Token == "tok-128" && err == "", "PiaClientSession parses account.json");
+        Check(PiaClientSession.ParseAccountJson("{\"username\":\"u\",\"token\":\"t\",\"loggedIn\":false}", out _) == null, "PiaClientSession rejects logged-out account");
+        Check(PiaClientSession.ParseAccountJson("{\"username\":\"u\",\"token\":\"\"}", out _) == null, "PiaClientSession rejects missing token");
+        Check(PiaClientSession.ParseAccountJson("bad json", out var badJsonErr) == null && badJsonErr.Length > 0, "PiaClientSession rejects invalid JSON");
+        Check(PiaClientSession.TryRead(Path.Combine(Path.GetTempPath(), "no-such-pia-account-" + Guid.NewGuid().ToString("N") + ".json"), out var missingErr) == null && missingErr.Length > 0, "PiaClientSession TryRead reports missing file");
     }
 
     private static void TestDpapi()

@@ -25,6 +25,8 @@ public sealed class PiaStepException : Exception
 
 public sealed record ServerEntry(string Ip, string Cn, int Port);
 
+public sealed record MetaServer(string Ip, string Cn);
+
 public sealed class RegionInfo
 {
     public string Id { get; init; } = "";
@@ -32,6 +34,7 @@ public sealed class RegionInfo
     public string Country { get; init; } = "";
     public bool Geo { get; init; }
     public List<ServerEntry> AwgServers { get; init; } = new();
+    public List<MetaServer> MetaServers { get; init; } = new();
 }
 
 public sealed class ServerListResult
@@ -57,81 +60,406 @@ public sealed class AwgKeyResponse
 
 public static class PiaApi
 {
-    private const string TokenUrl = "https://www.privateinternetaccess.com/api/client/v2/token";
+    private const string TokenPath = "/api/client/v2/token";
     public const string ServerListV7Url = "https://serverlist.piaservers.net/vpninfo/servers/v7";
     private const string UserAgent = "PiaConfig-Desktop/0.1";
 
-    private static HttpClient NewHttpClient(bool useProxy = false, int timeoutSeconds = 15)
+    private static HttpClient NewHttpClient(bool useProxy = false, int timeoutSeconds = 15, string? pinnedIp = null)
     {
-        var handler = HttpFactory.CreateHandler(useProxy: useProxy, connectTimeoutMs: 8000, allowAutoRedirect: false);
+        int connectMs = Math.Max(1000, Math.Min(8000, timeoutSeconds * 1000));
+        var handler = HttpFactory.CreateHandler(useProxy: useProxy, connectTimeoutMs: connectMs, allowAutoRedirect: false, pinnedIp: pinnedIp);
         var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(timeoutSeconds) };
         client.DefaultRequestHeaders.UserAgent.ParseAdd(UserAgent);
         return client;
     }
 
-    private static bool IsNetworkFailure(Exception ex)
+    public static string? TryExtractToken(string text)
     {
-        return ex is HttpRequestException or TaskCanceledException or OperationCanceledException ||
-               ex.InnerException is HttpRequestException or TaskCanceledException or OperationCanceledException;
+        try
+        {
+            using var doc = JsonDocument.Parse(text);
+            if (doc.RootElement.ValueKind == JsonValueKind.Object &&
+                doc.RootElement.TryGetProperty("token", out var t) &&
+                t.ValueKind == JsonValueKind.String &&
+                !string.IsNullOrEmpty(t.GetString()))
+            {
+                return t.GetString();
+            }
+        }
+        catch (JsonException)
+        {
+        }
+        return null;
+    }
+
+    public static List<MetaServer> SelectMetaEndpoints(IEnumerable<RegionInfo> regions, int max)
+    {
+        var result = new List<MetaServer>();
+        if (max <= 0) return result;
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var region in regions)
+        {
+            foreach (var meta in region.MetaServers)
+            {
+                if (string.IsNullOrWhiteSpace(meta.Ip) || string.IsNullOrWhiteSpace(meta.Cn)) continue;
+                if (!seen.Add(meta.Ip + "|" + meta.Cn)) continue;
+                result.Add(meta);
+                if (result.Count >= max) return result;
+            }
+        }
+        return result;
+    }
+
+    private enum TokenCandidateKind { HttpDirect, HttpSystemProxy, HttpResolvedHost, MetaTls }
+
+    private sealed record TokenCandidate(string Label, TokenCandidateKind Kind, string Host, string? Cn = null);
+
+    private sealed record TokenAttempt(string? Token, bool InvalidCredentials, bool Canceled, string Error, Exception? ErrorException)
+    {
+        public static TokenAttempt Ok(string token) => new(token, false, false, "", null);
+        public static TokenAttempt AuthFailed(string error, Exception? ex = null) => new(null, true, false, error, ex);
+        public static TokenAttempt Failed(string error, Exception? ex = null) => new(null, false, false, error, ex);
+        public static TokenAttempt IsCanceled() => new(null, false, true, "", null);
+    }
+
+    private sealed record MetaTokenResult(string? Token, bool InvalidCredentials, int Status, string Error);
+
+    private static List<TokenCandidate> BuildTokenCandidates()
+    {
+        var list = new List<TokenCandidate>
+        {
+            new("privateinternetaccess.com", TokenCandidateKind.HttpDirect, "www.privateinternetaccess.com"),
+        };
+        if (HasSystemProxy("https://www.privateinternetaccess.com/"))
+        {
+            list.Add(new("privateinternetaccess.com (system proxy)", TokenCandidateKind.HttpSystemProxy, "www.privateinternetaccess.com"));
+        }
+        // Official PIA clients fall back to piaproxy.net and to the meta servers listed in serverlist v7.
+        list.Add(new("www.piaproxy.net", TokenCandidateKind.HttpResolvedHost, "www.piaproxy.net"));
+        list.Add(new("apiv2.piaproxy.net", TokenCandidateKind.HttpResolvedHost, "apiv2.piaproxy.net"));
+        try
+        {
+            var cached = ServerListCache.TryRead();
+            if (cached is not null)
+            {
+                var regions = ParseServerList(cached.Value.Raw);
+                foreach (var meta in SelectMetaEndpoints(regions, 3))
+                {
+                    list.Add(new("meta " + meta.Cn + " (" + meta.Ip + ")", TokenCandidateKind.MetaTls, meta.Ip, meta.Cn));
+                }
+            }
+        }
+        catch
+        {
+            // meta endpoints are optional; login still tries the other candidates
+        }
+        return list;
+    }
+
+    private static bool HasSystemProxy(string url)
+    {
+        try
+        {
+            var uri = new Uri(url);
+            var proxy = HttpClient.DefaultProxy;
+            if (proxy is null || proxy.IsBypassed(uri)) return false;
+            var resolved = proxy.GetProxy(uri);
+            return resolved is not null && !string.Equals(resolved.Host, uri.Host, StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     public static async Task<string> GetTokenAsync(string username, string password, CancellationToken ct = default)
     {
+        var candidates = BuildTokenCandidates();
+        var failures = new List<string>();
+        Exception? lastException = null;
+        using var raceCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        raceCts.CancelAfter(TimeSpan.FromSeconds(20));
+        var pending = new List<(TokenCandidate Candidate, Task<TokenAttempt> Task)>();
+        foreach (var candidate in candidates)
+        {
+            pending.Add((candidate, RunTokenCandidateAsync(candidate, username, password, raceCts.Token)));
+        }
+        while (pending.Count > 0)
+        {
+            var finished = await Task.WhenAny(pending.Select(p => (Task)p.Task)).ConfigureAwait(false);
+            int index = pending.FindIndex(p => ReferenceEquals(p.Task, finished));
+            if (index < 0) continue;
+            var candidate = pending[index].Candidate;
+            pending.RemoveAt(index);
+            var attempt = await ((Task<TokenAttempt>)finished).ConfigureAwait(false);
+            if (attempt.Canceled) continue;
+            if (attempt.Token is not null)
+            {
+                raceCts.Cancel();
+                AppLog.Info("PC-2003", "token request succeeded via " + candidate.Label);
+                return attempt.Token;
+            }
+            if (attempt.InvalidCredentials)
+            {
+                raceCts.Cancel();
+                AppLog.Warn("PC-2003", "token endpoint rejected credentials via " + candidate.Label);
+                throw new PiaStepException("PC-2003", "invalid username or password", attempt.ErrorException);
+            }
+            lastException = attempt.ErrorException ?? lastException;
+            failures.Add(candidate.Label + ": " + attempt.Error);
+            AppLog.Warn("PC-2003", "token request failed via " + candidate.Label + ": " + attempt.Error);
+        }
+        if (ct.IsCancellationRequested)
+        {
+            throw new PiaStepException("PC-2003", "token request cancelled", lastException);
+        }
+        string detail = failures.Count == 0
+            ? "no endpoint answered before timeout"
+            : string.Join("; ", failures.Take(4)) + (failures.Count > 4 ? "; +" + (failures.Count - 4).ToString(CultureInfo.InvariantCulture) + " more" : "");
+        throw new PiaStepException("PC-2003", "token request failed (" + detail + ")", lastException);
+    }
+
+    private static async Task<TokenAttempt> RunTokenCandidateAsync(TokenCandidate candidate, string username, string password, CancellationToken ct)
+    {
         try
         {
-            return await RequestTokenAsync(username, password, useProxy: false, ct);
+            return candidate.Kind switch
+            {
+                TokenCandidateKind.HttpDirect => await TryHttpTokenAsync(candidate.Host, useProxy: false, username, password, TimeSpan.FromSeconds(6), ct).ConfigureAwait(false),
+                TokenCandidateKind.HttpSystemProxy => await TryHttpTokenAsync(candidate.Host, useProxy: true, username, password, TimeSpan.FromSeconds(6), ct).ConfigureAwait(false),
+                TokenCandidateKind.HttpResolvedHost => await TryResolvedHostTokenAsync(candidate.Host, username, password, ct).ConfigureAwait(false),
+                TokenCandidateKind.MetaTls => await TryMetaTokenAsync(candidate.Host, candidate.Cn ?? "", username, password, ct).ConfigureAwait(false),
+                _ => TokenAttempt.Failed("unknown candidate"),
+            };
         }
-        catch (PiaStepException ex) when (IsNetworkFailure(ex) && !ct.IsCancellationRequested)
+        catch (OperationCanceledException)
         {
-            AppLog.Warn("PC-2003", "direct token request failed (" + ex.Message + "); retrying with system proxy");
-            return await RequestTokenAsync(username, password, useProxy: true, ct);
+            return TokenAttempt.IsCanceled();
+        }
+        catch (Exception ex)
+        {
+            return ct.IsCancellationRequested ? TokenAttempt.IsCanceled() : TokenAttempt.Failed(DescribeException(ex), ex);
         }
     }
 
-    private static async Task<string> RequestTokenAsync(string username, string password, bool useProxy, CancellationToken ct)
+    private static async Task<TokenAttempt> TryHttpTokenAsync(string host, bool useProxy, string username, string password, TimeSpan timeout, CancellationToken ct, string? pinnedIp = null)
     {
-        using var client = NewHttpClient(useProxy, timeoutSeconds: 10);
-        using var content = new FormUrlEncodedContent(new Dictionary<string, string>
-        {
-            ["username"] = username,
-            ["password"] = password,
-        });
-        HttpResponseMessage resp;
+        using var localCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        localCts.CancelAfter(timeout);
         try
         {
-            resp = await client.PostAsync(TokenUrl, content, ct);
-        }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or OperationCanceledException)
-        {
-            throw new PiaStepException("PC-2003", "token request failed (network error or timeout)", ex);
-        }
-        using (resp)
-        {
-            if (!resp.IsSuccessStatusCode)
+            int seconds = Math.Max(1, (int)Math.Ceiling(timeout.TotalSeconds));
+            using var client = NewHttpClient(useProxy, seconds, pinnedIp);
+            using var content = new FormUrlEncodedContent(new Dictionary<string, string>
             {
-                var code = (int)resp.StatusCode;
-                var detail = code == 429
-                    ? "token endpoint returned HTTP 429 (rate limited; wait a minute and try again)"
-                    : "token endpoint returned HTTP " + code.ToString(CultureInfo.InvariantCulture);
-                throw new PiaStepException("PC-2003", detail);
+                ["username"] = username,
+                ["password"] = password,
+            });
+            using var resp = await client.PostAsync("https://" + host + TokenPath, content, localCts.Token).ConfigureAwait(false);
+            int status = (int)resp.StatusCode;
+            if (status == 200)
+            {
+                var body = await resp.Content.ReadAsStringAsync(localCts.Token).ConfigureAwait(false);
+                var token = TryExtractToken(body);
+                return token is null ? TokenAttempt.Failed("token missing in response") : TokenAttempt.Ok(token);
             }
-            var text = await resp.Content.ReadAsStringAsync(ct);
+            if (status == 401 || status == 403) return TokenAttempt.AuthFailed("HTTP " + status.ToString(CultureInfo.InvariantCulture));
+            if (status == 429) return TokenAttempt.Failed("HTTP 429 (rate limited)");
+            return TokenAttempt.Failed("HTTP " + status.ToString(CultureInfo.InvariantCulture));
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return TokenAttempt.IsCanceled();
+        }
+        catch (OperationCanceledException ex)
+        {
+            return TokenAttempt.Failed("timeout", ex);
+        }
+        catch (Exception ex)
+        {
+            return TokenAttempt.Failed(DescribeException(ex), ex);
+        }
+    }
+
+    private static async Task<TokenAttempt> TryResolvedHostTokenAsync(string host, string username, string password, CancellationToken ct)
+    {
+        IPAddress[] addresses;
+        try
+        {
+            using var dnsCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            dnsCts.CancelAfter(TimeSpan.FromSeconds(4));
+            addresses = await Dns.GetHostAddressesAsync(host, dnsCts.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return TokenAttempt.IsCanceled();
+        }
+        catch (Exception ex)
+        {
+            return TokenAttempt.Failed("DNS " + DescribeException(ex), ex);
+        }
+        var ordered = addresses
+            .Where(a => a.AddressFamily == AddressFamily.InterNetwork)
+            .Concat(addresses.Where(a => a.AddressFamily != AddressFamily.InterNetwork))
+            .Take(4)
+            .ToList();
+        if (ordered.Count == 0) return TokenAttempt.Failed("DNS returned no address");
+        using var ipCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var tasks = ordered
+            .Select(ip => TryHttpTokenAsync(host, useProxy: false, username, password, TimeSpan.FromSeconds(5), ipCts.Token, ip.ToString()))
+            .ToList();
+        var errors = new List<string>();
+        Exception? lastEx = null;
+        while (tasks.Count > 0)
+        {
+            var finished = await Task.WhenAny(tasks).ConfigureAwait(false);
+            tasks.Remove(finished);
+            var attempt = await finished.ConfigureAwait(false);
+            if (attempt.Canceled) continue;
+            if (attempt.Token is not null || attempt.InvalidCredentials)
+            {
+                ipCts.Cancel();
+                return attempt;
+            }
+            errors.Add(attempt.Error);
+            lastEx = attempt.ErrorException ?? lastEx;
+        }
+        return TokenAttempt.Failed(string.Join(", ", errors.Distinct()), lastEx);
+    }
+
+    private static async Task<TokenAttempt> TryMetaTokenAsync(string ip, string cn, string username, string password, CancellationToken ct)
+    {
+        var errors = new List<string>();
+        Exception? lastEx = null;
+        foreach (int port in new[] { 443, 8080 })
+        {
+            if (ct.IsCancellationRequested) return TokenAttempt.IsCanceled();
             try
             {
-                using var doc = JsonDocument.Parse(text);
-                if (doc.RootElement.ValueKind == JsonValueKind.Object &&
-                    doc.RootElement.TryGetProperty("token", out var t) &&
-                    t.ValueKind == JsonValueKind.String &&
-                    !string.IsNullOrEmpty(t.GetString()))
-                {
-                    return t.GetString()!;
-                }
+                using var attemptCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                attemptCts.CancelAfter(TimeSpan.FromSeconds(5));
+                var result = await MetaTokenPostAsync(ip, port, cn, username, password, attemptCts.Token).ConfigureAwait(false);
+                if (result.Token is not null) return TokenAttempt.Ok(result.Token);
+                if (result.InvalidCredentials) return TokenAttempt.AuthFailed("HTTP " + result.Status.ToString(CultureInfo.InvariantCulture));
+                errors.Add(":" + port.ToString(CultureInfo.InvariantCulture) + " " + result.Error);
             }
-            catch (JsonException)
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
+                return TokenAttempt.IsCanceled();
             }
-            throw new PiaStepException("PC-2003", "token missing in response");
+            catch (OperationCanceledException ex)
+            {
+                lastEx = ex;
+                errors.Add(":" + port.ToString(CultureInfo.InvariantCulture) + " timeout");
+            }
+            catch (Exception ex)
+            {
+                lastEx = ex;
+                errors.Add(":" + port.ToString(CultureInfo.InvariantCulture) + " " + DescribeException(ex));
+            }
         }
+        return TokenAttempt.Failed(string.Join(", ", errors), lastEx);
+    }
+
+    private static async Task<MetaTokenResult> MetaTokenPostAsync(string ip, int port, string cn, string username, string password, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(cn)) throw new PiaStepException("PC-2003", "meta server has no certificate name");
+        using var tcp = new TcpClient();
+        await tcp.ConnectAsync(ip, port, ct).ConfigureAwait(false);
+        using var piaRoot = LoadPiaRoot();
+        bool nameOk = false;
+        bool chainOk = false;
+        using var ssl = new SslStream(tcp.GetStream(), false, (sender, certificate, chain, errors) =>
+        {
+            try
+            {
+                if (certificate is null) return false;
+                using var cert2 = X509CertificateLoader.LoadCertificate(certificate.GetRawCertData());
+                nameOk = CertMatchesHost(cert2, cn);
+                if (!nameOk) return false;
+                using var c = new X509Chain();
+                c.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
+                c.ChainPolicy.CustomTrustStore.Add(piaRoot);
+                c.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
+                c.ChainPolicy.VerificationFlags = X509VerificationFlags.NoFlag;
+                chainOk = c.Build(cert2);
+                return chainOk;
+            }
+            catch
+            {
+                return false;
+            }
+        });
+        try
+        {
+            await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
+            {
+                TargetHost = cn,
+                EnabledSslProtocols = SslProtocols.None,
+                CertificateRevocationCheckMode = X509RevocationMode.NoCheck,
+            }, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            throw new PiaStepException("PC-2005", "TLS verification failed for " + cn + " (" + ip + ":" + port + ")", ex);
+        }
+        if (!nameOk || !chainOk)
+        {
+            throw new PiaStepException("PC-2005", "TLS verification did not succeed for " + cn + " (" + ip + ":" + port + ")");
+        }
+        var body = "username=" + FormEncode(username) + "&password=" + FormEncode(password);
+        var bodyBytes = Encoding.UTF8.GetBytes(body);
+        var head = new StringBuilder();
+        head.Append("POST ").Append(TokenPath).Append(" HTTP/1.1\r\n");
+        head.Append("Host: ").Append(cn).Append("\r\n");
+        head.Append("User-Agent: ").Append(UserAgent).Append("\r\n");
+        head.Append("Accept: */*\r\n");
+        head.Append("Content-Type: application/x-www-form-urlencoded\r\n");
+        head.Append("Content-Length: ").Append(bodyBytes.Length.ToString(CultureInfo.InvariantCulture)).Append("\r\n");
+        head.Append("Connection: close\r\n\r\n");
+        await ssl.WriteAsync(Encoding.ASCII.GetBytes(head.ToString()), ct).ConfigureAwait(false);
+        await ssl.WriteAsync(bodyBytes, ct).ConfigureAwait(false);
+        await ssl.FlushAsync(ct).ConfigureAwait(false);
+        using var ms = new MemoryStream();
+        var buf = new byte[4096];
+        while (true)
+        {
+            int n = await ssl.ReadAsync(buf, ct).ConfigureAwait(false);
+            if (n <= 0) break;
+            ms.Write(buf, 0, n);
+            if (ms.Length > 128 * 1024) break;
+        }
+        var (status, responseBody) = ParseHttpResponse(ms.ToArray());
+        if (status == 200)
+        {
+            var token = TryExtractToken(responseBody);
+            return token is null
+                ? new MetaTokenResult(null, false, status, "token missing in response")
+                : new MetaTokenResult(token, false, status, "");
+        }
+        if (status == 401 || status == 403)
+        {
+            return new MetaTokenResult(null, true, status, "HTTP " + status.ToString(CultureInfo.InvariantCulture));
+        }
+        if (status == 429) return new MetaTokenResult(null, false, status, "HTTP 429 (rate limited)");
+        return new MetaTokenResult(null, false, status, "HTTP " + status.ToString(CultureInfo.InvariantCulture));
+    }
+
+    private static string FormEncode(string value) => Uri.EscapeDataString(value).Replace("%20", "+");
+
+    private static string DescribeException(Exception ex)
+    {
+        Exception current = ex;
+        while (current is AggregateException agg && agg.InnerExceptions.Count > 0) current = agg.InnerExceptions[0];
+        int depth = 0;
+        while (current.InnerException is not null && depth < 4)
+        {
+            current = current.InnerException;
+            depth++;
+        }
+        var message = (current.Message ?? "").Replace("\r", " ").Replace("\n", " ").Trim();
+        if (message.Length > 100) message = message.Substring(0, 100) + "…";
+        return message.Length == 0 ? current.GetType().Name : current.GetType().Name + ": " + message;
     }
 
     public static async Task<ServerListResult> GetServerListAsync(CancellationToken ct = default)
@@ -188,32 +516,67 @@ public static class PiaApi
             var name = GetString(r, "name");
             var country = GetString(r, "country");
             var geo = r.TryGetProperty("geo", out var geoEl) && geoEl.ValueKind == JsonValueKind.True;
-            var awgServers = new List<ServerEntry>();
-            if (r.TryGetProperty("servers", out var servers) && servers.ValueKind == JsonValueKind.Object &&
-                servers.TryGetProperty("awg", out var awg))
+            var awgServers = ReadAwgServers(r);
+            var metaServers = ReadMetaServers(r);
+            result.Add(new RegionInfo { Id = id, Name = name, Country = country, Geo = geo, AwgServers = awgServers, MetaServers = metaServers });
+        }
+        return result;
+    }
+
+    private static List<ServerEntry> ReadAwgServers(JsonElement region)
+    {
+        var result = new List<ServerEntry>();
+        if (!region.TryGetProperty("servers", out var servers) || servers.ValueKind != JsonValueKind.Object ||
+            !servers.TryGetProperty("awg", out var awg))
+        {
+            return result;
+        }
+        if (awg.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var s in awg.EnumerateArray())
             {
-                if (awg.ValueKind == JsonValueKind.Array)
-                {
-                    foreach (var s in awg.EnumerateArray())
-                    {
-                        if (s.ValueKind != JsonValueKind.Object) continue;
-                        var ip = GetString(s, "ip");
-                        var cn = GetString(s, "cn");
-                        int port = 1338;
-                        if (s.TryGetProperty("port", out var sp) && sp.ValueKind == JsonValueKind.Number && sp.TryGetInt32(out var p)) port = p;
-                        if (ip.Length > 0 && cn.Length > 0) awgServers.Add(new ServerEntry(ip, cn, port));
-                    }
-                }
-                else if (awg.ValueKind == JsonValueKind.Object)
-                {
-                    var ip = GetString(awg, "ip");
-                    var cn = GetString(awg, "cn");
-                    int port = 1338;
-                    if (awg.TryGetProperty("port", out var sp) && sp.ValueKind == JsonValueKind.Number && sp.TryGetInt32(out var p)) port = p;
-                    if (ip.Length > 0 && cn.Length > 0) awgServers.Add(new ServerEntry(ip, cn, port));
-                }
+                if (s.ValueKind != JsonValueKind.Object) continue;
+                var ip = GetString(s, "ip");
+                var cn = GetString(s, "cn");
+                int port = 1338;
+                if (s.TryGetProperty("port", out var sp) && sp.ValueKind == JsonValueKind.Number && sp.TryGetInt32(out var p)) port = p;
+                if (ip.Length > 0 && cn.Length > 0) result.Add(new ServerEntry(ip, cn, port));
             }
-            result.Add(new RegionInfo { Id = id, Name = name, Country = country, Geo = geo, AwgServers = awgServers });
+        }
+        else if (awg.ValueKind == JsonValueKind.Object)
+        {
+            var ip = GetString(awg, "ip");
+            var cn = GetString(awg, "cn");
+            int port = 1338;
+            if (awg.TryGetProperty("port", out var sp) && sp.ValueKind == JsonValueKind.Number && sp.TryGetInt32(out var p)) port = p;
+            if (ip.Length > 0 && cn.Length > 0) result.Add(new ServerEntry(ip, cn, port));
+        }
+        return result;
+    }
+
+    private static List<MetaServer> ReadMetaServers(JsonElement region)
+    {
+        var result = new List<MetaServer>();
+        if (!region.TryGetProperty("servers", out var servers) || servers.ValueKind != JsonValueKind.Object ||
+            !servers.TryGetProperty("meta", out var meta))
+        {
+            return result;
+        }
+        if (meta.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var s in meta.EnumerateArray())
+            {
+                if (s.ValueKind != JsonValueKind.Object) continue;
+                var ip = GetString(s, "ip");
+                var cn = GetString(s, "cn");
+                if (ip.Length > 0 && cn.Length > 0) result.Add(new MetaServer(ip, cn));
+            }
+        }
+        else if (meta.ValueKind == JsonValueKind.Object)
+        {
+            var ip = GetString(meta, "ip");
+            var cn = GetString(meta, "cn");
+            if (ip.Length > 0 && cn.Length > 0) result.Add(new MetaServer(ip, cn));
         }
         return result;
     }

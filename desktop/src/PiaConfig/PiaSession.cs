@@ -90,6 +90,10 @@ public static class PiaSession
             var cached = TokenStore.TryLoad(username, TokenStore.MaxTokenAge, tokenPath);
             if (!string.IsNullOrEmpty(cached)) return cached!;
         }
+        if (string.IsNullOrEmpty(password))
+        {
+            throw new PiaStepException("PC-1002", "stored session has no password and no valid cached token; sign in again or use the PIA client session import");
+        }
         var token = await PiaApi.GetTokenAsync(username, password, ct);
         TokenStore.Save(username, token, tokenPath);
         return token;

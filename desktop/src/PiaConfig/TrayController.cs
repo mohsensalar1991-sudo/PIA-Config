@@ -225,7 +225,7 @@ public sealed class TrayController : IDisposable
         if (CredentialStore.Load() is null)
         {
             ShowMessage("ورود لازم است",
-                "هنوز وارد نشده‌اید. ابتدا نام کاربری و رمز عبور خود را در پنجرهٔ اصلی وارد کرده و «ورود» را بزنید.",
+                "هنوز وارد نشده‌اید. ابتدا در پنجرهٔ اصلی وارد شوید (نام کاربری و رمز یا «ورود با نشست PIA»).",
                 false);
             return 1;
         }

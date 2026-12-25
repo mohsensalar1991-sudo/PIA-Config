@@ -28,6 +28,7 @@ public sealed class MainWindow : Window
     private readonly TextBox _userBox;
     private readonly PasswordBox _passBox;
     private readonly Button _loginButton;
+    private readonly Button _sessionButton;
     private readonly TextBox _searchBox;
     private readonly CheckBox _favOnlyCheck;
     private readonly TextBlock _listNote;
@@ -164,6 +165,15 @@ public sealed class MainWindow : Window
         _loginButton = new Button { Content = "ورود", Width = 80, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         _loginButton.Click += LoginButton_Click;
         loginRow.Children.Add(_loginButton);
+        _sessionButton = new Button
+        {
+            Content = "ورود با نشست PIA",
+            Margin = new Thickness(8, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            ToolTip = "خواندن توکن از کلاینت رسمی PIA نصب‌شده روی همین سیستم (بدون درخواست شبکه)",
+        };
+        _sessionButton.Click += SessionButton_Click;
+        loginRow.Children.Add(_sessionButton);
         loginStack.Children.Add(loginRow);
         _loginMessage = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0), FontSize = 12 };
         loginStack.Children.Add(_loginMessage);
@@ -309,16 +319,45 @@ public sealed class MainWindow : Window
         }
         catch (PiaStepException ex)
         {
+            AppLog.Error("PC-2003", "login failed: " + ex.Message);
             SetLoginMessage("ورود ناموفق بود: " + ex.Message, true);
         }
         catch (Exception ex)
         {
+            AppLog.Error("PC-8100", "login failed: " + ex.GetType().Name + ": " + ex.Message);
             SetLoginMessage("خطا در ورود: " + ex.Message, true);
         }
         finally
         {
             _loginButton.IsEnabled = true;
         }
+    }
+
+    private void SessionButton_Click(object sender, RoutedEventArgs e)
+    {
+        var session = PiaClientSession.TryRead(null, out var error);
+        if (session is null)
+        {
+            AppLog.Warn("PC-1002", "PIA client session import failed: " + error);
+            SetLoginMessage("ورود با نشست PIA ناموفق بود: " + error, true);
+            return;
+        }
+        try
+        {
+            TokenStore.Save(session.Username, session.Token);
+            CredentialStore.SaveSession(session.Username);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("PC-8101", "saving PIA client session failed: " + ex.GetType().Name + ": " + ex.Message);
+            SetLoginMessage("ذخیرهٔ نشست PIA ناموفق بود: " + ex.Message, true);
+            return;
+        }
+        _userBox.Text = session.Username;
+        _passBox.Clear();
+        UpdateLoginState();
+        SetLoginMessage("از نشست کلاینت PIA وارد شدید؛ توکن به‌صورت رمزنگاری‌شده ذخیره شد.", false, success: true);
+        AppLog.Info("PC-1000", "PIA client session imported");
     }
 
     private void SetLoginMessage(string text, bool isError, bool success = false)
@@ -676,7 +715,7 @@ public sealed class MainWindow : Window
         }
         else if (!loggedIn)
         {
-            _selectionHintText.Text = "برای اتصال، ابتدا نام کاربری و رمز عبور را وارد کرده و «ورود» را بزنید.";
+            _selectionHintText.Text = "برای اتصال، ابتدا وارد شوید (نام کاربری و رمز یا «ورود با نشست PIA»).";
         }
         else if (status.Connected)
         {
@@ -704,7 +743,7 @@ public sealed class MainWindow : Window
         }
         if (CredentialStore.Load() is null)
         {
-            _selectionHintText.Text = "برای اتصال، ابتدا نام کاربری و رمز عبور را وارد کرده و «ورود» را بزنید.";
+            _selectionHintText.Text = "برای اتصال، ابتدا وارد شوید (نام کاربری و رمز یا «ورود با نشست PIA»).";
             return;
         }
         _connectBusy = true;

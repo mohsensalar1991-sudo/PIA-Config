@@ -11,7 +11,7 @@ namespace PiaConfig;
 /// </summary>
 public static class HttpFactory
 {
-    public static SocketsHttpHandler CreateHandler(bool useProxy, int connectTimeoutMs, bool allowAutoRedirect = false)
+    public static SocketsHttpHandler CreateHandler(bool useProxy, int connectTimeoutMs, bool allowAutoRedirect = false, string? pinnedIp = null)
     {
         var handler = new SocketsHttpHandler
         {
@@ -22,7 +22,12 @@ public static class HttpFactory
         handler.ConnectCallback = async (context, ct) =>
         {
             IPAddress[] addresses;
-            if (IPAddress.TryParse(context.DnsEndPoint.Host, out var literal))
+            if (!string.IsNullOrEmpty(pinnedIp) && IPAddress.TryParse(pinnedIp, out var pinned))
+            {
+                // Connect to one specific address while keeping TLS SNI/Host as the original hostname.
+                addresses = new[] { pinned };
+            }
+            else if (IPAddress.TryParse(context.DnsEndPoint.Host, out var literal))
             {
                 addresses = new[] { literal };
             }

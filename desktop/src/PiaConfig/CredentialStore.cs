@@ -29,6 +29,20 @@ public static class CredentialStore
         AppPaths.RestrictAcl(AppPaths.CredentialsFile, directory: false);
     }
 
+    public static void SaveSession(string username)
+    {
+        AppPaths.EnsureDataDir();
+        var stored = new Stored
+        {
+            username = username,
+            password_dpapi = null,
+        };
+        var tmp = AppPaths.CredentialsFile + ".tmp";
+        File.WriteAllText(tmp, JsonSerializer.Serialize(stored), new UTF8Encoding(false));
+        File.Move(tmp, AppPaths.CredentialsFile, true);
+        AppPaths.RestrictAcl(AppPaths.CredentialsFile, directory: false);
+    }
+
     public static string? LoadUsername()
     {
         try
@@ -49,7 +63,12 @@ public static class CredentialStore
         {
             if (!File.Exists(AppPaths.CredentialsFile)) return null;
             var stored = JsonSerializer.Deserialize<Stored>(File.ReadAllText(AppPaths.CredentialsFile));
-            if (stored?.username is null || stored.password_dpapi is null) return null;
+            if (stored?.username is null) return null;
+            if (stored.password_dpapi is null)
+            {
+                // Session imported from the PIA client: only the DPAPI-encrypted token is stored.
+                return new Credentials(stored.username, "");
+            }
             var bytes = Dpapi.Unprotect(Convert.FromBase64String(stored.password_dpapi));
             return new Credentials(stored.username, Encoding.UTF8.GetString(bytes));
         }
