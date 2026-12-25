@@ -441,7 +441,11 @@ public sealed class TrayController : IDisposable
                     // the heartbeat and exiting, so the watchdog never treats it as a crash. If the
                     // operation mutex cannot be acquired, leave the lease untouched (A18).
                     StopLeaseHeartbeat();
-                    bool marked = await Task.Run(() => TryMarkDetachedIntentional("user-exit", 10000, out bool mutexAcquired, out var markError));
+                    var (marked, mutexAcquired, markError) = await Task.Run(() =>
+                    {
+                        bool m = TryMarkDetachedIntentional("user-exit", 10000, out bool acquired, out var err);
+                        return (m, acquired, err);
+                    });
                     if (marked)
                     {
                         AppLog.Info("PC-8236", "intentional exit: tunnel kept and lease marked DetachedIntentional reason=user-exit");
