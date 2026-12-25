@@ -41,6 +41,7 @@ internal static class Program
         TestTrayLogic();
         TestTunnelMonitorLogic();
         TestAuditHardening();
+        TestCorruptedStateRecovery();
         TestTrayIconFactory();
         TestMainLogic();
         TestMainWindowConstruction();
@@ -547,6 +548,178 @@ internal static class Program
                 Check(false, "TrayIconFactory threw " + ex.GetType().Name + " for " + state);
             }
         }
+    }
+
+    private static void TestCorruptedStateRecovery()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "PiaConfigRecoveryTests-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var statePath = Path.Combine(dir, "state.json");
+            var missing = StateStore.Inspect(statePath);
+            Check(missing.Status == StateFileStatus.Missing && missing.State is null, "StateStore Inspect reports missing state");
+            File.WriteAllText(statePath, "{ not valid json");
+            var corrupt = StateStore.Inspect(statePath);
+            Check(corrupt.Status == StateFileStatus.Corrupt && corrupt.State is null, "StateStore Inspect reports corrupted state");
+            File.WriteAllText(statePath, "{\"status\":\"connected\",\"region\":\"us_california\"}");
+            var valid = StateStore.Inspect(statePath);
+            Check(valid.Status == StateFileStatus.Valid && valid.State is not null && valid.State.Status == "connected" && valid.State.Region == "us_california",
+                "StateStore Inspect parses valid state");
+            Check(StateStore.Load(statePath)?.Region == "us_california", "StateStore Load still works with optional path");
+
+            File.WriteAllText(statePath, "{ not valid json");
+            bool quarantined = StateStore.TryQuarantineCorrupt(out var qPath, out var qError, statePath);
+            Check(quarantined && qError is null && !string.IsNullOrEmpty(qPath) && !File.Exists(statePath),
+                "Quarantine atomically renames the corrupted state file");
+            Check(qPath is not null && Path.GetFileName(qPath!).StartsWith(StateStore.QuarantinePrefix) &&
+                  Path.GetFileName(qPath!).EndsWith(StateStore.QuarantineSuffix) &&
+                  File.ReadAllText(qPath!) == "{ not valid json",
+                "Quarantine preserves the corrupted file content");
+            Check(StateStore.TryQuarantineCorrupt(out var qPath2, out _, statePath) && qPath2 is null,
+                "Quarantine of a missing state file is a safe no-op");
+
+            foreach (var f in Directory.GetFiles(dir, StateStore.QuarantinePrefix + "*" + StateStore.QuarantineSuffix))
+            {
+                File.Delete(f);
+            }
+            for (int i = 0; i < 7; i++)
+            {
+                File.WriteAllText(statePath, "{bad " + i + "}");
+                StateStore.TryQuarantineCorrupt(out _, out _, statePath);
+            }
+            var keptByCap = Directory.GetFiles(dir, StateStore.QuarantinePrefix + "*" + StateStore.QuarantineSuffix);
+            Check(keptByCap.Length == 5, "Quarantine retains at most five historical corrupt-state files");
+
+            var pruneDir = Path.Combine(dir, "prune");
+            Directory.CreateDirectory(pruneDir);
+            var baseTime = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+            for (int i = 0; i < 7; i++)
+            {
+                var p = Path.Combine(pruneDir, "state.corrupt-20260101T00000" + i + ".000Z.json");
+                File.WriteAllText(p, "x" + i);
+                File.SetLastWriteTimeUtc(p, baseTime.AddMinutes(i));
+            }
+            StateStore.PruneQuarantine(pruneDir, 5);
+            var keptNames = Directory.GetFiles(pruneDir, "state.corrupt-*.json")
+                .Select(Path.GetFileName)
+                .OrderBy(n => n, StringComparer.Ordinal)
+                .ToList();
+            Check(keptNames.Count == 5 &&
+                  !keptNames.Contains("state.corrupt-20260101T000000.000Z.json") &&
+                  !keptNames.Contains("state.corrupt-20260101T000001.000Z.json") &&
+                  keptNames.Contains("state.corrupt-20260101T000006.000Z.json"),
+                "Quarantine pruning keeps the five newest files");
+        }
+        finally
+        {
+            try { Directory.Delete(dir, true); } catch { }
+        }
+
+        // Startup recovery decisions (pure)
+        var corruptNoResources = new RecoveryInspection { StateHealth = StateFileHealth.Corrupt };
+        var p1 = RecoveryLogic.DecideStartupRecovery(corruptNoResources);
+        Check(p1.QuarantineCorruptState && !p1.PreserveTunnel && !p1.RunDisconnectCleanup && p1.ReportUnresolved,
+            "Startup recovery quarantines corrupt state when no PIAConfig resources exist");
+
+        var corruptActive = new RecoveryInspection
+        {
+            StateHealth = StateFileHealth.Corrupt,
+            ServiceExists = true,
+            ServiceRunning = true,
+            CaptureOk = true,
+            TunnelAdapterExists = true,
+            TunnelAdapterUp = true,
+        };
+        var p2 = RecoveryLogic.DecideStartupRecovery(corruptActive);
+        Check(p2.QuarantineCorruptState && p2.PreserveTunnel && !p2.RunDisconnectCleanup,
+            "Startup recovery preserves a healthy active tunnel with corrupt state");
+
+        var corruptStoppedService = new RecoveryInspection
+        {
+            StateHealth = StateFileHealth.Corrupt,
+            ServiceExists = true,
+            ServiceRunning = false,
+            CaptureOk = true,
+        };
+        var p3 = RecoveryLogic.DecideStartupRecovery(corruptStoppedService);
+        Check(p3.QuarantineCorruptState && !p3.PreserveTunnel && p3.RunDisconnectCleanup,
+            "Startup recovery cleans PIAConfig resources with corrupt state when the tunnel is not up");
+
+        var corruptCaptureFailed = new RecoveryInspection
+        {
+            StateHealth = StateFileHealth.Corrupt,
+            ServiceRunning = true,
+            CaptureOk = false,
+        };
+        var p4 = RecoveryLogic.DecideStartupRecovery(corruptCaptureFailed);
+        Check(p4.QuarantineCorruptState && p4.PreserveTunnel && p4.ReportUnresolved && !p4.RunDisconnectCleanup,
+            "Startup recovery conservatively preserves a running service when network capture fails");
+
+        var missingNoResources = new RecoveryInspection { StateHealth = StateFileHealth.Missing };
+        var p5 = RecoveryLogic.DecideStartupRecovery(missingNoResources);
+        Check(!p5.QuarantineCorruptState && !p5.PreserveTunnel && !p5.RunDisconnectCleanup,
+            "Startup recovery does nothing when state is missing and no resources exist");
+
+        var missingActive = new RecoveryInspection
+        {
+            StateHealth = StateFileHealth.Missing,
+            ServiceRunning = true,
+            CaptureOk = true,
+            TunnelAdapterExists = true,
+            TunnelAdapterUp = true,
+        };
+        var p6 = RecoveryLogic.DecideStartupRecovery(missingActive);
+        Check(p6.PreserveTunnel && !p6.RunDisconnectCleanup,
+            "Startup recovery preserves a healthy active tunnel when state is missing");
+
+        var missingService = new RecoveryInspection
+        {
+            StateHealth = StateFileHealth.Missing,
+            ServiceExists = true,
+        };
+        var p7 = RecoveryLogic.DecideStartupRecovery(missingService);
+        Check(!p7.QuarantineCorruptState && p7.RunDisconnectCleanup,
+            "Startup recovery cleans leftover resources when state is missing");
+
+        var validConnectedRunning = new RecoveryInspection
+        {
+            StateHealth = StateFileHealth.Valid,
+            State = new PiaState { Status = "connected" },
+            ServiceExists = true,
+            ServiceRunning = true,
+        };
+        var p8 = RecoveryLogic.DecideStartupRecovery(validConnectedRunning);
+        Check(!p8.QuarantineCorruptState && p8.PreserveTunnel && !p8.RunDisconnectCleanup,
+            "Startup recovery keeps existing valid connected-state adoption behavior");
+
+        var validConnectedStopped = new RecoveryInspection
+        {
+            StateHealth = StateFileHealth.Valid,
+            State = new PiaState { Status = "connected" },
+            ServiceExists = false,
+            ServiceRunning = false,
+        };
+        var p9 = RecoveryLogic.DecideStartupRecovery(validConnectedStopped);
+        Check(!p9.PreserveTunnel && p9.RunDisconnectCleanup,
+            "Startup recovery cleans valid connected state when the tunnel is down");
+
+        var validNonConnected = new RecoveryInspection
+        {
+            StateHealth = StateFileHealth.Valid,
+            State = new PiaState { Status = "connecting" },
+        };
+        var p10 = RecoveryLogic.DecideStartupRecovery(validNonConnected);
+        Check(!p10.PreserveTunnel && p10.RunDisconnectCleanup,
+            "Startup recovery cleans valid non-connected leftover state");
+
+        var confOnly = new RecoveryInspection
+        {
+            StateHealth = StateFileHealth.Missing,
+            SessionConfExists = true,
+        };
+        var p11 = RecoveryLogic.DecideStartupRecovery(confOnly);
+        Check(p11.RunDisconnectCleanup, "Startup recovery cleans a leftover session.conf when state is missing");
     }
 
     private static void TestMainLogic()

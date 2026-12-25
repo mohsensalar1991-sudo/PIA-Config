@@ -1,8 +1,10 @@
 # Phase 0 verification on the current desktop app build without PIA credentials.
 # Verifies the SYSTEM scheduled-task watchdog self-test and no-tunnel recovery paths:
-# missing, corrupted and stale state.json, CLI disconnect, tray startup recovery and
-# preservation of routes, DNS and unrelated services. Requires Administrator and a clean
-# environment (no PIAConfigTunnel service/adapter and no existing state.json). ASCII only.
+# missing, corrupted and stale state.json (corrupted state is quarantined, never deleted
+# solely because it is invalid), CLI disconnect, tray startup recovery, conservative
+# resource-only cleanup when a PIAConfigTunnel service exists, and preservation of routes,
+# DNS and unrelated services. Requires Administrator and a clean environment (no
+# PIAConfigTunnel service/adapter and no existing state.json). ASCII only.
 param(
     [Parameter(Mandatory = $true)][string]$AppDir,
     [Parameter(Mandatory = $true)][string]$ResultsPath,
@@ -28,6 +30,18 @@ $dnsInitial = @()
 $servicesInitial = @()
 $physIf = 0
 $physGw = '0.0.0.0'
+$preExistingQuarantine = @()
+$createdDummyTunnel = $false
+
+function Get-QuarantineFiles {
+    if (-not (Test-Path -LiteralPath $dataDir)) { return @() }
+    return @(Get-ChildItem -LiteralPath $dataDir -Filter 'state.corrupt-*.json' -File -ErrorAction SilentlyContinue | Sort-Object Name)
+}
+
+function Get-NewQuarantineFiles {
+    $all = @(Get-QuarantineFiles)
+    return @($all | Where-Object { $preExistingQuarantine -notcontains $_.Name })
+}
 
 $res = [ordered]@{
     phase0_verification = [ordered]@{
@@ -65,10 +79,28 @@ $res = [ordered]@{
             corrupt_state_disconnect = [ordered]@{
                 ran = $false
                 exit_code = -1
-                already_disconnected = $false
-                state_deleted = $false
+                disconnected_message = $false
+                quarantine_reported = $false
+                state_absent_after = $false
+                quarantine_file_created = $false
+                quarantine_content_preserved = $false
                 marker_kept = $false
                 no_tunnel = $false
+                routes_unchanged = $false
+                dns_unchanged = $false
+            }
+            corrupt_state_dummy_service = [ordered]@{
+                ran = $false
+                exit_code = -1
+                disconnected_message = $false
+                conservative_note_reported = $false
+                service_removed = $false
+                state_absent_after = $false
+                quarantine_file_created = $false
+                marker_kept = $false
+                no_tunnel = $false
+                routes_unchanged = $false
+                dns_unchanged = $false
             }
             stale_state_no_tunnel_disconnect = [ordered]@{
                 ran = $false
@@ -93,8 +125,13 @@ $res = [ordered]@{
             }
             tray_startup_corrupt_state = [ordered]@{
                 ran = $false
-                state_file_left_after_startup = $false
-                observation = ''
+                state_absent_after = $false
+                quarantine_file_created = $false
+                quarantine_logged = $false
+                marker_kept = $false
+                no_tunnel = $false
+                routes_unchanged = $false
+                dns_unchanged = $false
             }
         }
         snapshots = [ordered]@{
@@ -252,6 +289,7 @@ try {
     if (-not (Test-NoTunnel)) { throw 'precondition failed: PIAConfigTunnel service or adapter already exists' }
     if (Test-Path -LiteralPath $statePath) { throw 'precondition failed: state.json already exists' }
     if (Test-Path -LiteralPath $markerPath) { throw 'precondition failed: phase0 marker already exists' }
+    $preExistingQuarantine = @(Get-QuarantineFiles | ForEach-Object { $_.Name })
 
     $routesInitial = @(Get-RouteSnapshot)
     $dnsInitial = @(Get-DnsSnapshot)
@@ -317,17 +355,29 @@ try {
         $exp.errors += ('missing_state_disconnect: ' + $_.Exception.Message)
     }
 
-    # ---- 3. corrupted state.json + no tunnel
+    # ---- 3. corrupted state.json + no tunnel: quarantine only, no network cleanup
     $t = $exp.tests.corrupt_state_disconnect
     try {
-        [IO.File]::WriteAllText($statePath, '{ this is not valid json', $utf8)
+        $corruptText = '{ this is not valid json'
+        [IO.File]::WriteAllText($statePath, $corruptText, $utf8)
+        $routesBefore = @(Get-RouteSnapshot)
+        $dnsBefore = @(Get-DnsSnapshot)
         $r = Invoke-App @('disconnect')
         $t.ran = $true
         $t.exit_code = $r.exit
-        $t.already_disconnected = (($r.out + "`n" + $r.err) -match 'Already disconnected\.')
-        $t.state_deleted = -not (Test-Path -LiteralPath $statePath)
+        $text = ($r.out + "`n" + $r.err)
+        $t.disconnected_message = ($text -match 'Disconnected\.')
+        $t.quarantine_reported = ($text -match 'Corrupted state file was quarantined as state\.corrupt-')
+        $t.state_absent_after = -not (Test-Path -LiteralPath $statePath)
+        $newQ = @(Get-NewQuarantineFiles)
+        $t.quarantine_file_created = ($newQ.Count -eq 1)
+        $t.quarantine_content_preserved = ($newQ.Count -ge 1 -and ([IO.File]::ReadAllText($newQ[0].FullName) -eq $corruptText))
         $t.marker_kept = Test-Path -LiteralPath $markerPath
         $t.no_tunnel = Test-NoTunnel
+        $routesAfter = @(Get-RouteSnapshot)
+        $dnsAfter = @(Get-DnsSnapshot)
+        $t.routes_unchanged = Test-ListEqual $routesBefore $routesAfter
+        $t.dns_unchanged = Test-ListEqual $dnsBefore $dnsAfter
     } catch {
         $exp.errors += ('corrupt_state_disconnect: ' + $_.Exception.Message)
     }
@@ -393,36 +443,91 @@ try {
         $exp.errors += ('tray_startup_stale_state: ' + $_.Exception.Message)
     }
 
-    # ---- 6. observation: tray startup recovery with a corrupted state.json
+    # ---- 6. tray startup recovery with a corrupted state.json: quarantine only, no network cleanup
     $t = $exp.tests.tray_startup_corrupt_state
     try {
         [IO.File]::WriteAllText($statePath, '{ this is not valid json', $utf8)
-        $p = Start-Process -FilePath $exe -PassThru
-        Start-Sleep -Seconds 10
-        $t.ran = $true
-        $t.state_file_left_after_startup = Test-Path -LiteralPath $statePath
-        if ($t.state_file_left_after_startup) {
-            $t.observation = 'corrupted state.json remained after tray startup because QuickStatus.StateExists uses parsed state; CLI disconnect/connect still remove it'
-        } else {
-            $t.observation = 'corrupted state.json was removed during tray startup'
+        $routesBefore = @(Get-RouteSnapshot)
+        $dnsBefore = @(Get-DnsSnapshot)
+        $qBefore = @(Get-NewQuarantineFiles).Count
+        $logBefore = ''
+        if (Test-Path -LiteralPath $logFile) {
+            try { $logBefore = [IO.File]::ReadAllText($logFile) } catch { }
         }
+        $p = Start-Process -FilePath $exe -PassThru
+        Wait-Until { (-not (Test-Path -LiteralPath $statePath)) -or $p.HasExited } 30 | Out-Null
+        $t.ran = $true
+        $t.state_absent_after = -not (Test-Path -LiteralPath $statePath)
+        $t.quarantine_file_created = (@(Get-NewQuarantineFiles).Count -gt $qBefore)
         try { if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } } catch { }
         try { [void]$p.WaitForExit(5000) } catch { }
         Get-Process -Name 'PiaConfig' -ErrorAction SilentlyContinue | ForEach-Object { try { Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue } catch { } }
+        Start-Sleep -Milliseconds 500
+        if (Test-Path -LiteralPath $logFile) {
+            try {
+                $logText = [IO.File]::ReadAllText($logFile)
+                if ($logText.Length -gt $logBefore.Length) {
+                    $t.quarantine_logged = ($logText.Substring($logBefore.Length).Contains('PC-8144'))
+                }
+            } catch { }
+        }
+        $t.marker_kept = Test-Path -LiteralPath $markerPath
+        $t.no_tunnel = Test-NoTunnel
+        $routesAfter = @(Get-RouteSnapshot)
+        $dnsAfter = @(Get-DnsSnapshot)
+        $t.routes_unchanged = Test-ListEqual $routesBefore $routesAfter
+        $t.dns_unchanged = Test-ListEqual $dnsBefore $dnsAfter
     } catch {
         $exp.errors += ('tray_startup_corrupt_state: ' + $_.Exception.Message)
+    }
+
+    # ---- 7. corrupted state.json + actual PIAConfigTunnel service (dummy): resource-only cleanup
+    $t = $exp.tests.corrupt_state_dummy_service
+    try {
+        & sc.exe delete 'PIAConfigTunnel' 2>$null | Out-Null
+        New-Service -Name 'PIAConfigTunnel' -BinaryPathName 'cmd.exe /c ping -n 120 127.0.0.1' -StartupType Manual | Out-Null
+        $createdDummyTunnel = $true
+        [IO.File]::WriteAllText($statePath, '{ broken state with service', $utf8)
+        $routesBefore = @(Get-RouteSnapshot)
+        $dnsBefore = @(Get-DnsSnapshot)
+        $qBefore = @(Get-NewQuarantineFiles).Count
+        $r = Invoke-App @('disconnect')
+        $t.ran = $true
+        $t.exit_code = $r.exit
+        $text = ($r.out + "`n" + $r.err)
+        $t.disconnected_message = ($text -match 'Disconnected\.')
+        $t.conservative_note_reported = ($text -match 'PC-4021')
+        $t.service_removed = -not [bool](Get-Service -Name 'PIAConfigTunnel' -ErrorAction SilentlyContinue)
+        $t.state_absent_after = -not (Test-Path -LiteralPath $statePath)
+        $t.quarantine_file_created = (@(Get-NewQuarantineFiles).Count -gt $qBefore)
+        $t.marker_kept = Test-Path -LiteralPath $markerPath
+        $t.no_tunnel = Test-NoTunnel
+        $routesAfter = @(Get-RouteSnapshot)
+        $dnsAfter = @(Get-DnsSnapshot)
+        $t.routes_unchanged = Test-ListEqual $routesBefore $routesAfter
+        $t.dns_unchanged = Test-ListEqual $dnsBefore $dnsAfter
+    } catch {
+        $exp.errors += ('corrupt_state_dummy_service: ' + $_.Exception.Message)
+    } finally {
+        if ($createdDummyTunnel) { & sc.exe delete 'PIAConfigTunnel' 2>$null | Out-Null }
     }
 } catch {
     $exp.errors += $_.Exception.Message
 } finally {
     try { & schtasks.exe /delete /tn $taskName /f 2>$null | Out-Null } catch { }
     try { & sc.exe delete $dummyName 2>$null | Out-Null } catch { }
+    if ($createdDummyTunnel) { try { & sc.exe delete 'PIAConfigTunnel' 2>$null | Out-Null } catch { } }
     try {
         Get-Process -Name 'PiaConfig' -ErrorAction SilentlyContinue | ForEach-Object { try { Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue } catch { } }
     } catch { }
     foreach ($f in @($statePath, $markerPath, $watchLog)) {
         try { if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue } } catch { }
     }
+    try {
+        foreach ($qf in @(Get-NewQuarantineFiles)) {
+            Remove-Item -LiteralPath $qf.FullName -Force -ErrorAction SilentlyContinue
+        }
+    } catch { }
 
     if ($snapshotsTaken) {
         $routesFinal = @(Get-RouteSnapshot)
@@ -434,24 +539,24 @@ try {
     }
     $strayServices = @(Get-Service -Name 'PIAConfig*' -ErrorAction SilentlyContinue)
     $exp.snapshots.no_pia_tunnel_resources = ((Test-NoTunnel) -and ($strayServices.Count -eq 0))
-    $exp.snapshots.no_stray_test_files = ((-not (Test-Path -LiteralPath $statePath)) -and (-not (Test-Path -LiteralPath $markerPath)) -and (-not (Test-Path -LiteralPath $watchLog)))
-
-    if ($exp.tests.tray_startup_corrupt_state.ran -and $exp.tests.tray_startup_corrupt_state.state_file_left_after_startup) {
-        $exp.findings += 'tray startup recovery left a corrupted state.json in place (StateExists uses parsed state); CLI disconnect/connect remove it'
-    }
+    $exp.snapshots.no_stray_test_files = ((-not (Test-Path -LiteralPath $statePath)) -and (-not (Test-Path -LiteralPath $markerPath)) -and (-not (Test-Path -LiteralPath $watchLog)) -and (@(Get-NewQuarantineFiles).Count -eq 0))
 
     $wd = $exp.tests.watchdog_self_test
     $ms = $exp.tests.missing_state_disconnect
     $cs = $exp.tests.corrupt_state_disconnect
+    $cds = $exp.tests.corrupt_state_dummy_service
     $ss = $exp.tests.stale_state_no_tunnel_disconnect
     $ts = $exp.tests.tray_startup_stale_state
+    $tc = $exp.tests.tray_startup_corrupt_state
     $ok = ($exp.errors.Count -eq 0) -and
           $exp.tests.watchdog_code_exists -and $exp.tests.watchdog_installed_by_app_source -and
           $wd.ran -and $wd.task_created -and $wd.task_run_as_system -and $wd.removed_dummy -and $wd.other_service_untouched -and $wd.watchdog_log_written -and $wd.task_cleaned -and
           $ms.ran -and ($ms.exit_code -eq 0) -and $ms.already_disconnected -and $ms.state_absent_after -and $ms.marker_kept -and $ms.no_tunnel -and
-          $cs.ran -and ($cs.exit_code -eq 0) -and $cs.already_disconnected -and $cs.state_deleted -and $cs.marker_kept -and $cs.no_tunnel -and
+          $cs.ran -and ($cs.exit_code -eq 0) -and $cs.disconnected_message -and $cs.quarantine_reported -and $cs.state_absent_after -and $cs.quarantine_file_created -and $cs.quarantine_content_preserved -and $cs.marker_kept -and $cs.no_tunnel -and $cs.routes_unchanged -and $cs.dns_unchanged -and
+          $cds.ran -and ($cds.exit_code -eq 0) -and $cds.disconnected_message -and $cds.conservative_note_reported -and $cds.service_removed -and $cds.state_absent_after -and $cds.quarantine_file_created -and $cds.marker_kept -and $cds.no_tunnel -and $cds.routes_unchanged -and $cds.dns_unchanged -and
           $ss.ran -and ($ss.exit_code -eq 0) -and $ss.disconnected_message -and $ss.ip_mismatch_reported -and $ss.state_deleted -and $ss.marker_kept -and $ss.no_tunnel -and $ss.routes_unchanged -and $ss.dns_unchanged -and $ss.stale_ifindex_positive -and
           $ts.ran -and $ts.state_deleted -and $ts.startup_recovery_logged -and $ts.marker_kept -and $ts.no_tunnel -and $ts.routes_unchanged -and $ts.dns_unchanged -and
+          $tc.ran -and $tc.state_absent_after -and $tc.quarantine_file_created -and $tc.quarantine_logged -and $tc.marker_kept -and $tc.no_tunnel -and $tc.routes_unchanged -and $tc.dns_unchanged -and
           $exp.snapshots.global_routes_unchanged -and $exp.snapshots.global_dns_unchanged -and $exp.snapshots.key_services_unchanged -and
           $exp.snapshots.no_pia_tunnel_resources -and $exp.snapshots.no_stray_test_files
     if ($ok) { $exp.status = 'passed' } else { $exp.status = 'failed' }

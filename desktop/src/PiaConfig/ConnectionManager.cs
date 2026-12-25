@@ -21,6 +21,10 @@ public sealed class DisconnectResult
     public bool DnsOk { get; set; }
     public bool? IpOk { get; set; }
     public bool StateCaptured { get; set; } = true;
+    public bool StateFileCorrupt { get; set; }
+    public string QuarantinedStateFile { get; set; } = "";
+    public bool ResourceOnlyCleanup { get; set; }
+    public List<string> Notes { get; set; } = new();
 }
 
 public sealed class QuickStatus
@@ -231,8 +235,8 @@ public sealed class ConnectionManager
             return 1;
         }
 
-        var preState = StateStore.Load();
-        bool preLeftovers = preState != null || ServiceManager.Exists() || File.Exists(AppPaths.SessionConf);
+        var preRead = StateStore.Inspect();
+        bool preLeftovers = preRead.Status != StateFileStatus.Missing || ServiceManager.Exists() || File.Exists(AppPaths.SessionConf);
         var recovered = await DisconnectCoreAsync();
         if (!recovered.Fully)
         {
@@ -615,8 +619,24 @@ public sealed class ConnectionManager
 
     private async Task<DisconnectResult> DisconnectCoreAsync()
     {
-        var state = StateStore.Load();
-        bool hadState = state != null;
+        var stateRead = StateStore.Inspect();
+        var state = stateRead.State;
+        bool stateCorrupt = stateRead.Status == StateFileStatus.Corrupt;
+        var notes = new List<string>();
+        var quarantinedPath = "";
+        if (stateCorrupt)
+        {
+            if (StateStore.TryQuarantineCorrupt(out var qPath, out var qError))
+            {
+                quarantinedPath = qPath ?? "";
+            }
+            else
+            {
+                notes.Add("Corrupted state.json could not be quarantined and was left in place" +
+                          (string.IsNullOrEmpty(qError) ? "." : ": " + qError));
+            }
+        }
+        bool hadState = state != null || stateCorrupt;
         bool hadConf = File.Exists(AppPaths.SessionConf);
         bool hadService = ServiceManager.Exists();
         bool beforeCaptureOk = true;
@@ -632,6 +652,7 @@ public sealed class ConnectionManager
             AppLog.Warn("PC-4010", "disconnect: initial network state capture failed: " + ex.GetType().Name);
         }
         bool hadAdapter = beforeCaptureOk && before.Adapters.Any(a => string.Equals(a.Name, ServiceManager.TunnelName, StringComparison.OrdinalIgnoreCase));
+        bool hadPiaEvidence = hadService || hadAdapter || hadConf;
         bool hadAnything = hadState || hadConf || hadService || hadAdapter || !beforeCaptureOk;
 
         ServiceManager.Stop();
@@ -660,6 +681,38 @@ public sealed class ConnectionManager
                 AppLog.Warn("PC-4010", "route cleanup warning: " + ex.Message);
             }
         }
+        else if (hadPiaEvidence)
+        {
+            // Missing or corrupted state: only touch resources demonstrably owned by PIAConfig.
+            // Tunnel routes are removed only on the current PIAConfigTunnel adapter (never a stale
+            // ifIndex on another card), and the endpoint /32 route is not guessed without valid
+            // ownership metadata. DNS on unrelated adapters is not modified and no baseline is guessed.
+            int tunnelIfIndex = 0;
+            bool midCaptureOk = true;
+            try
+            {
+                var mid = NetworkOps.CaptureState();
+                tunnelIfIndex = NetworkOps.CurrentTunnelIfIndex(mid);
+            }
+            catch (Exception ex)
+            {
+                midCaptureOk = false;
+                AppLog.Warn("PC-4010", "disconnect: state capture before conservative route cleanup failed: " + ex.GetType().Name);
+            }
+            if (midCaptureOk && tunnelIfIndex > 0)
+            {
+                try
+                {
+                    NetworkOps.CleanupTunnelNetwork("", 0, "", tunnelIfIndex);
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Warn("PC-4010", "conservative route cleanup warning: " + ex.Message);
+                }
+            }
+            notes.Add("state.json was missing or corrupted; only PIAConfig-owned resources were cleaned conservatively; " +
+                      "the original routes/DNS baseline was unavailable, unrelated routes/DNS were not modified, and endpoint /32 route ownership was not verified.");
+        }
         try
         {
             if (File.Exists(AppPaths.SessionConf)) File.Delete(AppPaths.SessionConf);
@@ -682,8 +735,13 @@ public sealed class ConnectionManager
         }
         bool serviceGone = !ServiceManager.Exists();
         bool adapterGone = nowCaptureOk && !now.Adapters.Any(a => string.Equals(a.Name, ServiceManager.TunnelName, StringComparison.OrdinalIgnoreCase));
-        bool routesOk = nowCaptureOk && (state is null || NetworkOps.SnapshotsEqual(now.Routes, state.BaselineRoutes) || !NetworkOps.HasTunnelRouteResidue(now, state));
-        bool dnsOk = nowCaptureOk && (state is null || NetworkOps.SnapshotsEqual(now.Dns, state.BaselineDns) || !NetworkOps.HasTunnelDnsResidue(now, state));
+        var residueProbe = new PiaState { EndpointIp = "", EndpointIfIndex = 0, EndpointNextHop = "" };
+        bool routesOk = nowCaptureOk && (state != null
+            ? (NetworkOps.SnapshotsEqual(now.Routes, state.BaselineRoutes) || !NetworkOps.HasTunnelRouteResidue(now, state))
+            : !NetworkOps.HasTunnelRouteResidue(now, residueProbe));
+        bool dnsOk = nowCaptureOk && (state != null
+            ? (NetworkOps.SnapshotsEqual(now.Dns, state.BaselineDns) || !NetworkOps.HasTunnelDnsResidue(now, state))
+            : !NetworkOps.HasTunnelDnsResidue(now, residueProbe));
         bool? ipOk = null;
         if (state != null && !string.IsNullOrEmpty(state.BaselinePublicIp))
         {
@@ -694,7 +752,15 @@ public sealed class ConnectionManager
             }
         }
         var result = EvaluateDisconnect(serviceGone, adapterGone, routesOk, dnsOk, ipOk, nowCaptureOk, hadAnything, hadState);
-        if (ShouldDeleteState(result)) StateStore.Delete();
+        result.StateFileCorrupt = stateCorrupt;
+        result.QuarantinedStateFile = quarantinedPath;
+        result.ResourceOnlyCleanup = state == null;
+        result.Notes = notes;
+        foreach (var note in notes)
+        {
+            AppLog.Warn("PC-4021", note);
+        }
+        if (state != null && ShouldDeleteState(result)) StateStore.Delete();
         if (result.Fully && ipOk == false)
         {
             AppLog.Warn("PC-4010", "disconnect: public IP differs from the session baseline; cleanup is still complete");
@@ -729,6 +795,14 @@ public sealed class ConnectionManager
             _out("Already disconnected.");
             AppLog.Info("PC-4000", "disconnect: nothing to remove");
             return 0;
+        }
+        if (!string.IsNullOrEmpty(res.QuarantinedStateFile))
+        {
+            _out("  Corrupted state file was quarantined as " + Path.GetFileName(res.QuarantinedStateFile));
+        }
+        foreach (var note in res.Notes)
+        {
+            _out("  WARNING PC-4021: " + note);
         }
         var ipText = res.IpOk.HasValue ? (res.IpOk.Value ? "true" : "false") : "unknown";
         if (res.Fully)

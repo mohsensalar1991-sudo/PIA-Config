@@ -22,6 +22,7 @@ def main():
     wd = tests.get("watchdog_self_test", {})
     ms = tests.get("missing_state_disconnect", {})
     cs = tests.get("corrupt_state_disconnect", {})
+    cds = tests.get("corrupt_state_dummy_service", {})
     ss = tests.get("stale_state_no_tunnel_disconnect", {})
     ts = tests.get("tray_startup_stale_state", {})
     tc = tests.get("tray_startup_corrupt_state", {})
@@ -53,9 +54,18 @@ def main():
     lines.append("- missing state.json + no tunnel (`disconnect`): ran `%s`, exit `%s`, already disconnected `%s`, state absent after `%s`, marker kept `%s`, no tunnel `%s`" % (
         bool_text(ms.get("ran")), ms.get("exit_code", -1), bool_text(ms.get("already_disconnected")),
         bool_text(ms.get("state_absent_after")), bool_text(ms.get("marker_kept")), bool_text(ms.get("no_tunnel"))))
-    lines.append("- corrupted state.json + no tunnel (`disconnect`): ran `%s`, exit `%s`, already disconnected `%s`, state deleted `%s`, marker kept `%s`, no tunnel `%s`" % (
-        bool_text(cs.get("ran")), cs.get("exit_code", -1), bool_text(cs.get("already_disconnected")),
-        bool_text(cs.get("state_deleted")), bool_text(cs.get("marker_kept")), bool_text(cs.get("no_tunnel"))))
+    lines.append("- corrupted state.json + no tunnel (`disconnect`): ran `%s`, exit `%s`, disconnected message `%s`, quarantine reported `%s`, state absent after `%s`, quarantine file created `%s`, quarantine content preserved `%s`, marker kept `%s`, no tunnel `%s`, routes unchanged `%s`, DNS unchanged `%s`" % (
+        bool_text(cs.get("ran")), cs.get("exit_code", -1), bool_text(cs.get("disconnected_message")),
+        bool_text(cs.get("quarantine_reported")), bool_text(cs.get("state_absent_after")),
+        bool_text(cs.get("quarantine_file_created")), bool_text(cs.get("quarantine_content_preserved")),
+        bool_text(cs.get("marker_kept")), bool_text(cs.get("no_tunnel")),
+        bool_text(cs.get("routes_unchanged")), bool_text(cs.get("dns_unchanged"))))
+    lines.append("- corrupted state.json + dummy `PIAConfigTunnel` service (`disconnect`, conservative resource-only cleanup): ran `%s`, exit `%s`, disconnected message `%s`, conservative note reported `%s`, service removed `%s`, state absent after `%s`, quarantine file created `%s`, marker kept `%s`, no tunnel `%s`, routes unchanged `%s`, DNS unchanged `%s`" % (
+        bool_text(cds.get("ran")), cds.get("exit_code", -1), bool_text(cds.get("disconnected_message")),
+        bool_text(cds.get("conservative_note_reported")), bool_text(cds.get("service_removed")),
+        bool_text(cds.get("state_absent_after")), bool_text(cds.get("quarantine_file_created")),
+        bool_text(cds.get("marker_kept")), bool_text(cds.get("no_tunnel")),
+        bool_text(cds.get("routes_unchanged")), bool_text(cds.get("dns_unchanged"))))
     lines.append("- stale state.json, no service/adapter, changed public IP, stale ifIndex pointing at physical adapter (`disconnect`): ran `%s`, exit `%s`, disconnected message `%s`, IP mismatch reported `%s`, state deleted `%s`, marker kept `%s`, no tunnel `%s`, stale ifIndex positive `%s`, routes unchanged `%s`, DNS unchanged `%s`" % (
         bool_text(ss.get("ran")), ss.get("exit_code", -1), bool_text(ss.get("disconnected_message")),
         bool_text(ss.get("ip_mismatch_reported")), bool_text(ss.get("state_deleted")), bool_text(ss.get("marker_kept")),
@@ -65,8 +75,10 @@ def main():
         bool_text(ts.get("ran")), bool_text(ts.get("state_deleted")), bool_text(ts.get("startup_recovery_logged")),
         bool_text(ts.get("marker_kept")), bool_text(ts.get("no_tunnel")), bool_text(ts.get("routes_unchanged")),
         bool_text(ts.get("dns_unchanged"))))
-    lines.append("- tray app startup with corrupted state.json observation: ran `%s`, state file left after startup `%s` (%s)" % (
-        bool_text(tc.get("ran")), bool_text(tc.get("state_file_left_after_startup")), tc.get("observation", "")))
+    lines.append("- tray app startup with corrupted state.json (`quarantine only`): ran `%s`, state absent after `%s`, quarantine file created `%s`, quarantine logged `%s`, marker kept `%s`, no tunnel `%s`, routes unchanged `%s`, DNS unchanged `%s`" % (
+        bool_text(tc.get("ran")), bool_text(tc.get("state_absent_after")), bool_text(tc.get("quarantine_file_created")),
+        bool_text(tc.get("quarantine_logged")), bool_text(tc.get("marker_kept")), bool_text(tc.get("no_tunnel")),
+        bool_text(tc.get("routes_unchanged")), bool_text(tc.get("dns_unchanged"))))
     lines.append("")
     lines.append("## Snapshots and leftover checks")
     lines.append("")
@@ -74,7 +86,7 @@ def main():
     lines.append("- global IPv4+IPv6 DNS unchanged: `%s`" % bool_text(snap.get("global_dns_unchanged")))
     lines.append("- key unrelated services unchanged: `%s`" % bool_text(snap.get("key_services_unchanged")))
     lines.append("- no PIAConfig tunnel service/adapter/custom service left: `%s`" % bool_text(snap.get("no_pia_tunnel_resources")))
-    lines.append("- no stray test files left (state.json, marker, watchdog log): `%s`" % bool_text(snap.get("no_stray_test_files")))
+    lines.append("- no stray test files left (state.json, marker, watchdog log, test quarantine files): `%s`" % bool_text(snap.get("no_stray_test_files")))
     lines.append("")
     lines.append("## Findings")
     lines.append("")
@@ -101,7 +113,7 @@ def main():
                  "forced termination while connected, restart recovery with an active tunnel, partial connection failure "
                  "cleanup and post-tunnel route/DNS restoration) were NOT TESTED here; they need repository secrets "
                  "`PIA_USER` and `PIA_PASS`, which were removed after the final verification at the user's request.")
-    lines.append("- The tray startup corrupted-state observation is recorded as a finding, not fixed in Phase 0.")
+    lines.append("- Corrupted state files are quarantined with atomic rename; a healthy active tunnel is never torn down merely because state.json is invalid.")
     lines.append("")
     Path(args.out).write_text("\n".join(lines), encoding="utf-8")
 

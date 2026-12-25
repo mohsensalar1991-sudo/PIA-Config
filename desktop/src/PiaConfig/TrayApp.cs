@@ -1,4 +1,3 @@
-using System.IO;
 using System.Threading;
 
 namespace PiaConfig;
@@ -90,23 +89,31 @@ public static class TrayApp
     /// <summary>
     /// Crash/reboot recovery: if the app was not running but a tunnel state, service or temporary
     /// config from a previous run remains (and the tunnel is not currently up), remove it cleanly.
-    /// Also removes leftover health-test temporary configs (they contain generated private keys).
+    /// A missing or corrupted state.json is never a reason to tear down a tunnel that is actually
+    /// up; corrupted state files are quarantined instead. Also removes leftover health-test
+    /// temporary configs (they contain generated private keys).
     /// </summary>
     private static async Task RunStartupRecoveryAsync()
     {
         try
         {
             HealthTester.CleanupStaleTempFiles();
-            var quick = new ConnectionManager().GetQuickStatus();
-            if (quick.Connected)
+            var inspection = RecoveryInspector.Inspect();
+            var plan = RecoveryLogic.DecideStartupRecovery(inspection);
+            if (plan.QuarantineCorruptState && !plan.RunDisconnectCleanup)
             {
-                // Tunnel is actually up (for example the user exited the tray leaving it connected);
-                // the monitor adopts and watches it.
+                StateStore.TryQuarantineCorrupt(out _, out _);
+            }
+            if (plan.PreserveTunnel)
+            {
+                if (inspection.StateHealth != StateFileHealth.Valid || plan.ReportUnresolved)
+                {
+                    AppLog.Info("PC-8145", $"startup recovery: active tunnel preserved (state={inspection.StateHealth} captureOk={inspection.CaptureOk})");
+                }
                 return;
             }
-            bool leftovers = quick.StateExists || quick.ServiceExists || quick.ServiceRunning || File.Exists(AppPaths.SessionConf);
-            if (!leftovers) return;
-            AppLog.Warn("PC-8140", $"startup recovery: cleaning leftover tunnel state (state={quick.StateExists} service={quick.ServiceExists} running={quick.ServiceRunning})");
+            if (!plan.RunDisconnectCleanup) return;
+            AppLog.Warn("PC-8140", $"startup recovery: cleaning leftover tunnel state (state={inspection.StateHealth} service={inspection.ServiceExists} running={inspection.ServiceRunning} adapter={inspection.TunnelAdapterExists})");
             var errors = new List<string>();
             var cm = new ConnectionManager(_ => { }, errors.Add);
             int code = await cm.DisconnectAsync();
