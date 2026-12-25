@@ -1,8 +1,8 @@
 {
   "phase0_verification": {
     "status": "failed",
-    "started_at": "2026-12-25T14:25:03.7338282Z",
-    "commit": "4453381e5599925aed0b79698e64b9776539429b",
+    "started_at": "2026-12-25T14:44:44.4932791Z",
+    "commit": "9a1967c30621cd9f8a235f489ff517b7c32d6748",
     "app_version": "0.7.0",
     "environment": {
       "os": "Microsoft Windows Server 2025 Datacenter 10.0.26100",
@@ -90,7 +90,7 @@
         "ran": true,
         "state_absent_after": true,
         "quarantine_file_created": true,
-        "quarantine_logged": true,
+        "quarantine_logged": false,
         "marker_kept": true,
         "no_tunnel": true,
         "routes_unchanged": true,
@@ -234,11 +234,13 @@
       },
       "app_watchdog_duplicate_tick": {
         "ran": true,
-        "first_started": true,
-        "second_exit": 0,
-        "duplicate_skip_logged": false,
-        "first_exit": 0,
+        "lock_acquired": true,
+        "exit_code": 0,
+        "exited_fast": true,
+        "duplicate_skip_logged": true,
+        "summary_not_logged": true,
         "service_present": true,
+        "no_watchdog_state": true,
         "routes_unchanged": true,
         "dns_unchanged": true
       },
