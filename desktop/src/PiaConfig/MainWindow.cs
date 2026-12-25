@@ -648,14 +648,6 @@ public sealed class MainWindow : Window
         AutomationProperties.SetName(_countrySearchBox, "جستجوی کشور");
         _countrySearchBox.ToolTip = "جستجوی کشور به فارسی یا انگلیسی";
         _countrySearchBox.TextChanged += (_, _) => RefreshCountryList();
-        _countrySearchBox.KeyDown += (_, e) =>
-        {
-            if (e.Key == Key.Escape)
-            {
-                _countryPopup.IsOpen = false;
-                e.Handled = true;
-            }
-        };
         _countryListPanel = new StackPanel();
         var countryListScroll = new ScrollViewer
         {
@@ -694,6 +686,14 @@ public sealed class MainWindow : Window
             PopupAnimation = PopupAnimation.Fade,
             VerticalOffset = 4,
             Child = popupRoot,
+        };
+        _countrySearchBox.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape)
+            {
+                _countryPopup.IsOpen = false;
+                e.Handled = true;
+            }
         };
 
         // table header: sortable buttons + mouse resizable column splitters
@@ -748,7 +748,7 @@ public sealed class MainWindow : Window
             Focusable = false,
             Content = _headerGrid,
         };
-        var headerBorder = new Border
+        var tableHeaderBorder = new Border
         {
             Background = PanelAltBrush,
             BorderBrush = LineBrush,
@@ -758,8 +758,8 @@ public sealed class MainWindow : Window
             Child = _headerScroll,
             ClipToBounds = true,
         };
-        Grid.SetRow(headerBorder, 3);
-        listGrid.Children.Add(headerBorder);
+        Grid.SetRow(tableHeaderBorder, 3);
+        listGrid.Children.Add(tableHeaderBorder);
 
         _rowsPanel = new StackPanel();
         _rowsScroll = new ScrollViewer

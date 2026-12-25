@@ -125,7 +125,7 @@ public static class MainLogic
         if (EnglishNames.TryGetValue(key, out var name)) return name;
         try
         {
-            return new RegionInfo(key).EnglishName;
+            return new System.Globalization.RegionInfo(key).EnglishName;
         }
         catch
         {
