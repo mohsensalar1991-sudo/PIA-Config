@@ -45,6 +45,10 @@ public static class ImportantEvents
             if (item is null) continue;
             result.Add(item);
         }
+        if (result.Count > 0)
+        {
+            result = result.OrderBy(e => e.TimeUtc).ToList();
+        }
         if (max > 0 && result.Count > max)
         {
             result = result.GetRange(result.Count - max, max);

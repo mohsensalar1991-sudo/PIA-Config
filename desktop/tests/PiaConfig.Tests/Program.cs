@@ -186,7 +186,12 @@ internal static class Program
         var regionUs = new RegionInfo { Id = "us_california", Name = "US California", Country = "US", AwgServers = new List<ServerEntry> { new("1.1.1.1", "a", 1338), new("1.1.1.2", "a2", 1338) } };
         var regionTr = new RegionInfo { Id = "tr", Name = "Turkey", Country = "TR", AwgServers = new List<ServerEntry> { new("2.2.2.1", "b", 1338) } };
         var regionDe = new RegionInfo { Id = "de_berlin", Name = "DE Berlin", Country = "DE", AwgServers = new List<ServerEntry> { new("3.3.3.1", "c", 1338) } };
-        var targets = ServerHealthLogic.Flatten(new[] { regionUs, regionTr, regionDe });
+        var targets = new List<ServerTarget>
+        {
+            new() { Region = regionUs, Server = regionUs.AwgServers[0] },
+            new() { Region = regionTr, Server = regionTr.AwgServers[0] },
+            new() { Region = regionDe, Server = regionDe.AwgServers[0] },
+        };
         var now = new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
         var records = new Dictionary<string, ServerHealthRecord>(StringComparer.OrdinalIgnoreCase)
         {
