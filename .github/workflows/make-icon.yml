@@ -1,0 +1,36 @@
+name: Generate app icon
+
+on:
+  push:
+    branches: [dev/desktop-app]
+    paths:
+      - 'desktop/tools/make-icon.ps1'
+      - '.github/workflows/make-icon.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  icon:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Generate icon and setup banner
+        shell: pwsh
+        run: |
+          & desktop/tools/make-icon.ps1
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Commit generated assets
+        shell: pwsh
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add desktop/src/PiaConfig/app.ico desktop/setup/setup-banner.png
+          git diff --cached --quiet
+          if ($LASTEXITCODE -ne 0) {
+            git commit -m 'chore: generate app icon and setup banner'
+            git push origin HEAD:refs/heads/dev/desktop-app
+          }
