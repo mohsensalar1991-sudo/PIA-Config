@@ -31,6 +31,7 @@ public sealed class SystemState
     public List<string> Dns { get; set; } = new();
     public List<AdapterInfo> Adapters { get; set; } = new();
     public List<string> Ipv6DefaultRoutes { get; set; } = new();
+    public List<string> Ipv6BlockRoutes { get; set; } = new();
     public List<IpInterfaceInfo> IpInterfaces { get; set; } = new();
     public PhysicalDefaultRoute? DefaultRoute { get; set; }
 }
@@ -45,12 +46,14 @@ public static class NetworkOps
             "$routes = @(Get-NetRoute -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { $_.DestinationPrefix -notlike '224.*' -and $_.DestinationPrefix -notlike '255.*' } | ForEach-Object { '{0}|{1}|{2}|{3}' -f $_.DestinationPrefix, $_.NextHop, $_.InterfaceIndex, $_.RouteMetric } | Sort-Object); " +
             "$dns = @(Get-DnsClientServerAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | ForEach-Object { '{0}|{1}' -f $_.InterfaceIndex, (($_.ServerAddresses) -join ',') } | Sort-Object); " +
             "$adapters = @(Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue | ForEach-Object { @{ name = [string]$_.Name; description = [string]$_.InterfaceDescription; status = [string]$_.Status; ifIndex = [int]$_.ifIndex } }); " +
-            "$v6 = @(Get-NetRoute -AddressFamily IPv6 -DestinationPrefix '::/0' -ErrorAction SilentlyContinue | ForEach-Object { '{0}|{1}|{2}' -f $_.DestinationPrefix, $_.InterfaceIndex, $_.InterfaceAlias } | Sort-Object); " +
+            "$v6r = @(Get-NetRoute -AddressFamily IPv6 -ErrorAction SilentlyContinue | Where-Object { $_.DestinationPrefix -eq '::/0' -or $_.DestinationPrefix -eq '::/1' -or $_.DestinationPrefix -eq '8000::/1' }); " +
+            "$v6 = @($v6r | Where-Object { $_.DestinationPrefix -eq '::/0' } | ForEach-Object { '{0}|{1}|{2}' -f $_.DestinationPrefix, $_.InterfaceIndex, $_.InterfaceAlias } | Sort-Object); " +
+            "$v6b = @($v6r | Where-Object { $_.DestinationPrefix -ne '::/0' } | ForEach-Object { '{0}|{1}' -f $_.DestinationPrefix, $_.InterfaceIndex } | Sort-Object); " +
             "$ifs = @(Get-NetIPInterface -AddressFamily IPv4 -ErrorAction SilentlyContinue | ForEach-Object { @{ ifIndex = [int]$_.ifIndex; metric = [int]$_.InterfaceMetric } }); " +
             "$dr = @(Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue | Where-Object { $_.NextHop -and $_.NextHop -ne '0.0.0.0' } | Sort-Object RouteMetric) | Select-Object -First 1; " +
             "if (-not $dr) { $dr = @(Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue | Sort-Object RouteMetric) | Select-Object -First 1 }; " +
             "$def = $null; if ($dr) { $def = @{ ifIndex = [int]$dr.InterfaceIndex; nextHop = [string]$dr.NextHop; alias = [string]$dr.InterfaceAlias } }; " +
-            "@{ routes = $routes; dns = $dns; adapters = $adapters; ipv6DefaultRoutes = $v6; ipInterfaces = $ifs; defaultRoute = $def }";
+            "@{ routes = $routes; dns = $dns; adapters = $adapters; ipv6DefaultRoutes = $v6; ipv6BlockRoutes = $v6b; ipInterfaces = $ifs; defaultRoute = $def }";
         var json = Ps.RunPowerShellJson(body, 30000);
         try
         {
@@ -86,17 +89,27 @@ public static class NetworkOps
         {
             throw new PiaStepException("PC-3004", "invalid IPv4 endpoint address: " + endpointIp);
         }
+        Ps.RunPowerShellJson(BuildApplyScript(tunnelIfIndex, dnsServers), 30000);
+    }
+
+    public static string BuildApplyScript(int tunnelIfIndex, IReadOnlyList<string> dnsServers)
+    {
         var dnsList = string.Join(", ", dnsServers.Select(Ps.Quote));
-        var body =
+        return
             "Remove-NetRoute -DestinationPrefix '0.0.0.0/1' -InterfaceIndex " + tunnelIfIndex + " -Confirm:$false -ErrorAction SilentlyContinue | Out-Null; " +
             "New-NetRoute -DestinationPrefix '0.0.0.0/1' -InterfaceIndex " + tunnelIfIndex + " -RouteMetric 0 -PolicyStore ActiveStore -ErrorAction Stop | Out-Null; " +
             "Remove-NetRoute -DestinationPrefix '128.0.0.0/1' -InterfaceIndex " + tunnelIfIndex + " -Confirm:$false -ErrorAction SilentlyContinue | Out-Null; " +
             "New-NetRoute -DestinationPrefix '128.0.0.0/1' -InterfaceIndex " + tunnelIfIndex + " -RouteMetric 0 -PolicyStore ActiveStore -ErrorAction Stop | Out-Null; " +
             "Set-DnsClientServerAddress -InterfaceIndex " + tunnelIfIndex + " -ServerAddresses @(" + dnsList + ") -ErrorAction Stop; " +
             "$metricSet = $false; try { Set-NetIPInterface -InterfaceIndex " + tunnelIfIndex + " -AddressFamily IPv4 -InterfaceMetric 1 -ErrorAction Stop; $metricSet = $true } catch { }; " +
+            "$v6ok = $false; try { " +
+            "Remove-NetRoute -DestinationPrefix '::/1' -InterfaceIndex " + tunnelIfIndex + " -Confirm:$false -ErrorAction SilentlyContinue | Out-Null; " +
+            "New-NetRoute -DestinationPrefix '::/1' -InterfaceIndex " + tunnelIfIndex + " -RouteMetric 0 -PolicyStore ActiveStore -ErrorAction Stop | Out-Null; " +
+            "Remove-NetRoute -DestinationPrefix '8000::/1' -InterfaceIndex " + tunnelIfIndex + " -Confirm:$false -ErrorAction SilentlyContinue | Out-Null; " +
+            "New-NetRoute -DestinationPrefix '8000::/1' -InterfaceIndex " + tunnelIfIndex + " -RouteMetric 0 -PolicyStore ActiveStore -ErrorAction Stop | Out-Null; " +
+            "$v6ok = $true } catch { $v6ok = $false }; " +
             "& ipconfig.exe /flushdns | Out-Null; " +
-            "@{ ok = $true; metricSet = $metricSet }";
-        Ps.RunPowerShellJson(body, 30000);
+            "@{ ok = $true; metricSet = $metricSet; ipv6Blocked = $v6ok }";
     }
 
     public static string BuildCleanupScript(string endpointIp, int endpointIfIndex, string endpointNextHop, int tunnelIfIndex)
@@ -113,6 +126,8 @@ public static class NetworkOps
         {
             sb.Append("Remove-NetRoute -DestinationPrefix '0.0.0.0/1' -InterfaceIndex " + tunnelIfIndex + " -Confirm:$false -ErrorAction SilentlyContinue | Out-Null; ");
             sb.Append("Remove-NetRoute -DestinationPrefix '128.0.0.0/1' -InterfaceIndex " + tunnelIfIndex + " -Confirm:$false -ErrorAction SilentlyContinue | Out-Null; ");
+            sb.Append("Remove-NetRoute -DestinationPrefix '::/1' -InterfaceIndex " + tunnelIfIndex + " -Confirm:$false -ErrorAction SilentlyContinue | Out-Null; ");
+            sb.Append("Remove-NetRoute -DestinationPrefix '8000::/1' -InterfaceIndex " + tunnelIfIndex + " -Confirm:$false -ErrorAction SilentlyContinue | Out-Null; ");
         }
         sb.Append("@{ ok = $true }");
         return sb.ToString();
@@ -222,6 +237,7 @@ public static class NetworkOps
 
     public static bool HasTunnelRouteResidue(SystemState now, PiaState state)
     {
+        if (HasIpv6BlockResidue(now)) return true;
         int tunnelIfIndex = CurrentTunnelIfIndex(now);
         if (tunnelIfIndex > 0)
         {
@@ -249,9 +265,39 @@ public static class NetworkOps
         return tunnelIfIndex > 0 && DnsForInterface(now, tunnelIfIndex).Count > 0;
     }
 
-    /// <summary>True when an IPv6 default route exists on an adapter other than the IPv4-only tunnel.</summary>
+    /// <summary>True when both IPv6 leak-protection routes (::/1 and 8000::/1) exist on the tunnel adapter.</summary>
+    public static bool IsIpv6BlockActive(SystemState state, int tunnelIfIndex)
+    {
+        if (tunnelIfIndex <= 0) return false;
+        bool first = false;
+        bool second = false;
+        foreach (var route in state.Ipv6BlockRoutes)
+        {
+            var parts = route.Split('|');
+            if (parts.Length < 2 || !int.TryParse(parts[1], out var idx) || idx != tunnelIfIndex) continue;
+            if (string.Equals(parts[0], "::/1", StringComparison.Ordinal)) first = true;
+            else if (string.Equals(parts[0], "8000::/1", StringComparison.Ordinal)) second = true;
+        }
+        return first && second;
+    }
+
+    /// <summary>True when an IPv6 leak-protection route is still present on the current tunnel adapter.</summary>
+    public static bool HasIpv6BlockResidue(SystemState now)
+    {
+        int tunnelIfIndex = CurrentTunnelIfIndex(now);
+        if (tunnelIfIndex <= 0) return false;
+        foreach (var route in now.Ipv6BlockRoutes)
+        {
+            var parts = route.Split('|');
+            if (parts.Length >= 2 && int.TryParse(parts[1], out var idx) && idx == tunnelIfIndex) return true;
+        }
+        return false;
+    }
+
+    /// <summary>True when an IPv6 default route exists on an adapter other than the IPv4-only tunnel and is not blocked.</summary>
     public static bool HasIpv6LeakRisk(SystemState state, int tunnelIfIndex)
     {
+        if (IsIpv6BlockActive(state, tunnelIfIndex)) return false;
         foreach (var route in state.Ipv6DefaultRoutes)
         {
             var parts = route.Split('|');

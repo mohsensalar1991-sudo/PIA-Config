@@ -43,6 +43,7 @@ internal static class Program
         TestTunnelStatsAndProbePolicy();
         TestTrayExitLeaseMutex();
         TestAuditHardening();
+        TestIpv6LeakProtection();
         TestCorruptedStateRecovery();
         TestLeaseValidationAndQuarantine();
         TestProcessIdentityAndLeaseUpdate();
@@ -747,6 +748,69 @@ internal static class Program
             "TrayIconFactory user-disconnected color is gray");
         Check(TrayIconFactory.StateColor(TrayVisualState.Connecting, false).ToArgb() != TrayIconFactory.StateColor(TrayVisualState.Connecting, true).ToArgb(),
             "TrayIconFactory connecting blink colors differ");
+    }
+
+    private static void TestIpv6LeakProtection()
+    {
+        var blocked = new SystemState
+        {
+            Ipv6DefaultRoutes = new List<string> { "::/0|5|Ethernet" },
+            Ipv6BlockRoutes = new List<string> { "::/1|12", "8000::/1|12" },
+            Adapters = new List<AdapterInfo>
+            {
+                new() { Name = "Ethernet", IfIndex = 5, Status = "Up" },
+                new() { Name = ServiceManager.TunnelName, IfIndex = 12, Status = "Up" },
+            },
+        };
+        Check(NetworkOps.IsIpv6BlockActive(blocked, 12), "IPv6 block is active when both /1 routes exist on the tunnel");
+        Check(!NetworkOps.IsIpv6BlockActive(blocked, 7), "IPv6 block requires routes on the tunnel interface index");
+        Check(!NetworkOps.HasIpv6LeakRisk(blocked, 12), "IPv6 leak risk is suppressed while leak-protection routes are active");
+        Check(NetworkOps.HasIpv6BlockResidue(blocked), "IPv6 block residue is detected on the current tunnel adapter");
+        var partial = new SystemState
+        {
+            Ipv6BlockRoutes = new List<string> { "::/1|12" },
+            Adapters = new List<AdapterInfo> { new() { Name = ServiceManager.TunnelName, IfIndex = 12, Status = "Up" } },
+        };
+        Check(!NetworkOps.IsIpv6BlockActive(partial, 12), "IPv6 block is incomplete when one /1 route is missing");
+        Check(NetworkOps.HasIpv6BlockResidue(partial), "IPv6 block residue detects a leftover single /1 route");
+        var otherInterface = new SystemState
+        {
+            Ipv6BlockRoutes = new List<string> { "::/1|5", "8000::/1|5" },
+            Adapters = new List<AdapterInfo>
+            {
+                new() { Name = "Ethernet", IfIndex = 5, Status = "Up" },
+                new() { Name = ServiceManager.TunnelName, IfIndex = 12, Status = "Up" },
+            },
+        };
+        Check(!NetworkOps.HasIpv6BlockResidue(otherInterface), "IPv6 block residue ignores routes on other adapters");
+        Check(!NetworkOps.IsIpv6BlockActive(otherInterface, 12), "IPv6 block ignores routes on other adapters");
+        var residue = new SystemState
+        {
+            Adapters = new List<AdapterInfo> { new() { Name = ServiceManager.TunnelName, IfIndex = 12, Status = "Up" } },
+            Ipv6BlockRoutes = new List<string> { "::/1|12" },
+        };
+        Check(NetworkOps.HasTunnelRouteResidue(residue, new PiaState()), "Route residue includes leftover IPv6 block routes");
+        var applyScript = NetworkOps.BuildApplyScript(12, new List<string> { "10.0.0.243" });
+        Check(applyScript.Contains("New-NetRoute -DestinationPrefix '::/1' -InterfaceIndex 12") &&
+              applyScript.Contains("New-NetRoute -DestinationPrefix '8000::/1' -InterfaceIndex 12"),
+            "Tunnel network apply installs IPv6 blackhole routes");
+        Check(applyScript.Contains("ipv6Blocked = $v6ok"), "Tunnel network apply reports IPv6 block result");
+        var cleanupScript = NetworkOps.BuildCleanupScript("147.90.21.29", 5, "10.1.0.1", 12);
+        Check(cleanupScript.Contains("'::/1' -InterfaceIndex 12") && cleanupScript.Contains("'8000::/1' -InterfaceIndex 12"),
+            "Cleanup removes IPv6 blackhole routes only from the current tunnel adapter");
+        var cleanupNoTunnel = NetworkOps.BuildCleanupScript("147.90.21.29", 5, "10.1.0.1", 0);
+        Check(!cleanupNoTunnel.Contains("::/1"), "Cleanup does not touch IPv6 routes without a tunnel adapter");
+        Check(ConnectionManager.Ipv6ProtectionLine(blocked, 12).Contains("leak protection active"),
+            "IPv6 status line reports active leak protection");
+        var leakRisk = new SystemState
+        {
+            Ipv6DefaultRoutes = new List<string> { "::/0|5|Ethernet" },
+            Adapters = new List<AdapterInfo> { new() { Name = "Ethernet", IfIndex = 5, Status = "Up" } },
+        };
+        Check(ConnectionManager.Ipv6ProtectionLine(leakRisk, 12).Contains("possible leak"),
+            "IPv6 status line reports an unblocked leak route");
+        Check(ConnectionManager.Ipv6ProtectionLine(new SystemState(), 12).Contains("no leak route detected"),
+            "IPv6 status line reports no leak route when none exists");
     }
 
     private static void TestCorruptedStateRecovery()

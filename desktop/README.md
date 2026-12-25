@@ -209,8 +209,12 @@ config with `Table = off` and manages the network itself:
   so the first handshake packets cannot loop back into tunnel routes),
 - `0.0.0.0/1` and `128.0.0.0/1` routes via the Wintun adapter (no `0.0.0.0/0`, so the tunnel
   service does not enable its kill-switch firewall rules),
+- `::/1` and `8000::/1` IPv6 blackhole routes on the Wintun adapter while connected (leak
+  protection: they override any physical IPv6 default route; link-local and multicast routes stay
+  on their own interfaces),
 - DNS servers on the tunnel adapter, with interface metric 1,
-- full cleanup and baseline verification on disconnect and crash recovery.
+- full cleanup and baseline verification on disconnect and crash recovery (including the IPv6
+  block routes; leftover ones count as route residue and are retried).
 
 The HTTP layer prefers IPv4 (the tunnel is IPv4-only), so a machine with broken IPv6 does not time
 out on API or verification requests and the speed test does not measure the physical IPv6 path.
@@ -225,9 +229,10 @@ loops use native Windows queries (SCM and `NetworkInterface`) instead of repeate
 processes. Connect and disconnect log per-stage timings (`PC-3200`/`PC-4200`).
 
 Without a kill-switch, if the tunnel drops, traffic may go out directly; `connect` and `status`
-say so. PIA has no IPv6; an IPv6 default route on an adapter other than the tunnel is reported
-as a possible leak (`PC-3101`). Blocking IPv6 (null routes or firewall while connected, restored
-on disconnect) or adding IPv6 tunnel support is the proposed fix; not implemented.
+say so. PIA has no IPv6; while connected the app blocks IPv6 with `::/1` and `8000::/1` routes on
+the tunnel adapter so global IPv6 traffic cannot bypass the tunnel (the IPv4-only tunnel drops
+it). If those routes cannot be installed, an IPv6 default route on another adapter is reported
+as a possible leak (`PC-3101`); full IPv6 tunnel support is not implemented.
 
 The intentional-exit lease update acquires the operation mutex first; if the mutex is not
 acquired the lease file is left unchanged (A18).

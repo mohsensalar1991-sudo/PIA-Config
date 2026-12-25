@@ -212,6 +212,19 @@ public sealed class ConnectionManager
                (httpOk && dnsOk ? "" : " (connection verified via tunnel traffic)");
     }
 
+    public static string Ipv6ProtectionLine(SystemState state, int tunnelIfIndex)
+    {
+        if (NetworkOps.IsIpv6BlockActive(state, tunnelIfIndex))
+        {
+            return "  IPv6: blocked while connected via tunnel routes (leak protection active)";
+        }
+        if (NetworkOps.HasIpv6LeakRisk(state, tunnelIfIndex))
+        {
+            return "  IPv6: not blocked; an IPv6 default route exists outside the tunnel (possible leak)";
+        }
+        return "  IPv6: no leak route detected";
+    }
+
     public static string KillSwitchLine()
     {
         return "  Kill-switch: off (no firewall rules); if the tunnel drops, traffic may go direct without protection.";
@@ -716,9 +729,14 @@ public sealed class ConnectionManager
             _out("  DNS: " + string.Join(", ", dnsServers) + " (on tunnel adapter)");
             _out(ChecksStatusLine(httpOk, dnsOk));
             _out(KillSwitchLine());
+            _out(Ipv6ProtectionLine(after, adapter.IfIndex));
             if (NetworkOps.HasIpv6LeakRisk(after, adapter.IfIndex))
             {
                 ShowWarning("PC-3101", "IPv6 default route exists outside the tunnel (possible IPv6 leak): " + string.Join("; ", after.Ipv6DefaultRoutes));
+            }
+            else if (NetworkOps.IsIpv6BlockActive(after, adapter.IfIndex))
+            {
+                AppLog.Info("PC-3106", $"IPv6 leak protection active via tunnel blackhole routes ifIndex={adapter.IfIndex}");
             }
             if (DnsLeakRisk(after, adapter.IfIndex))
             {
@@ -794,6 +812,7 @@ public sealed class ConnectionManager
             bool adapterGone = !now.Adapters.Any(a => string.Equals(a.Name, ServiceManager.TunnelName, StringComparison.OrdinalIgnoreCase));
             bool routesOk = NetworkOps.SnapshotsEqual(now.Routes, state.BaselineRoutes) ||
                             !NetworkOps.HasTunnelRouteResidue(now, state);
+            routesOk = routesOk && !NetworkOps.HasIpv6BlockResidue(now);
             bool dnsOk = NetworkOps.SnapshotsEqual(now.Dns, state.BaselineDns) ||
                          !NetworkOps.HasTunnelDnsResidue(now, state);
             bool restored = serviceGone && adapterGone && routesOk && dnsOk;
@@ -1053,7 +1072,8 @@ public sealed class ConnectionManager
         };
         bool routesOk = nowCaptureOk && (state != null
             ? (NetworkOps.SnapshotsEqual(now.Routes, state.BaselineRoutes) || !NetworkOps.HasTunnelRouteResidue(now, state))
-            : !NetworkOps.HasTunnelRouteResidue(now, residueProbe));
+            : !NetworkOps.HasTunnelRouteResidue(now, residueProbe)) &&
+            !NetworkOps.HasIpv6BlockResidue(now);
         bool dnsOk = nowCaptureOk && (state != null
             ? (NetworkOps.SnapshotsEqual(now.Dns, state.BaselineDns) || !NetworkOps.HasTunnelDnsResidue(now, state))
             : !NetworkOps.HasTunnelDnsResidue(now, residueProbe));
@@ -1294,6 +1314,7 @@ public sealed class ConnectionManager
             ["dns"] = now.Dns,
             ["ipInterfaces"] = now.IpInterfaces,
             ["ipv6DefaultRoutes"] = now.Ipv6DefaultRoutes,
+            ["ipv6BlockRoutes"] = now.Ipv6BlockRoutes,
             ["otherVpnAdapters"] = others.Select(a => new Dictionary<string, object?> { ["name"] = a.Name, ["description"] = a.Description }).ToList(),
             ["publicIp"] = pubIp,
             ["lastErrors"] = AppLog.GetRecentErrors(AppPaths.LogFile, 12),
