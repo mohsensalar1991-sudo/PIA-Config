@@ -1541,6 +1541,8 @@ internal static class Program
             "Watchdog task validator rejects a wrong execution time limit");
         Check(!WatchdogTaskManager.ValidateTaskXml("<Task><broken", expected, out var parseReason) && parseReason.Contains("parsed"),
             "Watchdog task validator rejects unparseable XML");
+        Check(WatchdogTaskManager.ValidateTaskXml(xml.Replace("<LogonType>ServiceAccount</LogonType>", ""), expected, out _),
+            "Watchdog task validator accepts SYSTEM task XML without normalized LogonType");
         Check(WatchdogTaskManager.ValidateTaskXml(xml.Replace("<Command>" + expected + "</Command>", "<Command>\"" + expected + "\"</Command>"), expected, out _),
             "Watchdog task validator accepts a quoted command path");
     }

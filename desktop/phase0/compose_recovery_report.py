@@ -144,9 +144,9 @@ def main():
         bool_text(dt.get("ran")), bool_text(dt.get("first_started")), dt.get("second_exit", -1),
         bool_text(dt.get("duplicate_skip_logged")), dt.get("first_exit", -1), bool_text(dt.get("service_present")),
         bool_text(dt.get("routes_unchanged")), bool_text(dt.get("dns_unchanged"))))
-    lines.append("- installed-path watchdog scheduled task lifecycle: installed copy ran `%s`, install exit `%s`, install ok message `%s`, task exists `%s`, XML SYSTEM `%s`, XML highest `%s`, XML action `%s`, XML schedule `%s`, task DACL checked `%s`, task DACL restricted `%s`, SYSTEM task ran `%s`, SYSTEM tick logged `%s`, task self-removed `%s`, self-remove log `%s`, reinstall exit `%s`, clean disconnect removed task `%s`, installed test copy removed `%s`" % (
+    lines.append("- installed-path watchdog scheduled task lifecycle: installed copy ran `%s`, install exit `%s`, install ok message `%s`, install detail `%s`, task exists `%s`, XML SYSTEM `%s`, XML highest `%s`, XML action `%s`, XML schedule `%s`, task DACL checked `%s`, task DACL restricted `%s`, SYSTEM task ran `%s`, SYSTEM tick logged `%s`, task self-removed `%s`, self-remove log `%s`, reinstall exit `%s`, clean disconnect removed task `%s`, installed test copy removed `%s`" % (
         bool_text(tl.get("installed_copy_ran")), tl.get("install_exit_code", -1), bool_text(tl.get("install_ok_message")),
-        bool_text(tl.get("task_exists")), bool_text(tl.get("task_xml_system")), bool_text(tl.get("task_xml_highest")),
+        str(tl.get("install_detail", "")), bool_text(tl.get("task_exists")), bool_text(tl.get("task_xml_system")), bool_text(tl.get("task_xml_highest")),
         bool_text(tl.get("task_xml_action")), bool_text(tl.get("task_xml_schedule")), bool_text(tl.get("task_dacl_checked")),
         bool_text(tl.get("task_dacl_restricted")), bool_text(tl.get("system_task_ran")), bool_text(tl.get("system_tick_logged")),
         bool_text(tl.get("system_task_self_removed")), bool_text(tl.get("self_remove_logged")), tl.get("reinstall_exit_code", -1),

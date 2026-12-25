@@ -199,7 +199,7 @@ public static class WatchdogTaskManager
             return false;
         }
         string logonType = ChildValue(principal, "LogonType");
-        if (!string.Equals(logonType, "ServiceAccount", StringComparison.OrdinalIgnoreCase))
+        if (logonType.Length > 0 && !string.Equals(logonType, "ServiceAccount", StringComparison.OrdinalIgnoreCase))
         {
             reason = "task logon type is not ServiceAccount (" + logonType + ")";
             return false;
@@ -306,8 +306,25 @@ public static class WatchdogTaskManager
         dynamic root = rootObj!;
         try
         {
-            dynamic task = root.RegisterTask(TaskName, xml, TaskCreateOrUpdate, "SYSTEM", "", TaskLogonServiceAccount, TaskSddl);
-            _ = task;
+            try
+            {
+                dynamic task = root.RegisterTask(TaskName, xml, TaskCreateOrUpdate, "SYSTEM", null, TaskLogonServiceAccount, TaskSddl);
+                _ = task;
+            }
+            catch (Exception first)
+            {
+                try
+                {
+                    dynamic task = root.RegisterTask(TaskName, xml, TaskCreateOrUpdate, "SYSTEM", "", TaskLogonServiceAccount, TaskSddl);
+                    _ = task;
+                }
+                catch (Exception ex)
+                {
+                    error = "RegisterTask failed: " + ex.GetType().Name + ": " + ex.Message + " (null-password attempt: " + first.Message + ")";
+                    AppLog.Error("PC-8204", "watchdog task registration failed: " + error);
+                    return false;
+                }
+            }
         }
         catch (Exception ex)
         {

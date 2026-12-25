@@ -304,6 +304,7 @@ $res = [ordered]@{
                 installed_copy_ran = $false
                 install_exit_code = -1
                 install_ok_message = $false
+                install_detail = ''
                 task_exists = $false
                 task_xml_system = $false
                 task_xml_highest = $false
@@ -1179,9 +1180,13 @@ $m.Dispose()
         $t.installed_copy_ran = $true
         $t.install_exit_code = $r.exit
         $t.install_ok_message = (($r.out + "`n" + $r.err) -match 'watchdog task ensure ok')
+        $installDetail = (($r.out + " " + $r.err) -replace '\s+', ' ').Trim()
+        if ($installDetail.Length -gt 400) { $installDetail = $installDetail.Substring(0, 400) }
+        $t.install_detail = $installDetail
         $t.task_exists = Test-TaskExists $appWatchdogTask
         $taskXml = Get-TaskQueryXml $appWatchdogTask
-        $t.task_xml_system = ($taskXml -match '<UserId>S-1-5-18</UserId>') -and ($taskXml -match '<LogonType>ServiceAccount</LogonType>')
+        $t.task_xml_system = ($taskXml -match '<UserId>(S-1-5-18|SYSTEM|NT AUTHORITY\\SYSTEM)</UserId>') -and
+                             (($taskXml -notmatch '<LogonType>') -or ($taskXml -match '<LogonType>ServiceAccount</LogonType>'))
         $t.task_xml_highest = ($taskXml -match '<RunLevel>HighestAvailable</RunLevel>')
         $cmdMatch = [regex]::Match($taskXml, '<Command>([^<]*)</Command>')
         $cmdPath = ''
