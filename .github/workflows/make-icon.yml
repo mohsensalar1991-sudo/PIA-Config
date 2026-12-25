@@ -21,8 +21,10 @@ jobs:
       - name: Generate icon and setup banner
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
           & desktop/tools/make-icon.ps1
-          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if (-not (Test-Path -LiteralPath 'desktop/src/PiaConfig/app.ico')) { throw 'app.ico was not generated' }
+          if (-not (Test-Path -LiteralPath 'desktop/setup/setup-banner.png')) { throw 'setup-banner.png was not generated' }
       - name: Commit generated assets
         shell: pwsh
         run: |
