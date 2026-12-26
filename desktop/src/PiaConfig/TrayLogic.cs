@@ -20,23 +20,16 @@ public static class TrayLogic
         return "";
     }
 
-    public static string ConnectedLabel(QuickStatus status)
+    public static string ConnectedLabel(QuickStatus status, string? displayName = null)
     {
-        var server = ConnectedServerName(status);
-        return server.Length > 0 ? "متصل — " + Ltr(server) : "متصل";
+        var server = !string.IsNullOrWhiteSpace(displayName) ? displayName.Trim() : ConnectedServerName(status);
+        return server.Length > 0 ? "متصل - " + Ltr(server) : "متصل";
     }
 
-    public static string StatusText(QuickStatus status, bool busy)
+    public static string StatusText(QuickStatus status, bool busy, string? displayName = null)
     {
         if (busy) return "در حال انجام عملیات…";
-        if (status.Connected)
-        {
-            var server = ConnectedServerName(status);
-            var serverPart = server.Length > 0 ? " — " + Ltr(server) : "";
-            if (!string.IsNullOrEmpty(status.ExitIp))
-                return "متصل — " + Ltr(status.Region) + serverPart + " (IP خروج: " + Ltr(status.ExitIp) + ")";
-            return "متصل — " + Ltr(status.Region) + serverPart;
-        }
+        if (status.Connected) return ConnectedLabel(status, displayName);
         if (status.ServiceExists || status.ServiceRunning || status.StateExists || status.LeaseExists)
             return "قطع — باقیمانده اتصال قبلی";
         return "قطع";
@@ -49,9 +42,11 @@ public static class TrayLogic
         return status.Connected || status.ServiceExists || status.ServiceRunning || status.StateExists || status.LeaseExists;
     }
 
-    public static string ConnectMenuLabel(UiSettings settings)
+    public static string ConnectMenuLabel(UiSettings settings, string? displayLabel = null)
     {
-        return string.IsNullOrWhiteSpace(settings.LastRegion) ? "اتصال" : "اتصال به " + Ltr(settings.LastRegion);
+        if (string.IsNullOrWhiteSpace(settings.LastRegion)) return "اتصال";
+        var label = string.IsNullOrWhiteSpace(displayLabel) ? settings.LastRegion : displayLabel.Trim();
+        return "اتصال به " + Ltr(label);
     }
 
     public static string LastErrorOrDefault(IReadOnlyList<string> errors, string fallback)

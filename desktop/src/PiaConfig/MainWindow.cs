@@ -120,6 +120,7 @@ public sealed class MainWindow : Window
     private readonly ServerHealthStore _healthStore;
     private readonly Dictionary<string, Border> _rowBorders = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<Grid> _rowGrids = new();
+    private readonly Dictionary<string, string> _displayNames = new(StringComparer.OrdinalIgnoreCase);
     private readonly double[] _columnWidths = (double[])DefaultColumnWidths.Clone();
     private readonly List<ServerTarget> _orderedTargets = new();
     private List<string> _favorites = new();
@@ -1267,6 +1268,11 @@ public sealed class MainWindow : Window
         {
             var list = await PiaApi.GetServerListAsync();
             _allTargets = ServerHealthLogic.Flatten(list.Regions);
+            _displayNames.Clear();
+            foreach (var pair in ServerNaming.BuildNames(_allTargets))
+            {
+                _displayNames[pair.Key] = pair.Value;
+            }
             var settings = SettingsStore.Load();
             if (MainLogic.MigrateFavorites(settings, _allTargets))
             {
@@ -1584,7 +1590,7 @@ public sealed class MainWindow : Window
         Grid.SetColumn(star, DataColumn(0));
         grid.Children.Add(star);
 
-        AddCell(grid, 1, MainLogic.Ltr(MainLogic.RegionDisplayName(target)), bold: true, fontSize: 14);
+        AddCell(grid, 1, MainLogic.Ltr(DisplayNameFor(target)), bold: true, fontSize: 14);
         AddCell(grid, 2, MainLogic.Ltr(target.Server.Ip), muted: true, fontSize: 13.5);
 
         var status = ServerHealthLogic.GetStatus(record, now, ServerHealthLogic.FailureCooldown);
@@ -1723,7 +1729,7 @@ public sealed class MainWindow : Window
             menu.Items.Add(new Separator { Style = (Style)FindResource(typeof(Separator)) });
         }
 
-        menu.Items.Add(Item(MainLogic.Ltr(MainLogic.RegionDisplayName(target)) + " — " + MainLogic.Ltr(target.Server.Ip), false, null));
+        menu.Items.Add(Item(MainLogic.Ltr(DisplayNameFor(target)) + " — " + MainLogic.Ltr(target.Server.Ip), false, null));
         AddSeparator();
         menu.Items.Add(Item("اتصال به این سرور", !busy && loggedIn && !status.Connected, async (_, _) =>
         {
@@ -1747,7 +1753,7 @@ public sealed class MainWindow : Window
         {
             await RunHealthTestsAsync(
                 new List<ServerTarget> { target },
-                "تست سلامت " + MainLogic.Ltr(MainLogic.RegionDisplayName(target)));
+                "تست سلامت " + MainLogic.Ltr(DisplayNameFor(target)));
         }));
         bool canSpeed = !busy && (MainLogic.MatchesConnectedServer(target, status) || loggedIn);
         menu.Items.Add(Item("تست سرعت این سرور", canSpeed, async (_, _) =>
@@ -1947,7 +1953,7 @@ public sealed class MainWindow : Window
             }
             else if (status.Connected)
             {
-                _statusText.Text = TrayLogic.ConnectedLabel(status);
+                _statusText.Text = TrayLogic.ConnectedLabel(status, DisplayNameForStatus(status));
                 _statusDot.Fill = SuccessBrush;
             }
             else if (TrayLogic.NeedsDisconnectPrompt(status))
@@ -2010,11 +2016,11 @@ public sealed class MainWindow : Window
         }
         else if (status.Connected)
         {
-            _selectionHintText.Text = "متصل به منطقه " + MainLogic.Ltr(status.Region) + " از سرور " + MainLogic.Ltr(status.ServerIp);
+            _selectionHintText.Text = "متصل به منطقه " + MainLogic.Ltr(DisplayNameForStatus(status)) + " از سرور " + MainLogic.Ltr(status.ServerIp);
         }
         else
         {
-            _selectionHintText.Text = "سرور انتخاب شده: " + MainLogic.Ltr(MainLogic.RegionDisplayName(_selectedTarget)) + " — " + MainLogic.Ltr(_selectedTarget.Server.Ip);
+            _selectionHintText.Text = "سرور انتخاب شده: " + MainLogic.Ltr(DisplayNameFor(_selectedTarget)) + " — " + MainLogic.Ltr(_selectedTarget.Server.Ip);
         }
     }
 
@@ -2045,7 +2051,7 @@ public sealed class MainWindow : Window
         var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         _connectDone = done;
         UpdateStatus();
-        _selectionHintText.Text = "در حال اتصال به " + MainLogic.Ltr(MainLogic.RegionDisplayName(target)) + " از سرور " + MainLogic.Ltr(target.Server.Ip) + "…";
+        _selectionHintText.Text = "در حال اتصال به " + MainLogic.Ltr(DisplayNameFor(target)) + " از سرور " + MainLogic.Ltr(target.Server.Ip) + "…";
         try
         {
             if (_tray is not null)
@@ -2173,6 +2179,22 @@ public sealed class MainWindow : Window
         }
     }
 
+    private string DisplayNameFor(ServerTarget target)
+    {
+        if (_displayNames.TryGetValue(target.Key, out var name) && name.Length > 0) return name;
+        return ServerNaming.SingleName(target);
+    }
+
+    private string DisplayNameForStatus(QuickStatus status)
+    {
+        var match = _allTargets.FirstOrDefault(t => MainLogic.MatchesConnectedServer(t, status));
+        if (match is not null && _displayNames.TryGetValue(match.Key, out var name) && name.Length > 0) return name;
+        var resolved = ServerNaming.ResolveDisplayName(status.Region ?? "", status.ServerIp ?? "", status.ServerCn ?? "");
+        if (resolved.Length > 0) return resolved;
+        var country = ServerNaming.ResolveCountryName(status.Region ?? "");
+        return country.Length > 0 ? country : MainLogic.CleanRegionName(status.Region);
+    }
+
     private void SelectTarget(ServerTarget target, bool clearSpeedSelection = true)
     {
         if (_speedTesting) return;
@@ -2266,7 +2288,7 @@ public sealed class MainWindow : Window
         }
         else if (singleConnected)
         {
-            readiness = "آماده برای تست سرعت " + MainLogic.Ltr(MainLogic.RegionDisplayName(targets[0])) + " از سرور " +
+            readiness = "آماده برای تست سرعت " + MainLogic.Ltr(DisplayNameFor(targets[0])) + " از سرور " +
                         MainLogic.Ltr(targets[0].Server.Ip) + " از داخل تونل فعلی";
             canRun = true;
         }
@@ -2280,7 +2302,7 @@ public sealed class MainWindow : Window
         }
         else if (targets.Count == 1)
         {
-            readiness = "آماده برای تست سرعت " + MainLogic.Ltr(MainLogic.RegionDisplayName(targets[0])) + " از سرور " +
+            readiness = "آماده برای تست سرعت " + MainLogic.Ltr(DisplayNameFor(targets[0])) + " از سرور " +
                         MainLogic.Ltr(targets[0].Server.Ip) + " از طریق wireproxy (اتصال فعلی قطع نمی شود)";
             canRun = true;
         }
@@ -2405,7 +2427,7 @@ public sealed class MainWindow : Window
                 }
                 var target = targets[i];
                 int index = i;
-                string targetLabel = MainLogic.RegionDisplayName(target) + " — " + target.Server.Ip;
+                string targetLabel = DisplayNameFor(target) + " — " + target.Server.Ip;
                 _speedStatusText.Text = "تست سرعت " + MainLogic.Ltr((i + 1).ToString(CultureInfo.InvariantCulture)) + " از " +
                                         MainLogic.Ltr(targets.Count.ToString(CultureInfo.InvariantCulture)) + ": " + MainLogic.Ltr(targetLabel);
                 double baseBytes = (double)bytes * i;

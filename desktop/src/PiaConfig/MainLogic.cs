@@ -118,7 +118,9 @@ public static class MainLogic
                              Contains(target.Country, term) || Contains(target.Server.Ip, term) ||
                              Contains(target.Server.Cn, term) ||
                              Contains(CountryDisplayName(target.Country), term) ||
-                             Contains(CountryEnglishName(target.Country), term);
+                             Contains(CountryEnglishName(target.Country), term) ||
+                             Contains(ServerNaming.CountryName(target.Region), term) ||
+                             Contains(ServerNaming.CityName(target.Region), term);
                 if (!match) continue;
             }
             result.Add(target);

@@ -44,6 +44,7 @@ internal static class Program
         TestNativeServiceQuery();
         TestSettingsStore();
         TestTrayLogic();
+        TestServerNaming();
         TestTunnelMonitorLogic();
         TestTunnelStatsAndProbePolicy();
         TestDeadServerAndIdleTunnelHealth();
@@ -380,6 +381,128 @@ internal static class Program
         }
     }
 
+    private static void TestServerNaming()
+    {
+        var tr = new RegionInfo
+        {
+            Id = "tr", Name = "Turkey", Country = "TR",
+            AwgServers = new List<ServerEntry> { new("2.2.2.2", "Server-B", 1338), new("1.1.1.1", "Server-A", 1338) },
+        };
+        var trTargets = ServerHealthLogic.Flatten(new[] { tr });
+        var trA = trTargets.Single(t => t.Server.Cn == "Server-A");
+        var trB = trTargets.Single(t => t.Server.Cn == "Server-B");
+        var trNames = ServerNaming.BuildNames(trTargets);
+        Check(trNames[trA.Key] == "Turkey - Istanbul 1", "ServerNaming Turkey Istanbul numbered 1");
+        Check(trNames[trB.Key] == "Turkey - Istanbul 2", "ServerNaming Turkey Istanbul numbered 2");
+        var reversed = ServerNaming.BuildNames(trTargets.AsEnumerable().Reverse());
+        Check(reversed[trA.Key] == "Turkey - Istanbul 1" && reversed[trB.Key] == "Turkey - Istanbul 2",
+            "ServerNaming numbering is stable regardless of list order");
+        var trIpChanged = new List<ServerTarget>
+        {
+            new() { Region = tr, Server = new ServerEntry("9.9.9.9", "Server-A", 1338) },
+            new() { Region = tr, Server = new ServerEntry("8.8.8.8", "Server-B", 1338) },
+        };
+        var changedNames = ServerNaming.BuildNames(trIpChanged);
+        Check(changedNames[trIpChanged[0].Key] == "Turkey - Istanbul 1" && changedNames[trIpChanged[1].Key] == "Turkey - Istanbul 2",
+            "ServerNaming numbering is stable when server IP changes");
+        Check(trNames[trA.Key].Contains("Istanbul") && !trNames[trA.Key].Contains("Streaming Optimized"),
+            "ServerNaming uses documented city mapping");
+
+        var trStream = new RegionInfo
+        {
+            Id = "tr", Name = "Turkey Streaming Optimized", Country = "TR",
+            AwgServers = new List<ServerEntry> { new("2.2.2.2", "Server-B", 1338), new("1.1.1.1", "Server-A", 1338) },
+        };
+        var trStreamTargets = ServerHealthLogic.Flatten(new[] { trStream });
+        var trStreamNames = ServerNaming.BuildNames(trStreamTargets);
+        Check(trStreamNames.Values.All(n => n.EndsWith(" - Stream+", StringComparison.Ordinal)),
+            "ServerNaming converts Streaming Optimized to Stream+");
+        Check(trStreamNames.Values.Any(n => n == "Turkey - Istanbul 1 - Stream+"),
+            "ServerNaming formats country city number and Stream+");
+
+        var usStream = new RegionInfo
+        {
+            Id = "us-streaming", Name = "US East Streaming Optimized", Country = "US",
+            AwgServers = new List<ServerEntry> { new("3.3.3.1", "S1", 1338), new("3.3.3.2", "S2", 1338) },
+        };
+        var usStreamNames = ServerNaming.BuildNames(ServerHealthLogic.Flatten(new[] { usStream }));
+        Check(usStreamNames.Values.Count == 2 && usStreamNames.Values.All(n => n.StartsWith("United States ", StringComparison.Ordinal)) &&
+              usStreamNames.Values.All(n => n.EndsWith(" - Stream+", StringComparison.Ordinal)) &&
+              usStreamNames.Values.All(n => !n.Contains("East") && !n.Contains("Streaming Optimized")),
+            "ServerNaming streaming without documented city uses country and number");
+
+        var al = new RegionInfo
+        {
+            Id = "al", Name = "Albania", Country = "AL",
+            AwgServers = new List<ServerEntry> { new("4.4.4.2", "B", 1338), new("4.4.4.1", "A", 1338) },
+        };
+        var alTargets = ServerHealthLogic.Flatten(new[] { al });
+        var alNames = ServerNaming.BuildNames(alTargets);
+        Check(alNames[alTargets[0].Key] == "Albania 1" && alNames[alTargets[1].Key] == "Albania 2",
+            "ServerNaming unknown city uses country and number");
+        var single = ServerHealthLogic.Flatten(new[]
+        {
+            new RegionInfo { Id = "al", Name = "Albania", Country = "AL", AwgServers = new List<ServerEntry> { new("4.4.4.1", "A", 1338) } },
+        });
+        Check(ServerNaming.BuildNames(single).Values.Single() == "Albania", "ServerNaming single unknown-city server has no number");
+        Check(ServerNaming.CityName(al) == "", "ServerNaming reports unknown city as empty");
+
+        var deBerlin = new RegionInfo
+        {
+            Id = "de_berlin", Name = "DE Berlin", Country = "DE",
+            AwgServers = new List<ServerEntry> { new("5.5.5.1", "A", 1338) },
+        };
+        Check(ServerNaming.CityName(deBerlin) == "Berlin", "ServerNaming parses city from PIA region name");
+        Check(ServerNaming.BuildNames(ServerHealthLogic.Flatten(new[] { deBerlin })).Values.Single() == "Germany - Berlin",
+            "ServerNaming single known-city server omits number");
+
+        var ca = new RegionInfo
+        {
+            Id = "us_california", Name = "US California", Country = "US",
+            AwgServers = new List<ServerEntry> { new("6.6.6.1", "A", 1338), new("6.6.6.2", "B", 1338) },
+        };
+        var caNames = ServerNaming.BuildNames(ServerHealthLogic.Flatten(new[] { ca }));
+        Check(caNames.Values.Contains("United States - Los Angeles 1") && caNames.Values.Contains("United States - Los Angeles 2"),
+            "ServerNaming documented US California city mapping");
+        var gl = new RegionInfo
+        {
+            Id = "greenland", Name = "Greenland", Country = "GL",
+            AwgServers = new List<ServerEntry> { new("7.7.7.1", "A", 1338) },
+        };
+        Check(ServerNaming.BuildNames(ServerHealthLogic.Flatten(new[] { gl })).Values.Single() == "Greenland - Tasiilaq",
+            "ServerNaming documented Greenland city mapping");
+        var tx = new RegionInfo
+        {
+            Id = "us_south_west", Name = "US Texas", Country = "US",
+            AwgServers = new List<ServerEntry> { new("8.8.8.1", "A", 1338) },
+        };
+        Check(ServerNaming.BuildNames(ServerHealthLogic.Flatten(new[] { tx })).Values.Single() == "United States - Dallas",
+            "ServerNaming documented US Texas city mapping");
+        var alState = new RegionInfo
+        {
+            Id = "us_alabama-pf", Name = "US Alabama", Country = "US",
+            AwgServers = new List<ServerEntry> { new("9.9.9.1", "A", 1338) },
+        };
+        Check(ServerNaming.CityName(alState) == "", "ServerNaming does not treat US state as a city");
+        var nl = new RegionInfo
+        {
+            Id = "nl_amsterdam", Name = "Netherlands", Country = "NL",
+            AwgServers = new List<ServerEntry> { new("10.0.0.1", "A", 1338) },
+        };
+        Check(ServerNaming.BuildNames(ServerHealthLogic.Flatten(new[] { nl })).Values.Single() == "Netherlands - Amsterdam",
+            "ServerNaming city-named PIA region id is used");
+
+        var settings = new UiSettings { Favorites = new List<string> { MainLogic.FavoriteKey(trA) } };
+        var beforeKeys = settings.Favorites.ToList();
+        ServerNaming.BuildNames(trTargets);
+        Check(MainLogic.IsFavorite(settings, trA) && settings.Favorites.SequenceEqual(beforeKeys),
+            "ServerNaming preserves favorites and favorite keys");
+        Check(MainLogic.FilterServerTargets(trTargets, "Istanbul", false, Array.Empty<string>()).Count == 2,
+            "ServerNaming city is searchable");
+        Check(MainLogic.FilterServerTargets(trTargets, "Turkey", false, Array.Empty<string>()).Count == 2,
+            "ServerNaming country name is searchable");
+    }
+
     private static void TestTrayLogic()
     {
         var disconnected = new QuickStatus();
@@ -388,10 +511,14 @@ internal static class Program
         var leftover = new QuickStatus { StateExists = true, ServiceRunning = true, Connected = false };
 
         Check(TrayLogic.StatusText(disconnected, false) == "قطع", "TrayLogic disconnected text");
-        Check(TrayLogic.StatusText(connected, false).Contains("us_california") && TrayLogic.StatusText(connected, false).Contains("147.90.21.111"),
-            "TrayLogic connected text");
-        Check(TrayLogic.StatusText(connected, false).Contains("Server-11338-4a"), "TrayLogic connected text includes server name");
-        Check(TrayLogic.ConnectedLabel(connected) == "متصل — \u2066Server-11338-4a\u2069", "TrayLogic connected label shows server name next to connected");
+        Check(TrayLogic.StatusText(connected, false) == "متصل - \u2066Server-11338-4a\u2069",
+            "TrayLogic connected text uses server name");
+        Check(TrayLogic.StatusText(connected, false, "Turkey - Istanbul 1") == "متصل - \u2066Turkey - Istanbul 1\u2069",
+            "TrayLogic connected text uses display name");
+        Check(TrayLogic.ConnectedLabel(connected, "Turkey - Istanbul 1") == "متصل - \u2066Turkey - Istanbul 1\u2069",
+            "TrayLogic connected label shows display name next to connected");
+        Check(!TrayLogic.StatusText(connected, false, "Turkey - Istanbul 1").Contains("147.90.21.111"),
+            "TrayLogic connected text omits exit IP");
         Check(TrayLogic.StatusText(disconnected, true).Contains("در حال"), "TrayLogic busy text");
         Check(!TrayLogic.NeedsDisconnectPrompt(disconnected), "TrayLogic no exit prompt when clean");
         Check(TrayLogic.NeedsDisconnectPrompt(connected), "TrayLogic exit prompt when connected");
@@ -403,7 +530,7 @@ internal static class Program
         Check(TrayLogic.VisualState(disconnected, true, connecting: true) == TrayVisualState.Connecting,
             "TrayLogic connecting visual is distinct");
         Check(TrayLogic.VisualState(disconnected, true) == TrayVisualState.Busy, "TrayLogic busy visual");
-        Check(TrayLogic.StatusText(connectedNoCn, false).Contains("147.90.21.29"), "TrayLogic connected text falls back to server IP");
+        Check(TrayLogic.StatusText(connectedNoCn, false) == "متصل - \u2066147.90.21.29\u2069", "TrayLogic connected text falls back to server IP");
         Check(TrayLogic.ConnectMenuLabel(new UiSettings()) == "اتصال", "TrayLogic connect label without last region");
         Check(TrayLogic.ConnectMenuLabel(new UiSettings { LastRegion = "greenland" }).Contains("greenland"), "TrayLogic connect label with last region");
         Check(TrayLogic.LastErrorOrDefault(new[] { "first", "last error" }, "fallback") == "last error", "TrayLogic last error picks last line");

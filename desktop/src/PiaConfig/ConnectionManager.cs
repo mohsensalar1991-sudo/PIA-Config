@@ -1399,6 +1399,8 @@ public sealed class ConnectionManager
         if (state != null)
         {
             _out("  Session: region=" + state.Region + " server=" + state.ServerIp + " cn=" + state.ServerCn + " status=" + state.Status);
+            var displayName = ServerNaming.ResolveDisplayName(state.Region, state.ServerIp, state.ServerCn);
+            if (displayName.Length > 0) _out("  Server name: " + displayName);
             if (!string.IsNullOrEmpty(state.ExitPublicIp)) _out("  Last exit IP: " + state.ExitPublicIp);
         }
         if (adapter != null)

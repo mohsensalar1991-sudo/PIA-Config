@@ -155,10 +155,16 @@ public sealed class TrayController : IDisposable
             _currentIconAlternate = alternate;
             old?.Dispose();
         }
-        var text = _busy ? _busyText : "PiaConfig — " + TrayLogic.StatusText(_status, false);
+        var text = _busy ? _busyText : "PiaConfig — " + TrayLogic.StatusText(_status, false, StatusDisplayName(_status));
         if (string.IsNullOrWhiteSpace(text)) text = "PiaConfig";
         if (text.Length > 63) text = text.Substring(0, 63);
         _notifyIcon.Text = text;
+    }
+
+    private static string StatusDisplayName(QuickStatus status)
+    {
+        var resolved = ServerNaming.ResolveDisplayName(status.Region ?? "", status.ServerIp ?? "", status.ServerCn ?? "");
+        return resolved.Length > 0 ? resolved : TrayLogic.ConnectedServerName(status);
     }
 
     private void BuildMenu()
@@ -172,7 +178,7 @@ public sealed class TrayController : IDisposable
         header.Font = _trayFontBold;
         _menu.Items.Add(header);
 
-        var statusText = _busy ? _busyText : TrayLogic.StatusText(_status, false);
+        var statusText = _busy ? _busyText : TrayLogic.StatusText(_status, false, StatusDisplayName(_status));
         var statusItem = MenuItem("وضعیت: " + statusText);
         statusItem.Enabled = false;
         if (_status.Connected) statusItem.Tag = "ok";
@@ -184,7 +190,8 @@ public sealed class TrayController : IDisposable
         var lastRegion = settings.LastRegion;
         if (!string.IsNullOrWhiteSpace(lastRegion))
         {
-            var connectItem = MenuItem("اتصال به " + lastRegion, !_busy && !_status.Connected);
+            var lastLabel = ServerNaming.ResolveCountryName(lastRegion);
+            var connectItem = MenuItem(TrayLogic.ConnectMenuLabel(settings, lastLabel), !_busy && !_status.Connected);
             connectItem.Click += async (_, _) => await ConnectWithUiAsync(lastRegion);
             _menu.Items.Add(connectItem);
         }
@@ -221,7 +228,8 @@ public sealed class TrayController : IDisposable
                 {
                     region = parsedRegion;
                     cn = parsedCn;
-                    label = parsedRegion + " — " + parsedCn;
+                    var resolved = ServerNaming.ResolveDisplayName(parsedRegion, "", parsedCn);
+                    label = resolved.Length > 0 ? resolved : parsedRegion + " — " + parsedCn;
                 }
                 var item = MenuItem(label, !_busy);
                 var capturedRegion = region;
@@ -302,7 +310,9 @@ public sealed class TrayController : IDisposable
         var output = new List<string>();
         var errors = new List<string>();
         var cm = new ConnectionManager(output.Add, errors.Add);
-        BeginBusy("در حال اتصال به " + region + "…", connecting: true);
+        var targetName = ServerNaming.ResolveDisplayName(region, preferredServerIp ?? "", "");
+        if (targetName.Length == 0) targetName = ServerNaming.ResolveCountryName(region);
+        BeginBusy("در حال اتصال به " + targetName + "…", connecting: true);
         var cts = new CancellationTokenSource();
         _connectCts = cts;
         try
@@ -320,8 +330,9 @@ public sealed class TrayController : IDisposable
             EndBusy();
             if (code == 0)
             {
-                var server = TrayLogic.ConnectedServerName(_status);
-                ShowToast("اتصال برقرار شد: " + region + (server.Length > 0 ? " — " + server : ""), ToastTone.Success, 4000);
+                var display = StatusDisplayName(_status);
+                if (display.Length == 0) display = ServerNaming.ResolveCountryName(region);
+                ShowToast("اتصال برقرار شد: " + display, ToastTone.Success, 4000);
             }
             else if (code == 2)
             {
@@ -768,7 +779,9 @@ public sealed class TrayController : IDisposable
                 _nextProbeUtc = DateTime.UtcNow + HealthyProbeInterval;
                 EnsureLeaseHeartbeat("connected");
                 AppLog.Info("PC-8122", "tunnel monitor: reconnect succeeded region=" + region);
-                ShowToast("اتصال مجدد برقرار شد: " + region, ToastTone.Success, 5000);
+                var reconnected = StatusDisplayName(_status);
+                if (reconnected.Length == 0) reconnected = ServerNaming.ResolveCountryName(region);
+                ShowToast("اتصال مجدد برقرار شد: " + reconnected, ToastTone.Success, 5000);
                 return;
             }
             var detail = UserMessages.PersianError(TrayLogic.BestError(output, errors, ""));

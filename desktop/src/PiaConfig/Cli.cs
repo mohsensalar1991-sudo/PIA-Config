@@ -149,11 +149,16 @@ public static class Cli
         var regions = list.Regions.Where(r => r.AwgServers.Count > 0)
             .OrderBy(r => r.Id, StringComparer.OrdinalIgnoreCase)
             .ToList();
+        var displayNames = ServerNaming.BuildNames(ServerHealthLogic.Flatten(regions));
         Console.WriteLine("AWG regions: " + regions.Count);
-        Console.WriteLine("REGION_ID | NAME | COUNTRY | AWG_SERVERS");
+        Console.WriteLine("REGION_ID | NAME | COUNTRY | AWG_SERVERS | SERVER_NAMES");
         foreach (var r in regions)
         {
-            Console.WriteLine(r.Id + " | " + r.Name + " | " + r.Country + " | " + r.AwgServers.Count);
+            var names = r.AwgServers
+                .Select(s => displayNames.TryGetValue(ServerHealthLogic.ServerKey(r.Id, s), out var n) ? n : "")
+                .Where(n => n.Length > 0)
+                .ToList();
+            Console.WriteLine(r.Id + " | " + r.Name + " | " + r.Country + " | " + r.AwgServers.Count + " | " + string.Join(", ", names));
         }
         return 0;
     }

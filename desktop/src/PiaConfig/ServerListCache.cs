@@ -32,6 +32,7 @@ public static class ServerListCache
             }
             WriteAtomic(path, rawText);
             WriteAtomic(MetaPathFor(path), JsonSerializer.Serialize(new Meta { fetchedAtUtc = fetchedAtUtc }));
+            ServerNaming.InvalidateCache();
         }
         catch
         {
