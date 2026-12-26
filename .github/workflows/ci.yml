@@ -28,6 +28,16 @@ jobs:
             [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$null, [ref]$errs)
             if ($errs.Count -gt 0) { throw ("{0}: {1}" -f $_.Name, $errs[0].Message) }
           }
+      - name: Phase 4 test script dry run (no tunnel)
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'phase4-dryrun'
+          foreach ($s in @(Get-ChildItem -LiteralPath 'desktop/testing/phase4' -Filter 'test*.ps1' | Sort-Object Name)) {
+            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $s.FullName -DryRun -ResultsDir $out
+            if ($LASTEXITCODE -ne 0) { throw ("phase4 dry run failed: " + $s.Name) }
+          }
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File 'desktop/testing/phase4/safety-restore.ps1' -DryRun
+          if ($LASTEXITCODE -ne 0) { throw 'phase4 safety-restore dry run failed' }
       - name: Required files check
         shell: pwsh
         run: |
