@@ -31,6 +31,9 @@ internal static class NativeNetwork
     [DllImport("iphlpapi.dll", SetLastError = true)]
     private static extern uint GetIpInterfaceEntry(IntPtr row);
 
+    [DllImport("iphlpapi.dll", SetLastError = true)]
+    private static extern uint ConvertInterfaceIndexToLuid(uint interfaceIndex, out NET_LUID interfaceLuid);
+
     [StructLayout(LayoutKind.Sequential)]
     private struct MIB_IPFORWARDROW
     {
@@ -158,6 +161,12 @@ internal static class NativeNetwork
         try
         {
             for (int i = 0; i < 256; i++) Marshal.WriteByte(p, i, 0);
+            NET_LUID luid;
+            uint conv = ConvertInterfaceIndexToLuid((uint)ifIndex, out luid);
+            if (conv == NO_ERROR)
+            {
+                Marshal.WriteInt64(p, 0, (long)luid.Value);
+            }
             Marshal.WriteInt32(p, 8, ifIndex);
             Marshal.WriteInt16(p, 12, AF_INET);
             uint ret = GetIpInterfaceEntry(p);
