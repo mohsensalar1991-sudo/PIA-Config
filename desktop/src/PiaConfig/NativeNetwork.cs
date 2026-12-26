@@ -161,14 +161,17 @@ internal static class NativeNetwork
         try
         {
             for (int i = 0; i < 256; i++) Marshal.WriteByte(p, i, 0);
+            // MIB_IPINTERFACE_ROW: Family at 0, InterfaceLuid at 8, InterfaceIndex at 16, Metric at 148.
+            Marshal.WriteInt16(p, 0, AF_INET);
             NET_LUID luid;
             uint conv = ConvertInterfaceIndexToLuid((uint)ifIndex, out luid);
-            if (conv == NO_ERROR)
+            if (conv != NO_ERROR)
             {
-                Marshal.WriteInt64(p, 0, (long)luid.Value);
+                int indexFallback = ReadRegistryMetric(interfaceId);
+                return indexFallback >= 0 ? indexFallback : 25;
             }
-            Marshal.WriteInt32(p, 8, ifIndex);
-            Marshal.WriteInt16(p, 12, AF_INET);
+            Marshal.WriteInt64(p, 8, (long)luid.Value);
+            Marshal.WriteInt32(p, 16, ifIndex);
             uint ret = GetIpInterfaceEntry(p);
             if (ret == NO_ERROR)
             {
