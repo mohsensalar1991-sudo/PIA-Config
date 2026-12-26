@@ -703,42 +703,64 @@ public sealed class ConnectionManager
             bool unverified = false;
             TunnelStats? lastStats = null;
             var verifySw = Stopwatch.StartNew();
+            try
+            {
+                var ready = NetworkOps.CaptureState();
+                var readyRoutes = NetworkOps.TunnelRouteDestinations(ready, adapter.IfIndex);
+                var readyDns = NetworkOps.DnsForInterface(ready, adapter.IfIndex);
+                bool endpointRoutePresent = ready.Routes.Any(r => r.StartsWith(key.ServerIp + "/32|", StringComparison.OrdinalIgnoreCase));
+                AppLog.Info("PC-3004", $"verify readiness: tunnel_routes=[{string.Join(",", readyRoutes)}] tunnel_dns=[{string.Join(",", readyDns)}] endpoint_route={endpointRoutePresent} adapter_ifIndex={adapter.IfIndex}");
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("PC-3004", "verify readiness snapshot failed: " + ex.GetType().Name);
+            }
+            // Routes and DNS were just applied by PowerShell; give the network stack and DNS client a
+            // short settling window before the first probe, then retry with spaced delays.
+            await Task.Delay(250);
+            const int verifyChecksGraceMs = 4000;
+            int retryDelayMs = 400;
+            int verifyAttempt = 0;
+            long? evidenceAtMs = null;
             var deadline = DateTime.UtcNow.AddSeconds(25);
             while (DateTime.UtcNow < deadline)
             {
-                int ipBudget = Math.Min(5000, (int)Math.Max(0, (deadline - DateTime.UtcNow).TotalMilliseconds));
-                if (ipBudget < 500) break;
-                var ip = await GetPublicIpAsync(ipBudget);
-                if (ip != null && (string.IsNullOrEmpty(baselineIp) || !string.Equals(ip, baselineIp, StringComparison.Ordinal)))
+                int remaining = (int)Math.Max(0, (deadline - DateTime.UtcNow).TotalMilliseconds);
+                if (remaining < 500) break;
+                verifyAttempt++;
+                if (exitIp is null)
                 {
-                    // Traffic through the tunnel (HTTPS + DNS resolution + IPv4 route + handshake) already
-                    // works if a public IP different from the pre-connect IP was reached. The extra checks
-                    // are best-effort diagnostics and must not turn a working tunnel into a timeout.
-                    exitIp = ip;
-                    int checkBudget = Math.Min(5000, (int)Math.Max(0, (deadline - DateTime.UtcNow).TotalMilliseconds));
-                    var checks = checkBudget >= 500
-                        ? await QueryTunnelChecksAsync(checkBudget, dnsServers)
-                        : (HttpOk: false, DnsOk: false);
+                    int ipBudget = Math.Min(5000, remaining);
+                    var ip = await GetPublicIpAsync(ipBudget);
+                    if (ip != null && (string.IsNullOrEmpty(baselineIp) || !string.Equals(ip, baselineIp, StringComparison.Ordinal)))
+                    {
+                        exitIp = ip;
+                        unverified = false;
+                    }
+                }
+                remaining = (int)Math.Max(0, (deadline - DateTime.UtcNow).TotalMilliseconds);
+                if (remaining >= 500)
+                {
+                    int checkBudget = Math.Min(5000, remaining);
+                    var checks = await QueryTunnelChecksAsync(checkBudget, dnsServers);
                     httpOk = checks.HttpOk;
                     dnsOk = checks.DnsOk;
-                    if (!httpOk) ShowWarning("PC-3103", "post-connect HTTP check failed; tunnel traffic was verified via HTTPS exit IP");
-                    if (!dnsOk) ShowWarning("PC-3104", "post-connect DNS check failed; tunnel traffic was verified via HTTPS exit IP");
-                    break;
                 }
                 var stats = await TunnelStatsReader.QueryAsync(ServiceManager.TunnelName, 1000);
                 lastStats = stats;
-                int dataBudget = Math.Min(5000, (int)Math.Max(0, (deadline - DateTime.UtcNow).TotalMilliseconds));
-                var dataChecks = dataBudget >= 500
-                    ? await QueryTunnelChecksAsync(dataBudget, dnsServers)
-                    : (HttpOk: false, DnsOk: false);
-                httpOk = dataChecks.HttpOk;
-                dnsOk = dataChecks.DnsOk;
-                if (TunnelLogic.ShouldAcceptConnectAsUnverified(stats, state.StartedAtUtc, httpOk || dnsOk))
+                bool bothChecksOk = httpOk && dnsOk;
+                bool dataPathOk = httpOk || dnsOk;
+                bool unverifiedEvidence = TunnelLogic.ShouldAcceptConnectAsUnverified(stats, state.StartedAtUtc, dataPathOk);
+                if (exitIp is not null || unverifiedEvidence)
                 {
-                    unverified = true;
-                    break;
+                    if (exitIp is null) unverified = true;
+                    if (bothChecksOk) break;
+                    if (!evidenceAtMs.HasValue) evidenceAtMs = verifySw.ElapsedMilliseconds;
+                    if (verifySw.ElapsedMilliseconds - evidenceAtMs.Value >= verifyChecksGraceMs) break;
                 }
-                await Task.Delay(800);
+                AppLog.Info("PC-3004", $"verify attempt={verifyAttempt} elapsed_ms={verifySw.ElapsedMilliseconds} exit_ip={(exitIp is null ? "none" : "ok")} http={(httpOk ? "ok" : "failed")} dns={(dnsOk ? "ok" : "failed")} handshake_evidence={unverifiedEvidence} stats_available={(stats?.Available ?? false)}");
+                await Task.Delay(retryDelayMs);
+                retryDelayMs = Math.Min(1500, retryDelayMs + 300);
             }
             timer.Add("verify", verifySw.ElapsedMilliseconds);
             if (exitIp is null && !unverified)
@@ -746,6 +768,11 @@ public sealed class ConnectionManager
                 AppLog.Error("PC-3006", $"tunnel verification timed out (no handshake/traffic within 25s; statsAvailable={lastStats?.Available} handshake={lastStats?.LastHandshakeUtc:o} rx_bytes={lastStats?.RxBytes} tx_bytes={lastStats?.TxBytes} statsError={lastStats?.Error})");
                 _out("  ERROR PC-3006: tunnel verification timed out (no handshake/traffic within 25s)");
                 return await CleanupAndOutcomeAsync(state);
+            }
+            if (exitIp is not null)
+            {
+                if (!httpOk) ShowWarning("PC-3103", "post-connect HTTP check failed; tunnel traffic was verified via HTTPS exit IP");
+                if (!dnsOk) ShowWarning("PC-3104", "post-connect DNS check failed; tunnel traffic was verified via HTTPS exit IP");
             }
 
             var finalizeSw = Stopwatch.StartNew();
