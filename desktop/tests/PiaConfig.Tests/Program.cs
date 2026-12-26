@@ -438,7 +438,9 @@ internal static class Program
         };
         var alTargets = ServerHealthLogic.Flatten(new[] { al });
         var alNames = ServerNaming.BuildNames(alTargets);
-        Check(alNames[alTargets[0].Key] == "Albania 1" && alNames[alTargets[1].Key] == "Albania 2",
+        var alA = alTargets.Single(t => t.Server.Cn == "A");
+        var alB = alTargets.Single(t => t.Server.Cn == "B");
+        Check(alNames[alA.Key] == "Albania 1" && alNames[alB.Key] == "Albania 2",
             "ServerNaming unknown city uses country and number");
         var single = ServerHealthLogic.Flatten(new[]
         {
