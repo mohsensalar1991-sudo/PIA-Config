@@ -1,9 +1,9 @@
 {
   "phase0_verification": {
     "status": "passed",
-    "started_at": "2026-12-25T15:37:34.8772819Z",
-    "commit": "99258a51a7b9faeebbe61851d9588e4a78fc4754",
-    "app_version": "0.7.0",
+    "started_at": "2026-12-26T04:49:22.4918422Z",
+    "commit": "7442fe419176a1536d0a1db2dcc20050f1da2037",
+    "app_version": "0.8.0",
     "environment": {
       "os": "Microsoft Windows Server 2025 Datacenter 10.0.26100",
       "powershell": "7.6.11",
@@ -276,6 +276,7 @@
         "task_xml_highest": true,
         "task_xml_action": true,
         "task_xml_schedule": true,
+        "task_xml_workdir": true,
         "task_dacl_checked": true,
         "task_dacl_restricted": true,
         "task_dacl_detail": "D:(A;;FA;;;SY)(A;;FA;;;BA)(A;ID;0x1f019f;;;BA)(A;ID;0x1f019f;;;SY)(A;ID;FA;;;BA)(A;;FR;;;SY)",
@@ -299,5 +300,229 @@
     },
     "findings": [],
     "errors": []
+  },
+  "phase02c": {
+    "status": "passed",
+    "scenarios": {
+      "E04": {
+        "status": "passed",
+        "reason": "installed watchdog task runs as SYSTEM in session 0 with fixed action, working directory and restricted task DACL",
+        "checks": {
+          "process_captured": true,
+          "session_zero": true,
+          "user_system": true,
+          "command_line_watchdog": true,
+          "exe_matches_installed": true,
+          "task_xml_workdir": true,
+          "task_xml_system": true,
+          "task_xml_dacl_restricted": true
+        }
+      },
+      "A07": {
+        "status": "passed",
+        "reason": "owned lease with dead owner and stopped dummy service cleans only on the second watchdog tick",
+        "checks": {
+          "first_exit": 0,
+          "service_present_after_first": true,
+          "first_counter_saved": true,
+          "first_log_pc8213": true,
+          "second_exit": 0,
+          "service_removed_after_second": true,
+          "second_log_pc8214": true,
+          "lease_deleted": true,
+          "watchdog_state_cleared": true,
+          "routes_unchanged": true,
+          "dns_unchanged": true
+        }
+      },
+      "C03": {
+        "status": "blocked",
+        "reason": "service-stopped variant verified by the A07 group; adapter-down, missing-route and missing-DNS variants need a fake PIAConfigTunnel adapter (cannot be created on windows-latest without a TUN driver)",
+        "checks": {
+          "service_stopped_variant_passed": true
+        }
+      },
+      "C05": {
+        "status": "blocked",
+        "reason": "quarantine failure/retry variant verified; healthy-tunnel quarantine/adoption needs a fake PIAConfigTunnel adapter",
+        "checks": {
+          "failure_exit": 0,
+          "file_intact_after_failure": true,
+          "no_quarantine_on_failure": true,
+          "failure_logged": true,
+          "routes_unchanged_after_failure": true,
+          "dns_unchanged_after_failure": true,
+          "retry_exit": 0,
+          "retry_lease_absent": true,
+          "retry_quarantine_created": true,
+          "retry_content_preserved": true,
+          "retry_logged": true,
+          "retry_watchdog_state_cleared": true,
+          "routes_unchanged_after_retry": true,
+          "dns_unchanged_after_retry": true
+        }
+      },
+      "D01": {
+        "status": "blocked",
+        "reason": "fake service/state/lease/session/watchdog-state/task cleanup verified; adapter and tunnel-route/DNS cleanup need a fake PIAConfigTunnel adapter",
+        "checks": {
+          "exit_code": 0,
+          "disconnected_message": true,
+          "service_removed": true,
+          "state_absent": true,
+          "lease_absent": true,
+          "session_conf_absent": true,
+          "watchdog_state_absent": true,
+          "watchdog_task_removed": true,
+          "cleanup_logged": true,
+          "routes_unchanged": true,
+          "dns_unchanged": true,
+          "key_services_unchanged": true
+        }
+      },
+      "D06": {
+        "status": "passed",
+        "reason": "conservative cleanup handles service-only, session.conf-only and invalid-state+valid-lease without guessing routes or DNS",
+        "checks": {
+          "service_only_exit": 0,
+          "service_only_removed": true,
+          "service_only_conservative_note": true,
+          "service_only_no_state_lease": true,
+          "conf_only_exit": 0,
+          "conf_only_deleted": true,
+          "conf_only_disconnected_message": true,
+          "invalid_state_valid_lease_exit": 0,
+          "invalid_state_quarantined": true,
+          "invalid_state_state_absent": true,
+          "invalid_state_lease_deleted": true,
+          "invalid_state_conservative_note": true,
+          "routes_unchanged": true,
+          "dns_unchanged": true
+        }
+      },
+      "D14": {
+        "status": "passed",
+        "reason": "invalid state and corrupt lease are quarantined together with exact bytes; unrelated routes/DNS unchanged",
+        "checks": {
+          "exit_code": 0,
+          "state_quarantined": true,
+          "lease_quarantined": true,
+          "state_absent": true,
+          "lease_absent": true,
+          "state_content_preserved": true,
+          "lease_content_preserved": true,
+          "routes_unchanged": true,
+          "dns_unchanged": true
+        }
+      },
+      "D04": {
+        "status": "blocked",
+        "reason": "PSModulePath NetTCPIP shim did not trigger a capture failure on this runner; capture-failure path not exercised",
+        "checks": {
+          "watchdog_exit": 0,
+          "watchdog_capture_failure_logged": false,
+          "watchdog_summary_logged": true,
+          "watchdog_service_preserved": true,
+          "watchdog_lease_preserved": true,
+          "watchdog_state_absent": false,
+          "watchdog_routes_unchanged": true,
+          "watchdog_dns_unchanged": true
+        }
+      },
+      "A17": {
+        "status": "passed",
+        "reason": "watchdog skipped fast with PC-8201; CLI disconnect waited about 30s then reported PC-4061 with no file/network mutation",
+        "checks": {
+          "lock_acquired": true,
+          "watchdog_exit": 0,
+          "watchdog_exited_fast": true,
+          "watchdog_skip_logged": true,
+          "watchdog_summary_not_logged": true,
+          "disconnect_exit": 1,
+          "disconnect_busy_reported": true,
+          "disconnect_waited": true,
+          "disconnect_bounded": true,
+          "disconnect_elapsed_ms": 30078,
+          "no_state_lease": true,
+          "routes_unchanged": true,
+          "dns_unchanged": true
+        }
+      },
+      "C10": {
+        "status": "passed",
+        "reason": "operation mutex skip, early release, abandoned mutex and 30s CLI timeout paths behave as documented",
+        "checks": {
+          "early_release_proceeded": true,
+          "cli_timeout_pc4061": true,
+          "existing_busy_skip": true,
+          "existing_abandoned_acquired": true
+        }
+      },
+      "C13": {
+        "status": "passed",
+        "reason": "task XML/DACL/SYSTEM tick/self-remove verified; five sequential manual ticks idempotent with no accumulation (timer-scheduled triggers still need manual observation)",
+        "checks": {
+          "five_exits": true,
+          "tick_count": 5,
+          "summary_count": 5,
+          "five_ticks_logged": true,
+          "no_state_lease": true,
+          "no_stray_process": true,
+          "routes_unchanged": true,
+          "dns_unchanged": true,
+          "task_xml_system": true,
+          "task_xml_highest": true,
+          "task_xml_action": true,
+          "task_xml_schedule": true,
+          "task_xml_workdir": true,
+          "task_dacl_restricted": true,
+          "system_tick_logged": true,
+          "task_self_removed": true
+        }
+      },
+      "C01": {
+        "status": "blocked",
+        "reason": "healthy structural watchdog tick needs a PIAConfigTunnel adapter Up with /1 routes and DNS; windows-latest cannot create a fake TUN adapter",
+        "checks": {
+          "adapter_required": true,
+          "clean_idle_tick_verified": true
+        }
+      },
+      "C06": {
+        "status": "blocked",
+        "reason": "unhealthy orphan two-check cleanup and idle task removal verified; healthy-tunnel adoption and stale-lease preservation need a fake PIAConfigTunnel adapter",
+        "checks": {
+          "orphan_two_check_cleanup": true,
+          "idle_task_removed": true
+        }
+      },
+      "C09": {
+        "status": "passed",
+        "reason": "duplicate tick skipped with PC-8200 exit 0 under a held watchdog mutex; task XML sets IgnoreNew (multi-instance stress not exhaustive)",
+        "checks": {
+          "duplicate_skip_logged": true,
+          "ignore_new_xml": true
+        }
+      },
+      "D02": {
+        "status": "blocked",
+        "reason": "inducing service stop/delete failure or adapter removal failure is not possible with the cmd-based dummy service and no fake adapter on windows-latest",
+        "checks": {
+          "adapter_or_hung_service_required": true
+        }
+      },
+      "D10": {
+        "status": "blocked",
+        "reason": "inducing Task Scheduler delete failure without altering the Task Scheduler service or task DACL is not available on the runner; successful task removal/self-remove verified in C13/E04",
+        "checks": {
+          "successful_task_removal_verified": true
+        }
+      }
+    },
+    "snapshots": {
+      "routes_unchanged": true,
+      "dns_unchanged": true,
+      "key_services_unchanged": true
+    }
   }
 }
