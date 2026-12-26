@@ -15,6 +15,7 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
+. (Join-Path (Split-Path -Parent $PSScriptRoot) 'safe-process.ps1')
 
 if (-not $ExePath) { $ExePath = Join-Path $env:ProgramFiles 'PiaConfig\PiaConfig.exe' }
 if (-not $TunnelWatchdogPath) { $TunnelWatchdogPath = Join-Path (Split-Path -Parent $PSScriptRoot) 'tunnel-safety-watchdog.ps1' }
@@ -39,50 +40,14 @@ function Write-SafetyLog([string]$line) {
     } catch { }
 }
 
-function Invoke-SafetyExe([string]$FilePath, [string[]]$Arguments, [int]$TimeoutSec) {
-    $sw = [System.Diagnostics.Stopwatch]::StartNew()
-    try {
-        $psi = New-Object System.Diagnostics.ProcessStartInfo
-        $psi.FileName = $FilePath
-        $quoted = @()
-        foreach ($a in $Arguments) {
-            if ([string]$a -match '\s') { $quoted += ('"' + [string]$a + '"') } else { $quoted += [string]$a }
-        }
-        $psi.Arguments = ($quoted -join ' ')
-        $psi.UseShellExecute = $false
-        $psi.CreateNoWindow = $true
-        $psi.RedirectStandardOutput = $true
-        $psi.RedirectStandardError = $true
-        $p = [System.Diagnostics.Process]::Start($psi)
-        $outTask = $p.StandardOutput.ReadToEndAsync()
-        $errTask = $p.StandardError.ReadToEndAsync()
-        $timedOut = $false
-        if (-not $p.WaitForExit($TimeoutSec * 1000)) {
-            $timedOut = $true
-            try { $p.Kill() } catch { }
-            try { [void]$p.WaitForExit(5000) } catch { }
-        }
-        try { $p.WaitForExit() } catch { }
-        try { [void]$outTask.Result } catch { }
-        try { [void]$errTask.Result } catch { }
-        $exit = -1
-        try { $exit = $p.ExitCode } catch { }
-        $sw.Stop()
-        return [pscustomobject]@{ exit = $exit; timed_out = $timedOut; elapsed_ms = [int]$sw.ElapsedMilliseconds }
-    } catch {
-        $sw.Stop()
-        return [pscustomobject]@{ exit = -1; timed_out = $false; elapsed_ms = [int]$sw.ElapsedMilliseconds }
-    }
-}
-
 Write-SafetyLog ('armed run=' + $RunId + ' delay=' + [Math]::Max(1, $DelaySec) + 's task=' + $TaskName)
 Start-Sleep -Seconds ([Math]::Max(1, $DelaySec))
 Write-SafetyLog ('firing run=' + $RunId)
 
 # 1) disconnect PIAConfig tunnel (PIAConfig resources only)
 if (Test-Path -LiteralPath $ExePath) {
-    $d = Invoke-SafetyExe -FilePath $ExePath -Arguments @('disconnect') -TimeoutSec 90
-    Write-SafetyLog ('disconnect exit=' + $d.exit + ' timed_out=' + $d.timed_out + ' elapsed_ms=' + $d.elapsed_ms)
+    $d = Invoke-TestingProcess -FilePath $ExePath -Arguments @('disconnect') -TimeoutSec 90
+    Write-SafetyLog ('disconnect exit=' + $d.exit + ' timed_out=' + $d.timed_out + ' elapsed_ms=' + [int]($d.elapsed_sec * 1000))
 } else {
     Write-SafetyLog 'disconnect skipped: executable missing'
 }
@@ -110,13 +75,14 @@ Write-SafetyLog ('firewall rules removed=' + $removed + ' failed=' + $failed + '
 if (Test-Path -LiteralPath $TunnelWatchdogPath) {
     $wdLog = Join-Path $ResultsDir 'phase4-tunnel-safety-watchdog.log'
     $wdArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $TunnelWatchdogPath, '-DelaySec', '1', '-LogPath', $wdLog)
-    $wd = Invoke-SafetyExe -FilePath 'powershell.exe' -Arguments $wdArgs -TimeoutSec 120
-    Write-SafetyLog ('tunnel-safety-watchdog exit=' + $wd.exit + ' timed_out=' + $wd.timed_out + ' elapsed_ms=' + $wd.elapsed_ms)
+    $wd = Invoke-TestingProcess -FilePath 'powershell.exe' -Arguments $wdArgs -TimeoutSec 120
+    Write-SafetyLog ('tunnel-safety-watchdog exit=' + $wd.exit + ' timed_out=' + $wd.timed_out + ' elapsed_ms=' + [int]($wd.elapsed_sec * 1000))
 } else {
     Write-SafetyLog 'tunnel-safety-watchdog skipped: script missing'
 }
 
 # 4) remove this safety task when it exists
-try { & schtasks.exe /delete /tn $TaskName /f 2>$null | Out-Null } catch { }
+$del = Invoke-TestingProcess -FilePath 'schtasks.exe' -Arguments @('/delete', '/tn', $TaskName, '/f') -TimeoutSec 30
+Write-SafetyLog ('task delete exit=' + $del.exit + ' timed_out=' + $del.timed_out)
 Write-SafetyLog ('done run=' + $RunId)
 exit 0

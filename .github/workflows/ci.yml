@@ -38,6 +38,12 @@ jobs:
           }
           & powershell.exe -NoProfile -ExecutionPolicy Bypass -File 'desktop/testing/phase4/safety-restore.ps1' -DryRun
           if ($LASTEXITCODE -ne 0) { throw 'phase4 safety-restore dry run failed' }
+      - name: Phase 4 safety task and script path smoke (Windows PowerShell 5.1)
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File '.\desktop\testing\phase4\ci-safety-smoke.ps1'
+          if ($LASTEXITCODE -ne 0) { throw ("phase4 safety task smoke failed (exit " + $LASTEXITCODE + ")") }
       - name: Required files check
         shell: pwsh
         run: |

@@ -37,6 +37,20 @@ did not finish, runs:
    `PIAConfigTunnel` service and adapter,
 4. deletion of its own task.
 
+The task XML sets `<DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>` and
+`<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>` so the sentinel starts on battery and is
+not stopped by switching to battery power. `Start-Phase4SafetyTask` registers the task, starts it
+with `schtasks /run`, and waits up to 30 seconds for the `armed run=<RunId>` line in
+`phase4-safety.log` before a tunnel connect is allowed to continue; a failed create, failed run or
+missing armed line aborts the test.
+
+All external program calls in `desktop/testing` (`schtasks.exe`, `curl.exe`, `sc.exe`,
+`powershell.exe`, `PiaConfig.exe`) go through the shared `desktop/testing/safe-process.ps1`
+wrapper (`Invoke-TestingProcess`). It captures stdout/stderr with `ProcessStartInfo` and decides
+success from the exit code, so Windows PowerShell 5.1 with `$ErrorActionPreference = 'Stop'` does
+not turn a native stderr line (for example `schtasks /delete` on a missing task) into a
+terminating error. Create/run failures of the safety task still throw and stop the test.
+
 Every test's `finally` block restores the environment: stops the tray app it started, removes
 `PiaTest*` rules, runs `disconnect` (and `tunnel-safety-watchdog.ps1` if needed), verifies no
 `PIAConfigTunnel` service/adapter/state/lease remains, stops the sleeping safety process and
@@ -107,6 +121,25 @@ lists planned steps.
 
 In CI (`.github/workflows/ci.yml`), every `.ps1` file is syntax-checked by the existing
 PowerShell parser step, and the five test scripts plus `safety-restore.ps1` are executed with
-`powershell.exe -File ... -DryRun` on the Windows runner (no tunnel). Not executed in CI: real
-PIA login/connect/disconnect, the 10-minute idle windows, firewall blocking, the SYSTEM safety
-task, real DeadServer/reconnect timing, watchdog ticks, and internet restoration.
+`powershell.exe -File ... -DryRun` on the Windows runner (no tunnel).
+
+A second CI step runs `desktop/testing/phase4/ci-safety-smoke.ps1` with Windows PowerShell 5.1
+(`shell: powershell` and child `powershell.exe`) and `$ErrorActionPreference = 'Stop'`:
+
+- it checks safe external calls (`Get-Phase4EnvironmentInfo`, `Initialize-Phase4Environment`,
+  `Test-Phase4DirectHttp`, `Test-Phase4ScheduledTaskExists`);
+- it exercises the sentinel task lifecycle while the task does not exist: register, run as
+  SYSTEM (verified in the task XML and process owner), observe the `armed run=<RunId>` line,
+  stop/delete, verify no task or process remains, and register/run/stop it a second time;
+- it verifies the exported task XML has `DisallowStartIfOnBatteries=false`,
+  `StopIfGoingOnBatteries=false`, `RunLevel=HighestAvailable` and a SYSTEM principal;
+- it runs the real `test1.ps1` .. `test5.ps1` with a temporary stub `PiaConfig.exe` and
+  temporary `credentials.dat` (no PIA account, no tunnel), so each script reaches safety task
+  registration and its `finally` cleanup, then stops at the stubbed `connect` failure; it asserts
+  the safety log, the result JSON, cleanup and the absence of leftover task/processes. Temporary
+  destinations and stub files are removed afterwards.
+
+Still not executed in CI (need a real Windows machine with PIA account and installed app): real
+PIA login/connect/disconnect, real tunnel and tray app, the 10-minute idle windows, real
+firewall blocking, real DeadServer/reconnect timing, real watchdog ticks and internet
+restoration.

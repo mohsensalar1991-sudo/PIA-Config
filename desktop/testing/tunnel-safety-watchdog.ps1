@@ -7,6 +7,7 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
+. (Join-Path $PSScriptRoot 'safe-process.ps1')
 $Target = 'PIAConfigTunnel'
 
 function Write-SafetyLog([string]$line) {
@@ -24,7 +25,8 @@ Write-SafetyLog 'safety watchdog firing; touching exact service and adapter name
 $svc = Get-Service -Name $Target -ErrorAction SilentlyContinue
 if ($svc) {
     Write-SafetyLog ('service found status=' + $svc.Status)
-    & sc.exe stop $Target | Out-Null
+    $stopResult = Invoke-TestingProcess -FilePath 'sc.exe' -Arguments @('stop', $Target) -TimeoutSec 15
+    Write-SafetyLog ('sc stop exit=' + $stopResult.exit + ' timed_out=' + $stopResult.timed_out)
     $deadline = (Get-Date).AddSeconds(10)
     while ((Get-Date) -lt $deadline) {
         $s = Get-Service -Name $Target -ErrorAction SilentlyContinue
@@ -32,7 +34,8 @@ if ($svc) {
         if ($s.Status -eq 'Stopped') { break }
         Start-Sleep -Milliseconds 300
     }
-    & sc.exe delete $Target | Out-Null
+    $deleteResult = Invoke-TestingProcess -FilePath 'sc.exe' -Arguments @('delete', $Target) -TimeoutSec 15
+    Write-SafetyLog ('sc delete exit=' + $deleteResult.exit + ' timed_out=' + $deleteResult.timed_out)
     $deadline = (Get-Date).AddSeconds(10)
     while ((Get-Date) -lt $deadline) {
         if (-not [bool](Get-Service -Name $Target -ErrorAction SilentlyContinue)) { break }

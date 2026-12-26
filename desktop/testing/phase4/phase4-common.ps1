@@ -2,6 +2,7 @@
 # Dot-source from test scripts after setting $script:Phase4Dir = $PSScriptRoot.
 
 if (-not $script:Phase4Dir) { $script:Phase4Dir = $PSScriptRoot }
+. (Join-Path (Split-Path -Parent $script:Phase4Dir) 'safe-process.ps1')
 $script:PiaConfigExeDefault = Join-Path $env:ProgramFiles 'PiaConfig\PiaConfig.exe'
 $script:DataDir = Join-Path $env:ProgramData 'PiaConfig'
 $script:LogPath = Join-Path $script:DataDir 'logs\pia-config.log'
@@ -101,13 +102,19 @@ function Write-Phase4Result {
     return $path
 }
 
+function Test-Phase4ScheduledTaskExists {
+    param([string]$TaskName = '')
+    if (-not $TaskName) { $TaskName = $script:WatchdogTaskName }
+    $r = Invoke-TestingProcess -FilePath 'schtasks.exe' -Arguments @('/query', '/tn', $TaskName) -TimeoutSec 30
+    return [bool]$r.ok
+}
+
 function Get-Phase4EnvironmentInfo {
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
     $principal = New-Object Security.Principal.WindowsPrincipal($identity)
     $watchdogTaskPresent = $false
     try {
-        & schtasks.exe /query /tn $script:WatchdogTaskName 2>$null | Out-Null
-        $watchdogTaskPresent = ($LASTEXITCODE -eq 0)
+        $watchdogTaskPresent = (Test-Phase4ScheduledTaskExists -TaskName $script:WatchdogTaskName)
     } catch { }
     $info = [ordered]@{
         is_system = [bool]$identity.IsSystem
@@ -259,38 +266,7 @@ function Invoke-Phase4Cli {
         [string[]]$AppArgs,
         [int]$TimeoutSec = 90
     )
-    $sw = [System.Diagnostics.Stopwatch]::StartNew()
-    $psi = New-Object System.Diagnostics.ProcessStartInfo
-    $psi.FileName = $ExePath
-    $psi.Arguments = ($AppArgs -join ' ')
-    $psi.UseShellExecute = $false
-    $psi.RedirectStandardOutput = $true
-    $psi.RedirectStandardError = $true
-    $psi.CreateNoWindow = $true
-    $p = [System.Diagnostics.Process]::Start($psi)
-    $outTask = $p.StandardOutput.ReadToEndAsync()
-    $errTask = $p.StandardError.ReadToEndAsync()
-    $timedOut = $false
-    if (-not $p.WaitForExit($TimeoutSec * 1000)) {
-        $timedOut = $true
-        try { $p.Kill() } catch { }
-        try { [void]$p.WaitForExit(5000) } catch { }
-    }
-    try { $p.WaitForExit() } catch { }
-    $sw.Stop()
-    $outText = ''
-    $errText = ''
-    try { $outText = $outTask.Result } catch { }
-    try { $errText = $errTask.Result } catch { }
-    $exitCode = -1
-    try { $exitCode = $p.ExitCode } catch { }
-    return [pscustomobject]@{
-        exit = $exitCode
-        out = $outText
-        err = $errText
-        timed_out = $timedOut
-        elapsed_sec = [Math]::Round($sw.Elapsed.TotalSeconds, 1)
-    }
+    return (Invoke-TestingProcess -FilePath $ExePath -Arguments $AppArgs -TimeoutSec $TimeoutSec)
 }
 
 function Get-Phase4StateJson {
@@ -471,7 +447,7 @@ function Initialize-Phase4Environment {
     if ($ResultsDir -and -not (Test-Path -LiteralPath $ResultsDir)) {
         New-Item -ItemType Directory -Path $ResultsDir -Force | Out-Null
     }
-    try { & schtasks.exe /delete /tn $script:SafetyTaskName /f 2>$null | Out-Null } catch { }
+    [void](Invoke-TestingProcess -FilePath 'schtasks.exe' -Arguments @('/delete', '/tn', $script:SafetyTaskName, '/f') -TimeoutSec 30)
     try {
         foreach ($p in @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue)) {
             $cmd = [string]$p.CommandLine
@@ -491,7 +467,7 @@ function Initialize-Phase4Environment {
     if (-not (Test-Phase4NoTunnel)) {
         if (Test-Path -LiteralPath $script:TunnelSafetyWatchdogPath) {
             $logPath = Join-Path $ResultsDir 'phase4-tunnel-safety-watchdog.log'
-            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $script:TunnelSafetyWatchdogPath -DelaySec 1 -LogPath $logPath | Out-Null
+            [void](Invoke-TestingProcess -FilePath 'powershell.exe' -Arguments @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $script:TunnelSafetyWatchdogPath, '-DelaySec', '1', '-LogPath', $logPath) -TimeoutSec 120)
         }
     }
     $clean = ((Test-Phase4NoTunnel) -and (-not (Test-Path -LiteralPath $script:StatePath)) -and (-not (Test-Path -LiteralPath $script:LeasePath)))
@@ -525,6 +501,21 @@ function Remove-Phase4PiaTestFirewallRules {
     return $removed
 }
 
+function Get-Phase4SafetyProcesses {
+    param([string]$RunId)
+    $matches = @()
+    try {
+        foreach ($p in @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue)) {
+            $cmd = [string]$p.CommandLine
+            if (-not $cmd) { continue }
+            if ($cmd -notlike '*safety-restore.ps1*') { continue }
+            if ($RunId -and ($cmd -notlike ('*' + $RunId + '*'))) { continue }
+            $matches += $p
+        }
+    } catch { }
+    return $matches
+}
+
 function Start-Phase4SafetyTask {
     param(
         [string]$RunId,
@@ -534,36 +525,136 @@ function Start-Phase4SafetyTask {
     )
     if (-not (Test-Path -LiteralPath $script:SafetyScriptPath)) { throw 'safety-restore.ps1 is missing' }
     if (-not (Test-Path -LiteralPath $script:TunnelSafetyWatchdogPath)) { throw 'tunnel-safety-watchdog.ps1 is missing' }
-    & schtasks.exe /delete /tn $script:SafetyTaskName /f 2>$null | Out-Null
-    $action = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "' + $script:SafetyScriptPath + '"' +
-              ' -DelaySec ' + [Math]::Max(1, $TimeoutSec) +
-              ' -RunId ' + $RunId
+    if (-not $RunId) { throw 'Start-Phase4SafetyTask requires a RunId' }
+    $effectiveResults = $ResultsDir
+    if (-not $effectiveResults) { $effectiveResults = $script:DefaultResultsDir }
+    if (-not (Test-Path -LiteralPath $effectiveResults)) {
+        New-Item -ItemType Directory -Path $effectiveResults -Force | Out-Null
+    }
+    [void](Invoke-TestingProcess -FilePath 'schtasks.exe' -Arguments @('/delete', '/tn', $script:SafetyTaskName, '/f') -TimeoutSec 30)
+
+    $actionArgs = '-NoProfile -ExecutionPolicy Bypass -File "' + $script:SafetyScriptPath + '"' +
+                  ' -DelaySec ' + [Math]::Max(1, $TimeoutSec) +
+                  ' -RunId ' + $RunId
     $defaultExe = Join-Path $env:ProgramFiles 'PiaConfig\PiaConfig.exe'
-    if ($ExePath -and ($ExePath -ne $defaultExe)) { $action += ' -ExePath "' + $ExePath + '"' }
-    if ($ResultsDir -and ($ResultsDir -ne $script:DefaultResultsDir)) { $action += ' -ResultsDir "' + $ResultsDir + '"' }
-    & schtasks.exe /create /tn $script:SafetyTaskName /tr $action /sc ONCE /st 00:00 /sd 12/31/2099 /ru SYSTEM /rl HIGHEST /f | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw 'failed to register the SYSTEM safety task' }
-    & schtasks.exe /run /tn $script:SafetyTaskName | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw 'failed to start the SYSTEM safety task' }
+    if ($ExePath -and ($ExePath -ne $defaultExe)) { $actionArgs += ' -ExePath "' + $ExePath + '"' }
+    if ($ResultsDir -and ($ResultsDir -ne $script:DefaultResultsDir)) { $actionArgs += ' -ResultsDir "' + $ResultsDir + '"' }
+
+    $escapedArgs = [System.Security.SecurityElement]::Escape($actionArgs)
+    $xml = @"
+<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo>
+    <Description>PiaTest safety sentinel (phase 4 tests)</Description>
+  </RegistrationInfo>
+  <Triggers>
+    <TimeTrigger>
+      <StartBoundary>2099-12-31T00:00:00</StartBoundary>
+      <Enabled>true</Enabled>
+    </TimeTrigger>
+  </Triggers>
+  <Principals>
+    <Principal id="Author">
+      <UserId>S-1-5-18</UserId>
+      <LogonType>ServiceAccount</LogonType>
+      <RunLevel>HighestAvailable</RunLevel>
+    </Principal>
+  </Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <AllowHardTerminate>true</AllowHardTerminate>
+    <StartWhenAvailable>false</StartWhenAvailable>
+    <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>
+    <IdleSettings>
+      <StopOnIdleEnd>false</StopOnIdleEnd>
+      <RestartOnIdle>false</RestartOnIdle>
+    </IdleSettings>
+    <AllowStartOnDemand>true</AllowStartOnDemand>
+    <Enabled>true</Enabled>
+    <Hidden>false</Hidden>
+    <RunOnlyIfIdle>false</RunOnlyIfIdle>
+    <WakeToRun>false</WakeToRun>
+    <ExecutionTimeLimit>PT1H</ExecutionTimeLimit>
+    <Priority>7</Priority>
+  </Settings>
+  <Actions Context="Author">
+    <Exec>
+      <Command>powershell.exe</Command>
+      <Arguments>$escapedArgs</Arguments>
+    </Exec>
+  </Actions>
+</Task>
+"@
+    $tempDir = [IO.Path]::GetTempPath()
+    $xmlPath = Join-Path $tempDir ('PiaTest-safety-' + $RunId + '.xml')
+    try {
+        [IO.File]::WriteAllText($xmlPath, $xml, [Text.Encoding]::Unicode)
+        $create = Invoke-TestingProcess -FilePath 'schtasks.exe' -Arguments @('/create', '/tn', $script:SafetyTaskName, '/xml', $xmlPath, '/f') -TimeoutSec 30
+        if (-not $create.ok) {
+            throw ('failed to register the SYSTEM safety task (exit ' + $create.exit + '): ' + (Mask-Phase4Value ($create.err + ' ' + $create.out)))
+        }
+    } finally {
+        try { if (Test-Path -LiteralPath $xmlPath) { Remove-Item -LiteralPath $xmlPath -Force -ErrorAction SilentlyContinue } } catch { }
+    }
+    if (-not (Test-Phase4ScheduledTaskExists -TaskName $script:SafetyTaskName)) {
+        throw 'SYSTEM safety task was not found after registration'
+    }
+    $run = Invoke-TestingProcess -FilePath 'schtasks.exe' -Arguments @('/run', '/tn', $script:SafetyTaskName) -TimeoutSec 30
+    if (-not $run.ok) {
+        [void](Stop-Phase4SafetyTask -RunId $RunId)
+        throw ('failed to start the SYSTEM safety task (exit ' + $run.exit + '): ' + (Mask-Phase4Value ($run.err + ' ' + $run.out)))
+    }
+
+    $logPath = Join-Path $effectiveResults 'phase4-safety.log'
+    $armed = $false
+    $deadline = (Get-Date).AddSeconds(30)
+    while ((Get-Date) -lt $deadline) {
+        try {
+            if (Test-Path -LiteralPath $logPath) {
+                $text = [IO.File]::ReadAllText($logPath)
+                if ($text -and ($text -like ('*armed run=' + $RunId + '*'))) { $armed = $true; break }
+            }
+        } catch { }
+        Start-Sleep -Milliseconds 300
+    }
+    if (-not $armed) {
+        [void](Stop-Phase4SafetyTask -RunId $RunId)
+        throw 'SYSTEM safety task did not write its armed line to the safety log'
+    }
     return 'PiaTest-SafetySentinel'
 }
 
 function Stop-Phase4SafetyTask {
     param([string]$RunId)
-    $stopped = $true
-    try { & schtasks.exe /end /tn $script:SafetyTaskName 2>$null | Out-Null } catch { }
-    try { & schtasks.exe /delete /tn $script:SafetyTaskName /f 2>$null | Out-Null } catch { }
-    try {
-        foreach ($p in @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue)) {
-            $cmd = [string]$p.CommandLine
-            if ($cmd -and ($cmd -like '*safety-restore.ps1*') -and $RunId -and ($cmd -like ('*' + $RunId + '*')) ) {
-                try { Stop-Process -Id ([int]$p.ProcessId) -Force -ErrorAction SilentlyContinue } catch { }
+    $taskName = $script:SafetyTaskName
+    [void](Invoke-TestingProcess -FilePath 'schtasks.exe' -Arguments @('/end', '/tn', $taskName) -TimeoutSec 30)
+    [void](Invoke-TestingProcess -FilePath 'schtasks.exe' -Arguments @('/delete', '/tn', $taskName, '/f') -TimeoutSec 30)
+    if ($RunId) {
+        foreach ($p in @(Get-Phase4SafetyProcesses -RunId $RunId)) {
+            try { Stop-Process -Id ([int]$p.ProcessId) -Force -ErrorAction SilentlyContinue } catch { }
+        }
+    }
+    $deadline = (Get-Date).AddSeconds(5)
+    $taskStill = $true
+    $procStill = $false
+    while ($true) {
+        $taskStill = Test-Phase4ScheduledTaskExists -TaskName $taskName
+        $procStill = $false
+        if ($RunId) {
+            $procStill = (@(Get-Phase4SafetyProcesses -RunId $RunId).Count -gt 0)
+            if ($procStill) {
+                foreach ($p in @(Get-Phase4SafetyProcesses -RunId $RunId)) {
+                    try { Stop-Process -Id ([int]$p.ProcessId) -Force -ErrorAction SilentlyContinue } catch { }
+                }
             }
         }
-    } catch {
-        $stopped = $false
+        if ((-not $taskStill) -and (-not $procStill)) { break }
+        if ((Get-Date) -ge $deadline) { break }
+        Start-Sleep -Milliseconds 300
     }
-    return $stopped
+    return ((-not $taskStill) -and (-not $procStill))
 }
 
 function Invoke-Phase4Restore {
@@ -585,7 +676,7 @@ function Invoke-Phase4Restore {
     if (-not (Test-Phase4NoTunnel)) {
         if (Test-Path -LiteralPath $script:TunnelSafetyWatchdogPath) {
             $logPath = Join-Path $ResultsDir 'phase4-tunnel-safety-watchdog.log'
-            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $script:TunnelSafetyWatchdogPath -DelaySec 1 -LogPath $logPath | Out-Null
+            [void](Invoke-TestingProcess -FilePath 'powershell.exe' -Arguments @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $script:TunnelSafetyWatchdogPath, '-DelaySec', '1', '-LogPath', $logPath) -TimeoutSec 120)
             $notes.tunnel_safety_watchdog_run = $true
         }
     }
@@ -606,16 +697,14 @@ function Test-Phase4DirectHttp {
         cloudflare = $false
     }
     try {
-        $raw = & curl.exe -sS --max-time 8 -o NUL -w '%{http_code}' 'http://neverssl.com' 2>$null
-        $exit = $LASTEXITCODE
-        $code = ([string]$raw).Trim()
-        if ($exit -eq 0 -and $code -match '^[23][0-9][0-9]$') { $probes.neverssl = $true }
+        $r = Invoke-TestingProcess -FilePath 'curl.exe' -Arguments @('-sS', '--max-time', '8', '-o', 'NUL', '-w', '%{http_code}', 'http://neverssl.com') -TimeoutSec 15
+        $code = ([string]$r.out).Trim()
+        if ($r.ok -and $code -match '^[23][0-9][0-9]$') { $probes.neverssl = $true }
     } catch { }
     try {
-        $raw = & curl.exe -sS --max-time 8 -o NUL -w '%{http_code}' 'http://1.1.1.1' 2>$null
-        $exit = $LASTEXITCODE
-        $code = ([string]$raw).Trim()
-        if ($exit -eq 0 -and $code -match '^[23][0-9][0-9]$') { $probes.cloudflare = $true }
+        $r = Invoke-TestingProcess -FilePath 'curl.exe' -Arguments @('-sS', '--max-time', '8', '-o', 'NUL', '-w', '%{http_code}', 'http://1.1.1.1') -TimeoutSec 15
+        $code = ([string]$r.out).Trim()
+        if ($r.ok -and $code -match '^[23][0-9][0-9]$') { $probes.cloudflare = $true }
     } catch { }
     return ,$probes
 }

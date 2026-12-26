@@ -102,9 +102,7 @@ try {
 
     $info = Get-Phase4TunnelInfo
     if (-not $info.connected) { throw 'tunnel is not connected after CLI connect' }
-    $wdTaskPresent = $false
-    & schtasks.exe /query /tn $script:WatchdogTaskName 2>$null | Out-Null
-    $wdTaskPresent = ($LASTEXITCODE -eq 0)
+    $wdTaskPresent = Test-Phase4ScheduledTaskExists -TaskName $script:WatchdogTaskName
     $result.watchdog_task_present = $wdTaskPresent
     if (-not $wdTaskPresent) { throw 'PIAConfigTunnelWatchdog scheduled task is missing' }
 
