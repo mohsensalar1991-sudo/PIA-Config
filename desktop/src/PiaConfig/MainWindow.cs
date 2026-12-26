@@ -146,6 +146,7 @@ public sealed class MainWindow : Window
     private DateTimeOffset? _listFetchedAtUtc;
     private bool _listFromCache;
     private bool _connectBusy;
+    private bool _connecting;
     private string? _lastConnectedKey;
 
     public MainWindow(TrayController? tray = null)
@@ -1936,7 +1937,12 @@ public sealed class MainWindow : Window
         try
         {
             var status = new ConnectionManager().GetQuickStatus();
-            if (status.Connected)
+            if (_connectBusy && _connecting)
+            {
+                _statusText.Text = "در حال اتصال…";
+                _statusDot.Fill = AccentBrush;
+            }
+            else if (status.Connected)
             {
                 _statusText.Text = TrayLogic.ConnectedLabel(status);
                 _statusDot.Fill = SuccessBrush;
@@ -2028,7 +2034,8 @@ public sealed class MainWindow : Window
             return;
         }
         _connectBusy = true;
-        UpdateConnectionButtons();
+        _connecting = true;
+        UpdateStatus();
         _selectionHintText.Text = "در حال اتصال به " + MainLogic.Ltr(MainLogic.RegionDisplayName(target)) + " از سرور " + MainLogic.Ltr(target.Server.Ip) + "…";
         try
         {
@@ -2057,6 +2064,7 @@ public sealed class MainWindow : Window
         finally
         {
             _connectBusy = false;
+            _connecting = false;
             UpdateStatus();
         }
     }
@@ -2070,6 +2078,7 @@ public sealed class MainWindow : Window
     {
         if (_connectBusy || _testing || _speedTesting) return;
         _connectBusy = true;
+        _connecting = false;
         UpdateConnectionButtons();
         _selectionHintText.Text = "در حال قطع اتصال…";
         try
@@ -2099,6 +2108,7 @@ public sealed class MainWindow : Window
         finally
         {
             _connectBusy = false;
+            _connecting = false;
             UpdateStatus();
         }
     }
