@@ -272,10 +272,8 @@ public static class StubProgram
         try
         {
             ProcessStartInfo psi = new ProcessStartInfo(self, "bg");
-            psi.UseShellExecute = false; psi.CreateNoWindow = true;
-            psi.RedirectStandardInput = true;
-            psi.RedirectStandardOutput = true;
-            psi.RedirectStandardError = true;
+            psi.UseShellExecute = true;
+            psi.WindowStyle = ProcessWindowStyle.Hidden;
             Process.Start(psi);
         }
         catch { }
