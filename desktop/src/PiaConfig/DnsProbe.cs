@@ -154,6 +154,14 @@ public static class DnsProbe
             return false;
         }
 
+        List<DnsProbeFailure> SnapshotFailures()
+        {
+            lock (failureGate)
+            {
+                return failures.OrderBy(f => f.ServerIndex).ThenBy(f => f.Attempt).ToList();
+            }
+        }
+
         for (int i = 0; i < servers.Count; i++)
         {
             int serverIndex = i + 1;
@@ -175,14 +183,11 @@ public static class DnsProbe
                     ElapsedMs = sw.ElapsedMilliseconds,
                     ServerCount = servers.Count,
                     AttemptsPerServer = attemptsPerServer,
+                    Failures = SnapshotFailures(),
                 };
             }
         }
-        List<DnsProbeFailure> ordered;
-        lock (failureGate)
-        {
-            ordered = failures.OrderBy(f => f.ServerIndex).ThenBy(f => f.Attempt).ToList();
-        }
+        var ordered = SnapshotFailures();
         return new DnsProbeResult
         {
             Ok = false,
