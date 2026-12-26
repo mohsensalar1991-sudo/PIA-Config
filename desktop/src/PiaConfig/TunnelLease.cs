@@ -843,6 +843,10 @@ public sealed class WatchdogState
 {
     public string ConnectionId { get; set; } = "";
     public int UnhealthyChecks { get; set; }
+    public int DeadServerChecks { get; set; }
+    public long? LastRxBytes { get; set; }
+    public string LastHandshakeUtc { get; set; } = "";
+    public string LastLivenessTickUtc { get; set; } = "";
     public string UpdatedAtUtc { get; set; } = "";
 }
 

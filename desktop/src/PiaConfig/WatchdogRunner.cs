@@ -108,6 +108,7 @@ public static class WatchdogRunner
             Dns = now.Dns,
             SessionConfExists = File.Exists(AppPaths.SessionConf),
         };
+        var healthResult = WatchdogLogic.EvaluateHealth(healthFacts);
 
         OwnerState ownerState = OwnerState.Lost;
         string ownerDetail = "no-live-owner";
@@ -146,6 +147,8 @@ public static class WatchdogRunner
             PreviousUnhealthyChecks = priorState?.UnhealthyChecks ?? 0,
         };
         var decision = WatchdogLogic.Decide(input);
+        bool detachedHealthy = WatchdogLivenessLogic.AppliesToDetachedTunnel(
+            captureOk, healthResult.Healthy, leaseRead.Status, leaseRead.Lease?.Mode, decision.AdoptDetachedObserved);
         bool leaseUnresolved = false;
 
         if (decision.QuarantineLease)
@@ -165,7 +168,7 @@ public static class WatchdogRunner
             }
         }
 
-        if (decision.ResetUnhealthy)
+        if (decision.ResetUnhealthy && !detachedHealthy)
         {
             WatchdogStateStore.Delete();
         }
@@ -212,7 +215,77 @@ public static class WatchdogRunner
             }
         }
 
-        if (decision.RunCleanup)
+        DetachedLivenessDecision? liveness = null;
+        WatchdogState? livenessPendingState = null;
+        bool runCleanup = decision.RunCleanup;
+        string cleanupCounterKey = decision.CounterKey;
+        string cleanupAction = decision.Action;
+        string cleanupReason = decision.Reason;
+        if (detachedHealthy && leaseRead.Lease is not null)
+        {
+            var lease = leaseRead.Lease;
+            var livenessNow = DateTimeOffset.UtcNow;
+            bool physicalInternet = WatchdogLivenessLogic.IsPhysicalInternetAvailable(now, adapter?.IfIndex ?? 0);
+            var priorForLease = priorState is not null &&
+                string.Equals(priorState.ConnectionId, lease.ConnectionId, StringComparison.OrdinalIgnoreCase)
+                ? priorState
+                : null;
+            var priorTick = priorForLease is not null
+                ? (WatchdogLivenessLogic.ParseUtc(priorForLease.LastLivenessTickUtc) ??
+                   WatchdogLivenessLogic.ParseUtc(priorForLease.UpdatedAtUtc))
+                : null;
+            bool resumeSettle = priorTick.HasValue && WatchdogLivenessLogic.IsResumeGap(priorTick.Value, livenessNow);
+            var stats = await TunnelStatsReader.QueryAsync(ServiceManager.TunnelName, WatchdogLivenessLogic.StatsTimeoutMs);
+            bool activeDataPathOk = false;
+            if (physicalInternet && !resumeSettle)
+            {
+                var dnsServers = stateRead.State?.DnsServers;
+                if ((dnsServers is null || dnsServers.Count == 0) && adapter is not null)
+                {
+                    dnsServers = NetworkOps.DnsForInterface(now, adapter.IfIndex);
+                }
+                activeDataPathOk = await ConnectionManager.QueryTunnelDataPathAsync(
+                    WatchdogLivenessLogic.ActiveProbeTimeoutMs, dnsServers);
+            }
+            liveness = WatchdogLivenessLogic.Evaluate(new DetachedLivenessInput
+            {
+                ConnectionId = lease.ConnectionId,
+                PriorState = priorForLease,
+                PhysicalInternetAvailable = physicalInternet,
+                ActiveDataPathOk = activeDataPathOk,
+                Stats = stats,
+                NowUtc = livenessNow,
+            });
+            var livenessState = new WatchdogState
+            {
+                ConnectionId = lease.ConnectionId,
+                UnhealthyChecks = 0,
+                DeadServerChecks = liveness.NextDeadServerChecks,
+                LastRxBytes = liveness.NextLastRxBytes,
+                LastHandshakeUtc = liveness.NextLastHandshakeUtc?.ToString("o", CultureInfo.InvariantCulture) ?? "",
+                LastLivenessTickUtc = liveness.NextLastTickUtc?.ToString("o", CultureInfo.InvariantCulture) ?? "",
+            };
+            WatchdogStateStore.Save(livenessState);
+            string handshakeAge = stats.LastHandshakeUtc.HasValue
+                ? Math.Max(0, (livenessNow - stats.LastHandshakeUtc.Value).TotalSeconds).ToString("0", CultureInfo.InvariantCulture) + "s"
+                : "none";
+            string priorRxText = priorForLease?.LastRxBytes is long priorRxValue
+                ? priorRxValue.ToString(CultureInfo.InvariantCulture)
+                : "none";
+            AppLog.Info("PC-8240", $"detached liveness verdict={liveness.Verdict} action={liveness.Action} reason={liveness.Reason} checks={liveness.NextDeadServerChecks}/{WatchdogLivenessLogic.DeadServerTickThreshold} active_ok={activeDataPathOk} stats_available={stats.Available} rx_bytes={stats.RxBytes} rx_prev={priorRxText} last_handshake_age={handshakeAge} physical_internet={physicalInternet} resume_settle={resumeSettle}");
+            if (liveness.RunCleanup)
+            {
+                runCleanup = true;
+                cleanupCounterKey = lease.ConnectionId;
+                cleanupAction = liveness.Action;
+                cleanupReason = liveness.Reason;
+                livenessState.UnhealthyChecks = WatchdogLogic.CleanupFailureThreshold;
+                livenessPendingState = livenessState;
+                AppLog.Warn("PC-8241", $"detached tunnel server appears dead after {liveness.NextDeadServerChecks} consecutive failed ticks; running cleanup-only (no reconnect)");
+            }
+        }
+
+        if (runCleanup)
         {
             var cm = new ConnectionManager(_ => { }, _ => { });
             DisconnectResult result;
@@ -223,7 +296,15 @@ public static class WatchdogRunner
             catch (Exception ex)
             {
                 AppLog.Error("PC-8216", "watchdog cleanup threw: " + ex.GetType().Name + ": " + ex.Message);
-                SavePendingCleanup(decision);
+                if (livenessPendingState is not null)
+                {
+                    livenessPendingState.UnhealthyChecks = Math.Max(WatchdogLogic.CleanupFailureThreshold, livenessPendingState.UnhealthyChecks);
+                    WatchdogStateStore.Save(livenessPendingState);
+                }
+                else
+                {
+                    SavePendingCleanup(cleanupCounterKey, decision);
+                }
                 result = new DisconnectResult { Fully = false };
             }
             if (ConnectionManager.IsCleanupComplete(result))
@@ -233,7 +314,15 @@ public static class WatchdogRunner
             }
             else
             {
-                SavePendingCleanup(decision);
+                if (livenessPendingState is not null)
+                {
+                    livenessPendingState.UnhealthyChecks = Math.Max(WatchdogLogic.CleanupFailureThreshold, livenessPendingState.UnhealthyChecks);
+                    WatchdogStateStore.Save(livenessPendingState);
+                }
+                else
+                {
+                    SavePendingCleanup(cleanupCounterKey, decision);
+                }
                 AppLog.Warn("PC-8215", $"watchdog cleanup incomplete; retrying on the next tick (serviceGone={result.ServiceGone} adapterGone={result.AdapterGone} routesOk={result.RoutesOk} dnsOk={result.DnsOk} captured={result.StateCaptured} leaseCleanupComplete={result.LeaseCleanupComplete})");
             }
         }
@@ -251,17 +340,23 @@ public static class WatchdogRunner
             }
         }
 
-        var healthResult = WatchdogLogic.EvaluateHealth(healthFacts);
-        AppLog.Info("PC-8230", $"watchdog tick: mode={leaseRead.Lease?.Mode ?? leaseRead.Status.ToString()} owner={ownerState}({ownerDetail}) healthy={healthResult.Healthy} action={decision.Action} reason={decision.Reason} quarantineLease={decision.QuarantineLease && !leaseUnresolved}");
+        string summaryAction = liveness?.Action ?? decision.Action;
+        string summaryReason = liveness?.Reason ?? decision.Reason;
+        if (liveness?.RunCleanup == true)
+        {
+            summaryAction = cleanupAction;
+            summaryReason = cleanupReason;
+        }
+        AppLog.Info("PC-8230", $"watchdog tick: mode={leaseRead.Lease?.Mode ?? leaseRead.Status.ToString()} owner={ownerState}({ownerDetail}) healthy={healthResult.Healthy} action={summaryAction} reason={summaryReason} quarantineLease={decision.QuarantineLease && !leaseUnresolved}");
         return 0;
     }
 
-    private static void SavePendingCleanup(WatchdogDecision decision)
+    private static void SavePendingCleanup(string counterKey, WatchdogDecision decision)
     {
-        if (string.IsNullOrEmpty(decision.CounterKey)) return;
+        if (string.IsNullOrEmpty(counterKey)) return;
         WatchdogStateStore.Save(new WatchdogState
         {
-            ConnectionId = decision.CounterKey,
+            ConnectionId = counterKey,
             UnhealthyChecks = Math.Max(WatchdogLogic.CleanupFailureThreshold, decision.NextUnhealthyChecks),
         });
     }

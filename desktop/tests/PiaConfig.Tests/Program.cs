@@ -57,6 +57,7 @@ internal static class Program
         TestLeaseValidationAndMutexGaps();
         TestRecoveryDecisionMatrixGaps();
         TestWatchdogCoverageGaps();
+        TestWatchdogDetachedLiveness();
         TestRouteDnsAndEndpointLogicGaps();
         TestAuditHardening();
         TestIpv6LeakProtection();
@@ -1422,6 +1423,198 @@ internal static class Program
             "B10 route on a differently named adapter is not PIAConfigTunnel residue");
     }
 
+    private static void TestWatchdogDetachedLiveness()
+    {
+        var t0 = new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
+        static TunnelStats Stats(long rx, DateTimeOffset? handshake, bool available = true) => new()
+        {
+            Available = available,
+            RxBytes = rx,
+            TxBytes = rx + 100,
+            LastHandshakeUtc = handshake,
+        };
+        static DetachedLivenessInput In(WatchdogState? prior, bool physical, bool active, TunnelStats stats,
+            DateTimeOffset now, string connectionId = "conn-1") => new()
+        {
+            ConnectionId = connectionId,
+            PriorState = prior,
+            PhysicalInternetAvailable = physical,
+            ActiveDataPathOk = active,
+            Stats = stats,
+            NowUtc = now,
+        };
+        static WatchdogState Next(DetachedLivenessDecision decision, string connectionId = "conn-1") => new()
+        {
+            ConnectionId = connectionId,
+            DeadServerChecks = decision.NextDeadServerChecks,
+            LastRxBytes = decision.NextLastRxBytes,
+            LastHandshakeUtc = decision.NextLastHandshakeUtc?.ToString("o", CultureInfo.InvariantCulture) ?? "",
+            LastLivenessTickUtc = decision.NextLastTickUtc?.ToString("o", CultureInfo.InvariantCulture) ?? "",
+        };
+
+        var oldHandshake = t0.AddMinutes(-10);
+        var deadStats = Stats(5000, oldHandshake);
+
+        // First tick establishes a baseline and never declares dead.
+        var baseline = WatchdogLivenessLogic.Evaluate(In(null, true, false, deadStats, t0));
+        Check(baseline.Verdict == DetachedLivenessVerdict.Skipped && baseline.NextDeadServerChecks == 0 &&
+              baseline.NextLastRxBytes == 5000 && !baseline.RunCleanup &&
+              baseline.Action == "passive-detached-baseline",
+            "Watchdog detached liveness: first tick only records the rx/handshake baseline");
+
+        // Healthy idle tunnel: active in-tunnel check succeeds even with unchanged rx and old handshake.
+        var twoFailures = new WatchdogState
+        {
+            ConnectionId = "conn-1",
+            DeadServerChecks = 2,
+            LastRxBytes = 5000,
+            LastHandshakeUtc = oldHandshake.ToString("o", CultureInfo.InvariantCulture),
+            LastLivenessTickUtc = t0.ToString("o", CultureInfo.InvariantCulture),
+        };
+        var idleHealthy = WatchdogLivenessLogic.Evaluate(In(twoFailures, true, true, deadStats, t0.AddSeconds(60)));
+        Check(idleHealthy.Verdict == DetachedLivenessVerdict.Healthy && idleHealthy.NextDeadServerChecks == 0 &&
+              !idleHealthy.RunCleanup && idleHealthy.Action == "passive-detached-healthy",
+            "Watchdog detached liveness: healthy idle tunnel is never deleted when the active check works");
+        var repeatedHealthy = WatchdogLivenessLogic.Evaluate(In(Next(idleHealthy), true, true, deadStats, t0.AddSeconds(120)));
+        Check(repeatedHealthy.Verdict == DetachedLivenessVerdict.Healthy && repeatedHealthy.NextDeadServerChecks == 0 &&
+              !repeatedHealthy.RunCleanup,
+            "Watchdog detached liveness: repeated healthy idle ticks stay passive");
+
+        // Dead server: active check fails + rx unchanged + no fresh handshake for 3 consecutive ticks.
+        var tick1 = WatchdogLivenessLogic.Evaluate(In(Next(baseline), true, false, deadStats, t0.AddSeconds(60)));
+        Check(tick1.Verdict == DetachedLivenessVerdict.FailedCounted && tick1.NextDeadServerChecks == 1 &&
+              !tick1.RunCleanup && tick1.Action == "detached-dead-server-counted",
+            "Watchdog detached liveness: first failed tick counts without cleanup");
+        var tick2 = WatchdogLivenessLogic.Evaluate(In(Next(tick1), true, false, deadStats, t0.AddSeconds(120)));
+        Check(tick2.Verdict == DetachedLivenessVerdict.FailedCounted && tick2.NextDeadServerChecks == 2 &&
+              !tick2.RunCleanup,
+            "Watchdog detached liveness: second failed tick still counts without cleanup");
+        var tick3 = WatchdogLivenessLogic.Evaluate(In(Next(tick2), true, false, deadStats, t0.AddSeconds(180)));
+        Check(tick3.Verdict == DetachedLivenessVerdict.DeadServer && tick3.NextDeadServerChecks == 3 &&
+              tick3.RunCleanup && tick3.Action == "cleanup-detached-dead-server",
+            "Watchdog detached liveness: third consecutive failed tick requests cleanup only");
+
+        // A single transient failed tick after a healthy period must not trigger cleanup.
+        var transient = WatchdogLivenessLogic.Evaluate(In(Next(idleHealthy), true, false, deadStats, t0.AddSeconds(120)));
+        Check(transient.Verdict == DetachedLivenessVerdict.FailedCounted && transient.NextDeadServerChecks == 1 &&
+              !transient.RunCleanup,
+            "Watchdog detached liveness: one transient failed active check does not delete a healthy idle tunnel");
+        var recovered = WatchdogLivenessLogic.Evaluate(In(Next(transient), true, true, deadStats, t0.AddSeconds(180)));
+        Check(recovered.Verdict == DetachedLivenessVerdict.Healthy && recovered.NextDeadServerChecks == 0 &&
+              !recovered.RunCleanup,
+            "Watchdog detached liveness: next healthy active check clears the failure streak");
+
+        // Fresh handshake resets the failure streak even when the active check failed.
+        var freshHandshake = WatchdogLivenessLogic.Evaluate(In(twoFailures, true, false,
+            Stats(5000, t0.AddSeconds(110)), t0.AddSeconds(120)));
+        Check(freshHandshake.Verdict == DetachedLivenessVerdict.Healthy && freshHandshake.NextDeadServerChecks == 0 &&
+              !freshHandshake.RunCleanup && freshHandshake.Action == "passive-detached-fresh-handshake",
+            "Watchdog detached liveness: a fresh handshake keeps the tunnel alive");
+
+        // Rx progress resets; rx reset re-establishes baseline.
+        var rxProgress = WatchdogLivenessLogic.Evaluate(In(twoFailures, true, false,
+            Stats(5100, oldHandshake), t0.AddSeconds(120)));
+        Check(rxProgress.Verdict == DetachedLivenessVerdict.Healthy && rxProgress.NextDeadServerChecks == 0 &&
+              !rxProgress.RunCleanup && rxProgress.Action == "passive-detached-rx-progress",
+            "Watchdog detached liveness: rx growth keeps the tunnel alive");
+        var rxReset = WatchdogLivenessLogic.Evaluate(In(twoFailures, true, false,
+            Stats(4900, oldHandshake), t0.AddSeconds(120)));
+        Check(rxReset.Verdict == DetachedLivenessVerdict.Skipped && rxReset.NextDeadServerChecks == 0 &&
+              !rxReset.RunCleanup && rxReset.NextLastRxBytes == 4900 && rxReset.Action == "passive-detached-rx-reset",
+            "Watchdog detached liveness: rx counter reset re-establishes a conservative baseline");
+
+        // Stats unavailable: inconclusive, never counts, clears baseline.
+        var statsUnavailable = WatchdogLivenessLogic.Evaluate(In(twoFailures, true, false,
+            Stats(0, null, available: false), t0.AddSeconds(120)));
+        Check(statsUnavailable.Verdict == DetachedLivenessVerdict.Skipped && statsUnavailable.NextDeadServerChecks == 0 &&
+              !statsUnavailable.RunCleanup && statsUnavailable.NextLastRxBytes is null &&
+              statsUnavailable.Action == "passive-detached-stats-unavailable",
+            "Watchdog detached liveness: unavailable UAPI stats never counts toward dead-server cleanup");
+
+        // Physical internet down: inconclusive, never counts.
+        var physicalDown = WatchdogLivenessLogic.Evaluate(In(twoFailures, false, false, deadStats, t0.AddSeconds(120)));
+        Check(physicalDown.Verdict == DetachedLivenessVerdict.Skipped && physicalDown.NextDeadServerChecks == 0 &&
+              !physicalDown.RunCleanup && physicalDown.Action == "passive-detached-physical-down",
+            "Watchdog detached liveness: physical internet loss never counts toward dead-server cleanup");
+
+        // Sleep resume gap: settle fresh baseline, never counts.
+        Check(!WatchdogLivenessLogic.IsResumeGap(t0, t0.AddSeconds(60)),
+            "Watchdog detached liveness: normal 60s tick gap is not treated as sleep resume");
+        Check(WatchdogLivenessLogic.IsResumeGap(t0, t0.AddSeconds(151)),
+            "Watchdog detached liveness: long gap is treated as sleep resume");
+        var slept = WatchdogLivenessLogic.Evaluate(In(twoFailures, true, false, deadStats, t0.AddSeconds(600)));
+        Check(slept.Verdict == DetachedLivenessVerdict.Skipped && slept.NextDeadServerChecks == 0 &&
+              !slept.RunCleanup && slept.Action == "passive-detached-resume-settle",
+            "Watchdog detached liveness: first tick after sleep resume settles without counting failure");
+
+        // A changed connectionId starts with a fresh baseline.
+        var otherConnection = WatchdogLivenessLogic.Evaluate(In(twoFailures, true, false, deadStats,
+            t0.AddSeconds(60), connectionId: "conn-2"));
+        Check(otherConnection.Verdict == DetachedLivenessVerdict.Skipped && otherConnection.NextDeadServerChecks == 0 &&
+              !otherConnection.RunCleanup && otherConnection.Action == "passive-detached-baseline",
+            "Watchdog detached liveness: changed connectionId resets the failure streak and baseline");
+
+        // Physical internet availability from captured network state.
+        var physicalState = new SystemState
+        {
+            DefaultRoute = new PhysicalDefaultRoute { IfIndex = 5, NextHop = "10.1.0.1", Alias = "Ethernet" },
+            Adapters = new List<AdapterInfo>
+            {
+                new() { Name = "Ethernet", IfIndex = 5, Status = "Up" },
+                new() { Name = "PIAConfigTunnel", IfIndex = 12, Status = "Up" },
+            },
+        };
+        Check(WatchdogLivenessLogic.IsPhysicalInternetAvailable(physicalState, 12),
+            "Watchdog detached liveness: up physical default route is detected");
+        var tunnelDefaultRoute = new SystemState
+        {
+            DefaultRoute = new PhysicalDefaultRoute { IfIndex = 12, NextHop = "0.0.0.0" },
+            Adapters = physicalState.Adapters,
+        };
+        Check(!WatchdogLivenessLogic.IsPhysicalInternetAvailable(tunnelDefaultRoute, 12),
+            "Watchdog detached liveness: tunnel default route is not proof of physical internet");
+        var physicalAdapterDown = new SystemState
+        {
+            DefaultRoute = physicalState.DefaultRoute,
+            Adapters = new List<AdapterInfo> { new() { Name = "Ethernet", IfIndex = 5, Status = "Disconnected" } },
+        };
+        Check(!WatchdogLivenessLogic.IsPhysicalInternetAvailable(physicalAdapterDown, 12),
+            "Watchdog detached liveness: down physical adapter means physical internet unavailable");
+        Check(!WatchdogLivenessLogic.IsPhysicalInternetAvailable(new SystemState(), 12),
+            "Watchdog detached liveness: missing default route means physical internet unavailable");
+
+        Check(WatchdogLivenessLogic.AppliesToDetachedTunnel(true, true, LeaseFileStatus.Valid, LeaseModes.DetachedIntentional, false) &&
+              WatchdogLivenessLogic.AppliesToDetachedTunnel(true, true, LeaseFileStatus.Valid, LeaseModes.DetachedObserved, false),
+            "Watchdog detached liveness: applies to healthy detached leases");
+        Check(!WatchdogLivenessLogic.AppliesToDetachedTunnel(true, true, LeaseFileStatus.Valid, LeaseModes.OwnedActive, false) &&
+              !WatchdogLivenessLogic.AppliesToDetachedTunnel(true, true, LeaseFileStatus.Valid, LeaseModes.Connecting, false),
+            "Watchdog detached liveness: does not run active dead-server checks for app-owned tunnels");
+        Check(!WatchdogLivenessLogic.AppliesToDetachedTunnel(false, true, LeaseFileStatus.Valid, LeaseModes.DetachedIntentional, false) &&
+              !WatchdogLivenessLogic.AppliesToDetachedTunnel(true, false, LeaseFileStatus.Valid, LeaseModes.DetachedIntentional, false) &&
+              !WatchdogLivenessLogic.AppliesToDetachedTunnel(true, true, LeaseFileStatus.InvalidLease, LeaseModes.DetachedIntentional, false) &&
+              !WatchdogLivenessLogic.AppliesToDetachedTunnel(true, true, LeaseFileStatus.Valid, LeaseModes.DetachedIntentional, true),
+            "Watchdog detached liveness: skips capture failures, unhealthy tunnels, invalid leases and adoption ticks");
+
+        // Watchdog state persists the liveness baseline and streak between ticks.
+        var dir = Path.Combine(Path.GetTempPath(), "PiaConfigDetachedLivenessTests-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var wdPath = Path.Combine(dir, "watchdog-state.json");
+            WatchdogStateStore.Save(Next(tick2), wdPath);
+            var loaded = WatchdogStateStore.Load(wdPath);
+            Check(loaded is not null && loaded.ConnectionId == "conn-1" && loaded.DeadServerChecks == 2 &&
+                  loaded.LastRxBytes == 5000 &&
+                  WatchdogLivenessLogic.ParseUtc(loaded.LastLivenessTickUtc) == t0.AddSeconds(120) &&
+                  WatchdogLivenessLogic.ParseUtc(loaded.LastHandshakeUtc) == oldHandshake,
+                "Watchdog detached liveness: state store persists streak, rx baseline and handshake between ticks");
+        }
+        finally
+        {
+            try { Directory.Delete(dir, true); } catch { }
+        }
+    }
+
     private static void TestRouteDnsAndEndpointLogicGaps()
     {
         // D03: route/DNS verification depends on successful capture and current tunnel adapter residue only.
@@ -2529,11 +2722,13 @@ internal static class Program
                 "Lease quarantine pruning keeps the five newest files");
 
             var wdPath = Path.Combine(dir, "watchdog-state.json");
-            var wdState = new WatchdogState { ConnectionId = "abc", UnhealthyChecks = 1 };
+            var wdState = new WatchdogState { ConnectionId = "abc", UnhealthyChecks = 1, DeadServerChecks = 2, LastRxBytes = 123456 };
             WatchdogStateStore.Save(wdState, wdPath);
             var wdLoaded = WatchdogStateStore.Load(wdPath);
             Check(wdLoaded is not null && wdLoaded.ConnectionId == "abc" && wdLoaded.UnhealthyChecks == 1,
                 "WatchdogStateStore Save/Load round trip");
+            Check(wdLoaded is not null && wdLoaded.DeadServerChecks == 2 && wdLoaded.LastRxBytes == 123456,
+                "WatchdogStateStore round trip keeps detached liveness fields");
             File.WriteAllText(wdPath, "{broken");
             Check(WatchdogStateStore.Load(wdPath) is null, "WatchdogStateStore corrupt file returns null safely");
             WatchdogStateStore.Delete(wdPath);
