@@ -18,6 +18,31 @@ $dataDir = Join-Path $env:ProgramData 'PiaConfig'
 $startMenuLnk = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\PiaConfig.lnk'
 $desktopLnk = Join-Path $env:PUBLIC 'Desktop\PiaConfig.lnk'
 $uninstallKeyPath = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
+$fakeTunnelService = 'PIAConfigTunnel'
+$fakeWatchdogTask = 'PIAConfigTunnelWatchdog'
+$statePath = Join-Path $dataDir 'state.json'
+$leasePath = Join-Path $dataDir 'tunnel-lease.json'
+$watchdogStatePath = Join-Path $dataDir 'watchdog-state.json'
+$sessionConfPath = Join-Path $dataDir 'session.conf'
+$utf8 = New-Object System.Text.UTF8Encoding($false)
+$routesInitial = @()
+$dnsInitial = @()
+$servicesInitial = @()
+$snapshotsTaken = $false
+
+$phase02c = [ordered]@{
+    status = 'failed'
+    scenarios = [ordered]@{
+        D11 = [ordered]@{ status = 'failed'; reason = 'not run'; checks = [ordered]@{} }
+        D12 = [ordered]@{ status = 'failed'; reason = 'not run'; checks = [ordered]@{} }
+        D13 = [ordered]@{ status = 'failed'; reason = 'not run'; checks = [ordered]@{} }
+    }
+    snapshots = [ordered]@{
+        routes_unchanged = $false
+        dns_unchanged = $false
+        key_services_unchanged = $false
+    }
+}
 
 $res = [ordered]@{
     smoke = [ordered]@{
@@ -53,6 +78,7 @@ $res = [ordered]@{
         final_clean = $false
         errors = @()
     }
+    phase02c = $phase02c
 }
 
 function Write-Results {
@@ -159,6 +185,119 @@ function Stop-AllAppProcesses {
     foreach ($p in $procs) { try { Stop-Process -Id ([int]$p.ProcessId) -Force -ErrorAction SilentlyContinue } catch { } }
 }
 
+function Get-RouteSnapshot {
+    $items = @()
+    foreach ($r in @(Get-NetRoute -AddressFamily IPv4 -ErrorAction SilentlyContinue)) {
+        if ($r.DestinationPrefix -like '224.*' -or $r.DestinationPrefix -like '255.*') { continue }
+        $items += ('v4|{0}|{1}|{2}|{3}' -f $r.DestinationPrefix, $r.NextHop, $r.InterfaceIndex, $r.RouteMetric)
+    }
+    foreach ($r in @(Get-NetRoute -AddressFamily IPv6 -ErrorAction SilentlyContinue)) {
+        if ($r.DestinationPrefix -like 'ff00::*') { continue }
+        $items += ('v6|{0}|{1}|{2}|{3}' -f $r.DestinationPrefix, $r.NextHop, $r.InterfaceIndex, $r.RouteMetric)
+    }
+    return @($items | Sort-Object)
+}
+
+function Get-DnsSnapshot {
+    $items = @()
+    foreach ($d in @(Get-DnsClientServerAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue)) {
+        $items += ('{0}|{1}|{2}' -f $d.InterfaceIndex, $d.AddressFamily, (($d.ServerAddresses) -join ','))
+    }
+    foreach ($d in @(Get-DnsClientServerAddress -AddressFamily IPv6 -ErrorAction SilentlyContinue)) {
+        $items += ('{0}|{1}|{2}' -f $d.InterfaceIndex, $d.AddressFamily, (($d.ServerAddresses) -join ','))
+    }
+    return @($items | Sort-Object)
+}
+
+function Get-KeyServiceState {
+    $names = @('Dnscache', 'Dhcp', 'EventLog', 'LanmanWorkstation', 'NlaSvc', 'RpcSs')
+    $items = @()
+    foreach ($n in $names) {
+        $s = Get-Service -Name $n -ErrorAction SilentlyContinue
+        if ($s) { $items += ($n + '=' + $s.Status) } else { $items += ($n + '=MISSING') }
+    }
+    return @($items)
+}
+
+function Test-ListEqual([object]$a, [object]$b) {
+    $left = @($a)
+    $right = @($b)
+    if ($left.Count -ne $right.Count) { return $false }
+    for ($i = 0; $i -lt $left.Count; $i++) {
+        if ([string]$left[$i] -ne [string]$right[$i]) { return $false }
+    }
+    return $true
+}
+
+function Test-TaskExists([string]$name) {
+    & schtasks.exe /query /tn $name 2>$null | Out-Null
+    return ($LASTEXITCODE -eq 0)
+}
+
+function Remove-FakeTunnelService {
+    try { & sc.exe stop $fakeTunnelService 2>$null | Out-Null } catch { }
+    try { & sc.exe delete $fakeTunnelService 2>$null | Out-Null } catch { }
+    try {
+        $ad = @(Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq 'PIAConfigTunnel' }) | Select-Object -First 1
+        if ($ad) {
+            & powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue | Where-Object { `$_.Name -eq 'PIAConfigTunnel' } | ForEach-Object { Disable-NetAdapter -Name `$_.Name -Confirm:`$false -ErrorAction SilentlyContinue; Remove-NetAdapter -Name `$_.Name -Confirm:`$false -ErrorAction SilentlyContinue }" | Out-Null
+        }
+    } catch { }
+}
+
+function New-FakeTunnelService {
+    Remove-FakeTunnelService
+    & sc.exe create $fakeTunnelService binPath= 'cmd.exe /c ping -n 120 127.0.0.1' start= demand | Out-Null
+    return [bool](Get-Service -Name $fakeTunnelService -ErrorAction SilentlyContinue)
+}
+
+function New-FakeWatchdogTask {
+    try { & schtasks.exe /delete /tn $fakeWatchdogTask /f 2>$null | Out-Null } catch { }
+    $action = '"' + (Join-Path $installDir 'PiaConfig.exe') + '" watchdog'
+    & schtasks.exe /create /tn $fakeWatchdogTask /tr $action /sc ONCE /st 00:00 /sd 12/31/2099 /ru SYSTEM /rl HIGHEST /f | Out-Null
+    return [bool](Test-TaskExists $fakeWatchdogTask)
+}
+
+function Remove-FakeWatchdogTask {
+    try { & schtasks.exe /delete /tn $fakeWatchdogTask /f 2>$null | Out-Null } catch { }
+}
+
+function Write-FakeLeaseFile([string]$mode = 'DetachedIntentional') {
+    New-Item -ItemType Directory -Path $dataDir -Force | Out-Null
+    $now = (Get-Date).ToUniversalTime()
+    $owned = ($mode -eq 'OwnedActive' -or $mode -eq 'Connecting')
+    $lease = [ordered]@{
+        connectionId = [guid]::NewGuid().ToString('N')
+        mode = $mode
+        reason = 'installer-test'
+        ownerPid = $(if ($owned) { [int]$PID } else { 0 })
+        ownerProcessStartUtc = $(if ($owned) { $now.AddMinutes(-5).ToString('o') } else { '' })
+        ownerSessionId = 0
+        processHeartbeatUtc = $now.AddMinutes(-5).ToString('o')
+        monitorHeartbeatUtc = $now.AddMinutes(-5).ToString('o')
+        updatedAtUtc = $now.ToString('o')
+        tunnelServiceName = 'PIAConfigTunnel'
+        adapterName = 'PIAConfigTunnel'
+        endpointIp = ''
+        endpointIfIndex = 0
+        endpointNextHop = ''
+        exePath = (Join-Path $installDir 'PiaConfig.exe')
+    }
+    [IO.File]::WriteAllText($leasePath, ($lease | ConvertTo-Json -Depth 4), $utf8)
+}
+
+function Write-FakeSessionAndWatchdogState {
+    New-Item -ItemType Directory -Path $dataDir -Force | Out-Null
+    [IO.File]::WriteAllText($sessionConfPath, "PrivateKey = dummy`r`n", $utf8)
+    [IO.File]::WriteAllText($watchdogStatePath, '{"connectionId":"orphan","unhealthyChecks":1,"updatedAtUtc":"2026-01-01T00:00:00.0000000Z"}', $utf8)
+}
+
+function Remove-FakeRuntimeFiles {
+    foreach ($f in @($leasePath, $statePath, $watchdogStatePath, $sessionConfPath)) {
+        try { if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue } } catch { }
+    }
+}
+
 try {
     $resultsDir = Split-Path -Parent $ResultsPath
     if ($resultsDir -and -not (Test-Path -LiteralPath $resultsDir)) { New-Item -ItemType Directory -Path $resultsDir -Force | Out-Null }
@@ -173,6 +312,11 @@ try {
              ($null -eq (Get-UninstallEntry))
     $res.smoke.clean_environment = $clean
     Assert $clean 'environment is not clean before the test'
+
+    $routesInitial = @(Get-RouteSnapshot)
+    $dnsInitial = @(Get-DnsSnapshot)
+    $servicesInitial = @(Get-KeyServiceState)
+    $snapshotsTaken = $true
 
     # ---- install
     $setupLog = Join-Path (Split-Path -Parent $ResultsPath) 'setup-install.log'
@@ -288,9 +432,156 @@ try {
     Assert $res.smoke.upgrade_only_watchdog_state_ok 'upgrade with only watchdog-state.json blocked or failed to clear recovery state'
     Assert (Test-Path -LiteralPath $dataDir) 'upgrade removed existing data directory'
 
-    # ---- uninstall keeping data (default for silent uninstall)
     $marker = Join-Path $dataDir 'smoke-keep-marker.txt'
-    [IO.File]::WriteAllText($marker, 'keep', (New-Object System.Text.UTF8Encoding($false)))
+    [IO.File]::WriteAllText($marker, 'keep', $utf8)
+
+    # ---- phase02c D13: upgrade over an existing install with fake tunnel resources; incomplete
+    #      cleanup must abort the upgrade preserving recovery files and the watchdog task
+    $d13 = $phase02c.scenarios['D13']
+    try {
+        Stop-AllAppProcesses
+        $d13.checks['dummy_service_created'] = New-FakeTunnelService
+        Write-FakeSessionAndWatchdogState
+        Write-FakeLeaseFile 'DetachedIntentional'
+        $d13.checks['watchdog_task_created'] = New-FakeWatchdogTask
+        $routesBeforeD13 = @(Get-RouteSnapshot)
+        $dnsBeforeD13 = @(Get-DnsSnapshot)
+        $servicesBeforeD13 = @(Get-KeyServiceState)
+        $setupLogD13 = Join-Path (Split-Path -Parent $ResultsPath) 'setup-upgrade-active.log'
+        $code = Invoke-Setup @() $setupLogD13
+        $d13.checks['clean_upgrade_exit'] = $code
+        $d13.checks['clean_service_removed'] = -not [bool](Get-Service -Name $fakeTunnelService -ErrorAction SilentlyContinue)
+        $d13.checks['clean_lease_removed'] = -not (Test-Path -LiteralPath $leasePath)
+        $d13.checks['clean_watchdog_state_removed'] = -not (Test-Path -LiteralPath $watchdogStatePath)
+        $d13.checks['clean_session_conf_removed'] = -not (Test-Path -LiteralPath $sessionConfPath)
+        $d13.checks['clean_task_removed_not_reregistered'] = -not (Test-TaskExists $fakeWatchdogTask)
+        $d13.checks['clean_data_marker_kept'] = Test-Path -LiteralPath $marker
+        $d13.checks['silent_upgrade_no_tray_launch'] = (@(Get-Process -Name 'PiaConfig' -ErrorAction SilentlyContinue).Count -eq 0)
+
+        $d13.checks['incomplete_service_created'] = New-FakeTunnelService
+        Write-FakeSessionAndWatchdogState
+        Write-FakeLeaseFile 'DetachedIntentional'
+        $d13.checks['incomplete_task_created'] = New-FakeWatchdogTask
+        $exePathD13 = Join-Path $installDir 'PiaConfig.exe'
+        $exeHashBefore = (Get-FileHash -LiteralPath $exePathD13 -Algorithm SHA256).Hash
+        $leaseLockD13 = [System.IO.File]::Open($leasePath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read)
+        try {
+            $setupLogD13i = Join-Path (Split-Path -Parent $ResultsPath) 'setup-upgrade-incomplete.log'
+            $codeIncomplete = Invoke-Setup @() $setupLogD13i
+        } finally {
+            $leaseLockD13.Close()
+        }
+        $d13.checks['incomplete_exit_nonzero'] = ($codeIncomplete -ne 0)
+        $d13.checks['incomplete_install_dir_preserved'] = Test-Path -LiteralPath $exePathD13
+        $d13.checks['incomplete_installed_exe_unchanged'] = ((Get-FileHash -LiteralPath $exePathD13 -Algorithm SHA256).Hash -eq $exeHashBefore)
+        $d13.checks['incomplete_data_marker_preserved'] = Test-Path -LiteralPath $marker
+        $d13.checks['incomplete_recovery_task_preserved'] = Test-TaskExists $fakeWatchdogTask
+        $d13.checks['incomplete_recovery_lease_preserved'] = Test-Path -LiteralPath $leasePath
+        $setupLogD13r = Join-Path (Split-Path -Parent $ResultsPath) 'setup-upgrade-retry.log'
+        $codeRetry = Invoke-Setup @() $setupLogD13r
+        $d13.checks['retry_upgrade_exit'] = $codeRetry
+        $d13.checks['retry_service_removed'] = -not [bool](Get-Service -Name $fakeTunnelService -ErrorAction SilentlyContinue)
+        $d13.checks['retry_lease_removed'] = -not (Test-Path -LiteralPath $leasePath)
+        $d13.checks['retry_watchdog_state_removed'] = -not (Test-Path -LiteralPath $watchdogStatePath)
+        $d13.checks['retry_task_removed'] = -not (Test-TaskExists $fakeWatchdogTask)
+        $d13.checks['retry_data_marker_kept'] = Test-Path -LiteralPath $marker
+        $routesAfterD13 = @(Get-RouteSnapshot)
+        $dnsAfterD13 = @(Get-DnsSnapshot)
+        $servicesAfterD13 = @(Get-KeyServiceState)
+        $d13.checks['routes_unchanged'] = Test-ListEqual $routesBeforeD13 $routesAfterD13
+        $d13.checks['dns_unchanged'] = Test-ListEqual $dnsBeforeD13 $dnsAfterD13
+        $d13.checks['key_services_unchanged'] = Test-ListEqual $servicesBeforeD13 $servicesAfterD13
+        $passD13 = ($d13.checks['dummy_service_created'] -and $d13.checks['watchdog_task_created'] -and $d13.checks['clean_upgrade_exit'] -eq 0) -and
+                   $d13.checks['clean_service_removed'] -and $d13.checks['clean_lease_removed'] -and $d13.checks['clean_watchdog_state_removed'] -and
+                   $d13.checks['clean_session_conf_removed'] -and $d13.checks['clean_task_removed_not_reregistered'] -and
+                   $d13.checks['clean_data_marker_kept'] -and $d13.checks['silent_upgrade_no_tray_launch'] -and
+                   $d13.checks['incomplete_exit_nonzero'] -and $d13.checks['incomplete_install_dir_preserved'] -and
+                   $d13.checks['incomplete_installed_exe_unchanged'] -and $d13.checks['incomplete_data_marker_preserved'] -and
+                   $d13.checks['incomplete_recovery_task_preserved'] -and $d13.checks['incomplete_recovery_lease_preserved'] -and
+                   ($d13.checks['retry_upgrade_exit'] -eq 0) -and $d13.checks['retry_service_removed'] -and $d13.checks['retry_lease_removed'] -and
+                   $d13.checks['retry_watchdog_state_removed'] -and $d13.checks['retry_task_removed'] -and $d13.checks['retry_data_marker_kept'] -and
+                   $d13.checks['routes_unchanged'] -and $d13.checks['dns_unchanged'] -and $d13.checks['key_services_unchanged']
+        if ($passD13) {
+            $d13.status = 'passed'
+            $d13.reason = 'clean upgrade ran disconnect first; incomplete cleanup aborted the upgrade preserving files/data/task; retry succeeded and data was preserved; silent install did not re-register the watchdog task'
+        } else {
+            $d13.reason = 'one or more D13 upgrade checks failed'
+        }
+    } catch {
+        $d13.status = 'failed'
+        $d13.reason = $_.Exception.Message
+    } finally {
+        Remove-FakeWatchdogTask
+        Remove-FakeTunnelService
+        foreach ($f in @($leasePath, $statePath, $watchdogStatePath, $sessionConfPath)) {
+            try { if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue } } catch { }
+        }
+        Stop-AllAppProcesses
+    }
+
+    # ---- phase02c D12: uninstall with incomplete cleanup must abort and preserve recovery files/task
+    $d12 = $phase02c.scenarios['D12']
+    try {
+        Stop-AllAppProcesses
+        $d12.checks['service_created'] = New-FakeTunnelService
+        Write-FakeSessionAndWatchdogState
+        Write-FakeLeaseFile 'DetachedIntentional'
+        $d12.checks['task_created'] = New-FakeWatchdogTask
+        $leaseLockD12 = [System.IO.File]::Open($leasePath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read)
+        try {
+            $uninstallAbortedCode = Invoke-Uninstall $installDir @()
+        } finally {
+            $leaseLockD12.Close()
+        }
+        $d12.checks['uninstall_attempt_exit'] = $uninstallAbortedCode
+        $d12.checks['install_dir_preserved'] = (Test-Path -LiteralPath (Join-Path $installDir 'PiaConfig.exe')) -and (Test-Path -LiteralPath (Join-Path $installDir 'unins000.exe'))
+        $d12.checks['uninstall_registry_preserved'] = ($null -ne (Get-UninstallEntry))
+        $d12.checks['data_marker_preserved'] = Test-Path -LiteralPath $marker
+        $d12.checks['recovery_lease_preserved'] = Test-Path -LiteralPath $leasePath
+        $d12.checks['recovery_watchdog_state_preserved'] = Test-Path -LiteralPath $watchdogStatePath
+        $d12.checks['recovery_session_conf_preserved'] = Test-Path -LiteralPath $sessionConfPath
+        $d12.checks['recovery_task_preserved'] = Test-TaskExists $fakeWatchdogTask
+        $passD12 = $d12.checks['service_created'] -and $d12.checks['task_created'] -and $d12.checks['install_dir_preserved'] -and
+                   $d12.checks['uninstall_registry_preserved'] -and $d12.checks['data_marker_preserved'] -and
+                   $d12.checks['recovery_lease_preserved'] -and $d12.checks['recovery_watchdog_state_preserved'] -and
+                   $d12.checks['recovery_session_conf_preserved'] -and $d12.checks['recovery_task_preserved']
+        if ($passD12) {
+            $d12.status = 'passed'
+            $d12.reason = 'incomplete cleanup aborted the uninstall and preserved installed files, registry entry, data, recovery files and watchdog task'
+        } else {
+            $d12.reason = 'one or more D12 incomplete uninstall checks failed'
+        }
+    } catch {
+        $d12.status = 'failed'
+        $d12.reason = $_.Exception.Message
+    } finally {
+        Remove-FakeWatchdogTask
+        Remove-FakeTunnelService
+        foreach ($f in @($leasePath, $statePath, $watchdogStatePath, $sessionConfPath)) {
+            try { if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue } } catch { }
+        }
+        Stop-AllAppProcesses
+        Wait-Until { $null -ne (Get-UninstallEntry) } 10 | Out-Null
+    }
+
+    # ---- phase02c D11 setup: fake active tunnel resources for a fully cleanable uninstall
+    $d11 = $phase02c.scenarios['D11']
+    $routesBeforeD11 = @(Get-RouteSnapshot)
+    $dnsBeforeD11 = @(Get-DnsSnapshot)
+    $servicesBeforeD11 = @(Get-KeyServiceState)
+    try {
+        Stop-AllAppProcesses
+        $d11.checks['service_created'] = New-FakeTunnelService
+        Write-FakeSessionAndWatchdogState
+        Write-FakeLeaseFile 'DetachedIntentional'
+        $d11.checks['task_created'] = New-FakeWatchdogTask
+    } catch {
+        $d11.status = 'failed'
+        $d11.reason = $_.Exception.Message
+    }
+
+    # ---- uninstall keeping data (default for silent uninstall)
+    [IO.File]::WriteAllText($marker, 'keep', $utf8)
     [IO.File]::WriteAllText($watchdogState, $watchdogJson, (New-Object System.Text.UTF8Encoding($false)))
     $code = Invoke-Uninstall $installDir @()
     $gone = Wait-Until { -not (Test-Path -LiteralPath $installDir) } 90
@@ -300,6 +591,41 @@ try {
     Assert $res.smoke.keep_data_marker_kept 'keep-data uninstall removed user data'
     $res.smoke.uninstall_only_watchdog_state_ok = (-not (Test-Path -LiteralPath $watchdogState)) -and (Test-Path -LiteralPath $marker)
     Assert $res.smoke.uninstall_only_watchdog_state_ok 'uninstall with only watchdog-state.json did not clear recovery state cleanly'
+
+    try {
+        $d11.checks['uninstall_exit'] = $code
+        $d11.checks['service_removed'] = -not [bool](Get-Service -Name $fakeTunnelService -ErrorAction SilentlyContinue)
+        $d11.checks['lease_removed'] = -not (Test-Path -LiteralPath $leasePath)
+        $d11.checks['watchdog_state_removed'] = -not (Test-Path -LiteralPath $watchdogStatePath)
+        $d11.checks['session_conf_removed'] = -not (Test-Path -LiteralPath $sessionConfPath)
+        $d11.checks['watchdog_task_removed'] = -not (Test-TaskExists $fakeWatchdogTask)
+        $d11.checks['data_preserved'] = Test-Path -LiteralPath $marker
+        $d11.checks['uninstall_registry_removed'] = ($null -eq (Get-UninstallEntry))
+        $d11.checks['no_pia_process'] = (@(Get-Process -Name 'PiaConfig' -ErrorAction SilentlyContinue).Count -eq 0)
+        $routesAfterD11 = @(Get-RouteSnapshot)
+        $dnsAfterD11 = @(Get-DnsSnapshot)
+        $servicesAfterD11 = @(Get-KeyServiceState)
+        $d11.checks['routes_unchanged'] = Test-ListEqual $routesBeforeD11 $routesAfterD11
+        $d11.checks['dns_unchanged'] = Test-ListEqual $dnsBeforeD11 $dnsAfterD11
+        $d11.checks['key_services_unchanged'] = Test-ListEqual $servicesBeforeD11 $servicesAfterD11
+        $passD11 = ($d11.checks['service_created'] -and $d11.checks['task_created'] -and ($d11.checks['uninstall_exit'] -eq 0)) -and
+                   $d11.checks['service_removed'] -and $d11.checks['lease_removed'] -and $d11.checks['watchdog_state_removed'] -and
+                   $d11.checks['session_conf_removed'] -and $d11.checks['watchdog_task_removed'] -and $d11.checks['data_preserved'] -and
+                   $d11.checks['uninstall_registry_removed'] -and $d11.checks['no_pia_process'] -and
+                   $d11.checks['routes_unchanged'] -and $d11.checks['dns_unchanged'] -and $d11.checks['key_services_unchanged']
+        if ($passD11) {
+            $d11.status = 'passed'
+            $d11.reason = 'fully cleanable fake active tunnel was removed by the uninstaller; data kept; unrelated routes/DNS/services unchanged'
+        } else {
+            $d11.reason = 'one or more D11 uninstall checks failed'
+        }
+    } catch {
+        $d11.status = 'failed'
+        $d11.reason = $_.Exception.Message
+    } finally {
+        Remove-FakeWatchdogTask
+        Remove-FakeTunnelService
+    }
 
     # ---- reinstall keeps existing data, then uninstall with delete-data kills tray and removes data
     $setupLog2 = Join-Path (Split-Path -Parent $ResultsPath) 'setup-reinstall.log'
@@ -325,6 +651,28 @@ try {
     $res.smoke.final_clean = (Test-NoTunnel) -and (-not (Test-Path -LiteralPath $installDir)) -and (-not (Test-Path -LiteralPath $dataDir)) -and ($null -eq (Get-UninstallEntry))
     Assert $res.smoke.final_clean 'environment is not clean after the test'
 
+    if ($snapshotsTaken) {
+        $routesFinal = @(Get-RouteSnapshot)
+        $dnsFinal = @(Get-DnsSnapshot)
+        $servicesFinal = @(Get-KeyServiceState)
+        $phase02c.snapshots.routes_unchanged = Test-ListEqual $routesInitial $routesFinal
+        $phase02c.snapshots.dns_unchanged = Test-ListEqual $dnsInitial $dnsFinal
+        $phase02c.snapshots.key_services_unchanged = Test-ListEqual $servicesInitial $servicesFinal
+    }
+    $failedPhase02c = @()
+    foreach ($scenarioKey in @($phase02c.scenarios.Keys)) {
+        if ([string]$phase02c.scenarios[$scenarioKey].status -ne 'passed') { $failedPhase02c += [string]$scenarioKey }
+    }
+    if (($failedPhase02c.Count -eq 0) -and $phase02c.snapshots.routes_unchanged -and
+        $phase02c.snapshots.dns_unchanged -and $phase02c.snapshots.key_services_unchanged) {
+        $phase02c.status = 'passed'
+    } else {
+        $phase02c.status = 'failed'
+        $res.smoke.errors += ('phase02c installer scenarios failed: ' + ($failedPhase02c -join ','))
+        $res.smoke.status = 'failed'
+        throw ('phase02c installer scenarios failed: ' + ($failedPhase02c -join ','))
+    }
+
     $res.smoke.status = 'passed'
 }
 catch {
@@ -340,6 +688,13 @@ catch {
 }
 finally {
     try { Stop-AllAppProcesses } catch { }
+    try { Remove-FakeWatchdogTask } catch { }
+    try { Remove-FakeTunnelService } catch { }
+    try {
+        foreach ($f in @($leasePath, $statePath, $watchdogStatePath, $sessionConfPath)) {
+            if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }
+        }
+    } catch { }
     try {
         if (Test-Path -LiteralPath (Join-Path $installDir 'unins000.exe')) {
             $null = Invoke-Uninstall $installDir @('/DELETEDATA=1')
@@ -350,6 +705,24 @@ finally {
         & sc.exe stop PIAConfigTunnel 2>$null | Out-Null
         & sc.exe delete PIAConfigTunnel 2>$null | Out-Null
     } catch { }
+    if ($snapshotsTaken) {
+        $routesFinal = @(Get-RouteSnapshot)
+        $dnsFinal = @(Get-DnsSnapshot)
+        $servicesFinal = @(Get-KeyServiceState)
+        $phase02c.snapshots.routes_unchanged = Test-ListEqual $routesInitial $routesFinal
+        $phase02c.snapshots.dns_unchanged = Test-ListEqual $dnsInitial $dnsFinal
+        $phase02c.snapshots.key_services_unchanged = Test-ListEqual $servicesInitial $servicesFinal
+    }
+    $failedPhase02c = @()
+    foreach ($scenarioKey in @($phase02c.scenarios.Keys)) {
+        if ([string]$phase02c.scenarios[$scenarioKey].status -ne 'passed') { $failedPhase02c += [string]$scenarioKey }
+    }
+    if (($failedPhase02c.Count -eq 0) -and $phase02c.snapshots.routes_unchanged -and
+        $phase02c.snapshots.dns_unchanged -and $phase02c.snapshots.key_services_unchanged) {
+        $phase02c.status = 'passed'
+    } else {
+        $phase02c.status = 'failed'
+    }
     Write-Results
 }
 

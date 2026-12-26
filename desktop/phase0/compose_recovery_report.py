@@ -42,6 +42,8 @@ def main():
     ts = tests.get("tray_startup_stale_state", {})
     tc = tests.get("tray_startup_corrupt_state", {})
     snap = r.get("snapshots", {})
+    p2 = data.get("phase02c", {})
+    p2snap = p2.get("snapshots", {})
 
     lines = []
     lines.append("# PIA-Config desktop app - Phase 0 recovery verification results")
@@ -184,6 +186,20 @@ def main():
     lines.append("- no PIAConfigTunnelWatchdog scheduled task left: `%s`" % bool_text(snap.get("no_pia_watchdog_task")))
     lines.append("- installed test copy removed: `%s`" % bool_text(snap.get("no_installed_test_copy")))
     lines.append("- no stray test files left (state.json, lease, watchdog state, marker, watchdog log, test quarantine files): `%s`" % bool_text(snap.get("no_stray_test_files")))
+    lines.append("")
+    lines.append("## Phase 0.2C integration checks (fake resources on runner)")
+    lines.append("")
+    lines.append("- status: `%s`" % p2.get("status", "missing"))
+    lines.append("- global routes unchanged: `%s`" % bool_text(p2snap.get("routes_unchanged")))
+    lines.append("- global DNS unchanged: `%s`" % bool_text(p2snap.get("dns_unchanged")))
+    lines.append("- key unrelated services unchanged: `%s`" % bool_text(p2snap.get("key_services_unchanged")))
+    scenarios = p2.get("scenarios", {})
+    if scenarios:
+        for code in scenarios.keys():
+            sc = scenarios.get(code, {})
+            lines.append("- %s: `%s` - %s" % (code, sc.get("status", "missing"), sc.get("reason", "")))
+    else:
+        lines.append("- no phase 0.2C scenario entries were recorded")
     lines.append("")
     lines.append("## Findings")
     lines.append("")
