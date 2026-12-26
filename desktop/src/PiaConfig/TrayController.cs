@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -705,6 +706,7 @@ public sealed class TrayController : IDisposable
         {
             if (TunnelLogic.ShouldReconnectAfterLoss(_status))
             {
+                AppLog.Warn("PC-8115", $"tunnel drop diagnostic source=monitor reason=tunnel-lost service_exists={_status.ServiceExists} service_running={_status.ServiceRunning} state_exists={_status.StateExists} lease_exists={_status.LeaseExists} state_status={_status.StateStatus} region={_status.Region} server_ip={_status.ServerIp} failure_streak={_probeTracker.ConsecutiveFailures}");
                 StopLeaseHeartbeat();
                 await TriggerAutoReconnectAsync("tunnel service or adapter is no longer connected");
             }
@@ -712,6 +714,7 @@ public sealed class TrayController : IDisposable
             {
                 // A clean external disconnect (for example the CLI disconnect command) removes the state file;
                 // stop monitoring instead of reconnecting behind the user's back.
+                AppLog.Warn("PC-8115", $"tunnel drop diagnostic source=monitor reason=external-disconnect service_exists={_status.ServiceExists} service_running={_status.ServiceRunning} state_exists={_status.StateExists} lease_exists={_status.LeaseExists} state_status={_status.StateStatus} region={_status.Region} server_ip={_status.ServerIp}");
                 AppLog.Info("PC-8113", "tunnel monitor: tunnel was disconnected externally; stopping monitor");
                 _monitorActive = false;
                 ResetProbeFailureState();
@@ -727,7 +730,9 @@ public sealed class TrayController : IDisposable
             // Every monitor round sends real traffic through the tunnel: the public-IP probe is an
             // HTTPS request through the tunnel, and when it fails the active HTTP/DNS data-path probe
             // below sends traffic through the tunnel before any dead-server verdict is considered.
+            var probeSw = Stopwatch.StartNew();
             var ip = await ConnectionManager.QueryPublicIpAsync(5000);
+            long publicIpMs = probeSw.ElapsedMilliseconds;
             if (_disposed || _exiting || !_monitorActive || _busy || _reconnecting) return;
             bool probeHealthy = TunnelLogic.IsTunnelHealthy(ip, state?.BaselinePublicIp ?? "", state?.ExitPublicIp ?? "");
             if (probeHealthy)
@@ -738,17 +743,29 @@ public sealed class TrayController : IDisposable
                 return;
             }
             var now = DateTimeOffset.UtcNow;
+            var dataPathSw = Stopwatch.StartNew();
             bool dataPathAlive = await ConnectionManager.QueryTunnelDataPathAsync(4000, state?.DnsServers);
+            long dataPathMs = dataPathSw.ElapsedMilliseconds;
             if (_disposed || _exiting || !_monitorActive || _busy || _reconnecting) return;
+            var statsSw = Stopwatch.StartNew();
             var stats = await TunnelStatsReader.QueryAsync(ServiceManager.TunnelName, 1000);
+            long statsMs = statsSw.ElapsedMilliseconds;
             int priorFailures = _probeTracker.ConsecutiveFailures;
+            var failureSinceBefore = _probeTracker.FailureSinceUtc;
+            long? rxPrev = _probeTracker.PreviousRxBytes;
             var verdict = _probeTracker.OnProbeFailed(dataPathAlive, stats, now);
+            double failureWindowSec = failureSinceBefore.HasValue
+                ? Math.Max(0, (now - failureSinceBefore.Value).TotalSeconds)
+                : 0;
             string handshakeAge = stats.LastHandshakeUtc.HasValue
                 ? Math.Max(0, (now - stats.LastHandshakeUtc.Value).TotalSeconds).ToString("0") + "s"
                 : "none";
-            AppLog.Warn("PC-8112", $"public IP probe failed verdict={verdict} failure_streak={_probeTracker.ConsecutiveFailures}/{TunnelLogic.DeadServerFailureThreshold} public_ip_present={(ip is null ? "false" : "true")} data_path_alive={dataPathAlive} stats_available={stats.Available} last_handshake_age={handshakeAge} rx_bytes={stats.RxBytes} tx_bytes={stats.TxBytes}");
+            string statsError = (stats.Error ?? "").Replace(" ", "_");
+            string rxPrevText = rxPrev.HasValue ? rxPrev.Value.ToString() : "none";
+            AppLog.Warn("PC-8112", $"public IP probe failed verdict={verdict} failure_streak={_probeTracker.ConsecutiveFailures}/{TunnelLogic.DeadServerFailureThreshold} failure_window_s={failureWindowSec.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)} public_ip_present={(ip is null ? "false" : "true")} public_ip_ms={publicIpMs} data_path_alive={dataPathAlive} data_path_ms={dataPathMs} stats_available={stats.Available} stats_error={statsError} stats_ms={statsMs} last_handshake_age={handshakeAge} rx_bytes={stats.RxBytes} rx_prev={rxPrevText} tx_bytes={stats.TxBytes}");
             if (verdict == TunnelMonitorVerdict.DeadServer)
             {
+                AppLog.Warn("PC-8115", $"tunnel drop diagnostic source=monitor reason=dead-server verdict={verdict} failure_streak={_probeTracker.ConsecutiveFailures}/{TunnelLogic.DeadServerFailureThreshold} failure_window_s={failureWindowSec.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)} public_ip_present={(ip is null ? "false" : "true")} public_ip_ms={publicIpMs} data_path_alive={dataPathAlive} data_path_ms={dataPathMs} stats_available={stats.Available} stats_error={statsError} stats_ms={statsMs} rx_bytes={stats.RxBytes} rx_prev={rxPrevText} tx_bytes={stats.TxBytes} last_handshake_age={handshakeAge} region={_status.Region} server_ip={_status.ServerIp}");
                 ResetProbeFailureState();
                 await TriggerAutoReconnectAsync("tunnel server appears dead: public IP probe failed, no tunnel data path, and no recent handshake/data progress");
             }

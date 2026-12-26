@@ -282,11 +282,16 @@ public static class WatchdogRunner
                 livenessState.UnhealthyChecks = WatchdogLogic.CleanupFailureThreshold;
                 livenessPendingState = livenessState;
                 AppLog.Warn("PC-8241", $"detached tunnel server appears dead after {liveness.NextDeadServerChecks} consecutive failed ticks; running cleanup-only (no reconnect)");
+                AppLog.Warn("PC-8242", $"watchdog cleanup diagnostic source=watchdog reason={liveness.Reason} lease_mode={lease.Mode} lease_id={lease.ConnectionId} owner={ownerState} healthy={healthResult.Healthy} checks={liveness.NextDeadServerChecks}/{WatchdogLivenessLogic.DeadServerTickThreshold} active_ok={activeDataPathOk} stats_available={stats.Available} stats_error={stats.Error} rx_bytes={stats.RxBytes} rx_prev={priorRxText} tx_bytes={stats.TxBytes} last_handshake_age={handshakeAge} physical_internet={physicalInternet} resume_settle={resumeSettle}");
             }
         }
 
         if (runCleanup)
         {
+            if (liveness is null || !liveness.RunCleanup)
+            {
+                AppLog.Warn("PC-8242", $"watchdog cleanup diagnostic source=watchdog reason={decision.Reason} lease_mode={leaseRead.Lease?.Mode ?? leaseRead.Status.ToString()} owner={ownerState}({ownerDetail}) healthy={healthResult.Healthy} health_reasons=[{string.Join(",", healthResult.Reasons)}] unhealthy_checks={decision.NextUnhealthyChecks}/{WatchdogLogic.CleanupFailureThreshold}");
+            }
             var cm = new ConnectionManager(_ => { }, _ => { });
             DisconnectResult result;
             try

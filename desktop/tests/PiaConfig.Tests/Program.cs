@@ -298,6 +298,14 @@ internal static class Program
         Check(!events.Any(e => e.Code == "PC-8112"), "ImportantEvents skips noisy probe warnings");
         Check(!events.Any(e => e.Code == "PC-8130"), "ImportantEvents skips monitor check spam");
         Check(events[0].TimeUtc > events[events.Count - 1].TimeUtc, "ImportantEvents returns newest first");
+        var dropLogs = ImportantEvents.SelectImportant(new[]
+        {
+            "2026-12-25T08:16:33.995Z [WARN] [PC-8115] tunnel drop diagnostic source=monitor reason=dead-server verdict=DeadServer",
+            "2026-12-25T08:16:33.995Z [WARN] [PC-8242] watchdog cleanup diagnostic source=watchdog reason=detached-dead-server;third-consecutive-failed-tick",
+        }, 10);
+        Check(dropLogs.Count == 2 && dropLogs.Any(e => e.Code == "PC-8115" && e.Text.Contains("dead-server")) &&
+              dropLogs.Any(e => e.Code == "PC-8242" && e.Text.Contains("detached-dead-server")),
+            "ImportantEvents shows drop diagnostic reasons");
 
         // user messages
         Check(UserMessages.PersianError("ERROR PC-3006: tunnel verification timed out").Contains("تایید اتصال"), "UserMessages maps PC-3006");

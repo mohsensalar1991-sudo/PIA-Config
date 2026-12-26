@@ -18,7 +18,7 @@ public static class ImportantEvents
 
     private static readonly HashSet<string> WarnCodes = new(StringComparer.OrdinalIgnoreCase)
     {
-        "PC-2002", "PC-3006", "PC-3101", "PC-3102", "PC-3103", "PC-3104", "PC-8120", "PC-8124", "PC-8140", "PC-8142",
+        "PC-2002", "PC-3006", "PC-3101", "PC-3102", "PC-3103", "PC-3104", "PC-8115", "PC-8120", "PC-8124", "PC-8140", "PC-8142", "PC-8242",
     };
 
     public static List<ImportantEvent> LoadRecent(string? path = null, int max = 120)
@@ -122,6 +122,14 @@ public static class ImportantEvents
                 return region.Length > 0
                     ? "اتصال قطع شد؛ تلاش برای اتصال مجدد به منطقه " + Ltr(region)
                     : "اتصال قطع شد؛ تلاش برای اتصال مجدد";
+            }
+            case "PC-8115":
+            case "PC-8242":
+            {
+                var reason = Field(message, "reason");
+                return reason.Length > 0
+                    ? "اتصال قطع شد؛ دلیل ثبت شده: " + Ltr(reason)
+                    : "اتصال قطع شد؛ دلیل در گزارش تشخیصی ثبت شد";
             }
             case "PC-8122":
                 return "اتصال مجدد برقرار شد";
