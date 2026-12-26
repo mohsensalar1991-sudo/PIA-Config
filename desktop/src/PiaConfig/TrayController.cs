@@ -653,7 +653,7 @@ public sealed class TrayController : IDisposable
         try
         {
             var state = StateStore.Load();
-            var ip = await ConnectionManager.QueryPublicIpAsync(4000);
+            var ip = await ConnectionManager.QueryPublicIpAsync(5000);
             if (_disposed || _exiting || !_monitorActive || _busy || _reconnecting) return;
             bool probeHealthy = TunnelLogic.IsTunnelHealthy(ip, state?.BaselinePublicIp ?? "", state?.ExitPublicIp ?? "");
             if (probeHealthy)
@@ -664,14 +664,14 @@ public sealed class TrayController : IDisposable
                 return;
             }
             var now = DateTimeOffset.UtcNow;
-            bool dataPathAlive = await ConnectionManager.QueryTunnelDataPathAsync(2500, state?.DnsServers);
+            bool dataPathAlive = await ConnectionManager.QueryTunnelDataPathAsync(4000, state?.DnsServers);
             if (_disposed || _exiting || !_monitorActive || _busy || _reconnecting) return;
             var stats = await TunnelStatsReader.QueryAsync(ServiceManager.TunnelName, 1000);
             var verdict = _probeTracker.OnProbeFailed(dataPathAlive, stats, now);
             string handshakeAge = stats.LastHandshakeUtc.HasValue
                 ? Math.Max(0, (now - stats.LastHandshakeUtc.Value).TotalSeconds).ToString("0") + "s"
                 : "none";
-            AppLog.Warn("PC-8112", $"public IP probe failed ({_probeTracker.ConsecutiveFailures}) public_ip={(ip ?? "null")} data_path_alive={dataPathAlive} stats_available={stats.Available} last_handshake_age={handshakeAge} rx_bytes={stats.RxBytes} tx_bytes={stats.TxBytes} verdict={verdict}");
+            AppLog.Warn("PC-8112", $"public IP probe failed ({_probeTracker.ConsecutiveFailures}) public_ip_present={(ip is null ? "false" : "true")} data_path_alive={dataPathAlive} stats_available={stats.Available} last_handshake_age={handshakeAge} rx_bytes={stats.RxBytes} tx_bytes={stats.TxBytes} verdict={verdict}");
             if (verdict == TunnelMonitorVerdict.DeadServer)
             {
                 ResetProbeFailureState();

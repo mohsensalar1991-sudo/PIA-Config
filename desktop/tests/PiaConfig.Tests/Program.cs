@@ -1,6 +1,9 @@
 using System.Buffers.Binary;
 using System.Globalization;
 using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
@@ -46,6 +49,7 @@ internal static class Program
         TestDeadServerAndIdleTunnelHealth();
         TestMonitorProbeBaselineSequence();
         TestDnsProbeBypassesResolverCache();
+        TestProbeDiagnosticsAndDnsRetries();
         TestTrayExitLeaseMutex();
         TestA05DetachPersistence();
         TestOwnerBoundaryAndStartTolerance();
@@ -640,6 +644,59 @@ internal static class Program
         Check(DnsProbe.SelectServers(null).Count == 0, "DnsProbe has no servers when the list is missing");
         Check(!DnsProbe.QueryAsync("example.com", Array.Empty<System.Net.IPAddress>(), 100).GetAwaiter().GetResult(),
             "DnsProbe returns false without DNS servers");
+    }
+
+    private static void TestProbeDiagnosticsAndDnsRetries()
+    {
+        Check(ProbeDiagnostics.Describe(new OperationCanceledException()) == "timeout",
+            "Probe diagnostics classifies cancellation/timeout as timeout");
+        Check(ProbeDiagnostics.Describe(new TimeoutException()) == "timeout",
+            "Probe diagnostics classifies TimeoutException as timeout");
+        Check(ProbeDiagnostics.Describe(new SocketException((int)SocketError.TimedOut)) == "socket-TimedOut",
+            "Probe diagnostics classifies socket errors");
+        var httpError = ProbeDiagnostics.Describe(new HttpRequestException("connect failed for 203.0.113.5", new SocketException((int)SocketError.NetworkUnreachable)));
+        Check(httpError.Contains("NetworkUnreachable") && !httpError.Contains("203.0.113.5"),
+            "Probe diagnostics keeps exception messages (possible IPs) out of the log");
+
+        using var responder = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+        int responderPort = ((IPEndPoint)responder.Client.LocalEndPoint!).Port;
+        var serverTask = Task.Run(async () =>
+        {
+            try
+            {
+                var first = await responder.ReceiveAsync();
+                var bad = new byte[12];
+                BinaryPrimitives.WriteUInt16BigEndian(bad.AsSpan(0, 2), 0xFFFF);
+                BinaryPrimitives.WriteUInt16BigEndian(bad.AsSpan(2, 2), 0x8180);
+                BinaryPrimitives.WriteUInt16BigEndian(bad.AsSpan(4, 2), 1);
+                BinaryPrimitives.WriteUInt16BigEndian(bad.AsSpan(6, 2), 1);
+                await responder.SendAsync(bad, bad.Length, first.RemoteEndPoint);
+                var second = await responder.ReceiveAsync();
+                ushort id = BinaryPrimitives.ReadUInt16BigEndian(second.Buffer.AsSpan(0, 2));
+                var good = new byte[12];
+                BinaryPrimitives.WriteUInt16BigEndian(good.AsSpan(0, 2), id);
+                BinaryPrimitives.WriteUInt16BigEndian(good.AsSpan(2, 2), 0x8180);
+                BinaryPrimitives.WriteUInt16BigEndian(good.AsSpan(4, 2), 1);
+                BinaryPrimitives.WriteUInt16BigEndian(good.AsSpan(6, 2), 1);
+                await responder.SendAsync(good, good.Length, second.RemoteEndPoint);
+            }
+            catch
+            {
+            }
+        });
+        var retryResult = DnsProbe.QueryDetailedAsync("example.com", new[] { IPAddress.Loopback }, 2000, attempts: 3, port: responderPort).GetAwaiter().GetResult();
+        serverTask.Wait(3000);
+        Check(retryResult.Ok && retryResult.Failures.Any(f => f.Error == "invalid-response" && f.Attempt == 1),
+            "DNS probe retries with a fresh transaction after an invalid response");
+
+        using var silent = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+        int silentPort = ((IPEndPoint)silent.Client.LocalEndPoint!).Port;
+        var timeoutResult = DnsProbe.QueryDetailedAsync("example.com", new[] { IPAddress.Loopback }, 600, attempts: 2, port: silentPort).GetAwaiter().GetResult();
+        Check(!timeoutResult.Ok && timeoutResult.Failures.Count == 2 &&
+              timeoutResult.Failures.All(f => f.Error == "timeout") && timeoutResult.ElapsedMs >= 300,
+            "DNS probe reports failure type and elapsed time after all attempts time out");
+        Check(DnsProbe.DefaultAttempts >= 2,
+            "DNS probe uses multiple attempts by default");
     }
 
     private static void TestTrayExitLeaseMutex()

@@ -2462,7 +2462,7 @@ public sealed class MainWindow : Window
         _loadingIp = true;
         try
         {
-            var ip = await ConnectionManager.QueryPublicIpAsync(4000);
+            var ip = await ConnectionManager.QueryPublicIpAsync(5000);
             if (!string.IsNullOrEmpty(ip)) _publicIp = ip;
         }
         catch

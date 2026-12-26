@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 
 using System.Net;
@@ -55,17 +56,31 @@ public sealed class ConnectionManager
 
     private static readonly JsonSerializerOptions ReadOpts = new() { PropertyNameCaseInsensitive = true };
     private static readonly SemaphoreSlim OperationGate = new(1, 1);
-    private static readonly string[] PublicIpUrls =
+    private sealed record PublicIpProvider(string Name, string Url);
+    private static readonly PublicIpProvider[] PublicIpProviders =
     {
-        "https://api.ipify.org",
-        "https://1.1.1.1/cdn-cgi/trace",
-        "https://ipv4.icanhazip.com",
-        "https://checkip.amazonaws.com",
-        "https://api.ip.sb/ip",
-        "https://ifconfig.me/ip",
-        "https://ipinfo.io/ip",
+        new("ipify", "https://api.ipify.org"),
+        new("cloudflare", "https://1.1.1.1/cdn-cgi/trace"),
+        new("icanhazip", "https://ipv4.icanhazip.com"),
+        new("amazonaws", "https://checkip.amazonaws.com"),
+        new("ipsb", "https://api.ip.sb/ip"),
+        new("ifconfigme", "https://ifconfig.me/ip"),
+        new("ipinfo", "https://ipinfo.io/ip"),
     };
-    private static int _preferredIpUrl;
+    private sealed record HttpCheckTarget(string Name, string Url);
+    private static readonly HttpCheckTarget[] HttpCheckTargets =
+    {
+        new("example", "http://example.com"),
+        new("neverssl", "http://neverssl.com"),
+    };
+    private sealed class ProbeAttemptResult
+    {
+        public bool Ok { get; init; }
+        public string Name { get; init; } = "";
+        public string Error { get; init; } = "";
+        public long ElapsedMs { get; init; }
+        public string? Ip { get; init; }
+    }
 
     private readonly Action<string> _out;
     private readonly Action<string> _err;
@@ -106,7 +121,7 @@ public sealed class ConnectionManager
 
     private static HttpClient NewHttpClient()
     {
-        var handler = HttpFactory.CreateHandler(useProxy: false, connectTimeoutMs: 4000, allowAutoRedirect: false);
+        var handler = HttpFactory.CreateHandler(useProxy: false, connectTimeoutMs: 5000, allowAutoRedirect: false);
         var client = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
         client.DefaultRequestHeaders.UserAgent.ParseAdd("PiaConfig-Desktop/0.1");
         return client;
@@ -115,63 +130,93 @@ public sealed class ConnectionManager
     private static async Task<string?> GetPublicIpAsync(int timeoutMs)
     {
         if (timeoutMs <= 0) return null;
-        var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
-        int start = Volatile.Read(ref _preferredIpUrl) % PublicIpUrls.Length;
-        for (int i = 0; i < PublicIpUrls.Length; i++)
+        var sw = Stopwatch.StartNew();
+        int budget = Math.Max(200, timeoutMs);
+        using var cancel = new CancellationTokenSource();
+        var tasks = PublicIpProviders.Select(p => TryGetIpv4Async(p, budget, cancel.Token)).ToList();
+        var failures = new List<ProbeAttemptResult>();
+        while (tasks.Count > 0)
         {
-            var remaining = (int)(deadline - DateTime.UtcNow).TotalMilliseconds;
-            if (remaining <= 200) break;
-            int idx = (start + i) % PublicIpUrls.Length;
-            int perTry = Math.Min(remaining, 1800);
-            var ip = await TryGetIpv4Async(PublicIpUrls[idx], perTry);
-            if (ip is not null)
+            var done = await Task.WhenAny(tasks);
+            tasks.Remove(done);
+            var result = await done;
+            if (result.Ok && result.Ip is not null)
             {
-                Volatile.Write(ref _preferredIpUrl, idx);
-                return ip;
+                try { cancel.Cancel(); } catch { }
+                try { await Task.WhenAll(tasks); } catch { }
+                return result.Ip;
             }
+            failures.Add(result);
         }
-        // Rotate the starting provider on failure so the next attempt does not keep spending its whole
-        // timeout on the same blocked provider.
-        Volatile.Write(ref _preferredIpUrl, (start + 1) % PublicIpUrls.Length);
+        string detail = string.Join(",", failures.Select(f => $"{f.Name}:{f.Error}:{f.ElapsedMs}ms"));
+        AppLog.Warn("PC-3107", $"public IP probe failed providers={PublicIpProviders.Length} elapsed_ms={sw.ElapsedMilliseconds} budget_ms={timeoutMs} failures=[{detail}]");
         return null;
     }
 
-    private static async Task<string?> TryGetIpv4Async(string url, int timeoutMs)
+    private static async Task<ProbeAttemptResult> TryGetIpv4Async(PublicIpProvider provider, int timeoutMs, CancellationToken cancel)
     {
+        var sw = Stopwatch.StartNew();
         try
         {
             using var client = NewHttpClient();
-            using var cts = new CancellationTokenSource(timeoutMs);
-            var text = (await client.GetStringAsync(url, cts.Token)).Trim();
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+            cts.CancelAfter(Math.Max(200, timeoutMs));
+            var text = (await client.GetStringAsync(provider.Url, cts.Token)).Trim();
             foreach (var line in text.Split('\n'))
             {
                 var candidate = line.Trim();
                 if (candidate.StartsWith("ip=", StringComparison.OrdinalIgnoreCase)) candidate = candidate.Substring(3).Trim();
-                if (IPAddress.TryParse(candidate, out var ip) && ip.AddressFamily == AddressFamily.InterNetwork) return candidate;
-                if (!candidate.Contains('=') && IPAddress.TryParse(candidate, out var plain) && plain.AddressFamily == AddressFamily.InterNetwork) return candidate;
+                if (IPAddress.TryParse(candidate, out var ip) && ip.AddressFamily == AddressFamily.InterNetwork)
+                {
+                    return new ProbeAttemptResult { Ok = true, Name = provider.Name, Ip = candidate, ElapsedMs = sw.ElapsedMilliseconds };
+                }
             }
-            return null;
+            return new ProbeAttemptResult { Ok = false, Name = provider.Name, Error = "no-ipv4-in-response", ElapsedMs = sw.ElapsedMilliseconds };
         }
-        catch
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested)
         {
-            return null;
+            return new ProbeAttemptResult { Ok = false, Name = provider.Name, Error = "canceled", ElapsedMs = sw.ElapsedMilliseconds };
+        }
+        catch (Exception ex)
+        {
+            return new ProbeAttemptResult { Ok = false, Name = provider.Name, Error = ProbeDiagnostics.Describe(ex), ElapsedMs = sw.ElapsedMilliseconds };
         }
     }
 
-    public static Task<string?> QueryPublicIpAsync(int timeoutMs = 4000) => GetPublicIpAsync(timeoutMs);
+    public static Task<string?> QueryPublicIpAsync(int timeoutMs = 5000) => GetPublicIpAsync(timeoutMs);
 
     private static async Task<bool> HttpExampleOkAsync(int timeoutMs)
     {
+        int budget = Math.Max(200, timeoutMs);
+        var sw = Stopwatch.StartNew();
+        var results = await Task.WhenAll(HttpCheckTargets.Select(t => HttpTargetOkAsync(t, budget)));
+        if (results.Any(r => r.Ok)) return true;
+        string detail = string.Join(",", results.Select(r => $"{r.Name}:{r.Error}:{r.ElapsedMs}ms"));
+        AppLog.Warn("PC-3108", $"HTTP check failed targets={results.Length} elapsed_ms={sw.ElapsedMilliseconds} budget_ms={timeoutMs} failures=[{detail}]");
+        return false;
+    }
+
+    private static async Task<ProbeAttemptResult> HttpTargetOkAsync(HttpCheckTarget target, int timeoutMs)
+    {
+        var sw = Stopwatch.StartNew();
         try
         {
             using var client = NewHttpClient();
-            using var cts = new CancellationTokenSource(timeoutMs);
-            using var resp = await client.GetAsync("http://example.com", HttpCompletionOption.ResponseHeadersRead, cts.Token);
-            return (int)resp.StatusCode >= 200 && (int)resp.StatusCode < 400;
+            using var cts = new CancellationTokenSource(Math.Max(200, timeoutMs));
+            using var resp = await client.GetAsync(target.Url, HttpCompletionOption.ResponseHeadersRead, cts.Token);
+            int code = (int)resp.StatusCode;
+            bool ok = code >= 200 && code < 400;
+            return new ProbeAttemptResult
+            {
+                Ok = ok,
+                Name = target.Name,
+                Error = ok ? "" : "http-status-" + code.ToString(CultureInfo.InvariantCulture),
+                ElapsedMs = sw.ElapsedMilliseconds,
+            };
         }
-        catch
+        catch (Exception ex)
         {
-            return false;
+            return new ProbeAttemptResult { Ok = false, Name = target.Name, Error = ProbeDiagnostics.Describe(ex), ElapsedMs = sw.ElapsedMilliseconds };
         }
     }
 
@@ -180,17 +225,30 @@ public sealed class ConnectionManager
         // Send the query straight to the tunnel DNS servers over UDP. Dns.GetHostAddressesAsync
         // would consult the Windows DNS client cache, where example.com can still be resolved
         // from a pre-tunnel cached answer while the tunnel (and its server) is dead.
+        var sw = Stopwatch.StartNew();
         IReadOnlyList<string>? servers = dnsServers;
         if (servers is null || servers.Count == 0)
         {
             servers = StateStore.Load()?.DnsServers;
         }
         var selected = DnsProbe.SelectServers(servers);
-        if (selected.Count == 0) return false;
-        return await DnsProbe.QueryAsync(host, selected, timeoutMs);
+        if (selected.Count == 0)
+        {
+            AppLog.Warn("PC-3109", $"DNS check failed host={host} error=no-dns-servers elapsed_ms={sw.ElapsedMilliseconds} budget_ms={timeoutMs}");
+            return false;
+        }
+        var result = await DnsProbe.QueryDetailedAsync(host, selected, timeoutMs);
+        if (!result.Ok)
+        {
+            string detail = result.Failures.Count == 0
+                ? "none"
+                : string.Join(",", result.Failures.Select(f => $"s{f.ServerIndex}#{f.Attempt}:{f.Error}:{f.ElapsedMs}ms"));
+            AppLog.Warn("PC-3109", $"DNS check failed host={host} servers={selected.Count} attempts_per_server={result.AttemptsPerServer} error={result.Error} elapsed_ms={result.ElapsedMs} budget_ms={timeoutMs} failures=[{detail}]");
+        }
+        return result.Ok;
     }
 
-    private static async Task<(bool HttpOk, bool DnsOk)> QueryTunnelChecksAsync(int timeoutMs = 2500, IReadOnlyList<string>? dnsServers = null)
+    private static async Task<(bool HttpOk, bool DnsOk)> QueryTunnelChecksAsync(int timeoutMs = 5000, IReadOnlyList<string>? dnsServers = null)
     {
         var httpTask = HttpExampleOkAsync(timeoutMs);
         var dnsTask = DnsResolveOkAsync("example.com", timeoutMs, dnsServers);
@@ -198,7 +256,7 @@ public sealed class ConnectionManager
         return (httpTask.Result, dnsTask.Result);
     }
 
-    public static async Task<bool> QueryTunnelDataPathAsync(int timeoutMs = 2500, IReadOnlyList<string>? dnsServers = null)
+    public static async Task<bool> QueryTunnelDataPathAsync(int timeoutMs = 4000, IReadOnlyList<string>? dnsServers = null)
     {
         var checks = await QueryTunnelChecksAsync(timeoutMs, dnsServers);
         return checks.HttpOk || checks.DnsOk;
@@ -648,14 +706,19 @@ public sealed class ConnectionManager
             var deadline = DateTime.UtcNow.AddSeconds(25);
             while (DateTime.UtcNow < deadline)
             {
-                var ip = await GetPublicIpAsync(3000);
+                int ipBudget = Math.Min(5000, (int)Math.Max(0, (deadline - DateTime.UtcNow).TotalMilliseconds));
+                if (ipBudget < 500) break;
+                var ip = await GetPublicIpAsync(ipBudget);
                 if (ip != null && (string.IsNullOrEmpty(baselineIp) || !string.Equals(ip, baselineIp, StringComparison.Ordinal)))
                 {
                     // Traffic through the tunnel (HTTPS + DNS resolution + IPv4 route + handshake) already
                     // works if a public IP different from the pre-connect IP was reached. The extra checks
                     // are best-effort diagnostics and must not turn a working tunnel into a timeout.
                     exitIp = ip;
-                    var checks = await QueryTunnelChecksAsync(2500, dnsServers);
+                    int checkBudget = Math.Min(5000, (int)Math.Max(0, (deadline - DateTime.UtcNow).TotalMilliseconds));
+                    var checks = checkBudget >= 500
+                        ? await QueryTunnelChecksAsync(checkBudget, dnsServers)
+                        : (HttpOk: false, DnsOk: false);
                     httpOk = checks.HttpOk;
                     dnsOk = checks.DnsOk;
                     if (!httpOk) ShowWarning("PC-3103", "post-connect HTTP check failed; tunnel traffic was verified via HTTPS exit IP");
@@ -664,7 +727,10 @@ public sealed class ConnectionManager
                 }
                 var stats = await TunnelStatsReader.QueryAsync(ServiceManager.TunnelName, 1000);
                 lastStats = stats;
-                var dataChecks = await QueryTunnelChecksAsync(2000, dnsServers);
+                int dataBudget = Math.Min(5000, (int)Math.Max(0, (deadline - DateTime.UtcNow).TotalMilliseconds));
+                var dataChecks = dataBudget >= 500
+                    ? await QueryTunnelChecksAsync(dataBudget, dnsServers)
+                    : (HttpOk: false, DnsOk: false);
                 httpOk = dataChecks.HttpOk;
                 dnsOk = dataChecks.DnsOk;
                 if (TunnelLogic.ShouldAcceptConnectAsUnverified(stats, state.StartedAtUtc, httpOk || dnsOk))
@@ -1253,7 +1319,7 @@ public sealed class ConnectionManager
         if (others.Count > 0) _out("  Other VPN/TUN adapters: " + string.Join(", ", others.Select(a => a.Name)));
         if (connected)
         {
-            var ip = await GetPublicIpAsync(4000);
+            var ip = await GetPublicIpAsync(5000);
             if (ip != null) _out("  Public IP: " + ip);
             _out(KillSwitchLine());
         }
@@ -1273,7 +1339,7 @@ public sealed class ConnectionManager
         try { now = NetworkOps.CaptureState(); } catch { now = new SystemState(); }
         var adapter = now.Adapters.FirstOrDefault(a => string.Equals(a.Name, ServiceManager.TunnelName, StringComparison.OrdinalIgnoreCase));
         var others = NetworkOps.OtherTunnels(now.Adapters);
-        var pubIp = await GetPublicIpAsync(4000);
+        var pubIp = await GetPublicIpAsync(5000);
         var tunnelDll = Path.Combine(AppPaths.BaseDir, "tunnel.dll");
         var wintunDll = Path.Combine(AppPaths.BaseDir, "wintun.dll");
         var report = new Dictionary<string, object?>

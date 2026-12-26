@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
@@ -6,14 +7,34 @@ using System.Text;
 
 namespace PiaConfig;
 
+public sealed class DnsProbeFailure
+{
+    public int ServerIndex { get; init; }
+    public int Attempt { get; init; }
+    public string Error { get; init; } = "";
+    public long ElapsedMs { get; init; }
+}
+
+public sealed class DnsProbeResult
+{
+    public bool Ok { get; init; }
+    public long ElapsedMs { get; init; }
+    public int ServerCount { get; init; }
+    public int AttemptsPerServer { get; init; }
+    public string Error { get; init; } = "";
+    public List<DnsProbeFailure> Failures { get; init; } = new();
+}
+
 /// <summary>
 /// Direct UDP DNS probe sent to the tunnel's own DNS servers. It bypasses the Windows DNS client
 /// cache (and hosts file), so an answer cached before the tunnel stopped working cannot be
-/// mistaken for a working tunnel data path.
+/// mistaken for a working tunnel data path. Each server gets multiple attempts within the total
+/// timeout budget because tunnel latency and UDP packet loss can drop a single query.
 /// </summary>
 public static class DnsProbe
 {
     public const int DnsPort = 53;
+    public const int DefaultAttempts = 3;
 
     public static byte[] BuildQuery(string host, ushort transactionId)
     {
@@ -76,41 +97,127 @@ public static class DnsProbe
 
     public static async Task<bool> QueryAsync(string host, IReadOnlyList<IPAddress> servers, int timeoutMs, CancellationToken ct = default)
     {
-        if (servers.Count == 0) return false;
-        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        cts.CancelAfter(Math.Max(200, timeoutMs));
-        var tasks = new List<Task<bool>>();
-        foreach (var server in servers)
+        var result = await QueryDetailedAsync(host, servers, timeoutMs, DefaultAttempts, DnsPort, ct);
+        return result.Ok;
+    }
+
+    public static async Task<DnsProbeResult> QueryDetailedAsync(
+        string host,
+        IReadOnlyList<IPAddress> servers,
+        int timeoutMs,
+        int attempts = DefaultAttempts,
+        int port = DnsPort,
+        CancellationToken ct = default)
+    {
+        var sw = Stopwatch.StartNew();
+        int budget = Math.Max(200, timeoutMs);
+        int attemptsPerServer = Math.Max(1, attempts);
+        if (servers.Count == 0)
         {
-            tasks.Add(QueryServerAsync(host, server, cts.Token));
+            return new DnsProbeResult
+            {
+                Ok = false,
+                ElapsedMs = 0,
+                ServerCount = 0,
+                AttemptsPerServer = attemptsPerServer,
+                Error = "no-dns-servers",
+            };
+        }
+        using var totalCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        totalCts.CancelAfter(budget);
+        var failures = new List<DnsProbeFailure>();
+        var failureGate = new object();
+        var tasks = new List<Task<bool>>();
+
+        async Task<bool> RunServerAsync(IPAddress server, int serverIndex)
+        {
+            var serverSw = Stopwatch.StartNew();
+            for (int attempt = 1; attempt <= attemptsPerServer; attempt++)
+            {
+                int remaining = budget - (int)serverSw.ElapsedMilliseconds;
+                if (remaining <= 150 || totalCts.IsCancellationRequested) break;
+                int leftAttempts = attemptsPerServer - attempt + 1;
+                int attemptTimeout = Math.Max(150, remaining / Math.Max(1, leftAttempts));
+                var outcome = await QueryServerAttemptAsync(host, server, port, attemptTimeout, totalCts.Token);
+                if (outcome.Ok) return true;
+                lock (failureGate)
+                {
+                    failures.Add(new DnsProbeFailure
+                    {
+                        ServerIndex = serverIndex,
+                        Attempt = attempt,
+                        Error = outcome.Error,
+                        ElapsedMs = outcome.ElapsedMs,
+                    });
+                }
+            }
+            return false;
+        }
+
+        for (int i = 0; i < servers.Count; i++)
+        {
+            int serverIndex = i + 1;
+            tasks.Add(RunServerAsync(servers[i], serverIndex));
         }
         while (tasks.Count > 0)
         {
             var done = await Task.WhenAny(tasks);
             tasks.Remove(done);
-            if (await done)
+            bool ok;
+            try { ok = await done; } catch { ok = false; }
+            if (ok)
             {
-                try { cts.Cancel(); } catch { }
-                return true;
+                try { totalCts.Cancel(); } catch { }
+                try { await Task.WhenAll(tasks); } catch { }
+                return new DnsProbeResult
+                {
+                    Ok = true,
+                    ElapsedMs = sw.ElapsedMilliseconds,
+                    ServerCount = servers.Count,
+                    AttemptsPerServer = attemptsPerServer,
+                };
             }
         }
-        return false;
+        List<DnsProbeFailure> ordered;
+        lock (failureGate)
+        {
+            ordered = failures.OrderBy(f => f.ServerIndex).ThenBy(f => f.Attempt).ToList();
+        }
+        return new DnsProbeResult
+        {
+            Ok = false,
+            ElapsedMs = sw.ElapsedMilliseconds,
+            ServerCount = servers.Count,
+            AttemptsPerServer = attemptsPerServer,
+            Error = ordered.Count == 0 ? "timeout" : "",
+            Failures = ordered,
+        };
     }
 
-    private static async Task<bool> QueryServerAsync(string host, IPAddress server, CancellationToken token)
+    private readonly record struct DnsAttemptOutcome(bool Ok, string Error, long ElapsedMs);
+
+    private static async Task<DnsAttemptOutcome> QueryServerAttemptAsync(string host, IPAddress server, int port, int timeoutMs, CancellationToken totalToken)
     {
+        var sw = Stopwatch.StartNew();
+        using var attemptCts = CancellationTokenSource.CreateLinkedTokenSource(totalToken);
+        attemptCts.CancelAfter(Math.Max(100, timeoutMs));
         try
         {
             ushort id = (ushort)RandomNumberGenerator.GetInt32(1, 65536);
             byte[] query = BuildQuery(host, id);
             using var client = new UdpClient(AddressFamily.InterNetwork);
-            await client.SendAsync(query, new IPEndPoint(server, DnsPort), token);
-            var received = await client.ReceiveAsync(token);
-            return IsValidResponse(received.Buffer, id);
+            await client.SendAsync(query, new IPEndPoint(server, port), attemptCts.Token);
+            var received = await client.ReceiveAsync(attemptCts.Token);
+            bool valid = IsValidResponse(received.Buffer, id);
+            return new DnsAttemptOutcome(valid, valid ? "" : "invalid-response", sw.ElapsedMilliseconds);
         }
-        catch
+        catch (OperationCanceledException)
         {
-            return false;
+            return new DnsAttemptOutcome(false, "timeout", sw.ElapsedMilliseconds);
+        }
+        catch (Exception ex)
+        {
+            return new DnsAttemptOutcome(false, ProbeDiagnostics.Describe(ex), sw.ElapsedMilliseconds);
         }
     }
 }
