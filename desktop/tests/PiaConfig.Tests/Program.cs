@@ -43,6 +43,7 @@ internal static class Program
         TestCertHostMatch();
         TestNativeServiceQuery();
         TestSettingsStore();
+        TestWindowPlacement();
         TestTrayLogic();
         TestServerNaming();
         TestTunnelMonitorLogic();
@@ -369,16 +370,87 @@ internal static class Program
         {
             var defaults = SettingsStore.Load(path);
             Check(defaults.LastRegion == "" && defaults.Favorites.Count == 0, "SettingsStore defaults for missing file");
+            Check(defaults.ColumnWidths.Count == 7 && defaults.ColumnOrder.SequenceEqual(new[] { 0, 1, 2, 3, 4, 5, 6 }) &&
+                  defaults.SortMode == "Default" && defaults.SpeedTestSizeBytes == SpeedTester.DefaultDownloadBytes &&
+                  !defaults.WindowMaximized && defaults.WindowWidth is null,
+                "SettingsStore defaults for persisted UI state");
             var saved = new UiSettings { LastRegion = "us_california", Favorites = new List<string> { "us_california", "greenland" } };
             SettingsStore.Save(saved, path);
             var loaded = SettingsStore.Load(path);
             Check(loaded.LastRegion == "us_california", "SettingsStore saves LastRegion");
             Check(loaded.Favorites.Count == 2 && loaded.Favorites[1] == "greenland", "SettingsStore saves Favorites");
+
+            var custom = new UiSettings
+            {
+                LastRegion = "tr",
+                Favorites = new List<string> { "tr|Server-A" },
+                WindowLeft = 123.5,
+                WindowTop = 45.5,
+                WindowWidth = 1400,
+                WindowHeight = 900,
+                WindowMaximized = true,
+                ColumnWidths = new List<double> { 200, 150, 130, 90, 100, 110, 180 },
+                ColumnOrder = new List<int> { 6, 0, 1, 2, 3, 4, 5 },
+                SortMode = "Latency",
+                SortDescending = true,
+                SearchText = "istanbul",
+                FavoritesOnly = true,
+                SelectedCountryCode = "tr",
+                ShowLogTab = true,
+                SpeedTestSizeBytes = 50_000_000,
+            };
+            SettingsStore.Save(custom, path);
+            var restored = SettingsStore.Load(path);
+            Check(restored.WindowLeft == 123.5 && restored.WindowTop == 45.5 && restored.WindowWidth == 1400 &&
+                  restored.WindowHeight == 900 && restored.WindowMaximized, "SettingsStore round trips window state");
+            Check(restored.ColumnWidths.SequenceEqual(custom.ColumnWidths) &&
+                  restored.ColumnOrder.SequenceEqual(custom.ColumnOrder), "SettingsStore round trips columns");
+            Check(restored.SortMode == "Latency" && restored.SortDescending && restored.SearchText == "istanbul" &&
+                  restored.FavoritesOnly && restored.SelectedCountryCode == "TR" && restored.ShowLogTab &&
+                  restored.SpeedTestSizeBytes == 50_000_000, "SettingsStore round trips filters sort tab and speed size");
+
+            File.WriteAllText(path, "{not-valid-json", new UTF8Encoding(false));
+            var corrupt = SettingsStore.Load(path);
+            Check(corrupt.LastRegion == "" && corrupt.Favorites.Count == 0 && corrupt.ColumnWidths.Count == 7 &&
+                  corrupt.ColumnOrder.SequenceEqual(new[] { 0, 1, 2, 3, 4, 5, 6 }) &&
+                  corrupt.SpeedTestSizeBytes == SpeedTester.DefaultDownloadBytes,
+                "SettingsStore corrupt file falls back to defaults");
+
+            File.WriteAllText(path,
+                "{\"columnWidths\":[1,2],\"columnOrder\":[0,0,1,2,3,4,5],\"sortMode\":\"Nope\",\"speedTestSizeBytes\":-5,\"windowWidth\":-3,\"windowHeight\":0,\"favoritesOnly\":true}",
+                new UTF8Encoding(false));
+            var sanitized = SettingsStore.Load(path);
+            Check(sanitized.ColumnWidths.SequenceEqual(MainLogic.DefaultColumnWidths), "SettingsStore sanitizes bad column widths");
+            Check(sanitized.ColumnOrder.SequenceEqual(new[] { 0, 1, 2, 3, 4, 5, 6 }), "SettingsStore sanitizes bad column order");
+            Check(sanitized.SortMode == "Default" && !sanitized.SortDescending, "SettingsStore sanitizes bad sort mode");
+            Check(sanitized.SpeedTestSizeBytes == SpeedTester.DefaultDownloadBytes, "SettingsStore sanitizes speed size");
+            Check(sanitized.WindowWidth is null && sanitized.WindowHeight is null, "SettingsStore sanitizes bad window size");
+            Check(sanitized.FavoritesOnly, "SettingsStore keeps valid filter state after sanitize");
         }
         finally
         {
             try { Directory.Delete(dir, true); } catch { }
         }
+    }
+
+    private static void TestWindowPlacement()
+    {
+        var centered = MainLogic.ClampWindowBounds(null, null, null, null, 0, 0, 1920, 1080, 1180, 600, 1320, 820);
+        Check(centered.Width == 1320 && centered.Height == 820 && centered.Left == 300 && centered.Top == 130,
+            "Window placement centers default size");
+        var offScreen = MainLogic.ClampWindowBounds(5000, 5000, 1320, 820, 0, 0, 1920, 1080, 1180, 600, 1320, 820);
+        Check(offScreen.Left == 300 && offScreen.Top == 130, "Window placement brings off-screen position back on screen");
+        var oversized = MainLogic.ClampWindowBounds(100, 100, 3000, 2000, 0, 0, 1920, 1080, 1180, 600, 1320, 820);
+        Check(oversized.Width == 1920 && oversized.Height == 1080 && oversized.Left == 0 && oversized.Top == 0,
+            "Window placement clamps oversized window to screen");
+        var partial = MainLogic.ClampWindowBounds(1700, 900, 1320, 820, 0, 0, 1920, 1080, 1180, 600, 1320, 820);
+        Check(partial.Left + partial.Width <= 1920 && partial.Top + partial.Height <= 1080 &&
+              partial.Left >= 0 && partial.Top >= 0, "Window placement keeps partially off-screen window visible");
+        var inside = MainLogic.ClampWindowBounds(100, 100, 1320, 820, 0, 0, 1920, 1080, 1180, 600, 1320, 820);
+        Check(inside.Left == 100 && inside.Top == 100 && inside.Width == 1320 && inside.Height == 820,
+            "Window placement preserves valid saved position");
+        var multi = MainLogic.ClampWindowBounds(-1800, 100, 1320, 820, -1920, 0, 3840, 1080, 1180, 600, 1320, 820);
+        Check(multi.Left == -1800 && multi.Top == 100, "Window placement preserves position on secondary monitor");
     }
 
     private static void TestServerNaming()

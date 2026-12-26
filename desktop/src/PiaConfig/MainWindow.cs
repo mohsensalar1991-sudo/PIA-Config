@@ -125,6 +125,7 @@ public sealed class MainWindow : Window
     private readonly List<Grid> _rowGrids = new();
     private readonly Dictionary<string, string> _displayNames = new(StringComparer.OrdinalIgnoreCase);
     private readonly double[] _columnWidths = (double[])DefaultColumnWidths.Clone();
+    private readonly int[] _columnOrder = { 0, 1, 2, 3, 4, 5, 6 };
     private readonly List<ServerTarget> _orderedTargets = new();
     private List<string> _favorites = new();
     private int _virtualFirst = -1;
@@ -161,15 +162,39 @@ public sealed class MainWindow : Window
     {
         _tray = tray;
         _healthStore = ServerHealthStore.Load();
+        var initialSettings = SettingsStore.Load();
+        for (int i = 0; i < ColumnCount && i < initialSettings.ColumnWidths.Count; i++)
+        {
+            _columnWidths[i] = initialSettings.ColumnWidths[i];
+        }
+        for (int i = 0; i < ColumnCount && i < initialSettings.ColumnOrder.Count; i++)
+        {
+            _columnOrder[i] = initialSettings.ColumnOrder[i];
+        }
+        _speedDownloadBytes = SpeedTester.ClampBytes(initialSettings.SpeedTestSizeBytes);
         Resources.MergedDictionaries.Add(UiTheme.LoadResources());
         Title = "PiaConfig";
-        var workArea = SystemParameters.WorkArea;
-        Width = Math.Min(MainLogic.DefaultWindowWidth, Math.Max(MainLogic.MinWindowWidth, workArea.Width - 24));
-        Height = Math.Min(MainLogic.DefaultWindowHeight, Math.Max(MainLogic.MinWindowHeight, workArea.Height - 24));
+        var placement = MainLogic.ClampWindowBounds(
+            initialSettings.WindowLeft,
+            initialSettings.WindowTop,
+            initialSettings.WindowWidth,
+            initialSettings.WindowHeight,
+            SystemParameters.VirtualScreenLeft,
+            SystemParameters.VirtualScreenTop,
+            SystemParameters.VirtualScreenWidth,
+            SystemParameters.VirtualScreenHeight,
+            MainLogic.MinWindowWidth,
+            MainLogic.MinWindowHeight,
+            MainLogic.DefaultWindowWidth,
+            MainLogic.DefaultWindowHeight);
+        Width = placement.Width;
+        Height = placement.Height;
+        Left = placement.Left;
+        Top = placement.Top;
         MinWidth = MainLogic.MinWindowWidth;
         MinHeight = MainLogic.MinWindowHeight;
         FlowDirection = FlowDirection.RightToLeft;
-        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        WindowStartupLocation = WindowStartupLocation.Manual;
         Background = AppBgBrush;
         Foreground = TextBrush;
         FontSize = UiTheme.BaseFontSize;
@@ -794,7 +819,8 @@ public sealed class MainWindow : Window
         _headerGrid.Background = Brushes.Transparent;
         for (int i = 0; i < HeaderColumnDefs.Length; i++)
         {
-            var def = HeaderColumnDefs[i];
+            int logical = i;
+            var def = HeaderColumnDefs[logical];
             var headerText = new TextBlock
             {
                 Text = def.Label,
@@ -808,14 +834,28 @@ public sealed class MainWindow : Window
             {
                 Content = headerText,
                 Style = (Style)FindResource("ColumnHeaderButton"),
-                ToolTip = "برای مرتب سازی روی عنوان کلیک کنید",
+                ToolTip = "برای مرتب سازی کلیک کنید؛ راست کلیک برای جابه‌جایی ستون",
             };
             AutomationProperties.SetName(button, "مرتب سازی بر اساس " + def.Label);
             var mode = def.Mode;
             button.Click += (_, _) => OnHeaderSortClicked(mode);
+            var moveMenu = new ContextMenu
+            {
+                FlowDirection = FlowDirection.RightToLeft,
+                Style = (Style)FindResource(typeof(ContextMenu)),
+                FontFamily = UiTheme.LoadAppFont(),
+                FontSize = UiTheme.BaseFontSize,
+            };
+            var moveBefore = new MenuItem { Header = "انتقال به قبل", Style = (Style)FindResource(typeof(MenuItem)), FlowDirection = FlowDirection.RightToLeft };
+            moveBefore.Click += (_, _) => MoveColumn(logical, -1);
+            moveMenu.Items.Add(moveBefore);
+            var moveAfter = new MenuItem { Header = "انتقال به بعد", Style = (Style)FindResource(typeof(MenuItem)), FlowDirection = FlowDirection.RightToLeft };
+            moveAfter.Click += (_, _) => MoveColumn(logical, 1);
+            moveMenu.Items.Add(moveAfter);
+            button.ContextMenu = moveMenu;
             _sortHeaderButtons[mode] = button;
             _sortHeaderLabels[mode] = def.Label;
-            Grid.SetColumn(button, DataColumn(i));
+            Grid.SetColumn(button, DataColumn(VisualColumn(logical)));
             _headerGrid.Children.Add(button);
         }
         for (int i = 1; i < ColumnCount; i++)
@@ -941,6 +981,19 @@ public sealed class MainWindow : Window
 
         Content = root;
 
+        if (Enum.TryParse<ServerSortMode>(initialSettings.SortMode, true, out var restoredSort) && Enum.IsDefined(restoredSort))
+        {
+            _sortMode = restoredSort;
+            _sortDescending = initialSettings.SortDescending;
+        }
+        _selectedCountryCode = initialSettings.SelectedCountryCode;
+        _searchBox.Text = initialSettings.SearchText;
+        _favOnlyCheck.IsChecked = initialSettings.FavoritesOnly;
+        UpdateSearchUi();
+        UpdateSortIndicators();
+        if (initialSettings.ShowLogTab) SelectTab(true);
+        if (initialSettings.WindowMaximized) WindowState = WindowState.Maximized;
+
         _statusTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
         _statusTimer.Tick += (_, _) => UpdateStatus();
         _ipTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
@@ -978,6 +1031,7 @@ public sealed class MainWindow : Window
             UpdateSpeedUi();
             if (_logHost.Visibility == Visibility.Visible) RefreshLogTab();
         };
+        Closing += (_, _) => SaveUiState();
         Closed += (_, _) =>
         {
             _statusTimer.Stop();
@@ -1532,17 +1586,27 @@ public sealed class MainWindow : Window
 
     private int DataColumn(int logicalColumn) => logicalColumn * 2;
 
+    private int VisualColumn(int logicalColumn)
+    {
+        for (int i = 0; i < _columnOrder.Length; i++)
+        {
+            if (_columnOrder[i] == logicalColumn) return i;
+        }
+        return logicalColumn;
+    }
+
     private Grid BuildGridRow(bool isHeader = false)
     {
         var grid = new Grid { Width = MainLogic.TableWidth(_columnWidths, MainLogic.SplitterWidth) };
-        for (int i = 0; i < ColumnCount; i++)
+        for (int visual = 0; visual < ColumnCount; visual++)
         {
-            if (i > 0)
+            int logical = _columnOrder[visual];
+            if (visual > 0)
             {
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(MainLogic.SplitterWidth) });
             }
-            var column = new ColumnDefinition { Width = new GridLength(_columnWidths[i]) };
-            if (isHeader) column.MinWidth = MinColumnWidths[i];
+            var column = new ColumnDefinition { Width = new GridLength(_columnWidths[logical]) };
+            if (isHeader) column.MinWidth = MinColumnWidths[logical];
             grid.ColumnDefinitions.Add(column);
         }
         return grid;
@@ -1551,14 +1615,15 @@ public sealed class MainWindow : Window
     private void SyncColumnWidthsFromHeader()
     {
         if (_headerGrid is null) return;
-        for (int i = 0; i < ColumnCount; i++)
+        for (int visual = 0; visual < ColumnCount; visual++)
         {
-            var def = _headerGrid.ColumnDefinitions[DataColumn(i)];
+            int logical = _columnOrder[visual];
+            var def = _headerGrid.ColumnDefinitions[DataColumn(visual)];
             double width = def.Width.IsAbsolute ? def.Width.Value : def.ActualWidth;
-            _columnWidths[i] = Math.Max(MinColumnWidths[i], width);
-            if (!def.Width.IsAbsolute || Math.Abs(def.Width.Value - _columnWidths[i]) > 0.01)
+            _columnWidths[logical] = Math.Max(MinColumnWidths[logical], width);
+            if (!def.Width.IsAbsolute || Math.Abs(def.Width.Value - _columnWidths[logical]) > 0.01)
             {
-                def.Width = new GridLength(_columnWidths[i]);
+                def.Width = new GridLength(_columnWidths[logical]);
             }
         }
         UpdateRowsCanvasSize();
@@ -1575,10 +1640,44 @@ public sealed class MainWindow : Window
 
     private void ApplyColumnWidths(Grid grid)
     {
-        for (int i = 0; i < ColumnCount; i++)
+        for (int visual = 0; visual < ColumnCount; visual++)
         {
-            grid.ColumnDefinitions[DataColumn(i)].Width = new GridLength(_columnWidths[i]);
+            int logical = _columnOrder[visual];
+            grid.ColumnDefinitions[DataColumn(visual)].Width = new GridLength(_columnWidths[logical]);
         }
+    }
+
+    private void MoveColumn(int logical, int delta)
+    {
+        int visual = VisualColumn(logical);
+        int target = visual + delta;
+        if (target < 0 || target >= ColumnCount) return;
+        int other = _columnOrder[target];
+        _columnOrder[visual] = other;
+        _columnOrder[target] = logical;
+        if (_headerGrid is not null)
+        {
+            for (int v = 0; v < ColumnCount; v++)
+            {
+                int l = _columnOrder[v];
+                var def = _headerGrid.ColumnDefinitions[DataColumn(v)];
+                def.MinWidth = MinColumnWidths[l];
+                def.Width = new GridLength(_columnWidths[l]);
+            }
+            for (int i = 0; i < HeaderColumnDefs.Length; i++)
+            {
+                var mode = HeaderColumnDefs[i].Mode;
+                if (_sortHeaderButtons.TryGetValue(mode, out var button))
+                {
+                    Grid.SetColumn(button, DataColumn(VisualColumn(i)));
+                }
+            }
+        }
+        _virtualFirst = -1;
+        _virtualLast = -1;
+        UpdateRowsCanvasSize();
+        UpdateVirtualRows(true);
+        SaveUiState();
     }
 
     private FrameworkElement BuildRow(ServerTarget target, bool favorite, ServerHealthRecord? record, DateTimeOffset now)
@@ -1600,7 +1699,7 @@ public sealed class MainWindow : Window
             HorizontalAlignment = HorizontalAlignment.Center,
         };
         star.Click += (_, _) => ToggleFavorite(target);
-        Grid.SetColumn(star, DataColumn(0));
+        Grid.SetColumn(star, DataColumn(VisualColumn(0)));
         grid.Children.Add(star);
 
         AddCell(grid, 1, MainLogic.Ltr(DisplayNameFor(target)), bold: true, fontSize: 14);
@@ -1625,7 +1724,7 @@ public sealed class MainWindow : Window
             Margin = new Thickness(5, 0, 5, 0),
             ToolTip = record != null && !string.IsNullOrEmpty(record.Error) ? record.Error : null,
         };
-        Grid.SetColumn(statusCell, DataColumn(3));
+        Grid.SetColumn(statusCell, DataColumn(VisualColumn(3)));
         grid.Children.Add(statusCell);
 
         if (status == HealthStatus.Healthy && record != null && record.LatencyMs > 0)
@@ -1640,7 +1739,7 @@ public sealed class MainWindow : Window
                 Margin = new Thickness(5, 0, 5, 0),
                 ToolTip = record.LatencyMs.ToString(CultureInfo.InvariantCulture) + " میلی ثانیه",
             };
-            Grid.SetColumn(latencyCell, DataColumn(4));
+            Grid.SetColumn(latencyCell, DataColumn(VisualColumn(4)));
             grid.Children.Add(latencyCell);
         }
         else
@@ -1659,7 +1758,7 @@ public sealed class MainWindow : Window
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 Margin = new Thickness(5, 0, 5, 0),
             };
-            Grid.SetColumn(speedCell, DataColumn(5));
+            Grid.SetColumn(speedCell, DataColumn(VisualColumn(5)));
             grid.Children.Add(speedCell);
         }
         else
@@ -1806,7 +1905,7 @@ public sealed class MainWindow : Window
         return _selectedTarget != null && string.Equals(_selectedTarget.Key, target.Key, StringComparison.OrdinalIgnoreCase);
     }
 
-    private static void AddCell(Grid grid, int logicalColumn, string text, bool bold = false, bool muted = false, double fontSize = 14)
+    private void AddCell(Grid grid, int logicalColumn, string text, bool bold = false, bool muted = false, double fontSize = 14)
     {
         var tb = new TextBlock
         {
@@ -1818,7 +1917,7 @@ public sealed class MainWindow : Window
             TextTrimming = TextTrimming.CharacterEllipsis,
             Margin = new Thickness(5, 0, 5, 0),
         };
-        Grid.SetColumn(tb, logicalColumn * 2);
+        Grid.SetColumn(tb, DataColumn(VisualColumn(logicalColumn)));
         grid.Children.Add(tb);
     }
 
@@ -2214,6 +2313,39 @@ public sealed class MainWindow : Window
         if (resolved.Length > 0) return resolved;
         var country = ServerNaming.ResolveCountryName(status.Region ?? "");
         return country.Length > 0 ? country : MainLogic.CleanRegionName(status.Region);
+    }
+
+    private void SaveUiState()
+    {
+        try
+        {
+            var settings = SettingsStore.Load();
+            Rect bounds = WindowState == WindowState.Normal ? new Rect(Left, Top, Width, Height) : RestoreBounds;
+            if (!bounds.IsEmpty && bounds.Width > 0 && bounds.Height > 0 &&
+                double.IsFinite(bounds.Left) && double.IsFinite(bounds.Top) &&
+                double.IsFinite(bounds.Width) && double.IsFinite(bounds.Height))
+            {
+                settings.WindowLeft = bounds.Left;
+                settings.WindowTop = bounds.Top;
+                settings.WindowWidth = bounds.Width;
+                settings.WindowHeight = bounds.Height;
+            }
+            settings.WindowMaximized = WindowState == WindowState.Maximized;
+            settings.ColumnWidths = _columnWidths.ToList();
+            settings.ColumnOrder = _columnOrder.ToList();
+            settings.SortMode = _sortMode.ToString();
+            settings.SortDescending = _sortDescending;
+            settings.SearchText = _searchBox.Text ?? "";
+            settings.FavoritesOnly = _favOnlyCheck.IsChecked == true;
+            settings.SelectedCountryCode = _selectedCountryCode;
+            settings.ShowLogTab = _logHost.Visibility == Visibility.Visible;
+            settings.SpeedTestSizeBytes = _speedDownloadBytes;
+            SettingsStore.Save(settings);
+        }
+        catch
+        {
+            // best effort; closing the window must never fail because of settings
+        }
     }
 
     private void SelectTarget(ServerTarget target, bool clearSpeedSelection = true)

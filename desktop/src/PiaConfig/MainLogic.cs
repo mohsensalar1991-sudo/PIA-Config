@@ -224,6 +224,78 @@ public static class MainLogic
 
     public static string Ltr(string value) => "\u2066" + value + "\u2069";
 
+    public readonly record struct WindowBounds(double Left, double Top, double Width, double Height);
+
+    /// <summary>
+    /// Restores a saved window rectangle without ever opening it off-screen: invalid or far
+    /// off-screen positions fall back to centering, and oversized windows are clamped to the
+    /// available screen rectangle.
+    /// </summary>
+    public static WindowBounds ClampWindowBounds(
+        double? left,
+        double? top,
+        double? width,
+        double? height,
+        double screenLeft,
+        double screenTop,
+        double screenWidth,
+        double screenHeight,
+        double minWidth,
+        double minHeight,
+        double defaultWidth,
+        double defaultHeight)
+    {
+        if (!double.IsFinite(screenLeft)) screenLeft = 0;
+        if (!double.IsFinite(screenTop)) screenTop = 0;
+        if (!double.IsFinite(screenWidth) || screenWidth <= 0) screenWidth = Math.Max(defaultWidth, minWidth);
+        if (!double.IsFinite(screenHeight) || screenHeight <= 0) screenHeight = Math.Max(defaultHeight, minHeight);
+
+        double lowerWidth = Math.Min(minWidth, screenWidth);
+        double lowerHeight = Math.Min(minHeight, screenHeight);
+        double fallbackWidth = Math.Min(defaultWidth, Math.Max(lowerWidth, screenWidth - 24));
+        double fallbackHeight = Math.Min(defaultHeight, Math.Max(lowerHeight, screenHeight - 24));
+        double clampedWidth = width.HasValue && double.IsFinite(width.Value) && width.Value > 0
+            ? width.Value
+            : fallbackWidth;
+        double clampedHeight = height.HasValue && double.IsFinite(height.Value) && height.Value > 0
+            ? height.Value
+            : fallbackHeight;
+        clampedWidth = Math.Clamp(clampedWidth, lowerWidth, Math.Max(lowerWidth, screenWidth));
+        clampedHeight = Math.Clamp(clampedHeight, lowerHeight, Math.Max(lowerHeight, screenHeight));
+
+        bool hasPosition = left.HasValue && top.HasValue &&
+                           double.IsFinite(left.Value) && double.IsFinite(top.Value);
+        double x;
+        double y;
+        if (hasPosition)
+        {
+            x = left!.Value;
+            y = top!.Value;
+            double visibleWidth = Math.Min(60, clampedWidth);
+            double visibleHeight = Math.Min(40, clampedHeight);
+            bool intersects = x + clampedWidth > screenLeft + visibleWidth &&
+                              x < screenLeft + screenWidth - visibleWidth &&
+                              y + clampedHeight > screenTop + visibleHeight &&
+                              y < screenTop + screenHeight - visibleHeight;
+            if (!intersects)
+            {
+                x = screenLeft + (screenWidth - clampedWidth) / 2;
+                y = screenTop + (screenHeight - clampedHeight) / 2;
+            }
+            else
+            {
+                x = Math.Clamp(x, screenLeft, screenLeft + Math.Max(0, screenWidth - clampedWidth));
+                y = Math.Clamp(y, screenTop, screenTop + Math.Max(0, screenHeight - clampedHeight));
+            }
+        }
+        else
+        {
+            x = screenLeft + (screenWidth - clampedWidth) / 2;
+            y = screenTop + (screenHeight - clampedHeight) / 2;
+        }
+        return new WindowBounds(x, y, clampedWidth, clampedHeight);
+    }
+
     public static string FormatBytes(long bytes)
     {
         if (bytes < 0) return "—";

@@ -9,6 +9,21 @@ public sealed class UiSettings
 {
     public string LastRegion { get; set; } = "";
     public List<string> Favorites { get; set; } = new();
+
+    public double? WindowLeft { get; set; }
+    public double? WindowTop { get; set; }
+    public double? WindowWidth { get; set; }
+    public double? WindowHeight { get; set; }
+    public bool WindowMaximized { get; set; }
+    public List<double> ColumnWidths { get; set; } = new();
+    public List<int> ColumnOrder { get; set; } = new();
+    public string SortMode { get; set; } = "Default";
+    public bool SortDescending { get; set; }
+    public string SearchText { get; set; } = "";
+    public bool FavoritesOnly { get; set; }
+    public string SelectedCountryCode { get; set; } = "";
+    public bool ShowLogTab { get; set; }
+    public long SpeedTestSizeBytes { get; set; } = SpeedTester.DefaultDownloadBytes;
 }
 
 public static class SettingsStore
@@ -26,16 +41,14 @@ public static class SettingsStore
         try
         {
             var p = path ?? DefaultPath;
-            if (!File.Exists(p)) return new UiSettings();
+            if (!File.Exists(p)) return Sanitize(new UiSettings());
             var loaded = JsonSerializer.Deserialize<UiSettings>(File.ReadAllText(p), new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-            if (loaded is null) return new UiSettings();
-            loaded.Favorites ??= new List<string>();
-            loaded.LastRegion ??= "";
-            return loaded;
+            if (loaded is null) return Sanitize(new UiSettings());
+            return Sanitize(loaded);
         }
         catch
         {
-            return new UiSettings();
+            return Sanitize(new UiSettings());
         }
     }
 
@@ -43,6 +56,8 @@ public static class SettingsStore
     {
         try
         {
+            if (settings is null) return;
+            Sanitize(settings);
             var p = path ?? DefaultPath;
             if (path is null) AppPaths.EnsureDataDir();
             var dir = Path.GetDirectoryName(p);
@@ -55,5 +70,101 @@ public static class SettingsStore
         {
             // settings are best effort; failures never break the app
         }
+    }
+
+    public static UiSettings Sanitize(UiSettings settings)
+    {
+        settings.Favorites ??= new List<string>();
+        settings.Favorites = settings.Favorites
+            .Where(f => !string.IsNullOrWhiteSpace(f))
+            .Select(f => f.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        settings.LastRegion = (settings.LastRegion ?? "").Trim();
+        settings.SearchText ??= "";
+        settings.SelectedCountryCode = (settings.SelectedCountryCode ?? "").Trim().ToUpperInvariant();
+
+        settings.WindowWidth = SanitizeDimension(settings.WindowWidth);
+        settings.WindowHeight = SanitizeDimension(settings.WindowHeight);
+        settings.WindowLeft = SanitizeCoordinate(settings.WindowLeft);
+        settings.WindowTop = SanitizeCoordinate(settings.WindowTop);
+
+        settings.ColumnWidths = SanitizeColumnWidths(settings.ColumnWidths);
+        settings.ColumnOrder = SanitizeColumnOrder(settings.ColumnOrder);
+
+        if (!Enum.TryParse<ServerSortMode>(settings.SortMode ?? "", true, out var sortMode) || !Enum.IsDefined(sortMode))
+        {
+            settings.SortMode = ServerSortMode.Default.ToString();
+            settings.SortDescending = false;
+        }
+        else
+        {
+            settings.SortMode = sortMode.ToString();
+        }
+
+        if (settings.SpeedTestSizeBytes <= 0)
+        {
+            settings.SpeedTestSizeBytes = SpeedTester.DefaultDownloadBytes;
+        }
+        else
+        {
+            settings.SpeedTestSizeBytes = SpeedTester.ClampBytes(settings.SpeedTestSizeBytes);
+        }
+        return settings;
+    }
+
+    private static double? SanitizeDimension(double? value)
+    {
+        if (!value.HasValue) return null;
+        if (double.IsNaN(value.Value) || double.IsInfinity(value.Value) || value.Value <= 0) return null;
+        return value.Value;
+    }
+
+    private static double? SanitizeCoordinate(double? value)
+    {
+        if (!value.HasValue) return null;
+        if (double.IsNaN(value.Value) || double.IsInfinity(value.Value)) return null;
+        return value.Value;
+    }
+
+    private static List<double> SanitizeColumnWidths(List<double>? widths)
+    {
+        var defaults = MainLogic.DefaultColumnWidths;
+        if (widths is null || widths.Count != defaults.Length)
+        {
+            return defaults.ToList();
+        }
+        var result = new List<double>(defaults.Length);
+        for (int i = 0; i < defaults.Length; i++)
+        {
+            var w = widths[i];
+            if (double.IsNaN(w) || double.IsInfinity(w) || w <= 0)
+            {
+                result.Add(defaults[i]);
+            }
+            else
+            {
+                result.Add(Math.Clamp(w, MainLogic.MinColumnWidths[i], 4000));
+            }
+        }
+        return result;
+    }
+
+    private static List<int> SanitizeColumnOrder(List<int>? order)
+    {
+        var expected = MainLogic.DefaultColumnWidths.Length;
+        if (order is null || order.Count != expected)
+        {
+            return Enumerable.Range(0, expected).ToList();
+        }
+        var seen = new HashSet<int>();
+        foreach (var index in order)
+        {
+            if (index < 0 || index >= expected || !seen.Add(index))
+            {
+                return Enumerable.Range(0, expected).ToList();
+            }
+        }
+        return order.ToList();
     }
 }
