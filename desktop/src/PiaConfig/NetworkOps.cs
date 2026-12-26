@@ -42,6 +42,19 @@ public static class NetworkOps
 
     public static SystemState CaptureState()
     {
+        try
+        {
+            return NativeNetwork.CaptureState();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("PC-7000", "native network capture failed, falling back to PowerShell: " + ex.GetType().Name + ": " + ex.Message);
+            return CaptureStatePowerShell();
+        }
+    }
+
+    private static SystemState CaptureStatePowerShell()
+    {
         const string body =
             "$routes = @(Get-NetRoute -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { $_.DestinationPrefix -notlike '224.*' -and $_.DestinationPrefix -notlike '255.*' } | ForEach-Object { '{0}|{1}|{2}|{3}' -f $_.DestinationPrefix, $_.NextHop, $_.InterfaceIndex, $_.RouteMetric } | Sort-Object); " +
             "$dns = @(Get-DnsClientServerAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | ForEach-Object { '{0}|{1}' -f $_.InterfaceIndex, (($_.ServerAddresses) -join ',') } | Sort-Object); " +

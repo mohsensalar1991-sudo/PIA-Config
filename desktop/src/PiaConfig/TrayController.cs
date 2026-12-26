@@ -31,6 +31,8 @@ public sealed class TrayController : IDisposable
     private bool _busy;
     private string _busyText = "";
     private TaskCompletionSource<bool>? _busyCompletion;
+    private CancellationTokenSource? _connectCts;
+    private int _lastConnectCode = 1;
     private bool _exiting;
     private bool _shutDown;
     private bool _disposed;
@@ -193,7 +195,7 @@ public sealed class TrayController : IDisposable
             _menu.Items.Add(chooseItem);
         }
 
-        var disconnectItem = MenuItem("قطع اتصال", !_busy && TrayLogic.NeedsDisconnectPrompt(_status));
+        var disconnectItem = MenuItem("قطع اتصال", (_busy && _busyConnecting && _connectCts is not null) || (!_busy && TrayLogic.NeedsDisconnectPrompt(_status)));
         disconnectItem.Click += async (_, _) => await DisconnectWithUiAsync();
         _menu.Items.Add(disconnectItem);
 
@@ -301,9 +303,12 @@ public sealed class TrayController : IDisposable
         var errors = new List<string>();
         var cm = new ConnectionManager(output.Add, errors.Add);
         BeginBusy("در حال اتصال به " + region + "…", connecting: true);
+        var cts = new CancellationTokenSource();
+        _connectCts = cts;
         try
         {
-            var code = await Task.Run(() => cm.ConnectAsync(region, preferredServerIp: preferredServerIp));
+            var code = await Task.Run(() => cm.ConnectAsync(region, preferredServerIp: preferredServerIp, cancelToken: cts.Token));
+            _lastConnectCode = code;
             if (code == 0)
             {
                 _userDisconnected = false;
@@ -318,6 +323,10 @@ public sealed class TrayController : IDisposable
                 var server = TrayLogic.ConnectedServerName(_status);
                 ShowToast("اتصال برقرار شد: " + region + (server.Length > 0 ? " — " + server : ""), ToastTone.Success, 4000);
             }
+            else if (code == 2)
+            {
+                ShowToast("اتصال لغو شد.", ToastTone.Warning, 3000);
+            }
             else
             {
                 var msg = UserMessages.PersianError(TrayLogic.BestError(output, errors, ""));
@@ -327,18 +336,48 @@ public sealed class TrayController : IDisposable
             }
             return code;
         }
+        catch (OperationCanceledException)
+        {
+            _lastConnectCode = 2;
+            EndBusy();
+            ShowToast("اتصال لغو شد.", ToastTone.Warning, 3000);
+            return 2;
+        }
         catch (Exception ex)
         {
+            _lastConnectCode = 1;
             EndBusy();
             AppLog.Error("PC-8010", "tray connect failed: " + ex.GetType().Name + ": " + ex.Message);
             ShowMessage("خطا", ex.Message, true);
             return 1;
         }
+        finally
+        {
+            if (ReferenceEquals(_connectCts, cts)) _connectCts = null;
+            try { cts.Dispose(); } catch { }
+        }
+    }
+
+    public async Task<int> CancelConnectingAsync()
+    {
+        var cts = _connectCts;
+        var done = _busyCompletion?.Task;
+        if (cts is null || !_busy || !_busyConnecting) return _lastConnectCode;
+        try { cts.Cancel(); } catch { }
+        if (done is not null)
+        {
+            try { await done; } catch { }
+        }
+        return _lastConnectCode;
     }
 
     public async Task<int> DisconnectWithUiAsync()
     {
-        if (_busy) return 1;
+        if (_busy)
+        {
+            if (_busyConnecting && _connectCts is not null) return await CancelConnectingAsync();
+            return 1;
+        }
         _monitorActive = false;
         ResetProbeFailureState();
         StopLeaseHeartbeat();

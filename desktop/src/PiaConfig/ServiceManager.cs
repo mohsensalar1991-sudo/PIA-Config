@@ -164,12 +164,13 @@ public static class ServiceManager
         }
     }
 
-    public static AdapterWaitResult WaitForAdapter(int timeoutMs)
+    public static AdapterWaitResult WaitForAdapter(int timeoutMs, CancellationToken cancelToken = default)
     {
         var deadline = Environment.TickCount64 + Math.Max(0, timeoutMs);
         AdapterWaitResult? last = null;
         while (true)
         {
+            if (cancelToken.IsCancellationRequested) throw new OperationCanceledException(cancelToken);
             if (NetworkOps.TryGetAdapter(TunnelName, out var adapter) && adapter is not null)
             {
                 last = adapter;

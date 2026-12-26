@@ -52,7 +52,7 @@ public sealed class QuickStatus
 
 public sealed class ConnectionManager
 {
-    private enum AttemptOutcome { Connected, Retry, Abort }
+    private enum AttemptOutcome { Connected, Retry, Abort, Cancelled }
 
     private static readonly JsonSerializerOptions ReadOpts = new() { PropertyNameCaseInsensitive = true };
     private static readonly SemaphoreSlim OperationGate = new(1, 1);
@@ -127,12 +127,12 @@ public sealed class ConnectionManager
         return client;
     }
 
-    private static async Task<string?> GetPublicIpAsync(int timeoutMs)
+    private static async Task<string?> GetPublicIpAsync(int timeoutMs, CancellationToken cancelToken = default)
     {
         if (timeoutMs <= 0) return null;
         var sw = Stopwatch.StartNew();
         int budget = Math.Max(200, timeoutMs);
-        using var cancel = new CancellationTokenSource();
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(cancelToken);
         var tasks = PublicIpProviders.Select(p => TryGetIpv4Async(p, budget, cancel.Token)).ToList();
         var failures = new List<ProbeAttemptResult>();
         while (tasks.Count > 0)
@@ -328,11 +328,24 @@ public sealed class ConnectionManager
         _out("  WARNING " + code + ": " + message);
     }
 
-    public async Task<int> ConnectAsync(string regionId, IReadOnlyCollection<string>? excludeServerIps = null, string? preferredServerIp = null, bool detachedAfterConnect = false)
+    public async Task<int> ConnectAsync(string regionId, IReadOnlyCollection<string>? excludeServerIps = null, string? preferredServerIp = null, bool detachedAfterConnect = false, CancellationToken cancelToken = default)
     {
-        await OperationGate.WaitAsync();
         try
         {
+            await OperationGate.WaitAsync(cancelToken);
+        }
+        catch (OperationCanceledException)
+        {
+            _out("Connect cancelled.");
+            return 2;
+        }
+        try
+        {
+            if (cancelToken.IsCancellationRequested)
+            {
+                _out("Connect cancelled.");
+                return 2;
+            }
             using var crossProcess = NamedMutexGuard.TryAcquire(NamedMutexGuard.OperationMutexName, 30000, out bool busy, out var mutexError);
             if (crossProcess is null)
             {
@@ -346,7 +359,7 @@ public sealed class ConnectionManager
                     : "ERROR PC-4060: could not acquire the tunnel operation mutex.");
                 return 1;
             }
-            return await ConnectCoreAsync(regionId, excludeServerIps, preferredServerIp, detachedAfterConnect);
+            return await ConnectCoreAsync(regionId, excludeServerIps, preferredServerIp, detachedAfterConnect, cancelToken);
         }
         finally
         {
@@ -354,12 +367,12 @@ public sealed class ConnectionManager
         }
     }
 
-    private async Task<int> ConnectCoreAsync(string regionId, IReadOnlyCollection<string>? excludeServerIps, string? preferredServerIp, bool detachedAfterConnect)
+    private async Task<int> ConnectCoreAsync(string regionId, IReadOnlyCollection<string>? excludeServerIps, string? preferredServerIp, bool detachedAfterConnect, CancellationToken cancelToken)
     {
         var timer = new OperationTimer();
         try
         {
-            return await ConnectCoreAsyncCore(regionId, excludeServerIps, preferredServerIp, detachedAfterConnect, timer);
+            return await ConnectCoreAsyncCore(regionId, excludeServerIps, preferredServerIp, detachedAfterConnect, cancelToken, timer);
         }
         finally
         {
@@ -367,7 +380,21 @@ public sealed class ConnectionManager
         }
     }
 
-    private async Task<int> ConnectCoreAsyncCore(string regionId, IReadOnlyCollection<string>? excludeServerIps, string? preferredServerIp, bool detachedAfterConnect, OperationTimer timer)
+    private async Task<int> ConnectCoreAsyncCore(string regionId, IReadOnlyCollection<string>? excludeServerIps, string? preferredServerIp, bool detachedAfterConnect, CancellationToken cancelToken, OperationTimer timer)
+    {
+        try
+        {
+            return await ConnectCoreAsyncCoreBody(regionId, excludeServerIps, preferredServerIp, detachedAfterConnect, cancelToken, timer);
+        }
+        catch (OperationCanceledException)
+        {
+            AppLog.Info("PC-3098", "connect cancelled by user");
+            _out("Connect cancelled.");
+            return 2;
+        }
+    }
+
+    private async Task<int> ConnectCoreAsyncCoreBody(string regionId, IReadOnlyCollection<string>? excludeServerIps, string? preferredServerIp, bool detachedAfterConnect, CancellationToken cancelToken, OperationTimer timer)
     {
         var preCleanSw = Stopwatch.StartNew();
         AppPaths.EnsureDataDir();
@@ -383,6 +410,7 @@ public sealed class ConnectionManager
                             ServiceManager.Exists() || File.Exists(AppPaths.SessionConf);
         var recovered = await DisconnectCoreAsync();
         timer.Add("preClean", preCleanSw.ElapsedMilliseconds);
+        cancelToken.ThrowIfCancellationRequested();
         if (!IsCleanupComplete(recovered))
         {
             _err("ERROR PC-4001: previous tunnel leftovers could not be fully removed; run 'disconnect' and check 'diagnose'.");
@@ -407,6 +435,7 @@ public sealed class ConnectionManager
             return Fail(ex);
         }
         timer.Add("serverList", serverListSw.ElapsedMilliseconds);
+        cancelToken.ThrowIfCancellationRequested();
         var region = serverList.Regions.FirstOrDefault(r => string.Equals(r.Id, regionId, StringComparison.OrdinalIgnoreCase));
         if (region is null)
         {
@@ -431,9 +460,11 @@ public sealed class ConnectionManager
             return Fail(ex);
         }
         timer.Add("baselineCapture", baselineSw.ElapsedMilliseconds);
+        cancelToken.ThrowIfCancellationRequested();
         var baselineIpSw = Stopwatch.StartNew();
-        var baselineIp = await GetPublicIpAsync(5000);
+        var baselineIp = await GetPublicIpAsync(5000, cancelToken);
         timer.Add("baselineIp", baselineIpSw.ElapsedMilliseconds);
+        cancelToken.ThrowIfCancellationRequested();
         if (baselineIp is null) ShowWarning("PC-3006", "could not determine the pre-connect public IP; continuing without IP comparison");
         var others = NetworkOps.OtherTunnels(baseline.Adapters);
         if (others.Count > 0)
@@ -455,6 +486,7 @@ public sealed class ConnectionManager
             return Fail(ex);
         }
         timer.Add("token", tokenSw.ElapsedMilliseconds);
+        cancelToken.ThrowIfCancellationRequested();
         AppLog.Info("PC-2010", "token acquired");
 
         X509Certificate2 piaRoot;
@@ -483,9 +515,14 @@ public sealed class ConnectionManager
                 AppLog.Info("PC-3000", $"attempt {i + 1}/{candidates.Count} server={server.Ip} cn={server.Cn} port={server.Port}");
                 _out($"Connecting (attempt {i + 1}/{candidates.Count}) to {server.Ip} ({server.Cn}:{server.Port})...");
                 var candidateSw = Stopwatch.StartNew();
-                var outcome = await TryConnectCandidateAsync(region.Id, server, pubB64, privB64, tokenBox, piaRoot, baseline, baselineIp, detachedAfterConnect, timer);
+                var outcome = await TryConnectCandidateAsync(region.Id, server, pubB64, privB64, tokenBox, piaRoot, baseline, baselineIp, detachedAfterConnect, timer, cancelToken);
                 timer.Add("candidate" + (i + 1), candidateSw.ElapsedMilliseconds);
                 if (outcome == AttemptOutcome.Connected) return 0;
+                if (outcome == AttemptOutcome.Cancelled)
+                {
+                    _out("Connect cancelled.");
+                    return 2;
+                }
                 if (outcome == AttemptOutcome.Abort) return 1;
             }
         }
@@ -523,8 +560,9 @@ public sealed class ConnectionManager
 
     private async Task<AttemptOutcome> TryConnectCandidateAsync(
         string regionId, ServerEntry server, string pubB64, string privB64, TokenBox tokenBox,
-        X509Certificate2 piaRoot, SystemState baseline, string? baselineIp, bool detachedAfterConnect, OperationTimer timer)
+        X509Certificate2 piaRoot, SystemState baseline, string? baselineIp, bool detachedAfterConnect, OperationTimer timer, CancellationToken cancelToken)
     {
+        cancelToken.ThrowIfCancellationRequested();
         AwgKeyResponse key;
         var keySw = Stopwatch.StartNew();
         try
@@ -539,6 +577,7 @@ public sealed class ConnectionManager
             return AttemptOutcome.Retry;
         }
         timer.Add("keyRequest", keySw.ElapsedMilliseconds);
+        cancelToken.ThrowIfCancellationRequested();
         AppLog.Info("PC-2020", $"add-awg-key ok server={key.ServerIp}:{key.ServerPort} peer_ip={key.PeerIp} cert_cn={key.CertSubjectCn} cert_issuer={key.CertIssuer}");
         // Test hook used by the Phase 1 integration test to simulate a dead endpoint; not a user feature.
         var overrideEndpoint = Environment.GetEnvironmentVariable("PIACONFIG_TEST_ENDPOINT_OVERRIDE");
@@ -612,6 +651,7 @@ public sealed class ConnectionManager
 
         try
         {
+            cancelToken.ThrowIfCancellationRequested();
             var endpointSw = Stopwatch.StartNew();
             try
             {
@@ -630,6 +670,7 @@ public sealed class ConnectionManager
             {
                 timer.Add("endpointRoute", endpointSw.ElapsedMilliseconds);
             }
+            cancelToken.ThrowIfCancellationRequested();
             var installSw = Stopwatch.StartNew();
             try
             {
@@ -643,6 +684,7 @@ public sealed class ConnectionManager
                 return await CleanupAndOutcomeAsync(state);
             }
             timer.Add("serviceInstall", installSw.ElapsedMilliseconds);
+            cancelToken.ThrowIfCancellationRequested();
             var startSw = Stopwatch.StartNew();
             try
             {
@@ -656,13 +698,19 @@ public sealed class ConnectionManager
                 return await CleanupAndOutcomeAsync(state);
             }
             timer.Add("serviceStart", startSw.ElapsedMilliseconds);
+            cancelToken.ThrowIfCancellationRequested();
             AppLog.Info("PC-3001", "tunnel service started");
 
             AdapterWaitResult adapter;
             var adapterSw = Stopwatch.StartNew();
             try
             {
-                adapter = ServiceManager.WaitForAdapter(20000);
+                adapter = ServiceManager.WaitForAdapter(20000, cancelToken);
+            }
+            catch (OperationCanceledException)
+            {
+                timer.Add("waitAdapter", adapterSw.ElapsedMilliseconds);
+                throw;
             }
             catch (Exception ex)
             {
@@ -681,6 +729,7 @@ public sealed class ConnectionManager
             state.TunnelIfIndex = adapter.IfIndex;
             StateStore.Save(state);
             AppLog.Info("PC-3002", $"tunnel adapter up ifIndex={adapter.IfIndex}");
+            cancelToken.ThrowIfCancellationRequested();
 
             var applySw = Stopwatch.StartNew();
             try
@@ -695,6 +744,7 @@ public sealed class ConnectionManager
                 return await CleanupAndOutcomeAsync(state);
             }
             timer.Add("applyNetwork", applySw.ElapsedMilliseconds);
+            cancelToken.ThrowIfCancellationRequested();
             AppLog.Info("PC-3004", "tunnel routes and DNS applied");
 
             string? exitIp = null;
@@ -717,7 +767,7 @@ public sealed class ConnectionManager
             }
             // Routes and DNS were just applied by PowerShell; give the network stack and DNS client a
             // short settling window before the first probe, then retry with spaced delays.
-            await Task.Delay(250);
+            await Task.Delay(250, cancelToken);
             const int verifyChecksGraceMs = 4000;
             int retryDelayMs = 400;
             int verifyAttempt = 0;
@@ -725,19 +775,21 @@ public sealed class ConnectionManager
             var deadline = DateTime.UtcNow.AddSeconds(25);
             while (DateTime.UtcNow < deadline)
             {
+                cancelToken.ThrowIfCancellationRequested();
                 int remaining = (int)Math.Max(0, (deadline - DateTime.UtcNow).TotalMilliseconds);
                 if (remaining < 500) break;
                 verifyAttempt++;
                 if (exitIp is null)
                 {
                     int ipBudget = Math.Min(5000, remaining);
-                    var ip = await GetPublicIpAsync(ipBudget);
+                    var ip = await GetPublicIpAsync(ipBudget, cancelToken);
                     if (ip != null && (string.IsNullOrEmpty(baselineIp) || !string.Equals(ip, baselineIp, StringComparison.Ordinal)))
                     {
                         exitIp = ip;
                         unverified = false;
                     }
                 }
+                cancelToken.ThrowIfCancellationRequested();
                 remaining = (int)Math.Max(0, (deadline - DateTime.UtcNow).TotalMilliseconds);
                 if (remaining >= 500)
                 {
@@ -746,6 +798,7 @@ public sealed class ConnectionManager
                     httpOk = checks.HttpOk;
                     dnsOk = checks.DnsOk;
                 }
+                cancelToken.ThrowIfCancellationRequested();
                 var stats = await TunnelStatsReader.QueryAsync(ServiceManager.TunnelName, 1000);
                 lastStats = stats;
                 bool bothChecksOk = httpOk && dnsOk;
@@ -759,9 +812,10 @@ public sealed class ConnectionManager
                     if (verifySw.ElapsedMilliseconds - evidenceAtMs.Value >= verifyChecksGraceMs) break;
                 }
                 AppLog.Info("PC-3004", $"verify attempt={verifyAttempt} elapsed_ms={verifySw.ElapsedMilliseconds} exit_ip={(exitIp is null ? "none" : "ok")} http={(httpOk ? "ok" : "failed")} dns={(dnsOk ? "ok" : "failed")} handshake_evidence={unverifiedEvidence} stats_available={(stats?.Available ?? false)}");
-                await Task.Delay(retryDelayMs);
+                await Task.Delay(retryDelayMs, cancelToken);
                 retryDelayMs = Math.Min(1500, retryDelayMs + 300);
             }
+            cancelToken.ThrowIfCancellationRequested();
             timer.Add("verify", verifySw.ElapsedMilliseconds);
             if (exitIp is null && !unverified)
             {
@@ -836,6 +890,18 @@ public sealed class ConnectionManager
                 ShowWarning("PC-3102", "another active adapter has DNS with a metric lower than or equal to the tunnel adapter (possible DNS leak).");
             }
             return AttemptOutcome.Connected;
+        }
+        catch (OperationCanceledException)
+        {
+            AppLog.Info("PC-3098", "connect cancelled by user; cleaning up");
+            _out("  Connect cancelled; cleaning up...");
+            var restored = await CleanupAttemptAsync(state);
+            if (!restored)
+            {
+                _err("ERROR PC-4012: cleanup after cancelled connect did not restore the baseline; stopping.");
+                return AttemptOutcome.Abort;
+            }
+            return AttemptOutcome.Cancelled;
         }
         catch (Exception ex)
         {

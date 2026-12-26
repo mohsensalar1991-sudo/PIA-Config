@@ -147,6 +147,9 @@ public sealed class MainWindow : Window
     private bool _listFromCache;
     private bool _connectBusy;
     private bool _connecting;
+    private bool _cancelRequested;
+    private CancellationTokenSource? _connectCts;
+    private TaskCompletionSource<bool>? _connectDone;
     private string? _lastConnectedKey;
 
     public MainWindow(TrayController? tray = null)
@@ -1992,7 +1995,8 @@ public sealed class MainWindow : Window
         bool loggedIn = !string.IsNullOrEmpty(CredentialStore.LoadUsername());
         bool busy = _connectBusy || _testing || _speedTesting;
         _connectButton.IsEnabled = !busy && loggedIn && _selectedTarget != null && !status.Connected;
-        _disconnectButton.IsEnabled = !busy && TrayLogic.NeedsDisconnectPrompt(status);
+        bool canCancelConnect = _connectBusy && _connecting && !_cancelRequested;
+        _disconnectButton.IsEnabled = canCancelConnect || (!busy && TrayLogic.NeedsDisconnectPrompt(status));
         if (_connectBusy) return;
         if (_selectedTarget == null)
         {
@@ -2035,6 +2039,11 @@ public sealed class MainWindow : Window
         }
         _connectBusy = true;
         _connecting = true;
+        _cancelRequested = false;
+        var cts = new CancellationTokenSource();
+        _connectCts = cts;
+        var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _connectDone = done;
         UpdateStatus();
         _selectionHintText.Text = "در حال اتصال به " + MainLogic.Ltr(MainLogic.RegionDisplayName(target)) + " از سرور " + MainLogic.Ltr(target.Server.Ip) + "…";
         try
@@ -2048,13 +2057,26 @@ public sealed class MainWindow : Window
                 var output = new List<string>();
                 var errors = new List<string>();
                 var cm = new ConnectionManager(output.Add, errors.Add);
-                int code = await Task.Run(() => cm.ConnectAsync(target.RegionId, preferredServerIp: target.Server.Ip));
-                if (code != 0)
+                int code = await Task.Run(() => cm.ConnectAsync(target.RegionId, preferredServerIp: target.Server.Ip, cancelToken: cts.Token));
+                if (code == 2 || cts.IsCancellationRequested)
+                {
+                    _selectionHintText.Text = code == 2 ? "اتصال لغو شد." : "اتصال لغو شد؛ برخی منابع ممکن است باقی مانده باشند.";
+                    if (code != 2)
+                    {
+                        var msg = UserMessages.PersianError(TrayLogic.LastErrorOrDefault(errors, ""));
+                        AppDialog.Warning(this, "لغو اتصال ناقص بود", msg);
+                    }
+                }
+                else if (code != 0)
                 {
                     var msg = UserMessages.PersianError(TrayLogic.BestError(output, errors, ""));
                     AppDialog.Warning(this, "اتصال ناموفق بود", msg + "\n\nجزییات در بخش رویدادها ثبت شد.");
                 }
             }
+        }
+        catch (OperationCanceledException)
+        {
+            _selectionHintText.Text = "اتصال لغو شد.";
         }
         catch (Exception ex)
         {
@@ -2063,8 +2085,13 @@ public sealed class MainWindow : Window
         }
         finally
         {
+            try { _connectCts?.Dispose(); } catch { }
+            _connectCts = null;
+            _connectDone = null;
             _connectBusy = false;
             _connecting = false;
+            _cancelRequested = false;
+            done.TrySetResult(true);
             UpdateStatus();
         }
     }
@@ -2076,7 +2103,28 @@ public sealed class MainWindow : Window
 
     private async Task DisconnectAsyncCore()
     {
-        if (_connectBusy || _testing || _speedTesting) return;
+        if (_testing || _speedTesting) return;
+        if (_connectBusy && _connecting)
+        {
+            if (_cancelRequested) return;
+            _cancelRequested = true;
+            _selectionHintText.Text = "در حال لغو اتصال…";
+            UpdateConnectionButtons();
+            if (_tray is not null)
+            {
+                await _tray.CancelConnectingAsync();
+                var doneTray = _connectDone;
+                if (doneTray is not null) await doneTray.Task;
+            }
+            else
+            {
+                try { _connectCts?.Cancel(); } catch { }
+                var done = _connectDone;
+                if (done is not null) await done.Task;
+            }
+            return;
+        }
+        if (_connectBusy) return;
         _connectBusy = true;
         _connecting = false;
         UpdateConnectionButtons();

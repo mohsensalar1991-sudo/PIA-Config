@@ -1715,7 +1715,11 @@ internal static class Program
         try
         {
             var state = NetworkOps.CaptureState();
-            captureInfo = "routes=" + state.Routes.Count + " adapters=" + state.Adapters.Count;
+            captureInfo = "routes=" + state.Routes.Count + " adapters=" + state.Adapters.Count +
+                          " dns=" + state.Dns.Count + " ifaces=" + state.IpInterfaces.Count +
+                          " v6=" + state.Ipv6DefaultRoutes.Count + " v6b=" + state.Ipv6BlockRoutes.Count +
+                          " defaultIf=" + (state.DefaultRoute?.IfIndex ?? 0) +
+                          " metrics=" + string.Join(",", state.IpInterfaces.Take(6).Select(i => i.IfIndex + ":" + i.Metric));
         }
         catch (Exception ex)
         {
