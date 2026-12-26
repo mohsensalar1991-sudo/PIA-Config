@@ -62,7 +62,8 @@ public sealed class MainWindow : Window
     private readonly TextBlock _statusText;
     private readonly Ellipse _statusDot;
     private readonly TextBlock _publicIpValue;
-    private readonly TextBlock _exitIpValue;
+    private readonly TextBlock _downloadValue;
+    private readonly TextBlock _uploadValue;
     private readonly TextBlock _loginStateText;
     private readonly TextBlock _loginMessage;
     private readonly StackPanel _loginFormPanel;
@@ -117,6 +118,8 @@ public sealed class MainWindow : Window
     private readonly ScrollViewer _headerScroll;
     private readonly DispatcherTimer _statusTimer;
     private readonly DispatcherTimer _ipTimer;
+    private readonly DispatcherTimer _statsTimer;
+    private bool _statsLoading;
     private readonly ServerHealthStore _healthStore;
     private readonly Dictionary<string, Border> _rowBorders = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<Grid> _rowGrids = new();
@@ -148,6 +151,7 @@ public sealed class MainWindow : Window
     private bool _listFromCache;
     private bool _connectBusy;
     private bool _connecting;
+    private string _connectingTargetName = "";
     private bool _cancelRequested;
     private CancellationTokenSource? _connectCts;
     private TaskCompletionSource<bool>? _connectDone;
@@ -285,6 +289,7 @@ public sealed class MainWindow : Window
         ipGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         ipGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         ipGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        ipGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         var publicIpLabel = Caption("IP عمومی");
         Grid.SetRow(publicIpLabel, 0);
         Grid.SetColumn(publicIpLabel, 0);
@@ -293,21 +298,30 @@ public sealed class MainWindow : Window
         Grid.SetRow(_publicIpValue, 0);
         Grid.SetColumn(_publicIpValue, 1);
         ipGrid.Children.Add(_publicIpValue);
-        var exitIpLabel = Caption("IP خروج تونل");
-        exitIpLabel.Margin = new Thickness(0, 6, 0, 0);
-        Grid.SetRow(exitIpLabel, 1);
-        Grid.SetColumn(exitIpLabel, 0);
-        ipGrid.Children.Add(exitIpLabel);
-        _exitIpValue = new TextBlock { Text = "—", Foreground = TextBrush, FontSize = 14.5, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 6, 0, 0) };
-        Grid.SetRow(_exitIpValue, 1);
-        Grid.SetColumn(_exitIpValue, 1);
-        ipGrid.Children.Add(_exitIpValue);
+        var downloadLabel = Caption("دانلود");
+        downloadLabel.Margin = new Thickness(0, 6, 0, 0);
+        Grid.SetRow(downloadLabel, 1);
+        Grid.SetColumn(downloadLabel, 0);
+        ipGrid.Children.Add(downloadLabel);
+        _downloadValue = new TextBlock { Text = "—", Foreground = TextBrush, FontSize = 14.5, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 6, 0, 0) };
+        Grid.SetRow(_downloadValue, 1);
+        Grid.SetColumn(_downloadValue, 1);
+        ipGrid.Children.Add(_downloadValue);
+        var uploadLabel = Caption("آپلود");
+        uploadLabel.Margin = new Thickness(0, 6, 0, 0);
+        Grid.SetRow(uploadLabel, 2);
+        Grid.SetColumn(uploadLabel, 0);
+        ipGrid.Children.Add(uploadLabel);
+        _uploadValue = new TextBlock { Text = "—", Foreground = TextBrush, FontSize = 14.5, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 6, 0, 0) };
+        Grid.SetRow(_uploadValue, 2);
+        Grid.SetColumn(_uploadValue, 1);
+        ipGrid.Children.Add(_uploadValue);
         statusStack.Children.Add(ipGrid);
 
         var actionGrid = new Grid { Margin = new Thickness(0, 14, 0, 0) };
         actionGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         actionGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        _connectButton = MakeButton("اتصال به سرور انتخاب شده", "PrimaryButton", ConnectButton_Click);
+        _connectButton = MakeButton("اتصال", "PrimaryButton", ConnectButton_Click);
         _connectButton.FontSize = 14.5;
         Grid.SetColumn(_connectButton, 0);
         actionGrid.Children.Add(_connectButton);
@@ -328,9 +342,6 @@ public sealed class MainWindow : Window
             Text = "ابتدا وارد شوید، سپس یک سرور را از فهرست انتخاب کنید.",
         };
         statusStack.Children.Add(_selectionHintText);
-        var protectionNote = Caption("اگر اتصال امن قطع شود، ممکن است اینترنت شما به صورت عادی و بدون محافظت ادامه پیدا کند.");
-        protectionNote.Margin = new Thickness(0, 9, 0, 0);
-        statusStack.Children.Add(protectionNote);
         var statusCard = MakeCard(statusStack);
         var sidebar = new StackPanel();
         sidebar.Children.Add(statusCard);
@@ -410,12 +421,9 @@ public sealed class MainWindow : Window
         accountCard.Margin = new Thickness(0, 14, 0, 0);
         sidebar.Children.Add(accountCard);
 
-        // tools card: health tests + speed test
+        // tools card: ping tests + speed test
         var toolsStack = new StackPanel();
-        toolsStack.Children.Add(SectionTitle("تست سرورها"));
-        var healthLabel = Caption("تست سلامت");
-        healthLabel.Margin = new Thickness(0, 9, 0, 0);
-        toolsStack.Children.Add(healthLabel);
+        toolsStack.Children.Add(SectionTitle("تست پینگ"));
         var testButtons = new Grid { Margin = new Thickness(0, 9, 0, 0) };
         testButtons.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         testButtons.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -447,14 +455,14 @@ public sealed class MainWindow : Window
             FontSize = 13,
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 7, 0, 0),
-            Text = "برای بررسی سلامت سرورها یکی از دکمه های تست را بزنید.",
+            Text = "",
         };
         toolsStack.Children.Add(_testStatusText);
 
         var divider = new Border { Height = 1, Background = LineBrush, Margin = new Thickness(0, 15, 0, 13) };
         toolsStack.Children.Add(divider);
 
-        toolsStack.Children.Add(Caption("تست سرعت"));
+        toolsStack.Children.Add(SectionTitle("تست سرعت"));
         var sizeLabel = Caption("حجم دانلود برای هر سرور (مگابایت)");
         sizeLabel.Margin = new Thickness(0, 9, 0, 0);
         toolsStack.Children.Add(sizeLabel);
@@ -937,6 +945,8 @@ public sealed class MainWindow : Window
         _statusTimer.Tick += (_, _) => UpdateStatus();
         _ipTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
         _ipTimer.Tick += async (_, _) => { if (IsVisible) await RefreshPublicIpAsync(); };
+        _statsTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+        _statsTimer.Tick += async (_, _) => { if (IsVisible) await RefreshTunnelStatsAsync(); };
 
         PreviewKeyDown += (_, e) =>
         {
@@ -961,8 +971,10 @@ public sealed class MainWindow : Window
             UpdateSortIndicators();
             _statusTimer.Start();
             _ipTimer.Start();
+            _statsTimer.Start();
             await RefreshServersAsync();
             await RefreshPublicIpAsync();
+            await RefreshTunnelStatsAsync();
             UpdateSpeedUi();
             if (_logHost.Visibility == Visibility.Visible) RefreshLogTab();
         };
@@ -970,6 +982,7 @@ public sealed class MainWindow : Window
         {
             _statusTimer.Stop();
             _ipTimer.Stop();
+            _statsTimer.Stop();
             try { _testCts?.Cancel(); } catch { }
             try { _speedCts?.Cancel(); } catch { }
         };
@@ -1199,7 +1212,7 @@ public sealed class MainWindow : Window
         _userBox.Text = session.Username;
         _passBox.Clear();
         UpdateLoginState();
-        SetLoginMessage("از نشست کلاینت PIA وارد شدید؛ توکن به صورت رمزنگاری شده ذخیره شد.", false, success: true);
+        SetLoginMessage("", false);
         AppLog.Info("PC-1000", "PIA client session imported");
     }
 
@@ -1749,11 +1762,11 @@ public sealed class MainWindow : Window
         {
             if (!_speedTesting) ToggleSpeedSelection(target);
         }));
-        menu.Items.Add(Item("بررسی سلامت و پینگ", !busy, async (_, _) =>
+        menu.Items.Add(Item("تست پینگ این سرور", !busy, async (_, _) =>
         {
             await RunHealthTestsAsync(
                 new List<ServerTarget> { target },
-                "تست سلامت " + MainLogic.Ltr(DisplayNameFor(target)));
+                "تست پینگ " + MainLogic.Ltr(DisplayNameFor(target)));
         }));
         bool canSpeed = !busy && (MainLogic.MatchesConnectedServer(target, status) || loggedIn);
         menu.Items.Add(Item("تست سرعت این سرور", canSpeed, async (_, _) =>
@@ -1948,7 +1961,9 @@ public sealed class MainWindow : Window
             var status = new ConnectionManager().GetQuickStatus();
             if (_connectBusy && _connecting)
             {
-                _statusText.Text = "در حال اتصال…";
+                _statusText.Text = string.IsNullOrWhiteSpace(_connectingTargetName)
+                    ? "در حال اتصال…"
+                    : "در حال اتصال به " + MainLogic.Ltr(_connectingTargetName);
                 _statusDot.Fill = AccentBrush;
             }
             else if (status.Connected)
@@ -1968,7 +1983,11 @@ public sealed class MainWindow : Window
             }
             _statusText.Foreground = TextBrush;
             _publicIpValue.Text = string.IsNullOrEmpty(_publicIp) ? "—" : MainLogic.Ltr(_publicIp);
-            _exitIpValue.Text = string.IsNullOrEmpty(status.ExitIp) ? "—" : MainLogic.Ltr(status.ExitIp);
+            if (!status.Connected)
+            {
+                _downloadValue.Text = "—";
+                _uploadValue.Text = "—";
+            }
 
             string connectedKey = status.Connected
                 ? (status.Region ?? "").Trim().ToLowerInvariant() + "|" + (status.ServerIp ?? "").Trim()
@@ -2016,7 +2035,7 @@ public sealed class MainWindow : Window
         }
         else if (status.Connected)
         {
-            _selectionHintText.Text = "متصل به منطقه " + MainLogic.Ltr(DisplayNameForStatus(status)) + " از سرور " + MainLogic.Ltr(status.ServerIp);
+            _selectionHintText.Text = "";
         }
         else
         {
@@ -2046,6 +2065,7 @@ public sealed class MainWindow : Window
         _connectBusy = true;
         _connecting = true;
         _cancelRequested = false;
+        _connectingTargetName = DisplayNameFor(target);
         var cts = new CancellationTokenSource();
         _connectCts = cts;
         var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -2096,6 +2116,7 @@ public sealed class MainWindow : Window
             _connectDone = null;
             _connectBusy = false;
             _connecting = false;
+            _connectingTargetName = "";
             _cancelRequested = false;
             done.TrySetResult(true);
             UpdateStatus();
@@ -2534,6 +2555,42 @@ public sealed class MainWindow : Window
         _cancelSpeedButton.IsEnabled = false;
         _speedStatusText.Text = "در حال لغو تست سرعت…";
         try { cts.Cancel(); } catch { }
+    }
+
+    private async Task RefreshTunnelStatsAsync()
+    {
+        if (_statsLoading) return;
+        _statsLoading = true;
+        try
+        {
+            var status = GetStatusSafe();
+            if (!status.Connected)
+            {
+                _downloadValue.Text = "—";
+                _uploadValue.Text = "—";
+                return;
+            }
+            var stats = await TunnelStatsReader.QueryAsync(ServiceManager.TunnelName, 1000);
+            if (stats.Available)
+            {
+                _downloadValue.Text = MainLogic.Ltr(MainLogic.FormatBytes(stats.RxBytes));
+                _uploadValue.Text = MainLogic.Ltr(MainLogic.FormatBytes(stats.TxBytes));
+            }
+            else
+            {
+                _downloadValue.Text = "—";
+                _uploadValue.Text = "—";
+            }
+        }
+        catch
+        {
+            _downloadValue.Text = "—";
+            _uploadValue.Text = "—";
+        }
+        finally
+        {
+            _statsLoading = false;
+        }
     }
 
     private async Task RefreshPublicIpAsync()

@@ -224,6 +224,21 @@ public static class MainLogic
 
     public static string Ltr(string value) => "\u2066" + value + "\u2069";
 
+    public static string FormatBytes(long bytes)
+    {
+        if (bytes < 0) return "—";
+        if (bytes < 1024) return bytes.ToString(CultureInfo.InvariantCulture) + " B";
+        double value = bytes;
+        string[] units = { "KB", "MB", "GB", "TB" };
+        int unit = -1;
+        do
+        {
+            value /= 1024.0;
+            unit++;
+        } while (value >= 1024.0 && unit < units.Length - 1);
+        return value.ToString("0.0", CultureInfo.InvariantCulture) + " " + units[unit];
+    }
+
     private static readonly Dictionary<string, string> CountryNames = new(StringComparer.OrdinalIgnoreCase)
     {
         ["AE"] = "امارات",

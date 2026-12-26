@@ -503,6 +503,9 @@ internal static class Program
             "ServerNaming city is searchable");
         Check(MainLogic.FilterServerTargets(trTargets, "Turkey", false, Array.Empty<string>()).Count == 2,
             "ServerNaming country name is searchable");
+        Check(MainLogic.FormatBytes(0) == "0 B" && MainLogic.FormatBytes(1024) == "1.0 KB" &&
+              MainLogic.FormatBytes(1024 * 1024) == "1.0 MB" && MainLogic.FormatBytes(-1) == "—",
+            "Tunnel stats byte formatting");
     }
 
     private static void TestTrayLogic()
