@@ -37,9 +37,7 @@ public sealed class TrayController : IDisposable
     private bool _monitorActive;
     private bool _reconnecting;
     private bool _probing;
-    private int _consecutiveProbeFailures;
-    private DateTimeOffset? _probeFailureSinceUtc;
-    private long _probeFailureRxBytes;
+    private readonly MonitorProbeTracker _probeTracker = new();
     private DateTime _nextProbeUtc = DateTime.MinValue;
     private DateTime _nextTaskEnsureUtc = DateTime.MinValue;
     private LeaseHeartbeat? _leaseHeartbeat;
@@ -505,9 +503,7 @@ public sealed class TrayController : IDisposable
 
     private void ResetProbeFailureState()
     {
-        _consecutiveProbeFailures = 0;
-        _probeFailureSinceUtc = null;
-        _probeFailureRxBytes = 0;
+        _probeTracker.Reset();
     }
 
     private void BeginBusy(string text, bool connecting = false)
@@ -662,28 +658,20 @@ public sealed class TrayController : IDisposable
             bool probeHealthy = TunnelLogic.IsTunnelHealthy(ip, state?.BaselinePublicIp ?? "", state?.ExitPublicIp ?? "");
             if (probeHealthy)
             {
-                if (_consecutiveProbeFailures > 0) AppLog.Info("PC-8111", "tunnel health probe recovered");
+                if (_probeTracker.ConsecutiveFailures > 0) AppLog.Info("PC-8111", "tunnel health probe recovered");
                 ResetProbeFailureState();
                 _nextProbeUtc = DateTime.UtcNow + HealthyProbeInterval;
                 return;
             }
             var now = DateTimeOffset.UtcNow;
-            _consecutiveProbeFailures++;
-            if (!_probeFailureSinceUtc.HasValue)
-            {
-                _probeFailureSinceUtc = now;
-                var baselineStats = await TunnelStatsReader.QueryAsync(ServiceManager.TunnelName, 1000);
-                _probeFailureRxBytes = baselineStats.RxBytes;
-            }
             bool dataPathAlive = await ConnectionManager.QueryTunnelDataPathAsync(2500, state?.DnsServers);
             if (_disposed || _exiting || !_monitorActive || _busy || _reconnecting) return;
             var stats = await TunnelStatsReader.QueryAsync(ServiceManager.TunnelName, 1000);
-            var verdict = TunnelLogic.EvaluateMonitorHealth(false, dataPathAlive, stats, now, _probeFailureSinceUtc,
-                _probeFailureRxBytes, _consecutiveProbeFailures);
+            var verdict = _probeTracker.OnProbeFailed(dataPathAlive, stats, now);
             string handshakeAge = stats.LastHandshakeUtc.HasValue
                 ? Math.Max(0, (now - stats.LastHandshakeUtc.Value).TotalSeconds).ToString("0") + "s"
                 : "none";
-            AppLog.Warn("PC-8112", $"public IP probe failed ({_consecutiveProbeFailures}) public_ip={(ip ?? "null")} data_path_alive={dataPathAlive} stats_available={stats.Available} last_handshake_age={handshakeAge} rx_bytes={stats.RxBytes} tx_bytes={stats.TxBytes} verdict={verdict}");
+            AppLog.Warn("PC-8112", $"public IP probe failed ({_probeTracker.ConsecutiveFailures}) public_ip={(ip ?? "null")} data_path_alive={dataPathAlive} stats_available={stats.Available} last_handshake_age={handshakeAge} rx_bytes={stats.RxBytes} tx_bytes={stats.TxBytes} verdict={verdict}");
             if (verdict == TunnelMonitorVerdict.DeadServer)
             {
                 ResetProbeFailureState();
@@ -691,7 +679,7 @@ public sealed class TrayController : IDisposable
             }
             else
             {
-                if (verdict == TunnelMonitorVerdict.ProbeFailedTunnelAlive && _consecutiveProbeFailures == 1)
+                if (verdict == TunnelMonitorVerdict.ProbeFailedTunnelAlive && _probeTracker.ConsecutiveFailures == 1)
                 {
                     AppLog.Info("PC-8114", "public IP probe failed but tunnel data path or handshake/data is alive; keeping tunnel and heartbeat");
                 }

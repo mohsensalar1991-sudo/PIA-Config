@@ -34,12 +34,18 @@ public static class TunnelLogic
         return age >= TimeSpan.FromSeconds(-5) && age <= maxAge;
     }
 
-    public static bool HasDataProgress(TunnelStats? stats, long baselineRx)
+    public static long? NextRxBaseline(TunnelStats? stats)
     {
-        if (stats is null || !stats.Available) return false;
+        if (stats is null || !stats.Available) return null;
+        return Math.Max(0, stats.RxBytes);
+    }
+
+    public static bool HasDataProgress(TunnelStats? stats, long? baselineRx)
+    {
+        if (stats is null || !stats.Available || baselineRx is null) return false;
         // Only received bytes prove that the remote peer is alive. WireGuard tx_bytes keeps
         // growing even when the server is dead because local packets are still encrypted and sent.
-        return stats.RxBytes > baselineRx;
+        return stats.RxBytes > baselineRx.Value;
     }
 
     /// <summary>
@@ -62,7 +68,7 @@ public static class TunnelLogic
         TunnelStats? stats,
         DateTimeOffset nowUtc,
         DateTimeOffset? failureSinceUtc,
-        long baselineRxBytes,
+        long? baselineRxBytes,
         int consecutiveProbeFailures)
     {
         if (publicIpHealthy) return TunnelMonitorVerdict.Healthy;
@@ -136,5 +142,34 @@ public static class TunnelLogic
     {
         return status.StateExists &&
                string.Equals(status.StateStatus, "connected", StringComparison.OrdinalIgnoreCase);
+    }
+}
+
+/// <summary>
+/// Stateful probe-failure tracker used by the tray monitor. It keeps the failure window and
+/// compares every check against the previous stats check (not the first failure), and leaves the
+/// baseline unknown (null) when UAPI stats were unavailable.
+/// </summary>
+public sealed class MonitorProbeTracker
+{
+    public int ConsecutiveFailures { get; private set; }
+    public DateTimeOffset? FailureSinceUtc { get; private set; }
+    public long? PreviousRxBytes { get; private set; }
+
+    public void Reset()
+    {
+        ConsecutiveFailures = 0;
+        FailureSinceUtc = null;
+        PreviousRxBytes = null;
+    }
+
+    public TunnelMonitorVerdict OnProbeFailed(bool dataPathAlive, TunnelStats? stats, DateTimeOffset nowUtc)
+    {
+        ConsecutiveFailures++;
+        if (!FailureSinceUtc.HasValue) FailureSinceUtc = nowUtc;
+        var verdict = TunnelLogic.EvaluateMonitorHealth(
+            false, dataPathAlive, stats, nowUtc, FailureSinceUtc, PreviousRxBytes, ConsecutiveFailures);
+        PreviousRxBytes = TunnelLogic.NextRxBaseline(stats);
+        return verdict;
     }
 }

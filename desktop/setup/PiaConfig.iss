@@ -1,6 +1,6 @@
 ; PiaConfig Setup (Inno Setup 6). Built by desktop/setup/build-setup.ps1.
 #ifndef AppVersion
-  #define AppVersion "0.8.0"
+  #define AppVersion "0.8.1"
 #endif
 #ifndef PublishDir
   #define PublishDir "publish"
@@ -229,7 +229,9 @@ begin
     if StatePresent then Log('state.json still present');
     if LeasePresent then Log('tunnel-lease.json still present');
     if WatchdogStatePresent then Log('watchdog-state.json still present');
-    Log('recovery files, session.conf, health temp dir and watchdog task preserved');
+    // disconnect deletes the temporary session.conf before it can report incomplete cleanup;
+    // health temp dir, recovery files and the watchdog task are still preserved here.
+    Log('recovery files (state/lease/watchdog-state), health temp dir and watchdog task preserved; session.conf is temporary and may already be removed by disconnect');
     Result := False;
     Exit;
   end;
@@ -286,7 +288,7 @@ begin
   CleanupComplete := StopTunnelAndApp();
   if not CleanupComplete then
   begin
-    Log('uninstall aborted because tunnel cleanup is incomplete; files, data and watchdog task were preserved');
+    Log('uninstall aborted because tunnel cleanup is incomplete; installed files, data, recovery files and watchdog task were preserved (session.conf may have been removed by disconnect)');
     NotifyCleanupWarning('پاکسازی کامل تونل انجام نشد؛ حذف برنامه متوقف شد تا فایل‌های بازیابی، داده‌ها و تسک watchdog حفظ شوند. جزییات در لاگ نصب ثبت شد.');
     Result := False;
   end;

@@ -44,6 +44,7 @@ internal static class Program
         TestTunnelMonitorLogic();
         TestTunnelStatsAndProbePolicy();
         TestDeadServerAndIdleTunnelHealth();
+        TestMonitorProbeBaselineSequence();
         TestDnsProbeBypassesResolverCache();
         TestTrayExitLeaseMutex();
         TestA05DetachPersistence();
@@ -543,6 +544,59 @@ internal static class Program
             "Monitor keeps a healthy idle tunnel when UAPI stats are unavailable but data path works");
         Check(TunnelLogic.EvaluateMonitorHealth(true, false, idleStats, failureStart.AddSeconds(120), failureStart, 1200, 5) == TunnelMonitorVerdict.Healthy,
             "Monitor reports Healthy when the public IP probe itself succeeds");
+    }
+
+    private static void TestMonitorProbeBaselineSequence()
+    {
+        var start = new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
+        var tracker = new MonitorProbeTracker();
+        var firstStats = new TunnelStats { Available = true, LastHandshakeUtc = start.AddSeconds(-120), RxBytes = 1000, TxBytes = 5000 };
+        var firstVerdict = tracker.OnProbeFailed(false, firstStats, start);
+        Check(firstVerdict == TunnelMonitorVerdict.ProbeFailedUnknown,
+            "Probe sequence: first failed probe waits when no previous rx baseline exists");
+        Check(tracker.PreviousRxBytes == 1000,
+            "Probe sequence: previous check rx baseline is recorded");
+
+        var aliveStats = new TunnelStats { Available = true, LastHandshakeUtc = start.AddSeconds(-120), RxBytes = 2000, TxBytes = 9000 };
+        var aliveVerdict = tracker.OnProbeFailed(false, aliveStats, start.AddSeconds(12));
+        Check(aliveVerdict == TunnelMonitorVerdict.ProbeFailedTunnelAlive,
+            "Probe sequence: tunnel stays alive while rx grows between failed probes");
+        Check(tracker.PreviousRxBytes == 2000,
+            "Probe sequence: rx baseline advances to the latest failed-probe check");
+
+        var deadStats = new TunnelStats { Available = true, LastHandshakeUtc = start.AddSeconds(-180), RxBytes = 2000, TxBytes = 15000 };
+        var deadVerdict = tracker.OnProbeFailed(false, deadStats, start.AddSeconds(24));
+        Check(deadVerdict == TunnelMonitorVerdict.DeadServer,
+            "Probe sequence: dead server is detected after rx growth stops (baseline is the previous check, not the first failure)");
+
+        var unavailableTracker = new MonitorProbeTracker();
+        var unavailableStats = new TunnelStats { Available = false, LastHandshakeUtc = null, RxBytes = 0, TxBytes = 400 };
+        Check(TunnelLogic.NextRxBaseline(null) is null && TunnelLogic.NextRxBaseline(unavailableStats) is null,
+            "Probe baseline: unavailable stats leave the baseline unknown instead of zero");
+        var unavailableVerdict = unavailableTracker.OnProbeFailed(false, unavailableStats, start);
+        Check(unavailableVerdict == TunnelMonitorVerdict.ProbeFailedUnknown && unavailableTracker.PreviousRxBytes is null,
+            "Probe baseline: first failed probe with unavailable stats keeps baseline unknown");
+        var cumulativeStats = new TunnelStats { Available = true, LastHandshakeUtc = start.AddSeconds(-120), RxBytes = 5000, TxBytes = 9000 };
+        Check(!TunnelLogic.HasDataProgress(cumulativeStats, null),
+            "Probe baseline: HasDataProgress is false when the previous baseline is unknown");
+        var cumulativeVerdict = unavailableTracker.OnProbeFailed(false, cumulativeStats, start.AddSeconds(20));
+        Check(cumulativeVerdict == TunnelMonitorVerdict.DeadServer,
+            "Probe baseline: without a valid previous baseline, cumulative rx does not count as progress (zero is not used)");
+
+        var idleTracker = new MonitorProbeTracker();
+        var idleFirst = idleTracker.OnProbeFailed(true, unavailableStats, start);
+        Check(idleFirst == TunnelMonitorVerdict.ProbeFailedTunnelAlive,
+            "Healthy idle tunnel with unavailable stats and working data path stays alive");
+        var idleSecond = idleTracker.OnProbeFailed(true, cumulativeStats, start.AddSeconds(60));
+        Check(idleSecond == TunnelMonitorVerdict.ProbeFailedTunnelAlive,
+            "Healthy idle tunnel stays alive across repeated failed IP probes");
+        var idleThird = idleTracker.OnProbeFailed(true, null, start.AddSeconds(120));
+        Check(idleThird == TunnelMonitorVerdict.ProbeFailedTunnelAlive,
+            "Healthy idle tunnel is not cut when stats are unavailable and data path works");
+
+        tracker.Reset();
+        Check(tracker.ConsecutiveFailures == 0 && tracker.FailureSinceUtc is null && tracker.PreviousRxBytes is null,
+            "Probe tracker reset clears failure window and previous rx baseline");
     }
 
     private static void TestDnsProbeBypassesResolverCache()
