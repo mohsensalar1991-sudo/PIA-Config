@@ -1,5 +1,7 @@
 using System.Net.NetworkInformation;
+using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Interop;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using WF = System.Windows.Forms;
@@ -10,6 +12,9 @@ namespace PiaConfig;
 /// <summary>WPF tray icon with a quick menu, wired to the Phase 1 connect/disconnect core.</summary>
 public sealed class TrayController : IDisposable
 {
+    [DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(IntPtr hWnd);
+
     private static readonly TimeSpan HealthyProbeInterval = TimeSpan.FromSeconds(12);
     private static readonly TimeSpan RetryProbeDelay = TimeSpan.FromSeconds(5);
 
@@ -68,7 +73,10 @@ public sealed class TrayController : IDisposable
             Visible = true,
             Text = "PiaConfig",
         };
-        _notifyIcon.DoubleClick += (_, _) => OpenMainWindow();
+        _notifyIcon.MouseClick += (_, e) =>
+        {
+            if (e.Button == WF.MouseButtons.Left) ToggleMainWindow();
+        };
         _timer = new WF.Timer { Interval = 4000 };
         _timer.Tick += async (_, _) =>
         {
@@ -155,7 +163,10 @@ public sealed class TrayController : IDisposable
             _currentIconAlternate = alternate;
             old?.Dispose();
         }
-        var text = _busy ? _busyText : "PiaConfig — " + TrayLogic.StatusText(_status, false, StatusDisplayName(_status));
+        string text;
+        if (_busy) text = _busyText;
+        else if (_status.Connected) text = TrayLogic.ConnectedLabel(_status, StatusDisplayName(_status));
+        else text = "PiaConfig";
         if (string.IsNullOrWhiteSpace(text)) text = "PiaConfig";
         if (text.Length > 63) text = text.Substring(0, 63);
         _notifyIcon.Text = text;
@@ -164,7 +175,9 @@ public sealed class TrayController : IDisposable
     private static string StatusDisplayName(QuickStatus status)
     {
         var resolved = ServerNaming.ResolveDisplayName(status.Region ?? "", status.ServerIp ?? "", status.ServerCn ?? "");
-        return resolved.Length > 0 ? resolved : TrayLogic.ConnectedServerName(status);
+        if (resolved.Length > 0) return resolved;
+        var country = ServerNaming.ResolveCountryName(status.Region ?? "");
+        return country.Length > 0 ? country : MainLogic.CleanRegionName(status.Region ?? "");
     }
 
     private void BuildMenu()
@@ -176,14 +189,8 @@ public sealed class TrayController : IDisposable
         var header = MenuItem("PiaConfig");
         header.Enabled = false;
         header.Font = _trayFontBold;
+        header.Tag = _status.Connected ? "ok" : "muted";
         _menu.Items.Add(header);
-
-        var statusText = _busy ? _busyText : TrayLogic.StatusText(_status, false, StatusDisplayName(_status));
-        var statusItem = MenuItem("وضعیت: " + statusText);
-        statusItem.Enabled = false;
-        if (_status.Connected) statusItem.Tag = "ok";
-        else if (TrayLogic.NeedsDisconnectPrompt(_status)) statusItem.Tag = "warn";
-        _menu.Items.Add(statusItem);
         _menu.Items.Add(new WF.ToolStripSeparator());
 
         var settings = SettingsStore.Load();
@@ -242,15 +249,6 @@ public sealed class TrayController : IDisposable
         _menu.Items.Add(favorites);
 
         _menu.Items.Add(new WF.ToolStripSeparator());
-        var openItem = MenuItem("باز کردن پنجره اصلی");
-        openItem.Click += (_, _) => OpenMainWindow();
-        _menu.Items.Add(openItem);
-
-        var eventsItem = MenuItem("گزارش رویدادها");
-        eventsItem.Click += (_, _) => OpenMainWindow(showLog: true);
-        _menu.Items.Add(eventsItem);
-
-        _menu.Items.Add(new WF.ToolStripSeparator());
         var exitItem = MenuItem("خروج از برنامه");
         exitItem.Click += async (_, _) => await ExitAsync();
         _menu.Items.Add(exitItem);
@@ -261,6 +259,23 @@ public sealed class TrayController : IDisposable
         return new WF.ToolStripMenuItem(text) { Enabled = enabled, Font = _trayFont };
     }
 
+    private void ToggleMainWindow()
+    {
+        try
+        {
+            if (_window is not null && _window.IsLoaded && _window.IsVisible && _window.WindowState != WindowState.Minimized)
+            {
+                _window.WindowState = WindowState.Minimized;
+                return;
+            }
+            OpenMainWindow();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("PC-8003", "toggling main window failed: " + ex.GetType().Name);
+        }
+    }
+
     private void OpenMainWindow(bool showLog = false)
     {
         try
@@ -268,13 +283,19 @@ public sealed class TrayController : IDisposable
             if (_window is not null && _window.IsLoaded)
             {
                 if (showLog) _window.ShowLogTab();
+                if (_window.WindowState == WindowState.Minimized) _window.WindowState = WindowState.Normal;
+                _window.Show();
                 _window.Activate();
+                var hwnd = new WindowInteropHelper(_window).Handle;
+                if (hwnd != IntPtr.Zero) SetForegroundWindow(hwnd);
                 return;
             }
             _window = new MainWindow(this);
             _window.Show();
             if (showLog) _window.ShowLogTab();
             _window.Activate();
+            var handle = new WindowInteropHelper(_window).Handle;
+            if (handle != IntPtr.Zero) SetForegroundWindow(handle);
         }
         catch (Exception ex)
         {
@@ -332,7 +353,7 @@ public sealed class TrayController : IDisposable
             {
                 var display = StatusDisplayName(_status);
                 if (display.Length == 0) display = ServerNaming.ResolveCountryName(region);
-                ShowToast("اتصال برقرار شد: " + display, ToastTone.Success, 4000);
+                ShowToast(display, ToastTone.Success, 4000);
             }
             else if (code == 2)
             {
@@ -1058,6 +1079,7 @@ public sealed class TrayController : IDisposable
             var tag = e.Item.Tag as string;
             if (tag == "ok") e.TextColor = OkColor;
             else if (tag == "warn") e.TextColor = WarnColor;
+            else if (tag == "muted") e.TextColor = MutedColor;
             else e.TextColor = e.Item.Enabled ? TextColor : MutedColor;
             base.OnRenderItemText(e);
         }

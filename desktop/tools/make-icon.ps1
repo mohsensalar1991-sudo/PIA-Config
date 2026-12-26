@@ -26,45 +26,28 @@ function Draw-AppIcon([System.Drawing.Graphics]$g, [single]$size) {
     $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
     $g.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
 
-    $bg = [System.Drawing.Color]::FromArgb(255, 14, 19, 29)
-    $border = [System.Drawing.Color]::FromArgb(255, 42, 51, 70)
     $accent = [System.Drawing.Color]::FromArgb(255, 224, 138, 46)
-    $accentDark = [System.Drawing.Color]::FromArgb(255, 190, 112, 30)
 
-    $card = New-RoundedRectPath (8 * $s) (8 * $s) (240 * $s) (240 * $s) (54 * $s)
-    $bgBrush = New-Object System.Drawing.SolidBrush($bg)
-    $g.FillPath($bgBrush, $card)
-    $borderPen = New-Object System.Drawing.Pen($border, ([single](6 * $s)))
-    $g.DrawPath($borderPen, $card)
+    # Lock silhouette only (no background square); the tray icon renders the same lock in the state color.
+    $shacklePen = New-Object System.Drawing.Pen($accent, ([single](34 * $s)))
+    $shacklePen.StartCap = [System.Drawing.Drawing2D.LineCap]::Round
+    $shacklePen.EndCap = [System.Drawing.Drawing2D.LineCap]::Round
+    $g.DrawArc($shacklePen, ([single](76 * $s)), ([single](34 * $s)), ([single](104 * $s)), ([single](140 * $s)), 180, 180)
+    $shacklePen.Dispose()
 
-    $shield = New-Object System.Drawing.Drawing2D.GraphicsPath
-    $shield.AddLine(([single](78 * $s)), ([single](82 * $s)), ([single](128 * $s)), ([single](56 * $s)))
-    $shield.AddLine(([single](128 * $s)), ([single](56 * $s)), ([single](178 * $s)), ([single](82 * $s)))
-    $shield.AddLine(([single](178 * $s)), ([single](82 * $s)), ([single](178 * $s)), ([single](130 * $s)))
-    $shield.AddBezier(([single](178 * $s)), ([single](130 * $s)), ([single](178 * $s)), ([single](166 * $s)), ([single](158 * $s)), ([single](194 * $s)), ([single](128 * $s)), ([single](210 * $s)))
-    $shield.AddBezier(([single](128 * $s)), ([single](210 * $s)), ([single](98 * $s)), ([single](194 * $s)), ([single](78 * $s)), ([single](166 * $s)), ([single](78 * $s)), ([single](130 * $s)))
-    $shield.CloseFigure()
-    $shieldBrush = New-Object System.Drawing.Drawing2D.LinearGradientBrush(
-        (New-Object System.Drawing.PointF(0, ([single](56 * $s)))),
-        (New-Object System.Drawing.PointF(0, ([single](210 * $s)))),
-        $accent, $accentDark)
-    $g.FillPath($shieldBrush, $shield)
+    $bodyPath = New-RoundedRectPath (48 * $s) (112 * $s) (160 * $s) (112 * $s) (24 * $s)
+    $bodyBrush = New-Object System.Drawing.SolidBrush($accent)
+    $g.FillPath($bodyBrush, $bodyPath)
+    $bodyPath.Dispose()
+    $bodyBrush.Dispose()
 
-    $keyBrush = New-Object System.Drawing.SolidBrush($bg)
-    $g.FillEllipse($keyBrush, ([single](112 * $s)), ([single](102 * $s)), ([single](32 * $s)), ([single](32 * $s)))
-    $stem = New-Object System.Drawing.Drawing2D.GraphicsPath
-    [System.Drawing.PointF[]]$stemPoints = @(
-        (New-Object System.Drawing.PointF(([single](118 * $s)), ([single](128 * $s)))),
-        (New-Object System.Drawing.PointF(([single](138 * $s)), ([single](128 * $s)))),
-        (New-Object System.Drawing.PointF(([single](146 * $s)), ([single](168 * $s)))),
-        (New-Object System.Drawing.PointF(([single](128 * $s)), ([single](182 * $s)))),
-        (New-Object System.Drawing.PointF(([single](110 * $s)), ([single](168 * $s))))
-    )
-    $stem.AddPolygon($stemPoints)
-    $g.FillPath($keyBrush, $stem)
-
-    $gloss = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(38, 255, 255, 255))
-    $g.FillEllipse($gloss, ([single](88 * $s)), ([single](76 * $s)), ([single](40 * $s)), ([single](24 * $s)))
+    $mode = $g.CompositingMode
+    $g.CompositingMode = [System.Drawing.Drawing2D.CompositingMode]::SourceCopy
+    $clear = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::Transparent)
+    $g.FillEllipse($clear, ([single](110 * $s)), ([single](140 * $s)), ([single](36 * $s)), ([single](36 * $s)))
+    $g.FillRectangle($clear, ([single](120 * $s)), ([single](166 * $s)), ([single](16 * $s)), ([single](34 * $s)))
+    $clear.Dispose()
+    $g.CompositingMode = $mode
 }
 
 function New-IconBitmap([int]$size) {

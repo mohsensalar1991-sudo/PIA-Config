@@ -2136,6 +2136,13 @@ internal static class Program
             "TrayIconFactory user-disconnected color is gray");
         Check(TrayIconFactory.StateColor(TrayVisualState.Connecting, false).ToArgb() != TrayIconFactory.StateColor(TrayVisualState.Connecting, true).ToArgb(),
             "TrayIconFactory connecting blink colors differ");
+        using (var lockBitmap = TrayIconFactory.RenderBitmap(TrayVisualState.Connected))
+        {
+            var corner = lockBitmap.GetPixel(0, 0);
+            var body = lockBitmap.GetPixel(8, 20);
+            Check(corner.A == 0, "TrayIconFactory lock icon has no background square");
+            Check(body.A == 255 && body.G > body.R && body.G > body.B, "TrayIconFactory lock body uses state color");
+        }
     }
 
     private static void TestIpv6LeakProtection()
