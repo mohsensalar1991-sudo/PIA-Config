@@ -133,11 +133,16 @@ A second CI step runs `desktop/testing/phase4/ci-safety-smoke.ps1` with Windows 
   stop/delete, verify no task or process remains, and register/run/stop it a second time;
 - it verifies the exported task XML has `DisallowStartIfOnBatteries=false`,
   `StopIfGoingOnBatteries=false`, `RunLevel=HighestAvailable` and a SYSTEM principal;
-- it runs the real `test1.ps1` .. `test5.ps1` with a temporary stub `PiaConfig.exe` and
-  temporary `credentials.dat` (no PIA account, no tunnel), so each script reaches safety task
-  registration and its `finally` cleanup, then stops at the stubbed `connect` failure; it asserts
-  the safety log, the result JSON, cleanup and the absence of leftover task/processes. Temporary
-  destinations and stub files are removed afterwards.
+- it runs the real `test1.ps1` .. `test5.ps1` with a stub `PiaConfig.exe` and
+  `PHASE4_CI_FAKE_TUNNEL=1` (no PIA account, no tunnel). The stub simulates connected
+  state/lease/log and fake service/adapter markers via `Test-Phase4*` helpers, the tray app,
+  the detached watchdog ticker/cleanup and the `PIAConfigTunnelWatchdog` task. The tests still
+  perform real `New-NetFirewallRule` / `Remove-NetFirewallRule` calls, write their JSON results,
+  run the SYSTEM safety task and `finally` cleanup; `IdleSec=5` and `MaxWaitSec=30` are used only
+  for CI speed. The step asserts each test's status/fields, no leftover task, process, firewall
+  rule or temporary file and removes all temporary destinations afterwards.
+- The fake-tunnel mode only replaces the service/adapter existence helpers when
+  `PHASE4_CI_FAKE_TUNNEL=1`; real runs do not set it and still query Windows directly.
 
 Still not executed in CI (need a real Windows machine with PIA account and installed app): real
 PIA login/connect/disconnect, real tunnel and tray app, the 10-minute idle windows, real

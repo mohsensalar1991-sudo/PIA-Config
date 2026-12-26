@@ -127,7 +127,7 @@ try {
     $endpointIp = Get-Phase4EndpointIp
     if (-not (Test-Phase4Ipv4 $endpointIp)) { throw 'could not determine tunnel endpoint IPv4 from state/lease' }
 
-    New-NetFirewallRule -Name $ruleName -DisplayName $ruleName -Direction Outbound -Action Block -Protocol UDP -RemoteAddress $endpointIp -Program $ExePath -Profile Any -Enabled $true | Out-Null
+    New-NetFirewallRule -Name $ruleName -DisplayName $ruleName -Direction Outbound -Action Block -Protocol UDP -RemoteAddress $endpointIp -Program $ExePath -Profile Any | Out-Null
     $ruleFound = @(Get-Phase4PiaTestFirewallRules | Where-Object { [string]$_.Name -eq $ruleName })
     $result.firewall_rule_installed = ($ruleFound.Count -gt 0)
     if (-not $result.firewall_rule_installed) { throw 'firewall rule PiaTest-Block-Udp-Endpoint was not created' }

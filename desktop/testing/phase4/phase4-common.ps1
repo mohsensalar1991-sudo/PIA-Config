@@ -321,21 +321,37 @@ function Get-Phase4EndpointIp {
     return ''
 }
 
+function Test-Phase4FakeTunnelMode {
+    return ([string]$env:PHASE4_CI_FAKE_TUNNEL -eq '1')
+}
+
 function Test-Phase4ServiceExists {
+    if (Test-Phase4FakeTunnelMode) {
+        return (Test-Path -LiteralPath (Join-Path $script:DataDir 'ci-fake-service.flag'))
+    }
     return [bool](Get-Service -Name 'PIAConfigTunnel' -ErrorAction SilentlyContinue)
 }
 
 function Test-Phase4ServiceRunning {
+    if (Test-Phase4FakeTunnelMode) {
+        return (Test-Phase4ServiceExists)
+    }
     $svc = Get-Service -Name 'PIAConfigTunnel' -ErrorAction SilentlyContinue
     return ($null -ne $svc -and [string]$svc.Status -eq 'Running')
 }
 
 function Test-Phase4AdapterExists {
+    if (Test-Phase4FakeTunnelMode) {
+        return (Test-Path -LiteralPath (Join-Path $script:DataDir 'ci-fake-adapter.flag'))
+    }
     $ad = @(Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue | Where-Object { $_.Name -ieq 'PIAConfigTunnel' })
     return ($ad.Count -gt 0)
 }
 
 function Test-Phase4AdapterUp {
+    if (Test-Phase4FakeTunnelMode) {
+        return (Test-Phase4AdapterExists)
+    }
     $ad = @(Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue | Where-Object { $_.Name -ieq 'PIAConfigTunnel' -and [string]$_.Status -ieq 'Up' })
     return ($ad.Count -gt 0)
 }

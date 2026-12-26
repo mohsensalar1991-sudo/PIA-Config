@@ -113,7 +113,7 @@ try {
     $result.app_open_before_block = (Test-Phase4ProcessAlive $trayProc)
     if (-not $monitorActive) { throw 'tray monitor did not become active (PC-8110/OwnedActive lease)' }
 
-    New-NetFirewallRule -Name $ruleName -DisplayName $ruleName -Direction Outbound -Action Block -Protocol TCP -RemotePort '80','443' -Program $ExePath -Profile Any -Enabled $true | Out-Null
+    New-NetFirewallRule -Name $ruleName -DisplayName $ruleName -Direction Outbound -Action Block -Protocol TCP -RemotePort '80','443' -Program $ExePath -Profile Any | Out-Null
     $ruleFound = @(Get-Phase4PiaTestFirewallRules | Where-Object { [string]$_.Name -eq $ruleName })
     $result.firewall_rule_installed = ($ruleFound.Count -gt 0)
     if (-not $result.firewall_rule_installed) { throw 'firewall rule PiaTest-Block-PublicIpProbe was not created' }
