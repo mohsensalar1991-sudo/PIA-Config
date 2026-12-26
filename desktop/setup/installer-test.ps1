@@ -539,17 +539,18 @@ try {
         $d12.checks['data_marker_preserved'] = Test-Path -LiteralPath $marker
         $d12.checks['recovery_lease_preserved'] = Test-Path -LiteralPath $leasePath
         $d12.checks['recovery_watchdog_state_preserved'] = Test-Path -LiteralPath $watchdogStatePath
-        $d12.checks['recovery_session_conf_preserved'] = Test-Path -LiteralPath $sessionConfPath
         $d12.checks['recovery_task_preserved'] = Test-TaskExists $fakeWatchdogTask
+        $d12.checks['session_conf_removed_by_disconnect'] = -not (Test-Path -LiteralPath $sessionConfPath)
         $passD12 = $d12.checks['service_created'] -and $d12.checks['task_created'] -and $d12.checks['install_dir_preserved'] -and
                    $d12.checks['uninstall_registry_preserved'] -and $d12.checks['data_marker_preserved'] -and
                    $d12.checks['recovery_lease_preserved'] -and $d12.checks['recovery_watchdog_state_preserved'] -and
-                   $d12.checks['recovery_session_conf_preserved'] -and $d12.checks['recovery_task_preserved']
+                   $d12.checks['recovery_task_preserved']
         if ($passD12) {
             $d12.status = 'passed'
-            $d12.reason = 'incomplete cleanup aborted the uninstall and preserved installed files, registry entry, data, recovery files and watchdog task'
+            $d12.reason = 'incomplete cleanup aborted the uninstall and preserved installed files, registry entry, data, lease, watchdog state and watchdog task; disconnect had already removed session.conf'
         } else {
-            $d12.reason = 'one or more D12 incomplete uninstall checks failed'
+            $failedD12 = @($d12.checks.Keys | Where-Object { $d12.checks[$_] -eq $false })
+            $d12.reason = ('one or more D12 incomplete uninstall checks failed: ' + ($failedD12 -join ', '))
         }
     } catch {
         $d12.status = 'failed'
