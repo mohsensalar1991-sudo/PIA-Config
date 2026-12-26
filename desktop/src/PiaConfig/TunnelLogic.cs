@@ -5,6 +5,9 @@ public enum TunnelMonitorVerdict { Healthy, ProbeFailedTunnelAlive, ProbeFailedU
 /// <summary>Pure tunnel-monitor decisions, kept separate so they can be unit tested.</summary>
 public static class TunnelLogic
 {
+    public const int DeadServerFailureThreshold = 3;
+    public static readonly TimeSpan DeadServerObservationWindow = TimeSpan.FromSeconds(12);
+
     /// <summary>
     /// True when an HTTP probe through the default route is going through the tunnel:
     /// we got an IP, it is not the pre-connect baseline IP, and it matches the recorded exit IP
@@ -80,8 +83,8 @@ public static class TunnelLogic
         {
             return TunnelMonitorVerdict.ProbeFailedTunnelAlive;
         }
-        bool observedLongEnough = failureSinceUtc.HasValue && nowUtc - failureSinceUtc.Value >= TimeSpan.FromSeconds(12);
-        if (consecutiveProbeFailures >= 2 && observedLongEnough) return TunnelMonitorVerdict.DeadServer;
+        bool observedLongEnough = failureSinceUtc.HasValue && nowUtc - failureSinceUtc.Value >= DeadServerObservationWindow;
+        if (consecutiveProbeFailures >= DeadServerFailureThreshold && observedLongEnough) return TunnelMonitorVerdict.DeadServer;
         return TunnelMonitorVerdict.ProbeFailedUnknown;
     }
 
@@ -170,6 +173,14 @@ public sealed class MonitorProbeTracker
         var verdict = TunnelLogic.EvaluateMonitorHealth(
             false, dataPathAlive, stats, nowUtc, FailureSinceUtc, PreviousRxBytes, ConsecutiveFailures);
         PreviousRxBytes = TunnelLogic.NextRxBaseline(stats);
+        if (verdict == TunnelMonitorVerdict.ProbeFailedTunnelAlive)
+        {
+            // The tunnel proved alive during this check (active data path, rx progress or a fresh
+            // handshake): clear the failure streak and its start time. Keep the rx baseline from
+            // this check so the next failure still compares against the previous check.
+            ConsecutiveFailures = 0;
+            FailureSinceUtc = null;
+        }
         return verdict;
     }
 }

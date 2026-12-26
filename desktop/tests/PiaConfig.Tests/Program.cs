@@ -48,6 +48,7 @@ internal static class Program
         TestTunnelStatsAndProbePolicy();
         TestDeadServerAndIdleTunnelHealth();
         TestMonitorProbeBaselineSequence();
+        TestIdleTransientErrorAndDeadServerAfterAlive();
         TestDnsProbeBypassesResolverCache();
         TestProbeDiagnosticsAndDnsRetries();
         TestTrayExitLeaseMutex();
@@ -504,9 +505,11 @@ internal static class Program
         Check(TunnelLogic.EvaluateMonitorHealth(false, false, new TunnelStats { Available = true, LastHandshakeUtc = failedHandshakeTime(), RxBytes = 100, TxBytes = 100 },
                 started.AddSeconds(20), failureStart, 100, 2) == TunnelMonitorVerdict.ProbeFailedTunnelAlive,
             "Monitor keeps tunnel when a new handshake arrives after probe failure");
-        Check(TunnelLogic.EvaluateMonitorHealth(false, false, progressed, started.AddSeconds(20), failureStart, 500, 2) == TunnelMonitorVerdict.DeadServer,
+        Check(TunnelLogic.EvaluateMonitorHealth(false, false, progressed, started.AddSeconds(20), failureStart, 500, TunnelLogic.DeadServerFailureThreshold) == TunnelMonitorVerdict.DeadServer,
             "Monitor declares dead server when probe/data/stat evidence is absent after observation window");
-        Check(TunnelLogic.EvaluateMonitorHealth(false, false, progressed, started.AddSeconds(5), failureStart, 500, 2) == TunnelMonitorVerdict.ProbeFailedUnknown,
+        Check(TunnelLogic.EvaluateMonitorHealth(false, false, progressed, started.AddSeconds(20), failureStart, 500, TunnelLogic.DeadServerFailureThreshold - 1) == TunnelMonitorVerdict.ProbeFailedUnknown,
+            "Monitor waits for enough consecutive failed probes before dead verdict");
+        Check(TunnelLogic.EvaluateMonitorHealth(false, false, progressed, started.AddSeconds(5), failureStart, 500, TunnelLogic.DeadServerFailureThreshold) == TunnelMonitorVerdict.ProbeFailedUnknown,
             "Monitor waits for observation window before dead verdict");
 
         DateTimeOffset failedHandshakeTime() => failureStart.AddSeconds(5);
@@ -528,10 +531,12 @@ internal static class Program
         };
         Check(!TunnelLogic.HasDataProgress(deadServerStats, 1200),
             "HasDataProgress ignores tx-only growth (dead server keeps transmitting)");
-        Check(TunnelLogic.EvaluateMonitorHealth(false, false, deadServerStats, failureStart.AddSeconds(20), failureStart, 1200, 2) == TunnelMonitorVerdict.DeadServer,
+        Check(TunnelLogic.EvaluateMonitorHealth(false, false, deadServerStats, failureStart.AddSeconds(20), failureStart, 1200, TunnelLogic.DeadServerFailureThreshold) == TunnelMonitorVerdict.DeadServer,
             "Monitor detects dead server even when tx_bytes keeps growing");
         Check(TunnelLogic.EvaluateMonitorHealth(false, false, deadServerStats, failureStart.AddSeconds(20), failureStart, 1200, 1) == TunnelMonitorVerdict.ProbeFailedUnknown,
             "Monitor does not declare dead server on the first failed probe");
+        Check(TunnelLogic.EvaluateMonitorHealth(false, false, deadServerStats, failureStart.AddSeconds(20), failureStart, 1200, TunnelLogic.DeadServerFailureThreshold - 1) == TunnelMonitorVerdict.ProbeFailedUnknown,
+            "Monitor does not declare dead server on a second consecutive failed probe");
 
         // Healthy idle tunnel: no application traffic and no new handshake, but the tunnel's
         // data path (HTTP through tunnel / direct UDP DNS to the tunnel DNS server) still works.
@@ -567,9 +572,19 @@ internal static class Program
             "Probe sequence: tunnel stays alive while rx grows between failed probes");
         Check(tracker.PreviousRxBytes == 2000,
             "Probe sequence: rx baseline advances to the latest failed-probe check");
+        Check(tracker.ConsecutiveFailures == 0 && tracker.FailureSinceUtc is null,
+            "Probe sequence: alive verdict clears the failure counter and failure start time");
 
         var deadStats = new TunnelStats { Available = true, LastHandshakeUtc = start.AddSeconds(-180), RxBytes = 2000, TxBytes = 15000 };
-        var deadVerdict = tracker.OnProbeFailed(false, deadStats, start.AddSeconds(24));
+        var firstDeadCheck = tracker.OnProbeFailed(false, deadStats, start.AddSeconds(24));
+        Check(firstDeadCheck == TunnelMonitorVerdict.ProbeFailedUnknown,
+            "Probe sequence: first failed probe after an alive verdict cannot be DeadServer");
+        Check(tracker.ConsecutiveFailures == 1 && tracker.FailureSinceUtc == start.AddSeconds(24),
+            "Probe sequence: failure streak restarts after an alive verdict");
+        var secondDeadCheck = tracker.OnProbeFailed(false, deadStats, start.AddSeconds(36));
+        Check(secondDeadCheck == TunnelMonitorVerdict.ProbeFailedUnknown,
+            "Probe sequence: second consecutive failed probe is still not DeadServer");
+        var deadVerdict = tracker.OnProbeFailed(false, deadStats, start.AddSeconds(48));
         Check(deadVerdict == TunnelMonitorVerdict.DeadServer,
             "Probe sequence: dead server is detected after rx growth stops (baseline is the previous check, not the first failure)");
 
@@ -584,23 +599,80 @@ internal static class Program
         Check(!TunnelLogic.HasDataProgress(cumulativeStats, null),
             "Probe baseline: HasDataProgress is false when the previous baseline is unknown");
         var cumulativeVerdict = unavailableTracker.OnProbeFailed(false, cumulativeStats, start.AddSeconds(20));
-        Check(cumulativeVerdict == TunnelMonitorVerdict.DeadServer,
+        Check(cumulativeVerdict == TunnelMonitorVerdict.ProbeFailedUnknown,
             "Probe baseline: without a valid previous baseline, cumulative rx does not count as progress (zero is not used)");
+        var cumulativeDeadVerdict = unavailableTracker.OnProbeFailed(false, cumulativeStats, start.AddSeconds(40));
+        Check(cumulativeDeadVerdict == TunnelMonitorVerdict.DeadServer,
+            "Probe baseline: dead server is declared after enough consecutive checks with no rx progress");
 
         var idleTracker = new MonitorProbeTracker();
         var idleFirst = idleTracker.OnProbeFailed(true, unavailableStats, start);
         Check(idleFirst == TunnelMonitorVerdict.ProbeFailedTunnelAlive,
             "Healthy idle tunnel with unavailable stats and working data path stays alive");
         var idleSecond = idleTracker.OnProbeFailed(true, cumulativeStats, start.AddSeconds(60));
-        Check(idleSecond == TunnelMonitorVerdict.ProbeFailedTunnelAlive,
+        Check(idleSecond == TunnelMonitorVerdict.ProbeFailedTunnelAlive && idleTracker.ConsecutiveFailures == 0 &&
+              idleTracker.FailureSinceUtc is null && idleTracker.PreviousRxBytes == 5000,
             "Healthy idle tunnel stays alive across repeated failed IP probes");
         var idleThird = idleTracker.OnProbeFailed(true, null, start.AddSeconds(120));
-        Check(idleThird == TunnelMonitorVerdict.ProbeFailedTunnelAlive,
+        Check(idleThird == TunnelMonitorVerdict.ProbeFailedTunnelAlive && idleTracker.PreviousRxBytes is null,
             "Healthy idle tunnel is not cut when stats are unavailable and data path works");
 
         tracker.Reset();
         Check(tracker.ConsecutiveFailures == 0 && tracker.FailureSinceUtc is null && tracker.PreviousRxBytes is null,
             "Probe tracker reset clears failure window and previous rx baseline");
+    }
+
+    private static void TestIdleTransientErrorAndDeadServerAfterAlive()
+    {
+        var start = new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
+
+        // Requested scenario 1: public IP probe always fails, idle tunnel, one transient error → no reconnect.
+        var idleTracker = new MonitorProbeTracker();
+        var idleStats = new TunnelStats { Available = true, LastHandshakeUtc = start.AddMinutes(-5), RxBytes = 5000, TxBytes = 5000 };
+        bool allAlive = true;
+        for (int i = 0; i < 30; i++)
+        {
+            var verdict = idleTracker.OnProbeFailed(true, idleStats, start.AddSeconds(i * 12));
+            if (verdict != TunnelMonitorVerdict.ProbeFailedTunnelAlive) allAlive = false;
+        }
+        Check(allAlive, "Idle tunnel with always-failing public IP probe stays alive for 30 checks");
+        Check(idleTracker.ConsecutiveFailures == 0 && idleTracker.FailureSinceUtc is null &&
+              idleTracker.PreviousRxBytes == 5000,
+            "Idle tunnel: alive verdicts reset failure counter/window while keeping previous rx baseline");
+        var transientVerdict = idleTracker.OnProbeFailed(false, idleStats, start.AddSeconds(30 * 12));
+        Check(transientVerdict == TunnelMonitorVerdict.ProbeFailedUnknown,
+            "public IP probe always fails, idle tunnel, one transient error → no reconnect");
+        Check(idleTracker.ConsecutiveFailures == 1 && idleTracker.FailureSinceUtc == start.AddSeconds(30 * 12),
+            "Idle tunnel: transient error starts a new failure streak without reaching DeadServer");
+        var recoveredAfterTransient = idleTracker.OnProbeFailed(true, idleStats, start.AddSeconds(30 * 12 + 5));
+        Check(recoveredAfterTransient == TunnelMonitorVerdict.ProbeFailedTunnelAlive &&
+              idleTracker.ConsecutiveFailures == 0 && idleTracker.FailureSinceUtc is null,
+            "Idle tunnel: next alive verdict clears the transient error streak");
+
+        // Requested scenario 2: dead server after long alive period → DeadServer within about 60s.
+        var deadTracker = new MonitorProbeTracker();
+        var aliveStats = new TunnelStats { Available = true, LastHandshakeUtc = start.AddMinutes(-10), RxBytes = 9000, TxBytes = 9000 };
+        for (int i = 0; i < 20; i++)
+        {
+            deadTracker.OnProbeFailed(true, aliveStats, start.AddSeconds(i * 12));
+        }
+        Check(deadTracker.ConsecutiveFailures == 0 && deadTracker.PreviousRxBytes == 9000,
+            "Dead server after alive period: tracker starts clean with latest rx baseline");
+        var deadAt = start.AddSeconds(20 * 12);
+        var deadStats = new TunnelStats { Available = true, LastHandshakeUtc = deadAt.AddMinutes(-10), RxBytes = 9000, TxBytes = 13000 };
+        // 12s healthy interval + 5s public-IP timeout before the first failed check timestamp, then
+        // 5s retry delay + 5s public-IP timeout + 4s active data-path check between checks.
+        var firstFailed = deadTracker.OnProbeFailed(false, deadStats, deadAt.AddSeconds(17));
+        Check(firstFailed == TunnelMonitorVerdict.ProbeFailedUnknown,
+            "Dead server after long alive period: first failed check is not DeadServer");
+        var secondFailed = deadTracker.OnProbeFailed(false, deadStats, deadAt.AddSeconds(31));
+        Check(secondFailed == TunnelMonitorVerdict.ProbeFailedUnknown,
+            "Dead server after long alive period: second failed check is not DeadServer");
+        var thirdFailed = deadTracker.OnProbeFailed(false, deadStats, deadAt.AddSeconds(45));
+        Check(thirdFailed == TunnelMonitorVerdict.DeadServer,
+            "dead server after long alive period → DeadServer");
+        Check(!TunnelLogic.HasDataProgress(deadStats, 9000) && deadAt.AddSeconds(45) - deadAt <= TimeSpan.FromSeconds(60),
+            "Dead server detection requires rx to be unchanged and stays within about 60 seconds");
     }
 
     private static void TestDnsProbeBypassesResolverCache()

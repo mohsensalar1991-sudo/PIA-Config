@@ -653,6 +653,9 @@ public sealed class TrayController : IDisposable
         try
         {
             var state = StateStore.Load();
+            // Every monitor round sends real traffic through the tunnel: the public-IP probe is an
+            // HTTPS request through the tunnel, and when it fails the active HTTP/DNS data-path probe
+            // below sends traffic through the tunnel before any dead-server verdict is considered.
             var ip = await ConnectionManager.QueryPublicIpAsync(5000);
             if (_disposed || _exiting || !_monitorActive || _busy || _reconnecting) return;
             bool probeHealthy = TunnelLogic.IsTunnelHealthy(ip, state?.BaselinePublicIp ?? "", state?.ExitPublicIp ?? "");
@@ -667,11 +670,12 @@ public sealed class TrayController : IDisposable
             bool dataPathAlive = await ConnectionManager.QueryTunnelDataPathAsync(4000, state?.DnsServers);
             if (_disposed || _exiting || !_monitorActive || _busy || _reconnecting) return;
             var stats = await TunnelStatsReader.QueryAsync(ServiceManager.TunnelName, 1000);
+            int priorFailures = _probeTracker.ConsecutiveFailures;
             var verdict = _probeTracker.OnProbeFailed(dataPathAlive, stats, now);
             string handshakeAge = stats.LastHandshakeUtc.HasValue
                 ? Math.Max(0, (now - stats.LastHandshakeUtc.Value).TotalSeconds).ToString("0") + "s"
                 : "none";
-            AppLog.Warn("PC-8112", $"public IP probe failed ({_probeTracker.ConsecutiveFailures}) public_ip_present={(ip is null ? "false" : "true")} data_path_alive={dataPathAlive} stats_available={stats.Available} last_handshake_age={handshakeAge} rx_bytes={stats.RxBytes} tx_bytes={stats.TxBytes} verdict={verdict}");
+            AppLog.Warn("PC-8112", $"public IP probe failed verdict={verdict} failure_streak={_probeTracker.ConsecutiveFailures}/{TunnelLogic.DeadServerFailureThreshold} public_ip_present={(ip is null ? "false" : "true")} data_path_alive={dataPathAlive} stats_available={stats.Available} last_handshake_age={handshakeAge} rx_bytes={stats.RxBytes} tx_bytes={stats.TxBytes}");
             if (verdict == TunnelMonitorVerdict.DeadServer)
             {
                 ResetProbeFailureState();
@@ -679,7 +683,7 @@ public sealed class TrayController : IDisposable
             }
             else
             {
-                if (verdict == TunnelMonitorVerdict.ProbeFailedTunnelAlive && _probeTracker.ConsecutiveFailures == 1)
+                if (verdict == TunnelMonitorVerdict.ProbeFailedTunnelAlive && (priorFailures > 0 || !dataPathAlive))
                 {
                     AppLog.Info("PC-8114", "public IP probe failed but tunnel data path or handshake/data is alive; keeping tunnel and heartbeat");
                 }
