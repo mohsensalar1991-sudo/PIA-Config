@@ -1862,7 +1862,7 @@ public sealed class MainWindow : Window
             }
             _lastConnectedKey = null;
             _listFetchedAtUtc = list.FetchedAtUtc;
-            _listFromCache = list.FromCache;
+            _listFromCache = list.FromCache && !list.UsingFreshCache;
             _listNote.Text = list.FromCache
                 ? "بروزرسانی آنلاین ناموفق بود؛ آخرین نسخه ذخیره شده استفاده شد."
                 : "فهرست سرورها بروزرسانی شد.";

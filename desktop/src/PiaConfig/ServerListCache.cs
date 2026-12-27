@@ -12,7 +12,17 @@ public static class ServerListCache
         public DateTimeOffset fetchedAtUtc { get; set; }
     }
 
+    /// <summary>Cached server lists are used immediately only while fresh; older copies require a network fetch.</summary>
+    public static readonly TimeSpan FreshLifetime = TimeSpan.FromHours(1);
+
     private static readonly JsonSerializerOptions MetaReadOpts = new() { PropertyNameCaseInsensitive = true };
+
+    public static bool IsFresh(DateTimeOffset? fetchedAtUtc, DateTimeOffset nowUtc)
+    {
+        if (!fetchedAtUtc.HasValue) return false;
+        var age = nowUtc - fetchedAtUtc.Value;
+        return age >= TimeSpan.FromMinutes(-5) && age <= FreshLifetime;
+    }
 
     public static string MetaPathFor(string cachePath) => cachePath + ".meta.json";
 

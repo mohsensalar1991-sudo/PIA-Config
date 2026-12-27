@@ -145,7 +145,7 @@ public static class Cli
     private static async Task<int> ServersAsync()
     {
         var list = await PiaApi.GetServerListAsync();
-        if (list.FromCache) Console.WriteLine("Note: server list loaded from cache.");
+        if (list.FromCache && !list.UsingFreshCache) Console.WriteLine("Note: server list loaded from cache.");
         var regions = list.Regions.Where(r => r.AwgServers.Count > 0)
             .OrderBy(r => r.Id, StringComparer.OrdinalIgnoreCase)
             .ToList();

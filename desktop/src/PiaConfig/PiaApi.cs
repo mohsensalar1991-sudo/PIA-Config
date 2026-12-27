@@ -41,6 +41,7 @@ public sealed class ServerListResult
 {
     public List<RegionInfo> Regions { get; init; } = new();
     public bool FromCache { get; init; }
+    public bool UsingFreshCache { get; init; }
     public DateTimeOffset? FetchedAtUtc { get; init; }
 }
 
@@ -489,8 +490,36 @@ public static class PiaApi
         return message.Length == 0 ? current.GetType().Name : current.GetType().Name + ": " + message;
     }
 
-    public static async Task<ServerListResult> GetServerListAsync(CancellationToken ct = default)
+    private static int _backgroundServerListRefreshActive;
+
+    public static async Task<ServerListResult> GetServerListAsync(CancellationToken ct = default, bool forceNetworkRefresh = false)
     {
+        if (!forceNetworkRefresh)
+        {
+            var cached = ServerListCache.TryRead();
+            if (cached is not null && ServerListCache.IsFresh(cached.Value.FetchedAtUtc, DateTimeOffset.UtcNow))
+            {
+                try
+                {
+                    var regions = ParseServerList(cached.Value.Raw);
+                    if (regions.Count > 0)
+                    {
+                        StartBackgroundServerListRefresh();
+                        return new ServerListResult
+                        {
+                            Regions = regions,
+                            FromCache = true,
+                            UsingFreshCache = true,
+                            FetchedAtUtc = cached.Value.FetchedAtUtc,
+                        };
+                    }
+                }
+                catch
+                {
+                    // corrupt fresh cache falls through to a network fetch
+                }
+            }
+        }
         Exception? lastError = null;
         foreach (var useProxy in new[] { false, true })
         {
@@ -509,16 +538,16 @@ public static class PiaApi
                 AppLog.Warn("PC-2002", "serverlist v7 fetch failed (" + ex.GetType().Name + (useProxy ? ", system proxy" : ", direct") + "); " + (useProxy ? "trying cached copy" : "trying system proxy"));
             }
         }
-        var cached = ServerListCache.TryRead();
-        if (cached is not null)
+        var cachedFallback = ServerListCache.TryRead();
+        if (cachedFallback is not null)
         {
             try
             {
                 return new ServerListResult
                 {
-                    Regions = ParseServerList(cached.Value.Raw),
+                    Regions = ParseServerList(cachedFallback.Value.Raw),
                     FromCache = true,
-                    FetchedAtUtc = cached.Value.FetchedAtUtc,
+                    FetchedAtUtc = cachedFallback.Value.FetchedAtUtc,
                 };
             }
             catch
@@ -526,6 +555,34 @@ public static class PiaApi
             }
         }
         throw new PiaStepException("PC-2002", "serverlist v7 unavailable and no valid cached copy", lastError);
+    }
+
+    private static void StartBackgroundServerListRefresh()
+    {
+        if (Interlocked.CompareExchange(ref _backgroundServerListRefreshActive, 1, 0) != 0) return;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var result = await GetServerListAsync(CancellationToken.None, forceNetworkRefresh: true).ConfigureAwait(false);
+                if (result.FromCache)
+                {
+                    AppLog.Warn("PC-2002", "background server list refresh failed; keeping cached copy");
+                }
+                else
+                {
+                    AppLog.Info("PC-2002", "background server list cache refreshed");
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("PC-2002", "background server list refresh failed: " + ex.GetType().Name);
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _backgroundServerListRefreshActive, 0);
+            }
+        });
     }
 
     public static List<RegionInfo> ParseServerList(string text)

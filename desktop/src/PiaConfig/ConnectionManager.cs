@@ -454,7 +454,7 @@ public sealed class ConnectionManager
             _err($"ERROR PC-2002: region '{regionId}' has no AWG servers.");
             return 1;
         }
-        if (serverList.FromCache) ShowWarning("PC-2002", "server list loaded from cache (network fetch failed)");
+        if (serverList.FromCache && !serverList.UsingFreshCache) ShowWarning("PC-2002", "server list loaded from cache (network fetch failed)");
         AppLog.Info("PC-1010", $"connect requested region={region.Id}");
         _out($"Region: {region.Id} ({region.Name}, {region.Country}) - {region.AwgServers.Count} AWG servers");
 
@@ -507,8 +507,11 @@ public sealed class ConnectionManager
         timer.Add("piaRoot", rootSw.ElapsedMilliseconds);
         var (privB64, pubB64) = X25519.GenerateKeyPair();
         int candidateCount = 0;
+        int attemptedCount = 0;
         using (piaRoot)
         {
+            bool cachedListRefreshAllowed = serverList.FromCache;
+            int attemptNumber = 0;
             var candidates = TunnelLogic.SelectConnectCandidates(region.AwgServers, excludeServerIps, 3, preferredServerIp);
             candidateCount = candidates.Count;
             if (candidateCount == 0)
@@ -516,14 +519,18 @@ public sealed class ConnectionManager
                 _err("ERROR PC-2002: region '" + region.Id + "' has no usable AWG server candidates.");
                 return 1;
             }
-            for (int i = 0; i < candidates.Count; i++)
+            int index = 0;
+            while (index < candidates.Count)
             {
-                var server = candidates[i];
-                AppLog.Info("PC-3000", $"attempt {i + 1}/{candidates.Count} server={server.Ip} cn={server.Cn} port={server.Port}");
-                _out($"Connecting (attempt {i + 1}/{candidates.Count}) to {server.Ip} ({server.Cn}:{server.Port})...");
+                var server = candidates[index];
+                index++;
+                attemptNumber++;
+                attemptedCount = attemptNumber;
+                AppLog.Info("PC-3000", $"attempt {attemptNumber} server={server.Ip} cn={server.Cn} port={server.Port}");
+                _out($"Connecting (attempt {attemptNumber}) to {server.Ip} ({server.Cn}:{server.Port})...");
                 var candidateSw = Stopwatch.StartNew();
                 var outcome = await TryConnectCandidateAsync(region.Id, server, pubB64, privB64, tokenBox, piaRoot, baseline, baselineIp, detachedAfterConnect, timer, cancelToken);
-                timer.Add("candidate" + (i + 1), candidateSw.ElapsedMilliseconds);
+                timer.Add("candidate" + attemptNumber, candidateSw.ElapsedMilliseconds);
                 if (outcome == AttemptOutcome.Connected) return 0;
                 if (outcome == AttemptOutcome.Cancelled)
                 {
@@ -531,9 +538,42 @@ public sealed class ConnectionManager
                     return 2;
                 }
                 if (outcome == AttemptOutcome.Abort) return 1;
+                if (cachedListRefreshAllowed)
+                {
+                    cachedListRefreshAllowed = false;
+                    AppLog.Info("PC-2002", "cached server list IP failed; refreshing server list from the network before retry");
+                    try
+                    {
+                        var freshList = await PiaApi.GetServerListAsync(cancelToken, forceNetworkRefresh: true);
+                        var freshRegion = freshList.Regions.FirstOrDefault(r => string.Equals(r.Id, regionId, StringComparison.OrdinalIgnoreCase));
+                        if (!freshList.FromCache && freshRegion is not null && freshRegion.AwgServers.Count > 0)
+                        {
+                            region = freshRegion;
+                            serverList = freshList;
+                            var freshCandidates = TunnelLogic.SelectConnectCandidates(freshRegion.AwgServers, excludeServerIps, 3, preferredServerIp);
+                            if (freshCandidates.Count > 0)
+                            {
+                                candidates = freshCandidates;
+                                index = 0;
+                                AppLog.Info("PC-2002", $"server list refreshed from network after cached IP failure; retrying with {freshCandidates.Count} candidate(s)");
+                                _out("Cached server IP failed; server list refreshed from network, retrying.");
+                                continue;
+                            }
+                        }
+                        AppLog.Warn("PC-2002", "server list refresh after cached IP failure returned no usable fresh candidates; continuing with cached list");
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        throw;
+                    }
+                    catch (Exception ex)
+                    {
+                        AppLog.Warn("PC-2002", "server list refresh after cached IP failure failed: " + ex.GetType().Name);
+                    }
+                }
             }
         }
-        _err($"ERROR PC-3010: connection failed on all {candidateCount} candidate servers and the tunnel was removed.");
+        _err($"ERROR PC-3010: connection failed on all {attemptedCount} candidate servers and the tunnel was removed.");
         return 1;
     }
 

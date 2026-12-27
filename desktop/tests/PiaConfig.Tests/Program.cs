@@ -4321,6 +4321,15 @@ internal static class Program
         var fixedTime = new DateTimeOffset(2026, 1, 2, 3, 4, 0, TimeSpan.Zero);
         var formatted = MainLogic.FormatLastUpdated(fixedTime);
         Check(formatted.Length == 16 && formatted.Contains("-") && formatted.Contains(":"), "ServerList last-updated formatted");
+        Check(ServerListCache.FreshLifetime == TimeSpan.FromHours(1), "ServerListCache fresh lifetime is 1 hour");
+        Check(ServerListCache.IsFresh(fixedTime, fixedTime.AddMinutes(30)), "ServerListCache fresh cache is used inside lifetime");
+        Check(ServerListCache.IsFresh(fixedTime, fixedTime + ServerListCache.FreshLifetime),
+            "ServerListCache fresh cache is valid at the lifetime boundary");
+        Check(!ServerListCache.IsFresh(fixedTime, fixedTime + ServerListCache.FreshLifetime + TimeSpan.FromSeconds(1)),
+            "ServerListCache cache is stale after lifetime");
+        Check(!ServerListCache.IsFresh(null, fixedTime), "ServerListCache cache without timestamp is not fresh");
+        Check(!ServerListCache.IsFresh(fixedTime, fixedTime.AddMinutes(-10)),
+            "ServerListCache far-future timestamp is not treated as fresh");
 
         var dir = Path.Combine(Path.GetTempPath(), "PiaConfigListCacheTests-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
