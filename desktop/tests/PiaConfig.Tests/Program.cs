@@ -3465,8 +3465,9 @@ internal static class Program
               HasKey(baseStyles, typeof(System.Windows.Controls.ListBoxItem)),
             "UiTheme base dictionary provides implicit input and list styles");
         var primaryStyle = (System.Windows.Style)baseStyles["UiButtonPrimary"];
-        Check(primaryStyle.TargetType == typeof(System.Windows.Controls.Button) && primaryStyle.Setters.Count >= 4,
-            "UiTheme primary button style has control setters");
+        Check(primaryStyle.TargetType == typeof(System.Windows.Controls.Button) && primaryStyle.Setters.Count >= 3 &&
+              primaryStyle.BasedOn is System.Windows.Style,
+            "UiTheme primary button style has control setters and inherits the button base");
         var listStyle = (System.Windows.Style)baseStyles["UiListBox"];
         Check(listStyle.Setters.Any(s => s is System.Windows.Setter setter &&
               setter.Property == System.Windows.Controls.VirtualizingPanel.VirtualizationModeProperty &&
