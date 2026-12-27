@@ -3331,7 +3331,7 @@ internal static class Program
             ServerCn = targetA.Server.Cn,
         };
         var speedUiEmpty = MainWindowService.BuildSpeedUiState(new List<ServerTarget>(), ready, true, true, false, 20_000_000, "", t => t.Server.Cn);
-        Check(!speedUiEmpty.TestEnabled && speedUiEmpty.StatusText.Contains("سروری انتخاب کنید"),
+        Check(!speedUiEmpty.TestEnabled && speedUiEmpty.StatusText.Contains("سرور را انتخاب کنید"),
             "MainWindowService speed UI empty selection");
         var speedUiConnected = MainWindowService.BuildSpeedUiState(new List<ServerTarget> { targetA }, connectedStatus, true, false, false, 20_000_000, "", t => "US California");
         Check(speedUiConnected.TestEnabled && speedUiConnected.StatusText.Contains("از داخل تونل فعلی"),
@@ -3341,7 +3341,7 @@ internal static class Program
             "MainWindowService speed UI reports missing wireproxy");
         var speedUiMulti = MainWindowService.BuildSpeedUiState(new List<ServerTarget> { targetA, targetB }, ready, true, true, false, 20_000_000, "قبلی", t => t.Server.Cn);
         Check(speedUiMulti.TestEnabled && speedUiMulti.ButtonContent.Contains("2") &&
-              speedUiMulti.StatusText.EndsWith(" | قبلی") && speedUiMulti.UsageText.Contains("Ctrl"),
+              speedUiMulti.StatusText.EndsWith(" | قبلی") && speedUiMulti.UsageText.Contains("مصرف تقریبی برای"),
             "MainWindowService speed UI multi-server summary and usage");
         Check(MainWindowService.FormatMb(1_500_000) == "1.5", "MainWindowService FormatMb");
         Check(MainWindowService.DescribeSpeedError("PC-6001: x").Contains("wireproxy-awg.exe"),
