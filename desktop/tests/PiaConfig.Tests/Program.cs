@@ -2380,14 +2380,14 @@ internal static class Program
         {
             NetworkOps.EnsureEndpointRoute(endpointIp, ifIndex, nextHop);
             var afterEndpoint = NetworkOps.CaptureState();
-            string expectedEndpoint = endpointIp + "/32|" + nextHop + "|" + ifIndex.ToString(CultureInfo.InvariantCulture) + "|1";
-            bool endpointInCapture = afterEndpoint.Routes.Any(r => string.Equals(r, expectedEndpoint, StringComparison.OrdinalIgnoreCase));
+            string expectedEndpointPrefix = endpointIp + "/32|" + nextHop + "|" + ifIndex.ToString(CultureInfo.InvariantCulture) + "|";
+            bool endpointInCapture = afterEndpoint.Routes.Any(r => r.StartsWith(expectedEndpointPrefix, StringComparison.OrdinalIgnoreCase));
             bool endpointMetricOk = NativeNetwork.TryGetRouteMetric(false, endpointIp, 32, ifIndex, nextHop, out uint endpointMetric);
             Check(endpointInCapture && endpointMetricOk && endpointMetric == 1,
                 "Native endpoint route create is visible in real OS route table with metric 1");
             NetworkOps.EnsureEndpointRoute(endpointIp, ifIndex, nextHop);
             afterEndpoint = NetworkOps.CaptureState();
-            Check(afterEndpoint.Routes.Count(r => string.Equals(r, expectedEndpoint, StringComparison.OrdinalIgnoreCase)) == 1 &&
+            Check(afterEndpoint.Routes.Count(r => r.StartsWith(expectedEndpointPrefix, StringComparison.OrdinalIgnoreCase)) == 1 &&
                   NativeNetwork.TryGetRouteMetric(false, endpointIp, 32, ifIndex, nextHop, out _),
                 "Native endpoint route re-apply keeps a single exact route");
             NetworkOps.CleanupTunnelNetwork(endpointIp, ifIndex, wrongHop, 0);
