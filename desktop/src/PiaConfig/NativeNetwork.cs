@@ -52,7 +52,7 @@ internal static class NativeNetwork
     [DllImport("iphlpapi.dll", SetLastError = true)]
     private static extern uint SetInterfaceDnsSettings(Guid interfaceGuid, ref DNS_INTERFACE_SETTINGS settings);
 
-    [DllImport("dnsapi.dll")]
+    [DllImport("dnsapi.dll", SetLastError = true)]
     private static extern bool DnsFlushResolverCache();
 
     [StructLayout(LayoutKind.Sequential)]
@@ -208,6 +208,8 @@ internal static class NativeNetwork
             uint conv = ConvertInterfaceIndexToLuid((uint)ifIndex, out luid);
             if (conv != NO_ERROR)
             {
+                AppLog.Warn("PC-7000", "ConvertInterfaceIndexToLuid failed ifIndex=" + ifIndex.ToString(CultureInfo.InvariantCulture) +
+                                       " error=" + conv.ToString(CultureInfo.InvariantCulture) + "; using registry metric fallback");
                 int indexFallback = ReadRegistryMetric(interfaceId);
                 return indexFallback >= 0 ? indexFallback : 25;
             }
@@ -218,6 +220,11 @@ internal static class NativeNetwork
             {
                 int metric = Marshal.ReadInt32(p, OffsetIpInterfaceMetric);
                 if (metric >= 0 && metric < 1000000) return metric;
+            }
+            else
+            {
+                AppLog.Warn("PC-7000", "GetIpInterfaceEntry failed ifIndex=" + ifIndex.ToString(CultureInfo.InvariantCulture) +
+                                       " error=" + ret.ToString(CultureInfo.InvariantCulture) + "; using registry metric fallback");
             }
         }
         catch
@@ -416,10 +423,12 @@ internal static class NativeNetwork
                 CreateRouteRequired(pair.Create);
             }
         }
-        catch
+        catch (Exception ex)
         {
             // The legacy apply script wrapped IPv6 leak-protection routes in try/catch and
-            // reported ipv6Blocked=false without failing the connect.
+            // reported ipv6Blocked=false without failing the connect; keep best-effort behavior
+            // but log the failure instead of swallowing it.
+            AppLog.Warn("PC-7000", "IPv6 blackhole route setup failed: " + ex.GetType().Name + ": " + ex.Message);
         }
         if (plan.FlushDns) FlushDnsCache();
     }
@@ -439,19 +448,44 @@ internal static class NativeNetwork
         public IPAddress? NextHop { get; init; }
     }
 
-    private static void DeleteMatchingRoutesBestEffort(PlannedRouteDelete route)
+    internal static void DeleteMatchingRoutesBestEffort(PlannedRouteDelete route)
     {
         try
         {
-            if (route.PrefixLength < 0 || route.PrefixLength > (route.Ipv6 ? 128 : 32)) return;
-            if (route.IfIndex <= 0) return;
-            if (!IPAddress.TryParse(route.Prefix, out var prefix)) return;
-            if (route.Ipv6 != (prefix.AddressFamily == AddressFamily.InterNetworkV6)) return;
+            if (route.PrefixLength < 0 || route.PrefixLength > (route.Ipv6 ? 128 : 32))
+            {
+                AppLog.Warn("PC-7000", "DeleteMatchingRoutes skipped invalid metadata prefix=" + route.Prefix +
+                                       " prefixLength=" + route.PrefixLength.ToString(CultureInfo.InvariantCulture));
+                return;
+            }
+            if (route.IfIndex <= 0)
+            {
+                AppLog.Warn("PC-7000", "DeleteMatchingRoutes skipped invalid metadata prefix=" + route.Prefix + " ifIndex=" + route.IfIndex.ToString(CultureInfo.InvariantCulture));
+                return;
+            }
+            if (!IPAddress.TryParse(route.Prefix, out var prefix))
+            {
+                AppLog.Warn("PC-7000", "DeleteMatchingRoutes skipped invalid prefix=" + route.Prefix);
+                return;
+            }
+            if (route.Ipv6 != (prefix.AddressFamily == AddressFamily.InterNetworkV6))
+            {
+                AppLog.Warn("PC-7000", "DeleteMatchingRoutes skipped address family mismatch prefix=" + route.Prefix + " ipv6=" + route.Ipv6);
+                return;
+            }
             IPAddress? nextHop = null;
             if (!string.IsNullOrEmpty(route.NextHop))
             {
-                if (!IPAddress.TryParse(route.NextHop, out nextHop)) return;
-                if (route.Ipv6 != (nextHop.AddressFamily == AddressFamily.InterNetworkV6)) return;
+                if (!IPAddress.TryParse(route.NextHop, out nextHop))
+                {
+                    AppLog.Warn("PC-7000", "DeleteMatchingRoutes skipped invalid nextHop=" + route.NextHop + " prefix=" + route.Prefix);
+                    return;
+                }
+                if (route.Ipv6 != (nextHop.AddressFamily == AddressFamily.InterNetworkV6))
+                {
+                    AppLog.Warn("PC-7000", "DeleteMatchingRoutes skipped next hop family mismatch prefix=" + route.Prefix + " nextHop=" + route.NextHop);
+                    return;
+                }
             }
             var key = new RouteKey
             {
@@ -465,16 +499,27 @@ internal static class NativeNetwork
             {
                 if (!RouteMatches(row, key)) continue;
                 var copy = row;
-                DeleteIpForwardEntry2(ref copy);
+                uint ret = DeleteIpForwardEntry2(ref copy);
+                if (ret != NO_ERROR)
+                {
+                    AppLog.Warn("PC-7000", "DeleteIpForwardEntry2 failed prefix=" + route.Prefix + "/" + route.PrefixLength.ToString(CultureInfo.InvariantCulture) +
+                                           " ifIndex=" + route.IfIndex.ToString(CultureInfo.InvariantCulture) +
+                                           " nextHop=" + (string.IsNullOrEmpty(route.NextHop) ? "*" : route.NextHop) +
+                                           " error=" + ret.ToString(CultureInfo.InvariantCulture));
+                }
             }
         }
-        catch
+        catch (Exception ex)
         {
-            // Legacy script used Remove-NetRoute -ErrorAction SilentlyContinue for all deletes.
+            // Legacy script used Remove-NetRoute -ErrorAction SilentlyContinue for deletes;
+            // keep cleanup best-effort but never drop an API failure silently.
+            AppLog.Warn("PC-7000", "DeleteMatchingRoutes failed prefix=" + route.Prefix + "/" + route.PrefixLength.ToString(CultureInfo.InvariantCulture) +
+                                   " ifIndex=" + route.IfIndex.ToString(CultureInfo.InvariantCulture) + ": " +
+                                   ex.GetType().Name + ": " + ex.Message);
         }
     }
 
-    private static void CreateRouteRequired(PlannedRouteCreate route)
+    internal static void CreateRouteRequired(PlannedRouteCreate route)
     {
         if (route.IfIndex <= 0)
         {
@@ -502,7 +547,8 @@ internal static class NativeNetwork
         uint conv = ConvertInterfaceIndexToLuid((uint)route.IfIndex, out NET_LUID luid);
         if (conv != NO_ERROR)
         {
-            throw new PiaStepException("PC-7000", "ConvertInterfaceIndexToLuid failed: " + conv.ToString(CultureInfo.InvariantCulture));
+            throw new PiaStepException("PC-7000", "ConvertInterfaceIndexToLuid failed for route ifIndex=" + route.IfIndex.ToString(CultureInfo.InvariantCulture) +
+                                                  " error=" + conv.ToString(CultureInfo.InvariantCulture));
         }
         InitializeIpForwardEntry(out MIB_IPFORWARD_ROW2 row);
         row.InterfaceLuid = luid;
@@ -518,11 +564,13 @@ internal static class NativeNetwork
         uint ret = CreateIpForwardEntry2(ref row);
         if (ret != NO_ERROR)
         {
-            throw new PiaStepException("PC-7000", "CreateIpForwardEntry2 failed: " + ret.ToString(CultureInfo.InvariantCulture));
+            throw new PiaStepException("PC-7000", "CreateIpForwardEntry2 failed prefix=" + route.Prefix + "/" + route.PrefixLength.ToString(CultureInfo.InvariantCulture) +
+                                                  " ifIndex=" + route.IfIndex.ToString(CultureInfo.InvariantCulture) +
+                                                  " nextHop=" + route.NextHop + " error=" + ret.ToString(CultureInfo.InvariantCulture));
         }
     }
 
-    private static void SetDnsServersRequired(int ifIndex, IReadOnlyList<string> servers)
+    internal static void SetDnsServersRequired(int ifIndex, IReadOnlyList<string> servers)
     {
         if (ifIndex <= 0)
         {
@@ -531,12 +579,14 @@ internal static class NativeNetwork
         uint conv = ConvertInterfaceIndexToLuid((uint)ifIndex, out NET_LUID luid);
         if (conv != NO_ERROR)
         {
-            throw new PiaStepException("PC-7000", "ConvertInterfaceIndexToLuid failed: " + conv.ToString(CultureInfo.InvariantCulture));
+            throw new PiaStepException("PC-7000", "ConvertInterfaceIndexToLuid failed for DNS ifIndex=" + ifIndex.ToString(CultureInfo.InvariantCulture) +
+                                                  " error=" + conv.ToString(CultureInfo.InvariantCulture));
         }
         uint guidResult = ConvertInterfaceLuidToGuid(ref luid, out Guid interfaceGuid);
         if (guidResult != NO_ERROR)
         {
-            throw new PiaStepException("PC-7000", "ConvertInterfaceLuidToGuid failed: " + guidResult.ToString(CultureInfo.InvariantCulture));
+            throw new PiaStepException("PC-7000", "ConvertInterfaceLuidToGuid failed ifIndex=" + ifIndex.ToString(CultureInfo.InvariantCulture) +
+                                                  " error=" + guidResult.ToString(CultureInfo.InvariantCulture));
         }
         IntPtr nameServer = Marshal.StringToHGlobalUni(string.Join(",", servers));
         try
@@ -550,7 +600,8 @@ internal static class NativeNetwork
             uint ret = SetInterfaceDnsSettings(interfaceGuid, ref settings);
             if (ret != NO_ERROR)
             {
-                throw new PiaStepException("PC-7000", "SetInterfaceDnsSettings failed: " + ret.ToString(CultureInfo.InvariantCulture));
+                throw new PiaStepException("PC-7000", "SetInterfaceDnsSettings failed ifIndex=" + ifIndex.ToString(CultureInfo.InvariantCulture) +
+                                                      " error=" + ret.ToString(CultureInfo.InvariantCulture));
             }
         }
         finally
@@ -707,15 +758,54 @@ internal static class NativeNetwork
         }
     }
 
-    private static void FlushDnsCache()
+    internal static bool FlushDnsCache()
     {
         try
         {
-            DnsFlushResolverCache();
+            bool ok = DnsFlushResolverCache();
+            if (!ok)
+            {
+                int err = Marshal.GetLastWin32Error();
+                AppLog.Warn("PC-7000", "DnsFlushResolverCache failed win32_error=" + err.ToString(CultureInfo.InvariantCulture));
+                return false;
+            }
+            return true;
         }
-        catch
+        catch (Exception ex)
         {
+            AppLog.Warn("PC-7000", "DnsFlushResolverCache failed: " + ex.GetType().Name + ": " + ex.Message);
+            return false;
         }
+    }
+
+    internal static bool TryGetRouteMetric(bool ipv6, string prefix, int prefixLength, int ifIndex, string? nextHop, out uint metric)
+    {
+        metric = 0;
+        if (prefixLength < 0 || prefixLength > (ipv6 ? 128 : 32)) return false;
+        if (ifIndex <= 0) return false;
+        if (!IPAddress.TryParse(prefix, out var address)) return false;
+        if (ipv6 != (address.AddressFamily == AddressFamily.InterNetworkV6)) return false;
+        IPAddress? hop = null;
+        if (!string.IsNullOrEmpty(nextHop))
+        {
+            if (!IPAddress.TryParse(nextHop, out hop)) return false;
+            if (ipv6 != (hop.AddressFamily == AddressFamily.InterNetworkV6)) return false;
+        }
+        var key = new RouteKey
+        {
+            Ipv6 = ipv6,
+            Address = address,
+            PrefixLength = prefixLength,
+            IfIndex = ifIndex,
+            NextHop = hop,
+        };
+        foreach (var row in ReadForwardRows(ipv6))
+        {
+            if (!RouteMatches(row, key)) continue;
+            metric = row.Metric;
+            return true;
+        }
+        return false;
     }
 
     private static List<MIB_IPFORWARD_ROW2> ReadForwardRows(bool ipv6)

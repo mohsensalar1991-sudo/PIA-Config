@@ -66,6 +66,7 @@ internal static class Program
         TestWatchdogDetachedLiveness();
         TestRouteDnsAndEndpointLogicGaps();
         TestNativeNetworkOperations();
+        TestNativeNetworkFailureReporting();
         TestAuditHardening();
         TestIpv6LeakProtection();
         TestCorruptedStateRecovery();
@@ -2266,6 +2267,32 @@ internal static class Program
         }
     }
 
+    private static string PickUnusedTestIpv4(IEnumerable<string> routes, string prefix)
+    {
+        var list = routes.ToList();
+        for (int i = 240; i <= 253; i++)
+        {
+            string ip = prefix + i.ToString(CultureInfo.InvariantCulture);
+            if (!list.Any(r => r.StartsWith(ip + "/32|", StringComparison.OrdinalIgnoreCase))) return ip;
+        }
+        return prefix + "254";
+    }
+
+    private static bool ResetDnsServersViaPowerShell(int ifIndex)
+    {
+        try
+        {
+            Ps.RunPowerShellJson("Set-DnsClientServerAddress -InterfaceIndex " + ifIndex.ToString(CultureInfo.InvariantCulture) +
+                                 " -ResetServerAddresses -ErrorAction Stop; @{ ok = $true }", 30000);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("NATIVE dns reset failed: " + ex.GetType().Name + ": " + ex.Message);
+            return false;
+        }
+    }
+
     private static void RunNativeNetworkIntegration()
     {
         Console.WriteLine("NATIVE integration admin=" + AppPaths.IsAdministrator());
@@ -2289,9 +2316,12 @@ internal static class Program
         int originalMetric = BitConverter.ToInt32(originalRow, NativeNetwork.OffsetIpInterfaceMetric);
         bool originalAuto = originalRow[NativeNetwork.OffsetIpInterfaceUseAutomaticMetric] != 0;
         byte originalSite = originalRow[NativeNetwork.OffsetIpInterfaceSitePrefixLength];
+        var originalDns = NetworkOps.DnsForInterface(state, ifIndex);
+        string nextHop = state.DefaultRoute?.NextHop ?? "";
+        if (string.IsNullOrWhiteSpace(nextHop)) nextHop = "0.0.0.0";
         Console.WriteLine("NATIVE adapter name=" + (adapterInfo?.Name ?? "") + " ifIndex=" + ifIndex +
                           " metric=" + originalMetric + " automatic=" + originalAuto +
-                          " sitePrefixLength=" + originalSite);
+                          " sitePrefixLength=" + originalSite + " dns=[" + string.Join(",", originalDns) + "] nextHop=" + nextHop);
         try
         {
             bool setOk = NativeNetwork.TrySetInterfaceMetric(ifIndex, 1, out uint setError);
@@ -2326,6 +2356,189 @@ internal static class Program
             Check(restored, $"Native network integration restores original adapter metric row error={restoreError}");
             Check(restoredRow is not null && restoredMetric == originalMetric && restoredAuto == originalAuto,
                 "Native network integration restores metric and automatic metric to original values");
+        }
+
+        string endpointIp = PickUnusedTestIpv4(state.Routes, "192.0.2.");
+        string testV4 = PickUnusedTestIpv4(state.Routes, "198.51.100.");
+        string testV6 = "2001:db8::241";
+        for (int i = 0x241; i <= 0x24f; i++)
+        {
+            string candidate = "2001:db8::" + i.ToString("x", CultureInfo.InvariantCulture);
+            bool exists = false;
+            try { exists = NativeNetwork.TryGetRouteMetric(true, candidate, 128, ifIndex, "::", out _); } catch { }
+            if (!exists)
+            {
+                testV6 = candidate;
+                break;
+            }
+        }
+        string wrongHop = string.Equals(nextHop, "203.0.113.253", StringComparison.OrdinalIgnoreCase) ? "203.0.113.254" : "203.0.113.253";
+        var tempDns = new List<string> { "203.0.113.53", "203.0.113.54" };
+        var safeRouteDeleteV4 = new PlannedRouteDelete { Ipv6 = false, Prefix = testV4, PrefixLength = 32, IfIndex = ifIndex };
+        var safeRouteDeleteV6 = new PlannedRouteDelete { Ipv6 = true, Prefix = testV6, PrefixLength = 128, IfIndex = ifIndex };
+        try
+        {
+            NetworkOps.EnsureEndpointRoute(endpointIp, ifIndex, nextHop);
+            var afterEndpoint = NetworkOps.CaptureState();
+            string expectedEndpoint = endpointIp + "/32|" + nextHop + "|" + ifIndex.ToString(CultureInfo.InvariantCulture) + "|1";
+            bool endpointInCapture = afterEndpoint.Routes.Any(r => string.Equals(r, expectedEndpoint, StringComparison.OrdinalIgnoreCase));
+            bool endpointMetricOk = NativeNetwork.TryGetRouteMetric(false, endpointIp, 32, ifIndex, nextHop, out uint endpointMetric);
+            Check(endpointInCapture && endpointMetricOk && endpointMetric == 1,
+                "Native endpoint route create is visible in real OS route table with metric 1");
+            NetworkOps.EnsureEndpointRoute(endpointIp, ifIndex, nextHop);
+            afterEndpoint = NetworkOps.CaptureState();
+            Check(afterEndpoint.Routes.Count(r => string.Equals(r, expectedEndpoint, StringComparison.OrdinalIgnoreCase)) == 1 &&
+                  NativeNetwork.TryGetRouteMetric(false, endpointIp, 32, ifIndex, nextHop, out _),
+                "Native endpoint route re-apply keeps a single exact route");
+            NetworkOps.CleanupTunnelNetwork(endpointIp, ifIndex, wrongHop, 0);
+            Check(NativeNetwork.TryGetRouteMetric(false, endpointIp, 32, ifIndex, nextHop, out _),
+                "Native cleanup with a different next hop preserves the endpoint route");
+            NetworkOps.CleanupTunnelNetwork(endpointIp, ifIndex, nextHop, 0);
+            Check(!NativeNetwork.TryGetRouteMetric(false, endpointIp, 32, ifIndex, nextHop, out _),
+                "Native endpoint route cleanup removes the exact /32 route");
+
+            long flushLogStart = File.Exists(AppPaths.LogFile) ? new FileInfo(AppPaths.LogFile).Length : 0;
+            bool flushOk = NativeNetwork.FlushDnsCache();
+            string flushLog = ReadNewLog(flushLogStart);
+            Check(flushOk && !flushLog.Contains("DnsFlushResolverCache failed"),
+                "Native DnsFlushResolverCache succeeds on real Windows");
+
+            var plan = new ApplyTunnelPlan
+            {
+                Ipv4Routes = new List<PlannedRoutePair>
+                {
+                    new()
+                    {
+                        Delete = safeRouteDeleteV4,
+                        Create = new PlannedRouteCreate
+                        {
+                            Ipv6 = false,
+                            Prefix = testV4,
+                            PrefixLength = 32,
+                            IfIndex = ifIndex,
+                            NextHop = nextHop,
+                            Metric = 1,
+                        },
+                    },
+                },
+                DnsIfIndex = ifIndex,
+                DnsServers = tempDns,
+                MetricIfIndex = ifIndex,
+                InterfaceMetric = 1,
+                Ipv6Routes = new List<PlannedRoutePair>
+                {
+                    new()
+                    {
+                        Delete = safeRouteDeleteV6,
+                        Create = new PlannedRouteCreate
+                        {
+                            Ipv6 = true,
+                            Prefix = testV6,
+                            PrefixLength = 128,
+                            IfIndex = ifIndex,
+                            NextHop = "::",
+                            Metric = 0,
+                        },
+                    },
+                },
+                FlushDns = true,
+            };
+            NativeNetwork.ApplyTunnel(plan);
+            var afterApply = NetworkOps.CaptureState();
+            bool v4Ok = NativeNetwork.TryGetRouteMetric(false, testV4, 32, ifIndex, nextHop, out uint v4Metric) && v4Metric == 1;
+            bool v6Ok = NativeNetwork.TryGetRouteMetric(true, testV6, 128, ifIndex, "::", out uint v6Metric) && v6Metric == 0;
+            Check(v4Ok, "Native ApplyTunnel creates real IPv4 route with metric 1");
+            Check(v6Ok, "Native ApplyTunnel creates real IPv6 route with metric 0");
+            List<string> dnsNow = new();
+            int metricNow = -1;
+            for (int attempt = 0; attempt < 20; attempt++)
+            {
+                afterApply = NetworkOps.CaptureState();
+                dnsNow = NetworkOps.DnsForInterface(afterApply, ifIndex);
+                metricNow = afterApply.IpInterfaces.FirstOrDefault(i => i.IfIndex == ifIndex)?.Metric ?? -1;
+                if (dnsNow.Count == tempDns.Count && dnsNow.SequenceEqual(tempDns, StringComparer.OrdinalIgnoreCase) && metricNow == 1)
+                {
+                    break;
+                }
+                Thread.Sleep(100);
+            }
+            Console.WriteLine("NATIVE dns after apply=[" + string.Join(",", dnsNow) + "]");
+            Check(dnsNow.Count == tempDns.Count && dnsNow.SequenceEqual(tempDns, StringComparer.OrdinalIgnoreCase),
+                "Native ApplyTunnel sets temporary DNS on real adapter");
+            Check(metricNow == 1, "Native ApplyTunnel sets real adapter metric 1");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("NATIVE integration operation exception: " + ex.GetType().Name + ": " + ex.Message);
+            Check(false, "Native network integration operations complete without exception: " + ex.GetType().Name);
+        }
+        finally
+        {
+            try
+            {
+                NetworkOps.CleanupTunnelNetwork(endpointIp, ifIndex, nextHop, 0);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("NATIVE endpoint cleanup exception: " + ex.GetType().Name + ": " + ex.Message);
+            }
+            try
+            {
+                NativeNetwork.CleanupTunnel(new CleanupTunnelPlan
+                {
+                    TunnelRoutes = new List<PlannedRouteDelete> { safeRouteDeleteV4, safeRouteDeleteV6 },
+                });
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("NATIVE route cleanup exception: " + ex.GetType().Name + ": " + ex.Message);
+            }
+            try
+            {
+                bool dnsRestored;
+                if (originalDns.Count > 0)
+                {
+                    NativeNetwork.SetDnsServersRequired(ifIndex, originalDns);
+                    dnsRestored = true;
+                }
+                else
+                {
+                    dnsRestored = ResetDnsServersViaPowerShell(ifIndex);
+                }
+                Check(dnsRestored, "Native network integration restores original DNS");
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("NATIVE dns restore exception: " + ex.GetType().Name + ": " + ex.Message);
+                Check(false, "Native network integration restores original DNS without exception");
+            }
+            bool restoredMetric = NativeNetwork.SetIpInterfaceRow(originalRow, out uint restoreError);
+            NativeNetwork.TryGetIpInterfaceRow(ifIndex, out var finalRow, out _);
+            int finalMetric = finalRow is null ? -1 : BitConverter.ToInt32(finalRow, NativeNetwork.OffsetIpInterfaceMetric);
+            bool finalAuto = finalRow is not null && finalRow[NativeNetwork.OffsetIpInterfaceUseAutomaticMetric] != 0;
+            Console.WriteLine("NATIVE final restore result=" + restoredMetric + " error=" + restoreError +
+                              " metric=" + finalMetric + " automatic=" + finalAuto);
+            Check(restoredMetric && finalRow is not null && finalMetric == originalMetric && finalAuto == originalAuto,
+                "Native network integration leaves adapter metric restored");
+            var finalDns = new List<string>();
+            for (int attempt = 0; attempt < 20; attempt++)
+            {
+                var finalState = NetworkOps.CaptureState();
+                finalDns = NetworkOps.DnsForInterface(finalState, ifIndex);
+                bool matched = finalDns.Count == originalDns.Count &&
+                               finalDns.OrderBy(d => d, StringComparer.OrdinalIgnoreCase)
+                                   .SequenceEqual(originalDns.OrderBy(d => d, StringComparer.OrdinalIgnoreCase), StringComparer.OrdinalIgnoreCase);
+                if (matched) break;
+                Thread.Sleep(100);
+            }
+            bool dnsMatches = finalDns.Count == originalDns.Count &&
+                              finalDns.OrderBy(d => d, StringComparer.OrdinalIgnoreCase)
+                                  .SequenceEqual(originalDns.OrderBy(d => d, StringComparer.OrdinalIgnoreCase), StringComparer.OrdinalIgnoreCase);
+            Check(dnsMatches, "Native network integration leaves adapter DNS restored [" + string.Join(",", finalDns) + "]");
+            Check(!NativeNetwork.TryGetRouteMetric(false, testV4, 32, ifIndex, nextHop, out _) &&
+                  !NativeNetwork.TryGetRouteMetric(true, testV6, 128, ifIndex, "::", out _) &&
+                  !NativeNetwork.TryGetRouteMetric(false, endpointIp, 32, ifIndex, nextHop, out _),
+                "Native network integration leaves no test route residue");
         }
     }
 
@@ -2524,6 +2737,57 @@ internal static class Program
         Check(defaultHopPlan.EndpointRoute is not null && defaultHopPlan.EndpointRoute.NextHop == "0.0.0.0" &&
               defaultHopPlan.TunnelRoutes.Count == 0,
             "Native cleanup uses the 0.0.0.0 next hop only for valid endpoint metadata");
+    }
+
+    private static void TestNativeNetworkFailureReporting()
+    {
+        long logStart = File.Exists(AppPaths.LogFile) ? new FileInfo(AppPaths.LogFile).Length : 0;
+        bool metricOk = NativeNetwork.TrySetInterfaceMetric(0, 1, out uint metricError);
+        string metricLog = ReadNewLog(logStart);
+        Check(!metricOk && metricError != 0, "Native metric failure returns Win32 error code");
+        Check(metricLog.Contains("SetIpInterfaceEntry failed ifIndex=0") &&
+              metricLog.Contains("error=" + metricError.ToString(CultureInfo.InvariantCulture)),
+            "Native metric failure logs Win32 error code");
+
+        bool dnsThrew = false;
+        try
+        {
+            NativeNetwork.SetDnsServersRequired(999999, new[] { "1.1.1.1" });
+        }
+        catch (PiaStepException ex)
+        {
+            dnsThrew = ex.Code == "PC-7000" &&
+                       ex.Message.Contains("ConvertInterfaceIndexToLuid", StringComparison.Ordinal) &&
+                       ex.Message.Contains("error=", StringComparison.Ordinal);
+        }
+        Check(dnsThrew, "Native DNS failure reports PC-7000 with error code");
+
+        bool routeThrew = false;
+        try
+        {
+            NativeNetwork.CreateRouteRequired(new PlannedRouteCreate
+            {
+                Ipv6 = false,
+                Prefix = "192.0.2.1",
+                PrefixLength = 32,
+                IfIndex = 999999,
+                NextHop = "0.0.0.0",
+                Metric = 1,
+            });
+        }
+        catch (PiaStepException ex)
+        {
+            routeThrew = ex.Code == "PC-7000" &&
+                         ex.Message.Contains("ConvertInterfaceIndexToLuid", StringComparison.Ordinal) &&
+                         ex.Message.Contains("error=", StringComparison.Ordinal);
+        }
+        Check(routeThrew, "Native route failure reports PC-7000 with error code");
+
+        long deleteLogStart = File.Exists(AppPaths.LogFile) ? new FileInfo(AppPaths.LogFile).Length : 0;
+        NativeNetwork.DeleteMatchingRoutesBestEffort(new PlannedRouteDelete { Ipv6 = false, Prefix = "bad-prefix", PrefixLength = 32, IfIndex = 5 });
+        string deleteLog = ReadNewLog(deleteLogStart);
+        Check(deleteLog.Contains("DeleteMatchingRoutes skipped") && deleteLog.Contains("bad-prefix"),
+            "Native route delete with invalid metadata logs a warning");
     }
 
     private static void TestAuditHardening()
