@@ -8,12 +8,17 @@ namespace PiaConfig;
 public sealed class UiSettings
 {
     public string LastRegion { get; set; } = "";
+    public string LastServerRegion { get; set; } = "";
+    public string LastServerIp { get; set; } = "";
+    public string LastServerCn { get; set; } = "";
     public List<string> Favorites { get; set; } = new();
 
     public double? WindowLeft { get; set; }
     public double? WindowTop { get; set; }
     public double? WindowWidth { get; set; }
     public double? WindowHeight { get; set; }
+    public double? HomeWindowWidth { get; set; }
+    public double? HomeWindowHeight { get; set; }
     public bool WindowMaximized { get; set; }
     public List<double> ColumnWidths { get; set; } = new();
     public List<int> ColumnOrder { get; set; } = new();
@@ -81,11 +86,16 @@ public static class SettingsStore
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
         settings.LastRegion = (settings.LastRegion ?? "").Trim();
+        settings.LastServerRegion = (settings.LastServerRegion ?? "").Trim();
+        settings.LastServerIp = (settings.LastServerIp ?? "").Trim();
+        settings.LastServerCn = (settings.LastServerCn ?? "").Trim();
         settings.SearchText ??= "";
         settings.SelectedCountryCode = (settings.SelectedCountryCode ?? "").Trim().ToUpperInvariant();
 
         settings.WindowWidth = SanitizeDimension(settings.WindowWidth);
         settings.WindowHeight = SanitizeDimension(settings.WindowHeight);
+        settings.HomeWindowWidth = SanitizeDimension(settings.HomeWindowWidth);
+        settings.HomeWindowHeight = SanitizeDimension(settings.HomeWindowHeight);
         settings.WindowLeft = SanitizeCoordinate(settings.WindowLeft);
         settings.WindowTop = SanitizeCoordinate(settings.WindowTop);
 

@@ -10,6 +10,7 @@ using System.Windows.Media;
 using System.Windows.Shapes;
 using System.Windows.Shell;
 using System.Windows.Threading;
+using ShapePath = System.Windows.Shapes.Path;
 
 namespace PiaConfig;
 
@@ -157,6 +158,33 @@ public sealed class MainWindow : Window
     private CancellationTokenSource? _connectCts;
     private TaskCompletionSource<bool>? _connectDone;
     private string? _lastConnectedKey;
+    private Grid _vpnHost = new();
+    private Grid _homeHost = new();
+    private StackPanel _headerTabRow = new();
+    private Button _homeNavButton = new();
+    private Button _vpnNavButton = new();
+    private ShapePath _homeNavIcon = new();
+    private ShapePath _vpnNavIcon = new();
+    private TextBlock _homeNavLabel = new();
+    private TextBlock _vpnNavLabel = new();
+    private TextBlock _homeStatusText = new();
+    private Ellipse _homeStatusDot = new();
+    private Button _homePowerButton = new();
+    private ShapePath _homePowerIcon = new();
+    private Button _homeCancelButton = new();
+    private TextBlock _homeHintText = new();
+    private Button _homeVpnActionButton = new();
+    private Button _homeLastServerButton = new();
+    private TextBlock _homeLastServerText = new();
+    private StackPanel _homeFavoritesPanel = new();
+    private bool _activePageHome = true;
+    private bool _fullMaximized;
+    private ServerTarget? _homeTarget;
+    private ServerTarget? _homeLastTarget;
+    private List<ServerTarget> _homeFavoriteTargets = new();
+    private string _homePinnedKey = "";
+
+    public bool IsHomePageActive => _activePageHome;
 
     public MainWindow(TrayController? tray = null)
     {
@@ -172,27 +200,29 @@ public sealed class MainWindow : Window
             _columnOrder[i] = initialSettings.ColumnOrder[i];
         }
         _speedDownloadBytes = SpeedTester.ClampBytes(initialSettings.SpeedTestSizeBytes);
+        _fullMaximized = initialSettings.WindowMaximized;
+        _activePageHome = true;
         Resources.MergedDictionaries.Add(UiTheme.LoadResources());
         Title = "PiaConfig";
         var placement = MainLogic.ClampWindowBounds(
             initialSettings.WindowLeft,
             initialSettings.WindowTop,
-            initialSettings.WindowWidth,
-            initialSettings.WindowHeight,
+            initialSettings.HomeWindowWidth ?? MainLogic.HomeDefaultWindowWidth,
+            initialSettings.HomeWindowHeight ?? MainLogic.HomeDefaultWindowHeight,
             SystemParameters.VirtualScreenLeft,
             SystemParameters.VirtualScreenTop,
             SystemParameters.VirtualScreenWidth,
             SystemParameters.VirtualScreenHeight,
-            MainLogic.MinWindowWidth,
-            MainLogic.MinWindowHeight,
-            MainLogic.DefaultWindowWidth,
-            MainLogic.DefaultWindowHeight);
+            MainLogic.HomeMinWindowWidth,
+            MainLogic.HomeMinWindowHeight,
+            MainLogic.HomeDefaultWindowWidth,
+            MainLogic.HomeDefaultWindowHeight);
         Width = placement.Width;
         Height = placement.Height;
         Left = placement.Left;
         Top = placement.Top;
-        MinWidth = MainLogic.MinWindowWidth;
-        MinHeight = MainLogic.MinWindowHeight;
+        MinWidth = MainLogic.HomeMinWindowWidth;
+        MinHeight = MainLogic.HomeMinWindowHeight;
         FlowDirection = FlowDirection.RightToLeft;
         WindowStartupLocation = WindowStartupLocation.Manual;
         Background = AppBgBrush;
@@ -273,6 +303,7 @@ public sealed class MainWindow : Window
         tabRow.Children.Add(_tabLogButton);
         Grid.SetColumn(tabRow, 4);
         headerGrid.Children.Add(tabRow);
+        _headerTabRow = tabRow;
 
         var headerBorder = new Border
         {
@@ -288,16 +319,28 @@ public sealed class MainWindow : Window
             WindowChrome.SetIsHitTestVisibleInChrome(btn, true);
         }
 
-        var content = new Grid { Margin = new Thickness(18, 12, 18, 16) };
-        Grid.SetRow(content, 1);
-        root.Children.Add(content);
+        var bodyGrid = new Grid();
+        Grid.SetRow(bodyGrid, 1);
+        root.Children.Add(bodyGrid);
+        bodyGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        bodyGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(76) });
+
+        _vpnHost = new Grid { Margin = new Thickness(18, 12, 18, 16), Visibility = Visibility.Collapsed };
+        Grid.SetColumn(_vpnHost, 0);
+        bodyGrid.Children.Add(_vpnHost);
+
+        _homeHost = BuildHomeView();
+        Grid.SetColumn(_homeHost, 0);
+        bodyGrid.Children.Add(_homeHost);
+
+        bodyGrid.Children.Add(BuildNavRail());
 
         // --- dashboard tab (sidebar + server list)
         _dashboardHost = new Grid();
         _dashboardHost.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(MainLogic.SidebarWidth) });
         _dashboardHost.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(MainLogic.SidebarGap) });
         _dashboardHost.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        content.Children.Add(_dashboardHost);
+        _vpnHost.Children.Add(_dashboardHost);
 
         // connection status card
         var statusStack = new StackPanel();
@@ -977,7 +1020,7 @@ public sealed class MainWindow : Window
         logCard.Margin = new Thickness(0, 12, 0, 0);
         Grid.SetRow(logCard, 2);
         _logHost.Children.Add(logCard);
-        content.Children.Add(_logHost);
+        _vpnHost.Children.Add(_logHost);
 
         Content = root;
 
@@ -992,7 +1035,10 @@ public sealed class MainWindow : Window
         UpdateSearchUi();
         UpdateSortIndicators();
         if (initialSettings.ShowLogTab) SelectTab(true);
-        if (initialSettings.WindowMaximized) WindowState = WindowState.Maximized;
+        if (initialSettings.WindowMaximized && !_activePageHome) WindowState = WindowState.Maximized;
+        UpdatePageVisibility();
+        UpdateHomeServers();
+        UpdateHomeView();
 
         _statusTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
         _statusTimer.Tick += (_, _) => UpdateStatus();
@@ -1050,6 +1096,474 @@ public sealed class MainWindow : Window
     public void ShowLogTab()
     {
         SelectTab(true);
+    }
+
+    private Grid BuildHomeView()
+    {
+        var host = new Grid { Margin = new Thickness(18, 8, 18, 14) };
+        var scroll = new ScrollViewer
+        {
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        };
+        var stack = new StackPanel();
+
+        var statusRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Margin = new Thickness(0, 4, 0, 8),
+        };
+        _homeStatusDot = new Ellipse
+        {
+            Width = 12,
+            Height = 12,
+            Fill = MutedBrush,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 9, 0),
+        };
+        _homeStatusText = new TextBlock
+        {
+            Text = "قطع",
+            FontSize = 20,
+            FontWeight = FontWeights.Bold,
+            Foreground = TextBrush,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextWrapping = TextWrapping.Wrap,
+            TextAlignment = TextAlignment.Center,
+        };
+        statusRow.Children.Add(_homeStatusDot);
+        statusRow.Children.Add(_homeStatusText);
+        stack.Children.Add(statusRow);
+
+        _homePowerIcon = new ShapePath
+        {
+            Data = Geometry.Parse("M 12,2 L 12,12 M 18.36,6.64 A 9,9 0 1 1 5.64,6.64"),
+            Stroke = AccentBrush,
+            StrokeThickness = 2.5,
+            StrokeStartLineCap = PenLineCap.Round,
+            StrokeEndLineCap = PenLineCap.Round,
+            StrokeLineJoin = PenLineJoin.Round,
+            Width = 46,
+            Height = 46,
+            Stretch = Stretch.Uniform,
+            SnapsToDevicePixels = true,
+        };
+        _homePowerButton = new Button
+        {
+            Style = (Style)FindResource("PowerButton"),
+            Content = _homePowerIcon,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Margin = new Thickness(0, 6, 0, 4),
+        };
+        AutomationProperties.SetName(_homePowerButton, "دکمه اتصال");
+        _homePowerButton.Click += async (_, _) => await HomePowerAsync();
+        stack.Children.Add(_homePowerButton);
+
+        _homeCancelButton = MakeButton("قطع اتصال", "SecondaryButton", async (_, _) => await DisconnectAsyncCore());
+        _homeCancelButton.HorizontalAlignment = HorizontalAlignment.Center;
+        _homeCancelButton.MinWidth = 120;
+        _homeCancelButton.Margin = new Thickness(0, 2, 0, 0);
+        _homeCancelButton.Visibility = Visibility.Collapsed;
+        AutomationProperties.SetName(_homeCancelButton, "قطع اتصال");
+        stack.Children.Add(_homeCancelButton);
+
+        _homeHintText = new TextBlock
+        {
+            Foreground = MutedBrush,
+            FontSize = 13,
+            TextWrapping = TextWrapping.Wrap,
+            TextAlignment = TextAlignment.Center,
+            Margin = new Thickness(0, 10, 0, 0),
+            Text = "در حال بارگذاری وضعیت…",
+        };
+        stack.Children.Add(_homeHintText);
+
+        _homeVpnActionButton = MakeButton("رفتن به بخش VPN", "SecondaryButton", (_, _) => ShowPage(false));
+        _homeVpnActionButton.HorizontalAlignment = HorizontalAlignment.Center;
+        _homeVpnActionButton.Margin = new Thickness(0, 8, 0, 0);
+        _homeVpnActionButton.Visibility = Visibility.Collapsed;
+        stack.Children.Add(_homeVpnActionButton);
+
+        var lastCaption = Caption("آخرین سرور متصل شده");
+        lastCaption.Margin = new Thickness(2, 16, 2, 0);
+        stack.Children.Add(lastCaption);
+        _homeLastServerText = new TextBlock
+        {
+            Text = "—",
+            FontSize = 14,
+            FontWeight = FontWeights.SemiBold,
+            TextAlignment = TextAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        };
+        _homeLastServerButton = new Button
+        {
+            Content = _homeLastServerText,
+            Style = (Style)FindResource("SegmentedButton"),
+            Margin = new Thickness(0, 7, 0, 0),
+            Padding = new Thickness(10, 9, 10, 9),
+            IsEnabled = false,
+        };
+        AutomationProperties.SetName(_homeLastServerButton, "آخرین سرور متصل شده");
+        _homeLastServerButton.Click += (_, _) => SelectHomeTarget(_homeLastTarget);
+        stack.Children.Add(_homeLastServerButton);
+
+        var favCaption = Caption("سرورهای منتخب شما");
+        favCaption.Margin = new Thickness(2, 14, 2, 0);
+        stack.Children.Add(favCaption);
+        _homeFavoritesPanel = new StackPanel { Margin = new Thickness(0, 7, 0, 0) };
+        stack.Children.Add(_homeFavoritesPanel);
+        scroll.Content = stack;
+        host.Children.Add(scroll);
+        return host;
+    }
+
+    private Border BuildNavRail()
+    {
+        var border = new Border
+        {
+            Background = PanelBrush,
+            BorderBrush = LineBrush,
+            BorderThickness = new Thickness(0, 0, 1, 0),
+        };
+        Grid.SetColumn(border, 1);
+        var stack = new StackPanel
+        {
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(6, 14, 6, 0),
+        };
+        _homeNavButton = BuildRailButton("Home", "M 12,2 L 12,12 M 18.36,6.64 A 9,9 0 1 1 5.64,6.64",
+            (_, _) => ShowPage(true), "صفحه Home", out _homeNavIcon, out _homeNavLabel);
+        _vpnNavButton = BuildRailButton("VPN", "M 7,11 L 7,7 A 5,5 0 0 1 17,7 L 17,11 M 5,11 L 19,11 L 19,20 L 5,20 Z",
+            (_, _) => ShowPage(false), "بخش VPN", out _vpnNavIcon, out _vpnNavLabel);
+        stack.Children.Add(_homeNavButton);
+        stack.Children.Add(_vpnNavButton);
+        border.Child = stack;
+        return border;
+    }
+
+    private Button BuildRailButton(string label, string geometry, RoutedEventHandler click, string automationName, out ShapePath icon, out TextBlock labelText)
+    {
+        var iconPath = new ShapePath
+        {
+            Data = Geometry.Parse(geometry),
+            Stroke = MutedBrush,
+            StrokeThickness = 1.8,
+            StrokeStartLineCap = PenLineCap.Round,
+            StrokeEndLineCap = PenLineCap.Round,
+            StrokeLineJoin = PenLineJoin.Round,
+            Width = 22,
+            Height = 22,
+            Stretch = Stretch.Uniform,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            SnapsToDevicePixels = true,
+        };
+        var text = new TextBlock
+        {
+            Text = label,
+            FontSize = 13,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = MutedBrush,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Margin = new Thickness(0, 6, 0, 0),
+        };
+        var content = new StackPanel
+        {
+            Orientation = Orientation.Vertical,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        content.Children.Add(iconPath);
+        content.Children.Add(text);
+        var button = new Button
+        {
+            Content = content,
+            Style = (Style)FindResource("GhostButton"),
+            Width = 64,
+            Height = 72,
+            Padding = new Thickness(0),
+            Margin = new Thickness(0, 0, 0, 8),
+            BorderThickness = new Thickness(1),
+            HorizontalAlignment = HorizontalAlignment.Center,
+        };
+        AutomationProperties.SetName(button, automationName);
+        button.Click += click;
+        icon = iconPath;
+        labelText = text;
+        return button;
+    }
+
+    private void UpdateNavSelection()
+    {
+        if (_homeNavButton is null || _vpnNavButton is null) return;
+        SetRailState(_homeNavButton, _homeNavIcon, _homeNavLabel, _activePageHome);
+        SetRailState(_vpnNavButton, _vpnNavIcon, _vpnNavLabel, !_activePageHome);
+    }
+
+    private static void SetRailState(Button button, ShapePath icon, TextBlock label, bool active)
+    {
+        button.Background = active ? SelectionBrush : Brushes.Transparent;
+        button.BorderBrush = active ? AccentBrush : Brushes.Transparent;
+        icon.Stroke = active ? AccentBrush : MutedBrush;
+        label.Foreground = active ? AccentBrush : MutedBrush;
+    }
+
+    private void UpdatePageVisibility()
+    {
+        if (_homeHost is null || _vpnHost is null) return;
+        _homeHost.Visibility = _activePageHome ? Visibility.Visible : Visibility.Collapsed;
+        _vpnHost.Visibility = _activePageHome ? Visibility.Collapsed : Visibility.Visible;
+        if (_headerTabRow is not null)
+        {
+            _headerTabRow.Visibility = _activePageHome ? Visibility.Collapsed : Visibility.Visible;
+        }
+        UpdateNavSelection();
+    }
+
+    private void ShowPage(bool home)
+    {
+        try
+        {
+            if (_activePageHome == home)
+            {
+                UpdatePageVisibility();
+                if (home) { UpdateHomeServers(); UpdateHomeView(); }
+                return;
+            }
+            Rect current = WindowState == WindowState.Normal ? new Rect(Left, Top, Width, Height) : RestoreBounds;
+            if (current.IsEmpty || current.Width <= 0 || current.Height <= 0)
+            {
+                current = new Rect(Left, Top, Width, Height);
+            }
+            SaveUiState();
+            var settings = SettingsStore.Load();
+            _fullMaximized = settings.WindowMaximized;
+            if (WindowState != WindowState.Normal) WindowState = WindowState.Normal;
+            _activePageHome = home;
+            double targetW, targetH, minW, minH, defW, defH;
+            if (home)
+            {
+                minW = MainLogic.HomeMinWindowWidth;
+                minH = MainLogic.HomeMinWindowHeight;
+                defW = MainLogic.HomeDefaultWindowWidth;
+                defH = MainLogic.HomeDefaultWindowHeight;
+                targetW = settings.HomeWindowWidth ?? defW;
+                targetH = settings.HomeWindowHeight ?? defH;
+            }
+            else
+            {
+                minW = MainLogic.MinWindowWidth;
+                minH = MainLogic.MinWindowHeight;
+                defW = MainLogic.DefaultWindowWidth;
+                defH = MainLogic.DefaultWindowHeight;
+                targetW = settings.WindowWidth ?? defW;
+                targetH = settings.WindowHeight ?? defH;
+            }
+            MinWidth = minW;
+            MinHeight = minH;
+            var placement = MainLogic.ClampWindowBounds(
+                current.Left, current.Top, targetW, targetH,
+                SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop,
+                SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight,
+                minW, minH, defW, defH);
+            Left = placement.Left;
+            Top = placement.Top;
+            Width = placement.Width;
+            Height = placement.Height;
+            if (!home && _fullMaximized) WindowState = WindowState.Maximized;
+            UpdatePageVisibility();
+            if (home)
+            {
+                UpdateHomeServers();
+                UpdateHomeView();
+            }
+            else
+            {
+                UpdateSortIndicators();
+                UpdateStatus();
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("PC-8001", "switching page failed: " + ex.GetType().Name);
+        }
+    }
+
+    private void UpdateHomeServers()
+    {
+        if (_homeLastServerButton is null || _homeFavoritesPanel is null) return;
+        var settings = SettingsStore.Load();
+        var lastRegion = !string.IsNullOrWhiteSpace(settings.LastServerRegion) ? settings.LastServerRegion : settings.LastRegion;
+        _homeLastTarget = MainLogic.ResolveLastConnectedTarget(_allTargets, lastRegion, settings.LastServerIp, settings.LastServerCn);
+        if (_homeLastTarget is null)
+        {
+            var status = GetStatusSafe();
+            if (status.Connected)
+            {
+                _homeLastTarget = _allTargets.FirstOrDefault(t => MainLogic.MatchesConnectedServer(t, status));
+            }
+        }
+        _homeFavoriteTargets = MainLogic.ResolveHomeFavoriteTargets(_allTargets, settings.Favorites, 4);
+        if (_homePinnedKey.Length > 0)
+        {
+            var candidates = new List<ServerTarget>();
+            if (_homeLastTarget is not null) candidates.Add(_homeLastTarget);
+            candidates.AddRange(_homeFavoriteTargets);
+            var pinned = candidates.FirstOrDefault(t => string.Equals(t.Key, _homePinnedKey, StringComparison.OrdinalIgnoreCase));
+            if (pinned is not null) _homeTarget = pinned;
+            else { _homePinnedKey = ""; _homeTarget = null; }
+        }
+        if (string.IsNullOrEmpty(_homePinnedKey) || _homeTarget is null)
+        {
+            _homeTarget = _homeLastTarget ?? _homeFavoriteTargets.FirstOrDefault();
+        }
+        bool lastSelected = _homeLastTarget is not null && _homeTarget is not null &&
+                            string.Equals(_homeLastTarget.Key, _homeTarget.Key, StringComparison.OrdinalIgnoreCase);
+        _homeLastServerButton.IsEnabled = _homeLastTarget is not null;
+        _homeLastServerButton.Style = (Style)FindResource(lastSelected ? "SegmentedButtonActive" : "SegmentedButton");
+        _homeLastServerText.Text = _homeLastTarget is null ? "—" : MainLogic.Ltr(DisplayNameFor(_homeLastTarget));
+        _homeFavoritesPanel.Children.Clear();
+        if (_homeFavoriteTargets.Count == 0)
+        {
+            _homeFavoritesPanel.Children.Add(new TextBlock
+            {
+                Text = "هنوز سروری در بخش VPN ستاره نکرده اید.",
+                Foreground = MutedBrush,
+                FontSize = 13,
+                TextWrapping = TextWrapping.Wrap,
+                TextAlignment = TextAlignment.Center,
+                Margin = new Thickness(0, 4, 0, 4),
+            });
+        }
+        else
+        {
+            foreach (var target in _homeFavoriteTargets)
+            {
+                bool selected = _homeTarget is not null && string.Equals(target.Key, _homeTarget.Key, StringComparison.OrdinalIgnoreCase);
+                var button = new Button
+                {
+                    Style = (Style)FindResource(selected ? "SegmentedButtonActive" : "SegmentedButton"),
+                    Margin = new Thickness(0, 0, 0, 6),
+                    Padding = new Thickness(10, 8, 10, 8),
+                    Content = new TextBlock
+                    {
+                        Text = MainLogic.Ltr(DisplayNameFor(target)),
+                        TextTrimming = TextTrimming.CharacterEllipsis,
+                        TextAlignment = TextAlignment.Center,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                    },
+                };
+                AutomationProperties.SetName(button, "انتخاب سرور " + DisplayNameFor(target));
+                var captured = target;
+                button.Click += (_, _) => SelectHomeTarget(captured);
+                _homeFavoritesPanel.Children.Add(button);
+            }
+        }
+        UpdateHomeControls(GetStatusSafe());
+    }
+
+    private void SelectHomeTarget(ServerTarget? target)
+    {
+        if (target is null) return;
+        _homePinnedKey = target.Key;
+        _homeTarget = target;
+        SelectTarget(target);
+        UpdateHomeServers();
+        UpdateHomeView();
+    }
+
+    private async Task HomePowerAsync()
+    {
+        if (_connectBusy && _connecting)
+        {
+            await DisconnectAsyncCore();
+            return;
+        }
+        if (_connectBusy) return;
+        var status = GetStatusSafe();
+        if (status.Connected || TrayLogic.NeedsDisconnectPrompt(status))
+        {
+            await DisconnectAsyncCore();
+            return;
+        }
+        if (string.IsNullOrEmpty(CredentialStore.LoadUsername()))
+        {
+            ShowPage(false);
+            return;
+        }
+        var target = _homeTarget;
+        if (target is null)
+        {
+            ShowPage(false);
+            return;
+        }
+        SelectTarget(target);
+        await ConnectSelectedAsync();
+    }
+
+    private void UpdateHomeView()
+    {
+        if (_homePowerButton is null) return;
+        UpdateHomeControls(GetStatusSafe());
+    }
+
+    private void UpdateHomeControls(QuickStatus status)
+    {
+        if (_homePowerButton is null) return;
+        bool loggedIn = !string.IsNullOrEmpty(CredentialStore.LoadUsername());
+        bool connecting = _connectBusy && _connecting;
+        bool disconnecting = _connectBusy && !_connecting;
+        bool hasConnection = status.Connected || TrayLogic.NeedsDisconnectPrompt(status);
+        bool powerEnabled = connecting ? !_cancelRequested
+            : (disconnecting ? false
+            : (hasConnection ? true : (loggedIn && _homeTarget is not null)));
+        Brush stateBrush = connecting ? AccentBrush
+            : (status.Connected ? SuccessBrush
+            : (TrayLogic.NeedsDisconnectPrompt(status) ? AccentBrush
+            : (powerEnabled ? AccentBrush : MutedBrush)));
+        _homePowerButton.IsEnabled = powerEnabled;
+        _homePowerButton.BorderBrush = stateBrush;
+        _homePowerIcon.Stroke = stateBrush;
+        _homePowerButton.ToolTip = connecting ? "لغو اتصال"
+            : (disconnecting ? "در حال قطع اتصال"
+            : (hasConnection ? "قطع اتصال"
+            : (powerEnabled ? "اتصال"
+            : (!loggedIn ? "برای اتصال وارد شوید" : (_homeTarget is null ? "سروری انتخاب نشده است" : "اتصال")))));
+        _homeCancelButton.Visibility = connecting ? Visibility.Visible : Visibility.Collapsed;
+        _homeCancelButton.IsEnabled = connecting && !_cancelRequested;
+        _homeCancelButton.Content = _cancelRequested ? "در حال لغو اتصال…" : "قطع اتصال";
+        if (connecting)
+        {
+            _homeHintText.Text = _cancelRequested ? "در حال لغو اتصال…" : "برای لغو اتصال دکمه قطع اتصال را بزنید.";
+        }
+        else if (disconnecting)
+        {
+            _homeHintText.Text = "در حال قطع اتصال…";
+        }
+        else if (status.Connected)
+        {
+            _homeHintText.Text = "";
+        }
+        else if (TrayLogic.NeedsDisconnectPrompt(status))
+        {
+            _homeHintText.Text = "باقیمانده اتصال قبلی باید پاک شود؛ دکمه Power را بزنید.";
+        }
+        else if (!loggedIn)
+        {
+            _homeHintText.Text = "برای اتصال ابتدا وارد حساب کاربری شوید.";
+        }
+        else if (_homeTarget is null)
+        {
+            _homeHintText.Text = "سروری انتخاب نشده است. در بخش VPN یک سرور انتخاب کنید یا آن را ستاره کنید.";
+        }
+        else
+        {
+            _homeHintText.Text = "سرور انتخاب شده: " + MainLogic.Ltr(DisplayNameFor(_homeTarget));
+        }
+        bool needVpnAction = !connecting && !disconnecting && !status.Connected && !TrayLogic.NeedsDisconnectPrompt(status) &&
+                             (!loggedIn || _homeTarget is null);
+        _homeVpnActionButton.Visibility = needVpnAction ? Visibility.Visible : Visibility.Collapsed;
+        _homeVpnActionButton.Content = !loggedIn ? "ورود در بخش VPN" : "انتخاب سرور در VPN";
     }
 
     private void SelectTab(bool showLog)
@@ -1318,6 +1832,7 @@ public sealed class MainWindow : Window
             _loginStateText.Text = "وضعیت ورود نامشخص است.";
         }
         UpdateConnectionButtons();
+        UpdateHomeView();
     }
 
     private async void RefreshButton_Click(object sender, RoutedEventArgs e)
@@ -1378,6 +1893,7 @@ public sealed class MainWindow : Window
             _loadingList = false;
             _refreshButton.IsEnabled = true;
             UpdateLastUpdatedText();
+            UpdateHomeServers();
         }
     }
 
@@ -1927,6 +2443,7 @@ public sealed class MainWindow : Window
         MainLogic.ToggleFavorite(settings, target);
         SettingsStore.Save(settings);
         ApplyFilter();
+        UpdateHomeServers();
     }
 
     private async void TestDefaultButton_Click(object sender, RoutedEventArgs e)
@@ -2091,7 +2608,8 @@ public sealed class MainWindow : Window
             string connectedKey = status.Connected
                 ? (status.Region ?? "").Trim().ToLowerInvariant() + "|" + (status.ServerIp ?? "").Trim()
                 : "";
-            if (status.Connected && !_speedTesting && !string.Equals(connectedKey, _lastConnectedKey, StringComparison.Ordinal))
+            bool connectionChanged = status.Connected && !string.Equals(connectedKey, _lastConnectedKey, StringComparison.Ordinal);
+            if (status.Connected && !_speedTesting && connectionChanged)
             {
                 // A new connection was established: select its exact server row so tests apply to it.
                 var match = _allTargets.FirstOrDefault(t => MainLogic.MatchesConnectedServer(t, status));
@@ -2103,11 +2621,17 @@ public sealed class MainWindow : Window
                 }
             }
             _lastConnectedKey = connectedKey;
+            if (connectionChanged) UpdateHomeServers();
         }
         catch
         {
             _statusText.Text = "نامشخص";
             _statusDot.Fill = ErrorBrush;
+        }
+        if (_homeStatusText is not null)
+        {
+            _homeStatusText.Text = _statusText.Text;
+            _homeStatusDot.Fill = _statusDot.Fill;
         }
         UpdateSpeedUi();
         UpdateConnectionButtons();
@@ -2121,6 +2645,7 @@ public sealed class MainWindow : Window
         _connectButton.IsEnabled = !busy && loggedIn && _selectedTarget != null && !status.Connected;
         bool canCancelConnect = _connectBusy && _connecting && !_cancelRequested;
         _disconnectButton.IsEnabled = canCancelConnect || (!busy && TrayLogic.NeedsDisconnectPrompt(status));
+        UpdateHomeControls(status);
         if (_connectBusy) return;
         if (_selectedTarget == null)
         {
@@ -2327,10 +2852,22 @@ public sealed class MainWindow : Window
             {
                 settings.WindowLeft = bounds.Left;
                 settings.WindowTop = bounds.Top;
-                settings.WindowWidth = bounds.Width;
-                settings.WindowHeight = bounds.Height;
+                if (_activePageHome)
+                {
+                    settings.HomeWindowWidth = bounds.Width;
+                    settings.HomeWindowHeight = bounds.Height;
+                }
+                else
+                {
+                    settings.WindowWidth = bounds.Width;
+                    settings.WindowHeight = bounds.Height;
+                }
             }
-            settings.WindowMaximized = WindowState == WindowState.Maximized;
+            if (!_activePageHome)
+            {
+                settings.WindowMaximized = WindowState == WindowState.Maximized;
+                _fullMaximized = settings.WindowMaximized;
+            }
             settings.ColumnWidths = _columnWidths.ToList();
             settings.ColumnOrder = _columnOrder.ToList();
             settings.SortMode = _sortMode.ToString();

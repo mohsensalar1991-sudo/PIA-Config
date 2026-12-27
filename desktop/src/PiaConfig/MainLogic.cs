@@ -11,6 +11,10 @@ public static class MainLogic
     public const double MinWindowWidth = 1180;
     public const double DefaultWindowHeight = 820;
     public const double MinWindowHeight = 600;
+    public const double HomeDefaultWindowWidth = 560;
+    public const double HomeDefaultWindowHeight = 620;
+    public const double HomeMinWindowWidth = 460;
+    public const double HomeMinWindowHeight = 480;
     public const double SplitterWidth = 5;
     public const double RowMinHeight = 44;
     public const double RowSlotHeight = 46;
@@ -294,6 +298,57 @@ public static class MainLogic
             y = screenTop + (screenHeight - clampedHeight) / 2;
         }
         return new WindowBounds(x, y, clampedWidth, clampedHeight);
+    }
+
+    public static ServerTarget? ResolveLastConnectedTarget(IEnumerable<ServerTarget> targets, string? region, string? serverIp, string? serverCn)
+    {
+        var regionId = (region ?? "").Trim();
+        if (regionId.Length == 0) return null;
+        var inRegion = targets
+            .Where(t => string.Equals(t.RegionId, regionId, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        if (inRegion.Count == 0) return null;
+        var cn = (serverCn ?? "").Trim();
+        if (cn.Length > 0)
+        {
+            var byCn = inRegion.FirstOrDefault(t => string.Equals(t.Server.Cn, cn, StringComparison.OrdinalIgnoreCase));
+            if (byCn is not null) return byCn;
+        }
+        var ip = (serverIp ?? "").Trim();
+        if (ip.Length > 0)
+        {
+            var byIp = inRegion.FirstOrDefault(t => string.Equals(t.Server.Ip, ip, StringComparison.OrdinalIgnoreCase));
+            if (byIp is not null) return byIp;
+        }
+        return inRegion[0];
+    }
+
+    public static List<ServerTarget> ResolveHomeFavoriteTargets(IEnumerable<ServerTarget> targets, IEnumerable<string>? favorites, int max = 4)
+    {
+        var result = new List<ServerTarget>();
+        if (max <= 0) return result;
+        var all = targets.ToList();
+        foreach (var raw in favorites ?? Array.Empty<string>())
+        {
+            var favorite = (raw ?? "").Trim();
+            if (favorite.Length == 0) continue;
+            ServerTarget? match;
+            if (TryParseFavoriteKey(favorite, out var regionId, out var cn))
+            {
+                match = all.FirstOrDefault(t =>
+                    string.Equals(t.RegionId, regionId, StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(t.Server.Cn, cn, StringComparison.OrdinalIgnoreCase));
+            }
+            else
+            {
+                match = all.FirstOrDefault(t => string.Equals(t.RegionId, favorite, StringComparison.OrdinalIgnoreCase));
+            }
+            if (match is null) continue;
+            if (result.Any(t => string.Equals(t.Key, match.Key, StringComparison.OrdinalIgnoreCase))) continue;
+            result.Add(match);
+            if (result.Count >= max) break;
+        }
+        return result;
     }
 
     public static string FormatBytes(long bytes)

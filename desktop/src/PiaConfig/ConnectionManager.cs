@@ -877,9 +877,15 @@ public sealed class ConnectionManager
                 _out("  WARNING PC-8206: connected tunnel lease ownership could not be updated: " + (leaseUpdateError ?? "lease mutex unavailable"));
             }
             var settings = SettingsStore.Load();
-            if (!string.Equals(settings.LastRegion, regionId, StringComparison.OrdinalIgnoreCase))
+            if (!string.Equals(settings.LastRegion, regionId, StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(settings.LastServerRegion, regionId, StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(settings.LastServerIp, key.ServerIp, StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(settings.LastServerCn, server.Cn, StringComparison.OrdinalIgnoreCase))
             {
                 settings.LastRegion = regionId;
+                settings.LastServerRegion = regionId;
+                settings.LastServerIp = key.ServerIp;
+                settings.LastServerCn = server.Cn;
                 SettingsStore.Save(settings);
             }
             timer.Add("finalize", finalizeSw.ElapsedMilliseconds);

@@ -44,6 +44,7 @@ internal static class Program
         TestNativeServiceQuery();
         TestLeftoverWintunAdapter();
         TestConnectReadiness();
+        TestHomeLogic();
         TestSettingsStore();
         TestWindowPlacement();
         TestTrayLogic();
@@ -574,6 +575,60 @@ internal static class Program
             "Connect readiness ignores a ghost adapter");
     }
 
+    private static void TestHomeLogic()
+    {
+        Check(MainLogic.HomeDefaultWindowWidth == 560 && MainLogic.HomeDefaultWindowHeight == 620 &&
+              MainLogic.HomeMinWindowWidth == 460 && MainLogic.HomeMinWindowHeight == 480,
+            "Home window size constants are configured");
+        var tr = new RegionInfo
+        {
+            Id = "tr", Name = "Turkey", Country = "TR",
+            AwgServers = new List<ServerEntry> { new("1.1.1.1", "Server-A", 1338), new("2.2.2.2", "Server-B", 1338) },
+        };
+        var de = new RegionInfo
+        {
+            Id = "de_berlin", Name = "DE Berlin", Country = "DE",
+            AwgServers = new List<ServerEntry> { new("3.3.3.1", "Server-C", 1338) },
+        };
+        var us = new RegionInfo
+        {
+            Id = "us_california", Name = "US California", Country = "US",
+            AwgServers = new List<ServerEntry> { new("4.4.4.1", "Server-D", 1338), new("4.4.4.2", "Server-E", 1338) },
+        };
+        var targets = ServerHealthLogic.Flatten(new[] { tr, de, us });
+        var targetA = targets.Single(t => t.Server.Cn == "Server-A");
+        var targetB = targets.Single(t => t.Server.Cn == "Server-B");
+        var targetC = targets.Single(t => t.Server.Cn == "Server-C");
+        var targetD = targets.Single(t => t.Server.Cn == "Server-D");
+        var favorites = MainLogic.ResolveHomeFavoriteTargets(targets, new[]
+        {
+            "tr|Server-B",
+            "tr|Server-B",
+            "missing|Server-X",
+            "de_berlin|Server-C",
+            "us_california",
+            "tr|Server-A",
+        }, 4);
+        Check(favorites.Count == 4 && favorites[0].Key == targetB.Key && favorites[1].Key == targetC.Key &&
+              favorites[2].Key == targetD.Key && favorites[3].Key == targetA.Key,
+            "Home favorites resolve in order, dedupe and cap at four");
+        var limited = MainLogic.ResolveHomeFavoriteTargets(targets, new[] { "tr|Server-B", "tr|Server-A", "de_berlin|Server-C" }, 2);
+        Check(limited.Count == 2 && limited[0].Key == targetB.Key && limited[1].Key == targetA.Key,
+            "Home favorites honor the four-item cap limit");
+        Check(MainLogic.ResolveHomeFavoriteTargets(targets, Array.Empty<string>(), 4).Count == 0,
+            "Home favorites empty state has no targets");
+        Check(MainLogic.ResolveLastConnectedTarget(targets, "tr", "9.9.9.9", "Server-B")?.Key == targetB.Key,
+            "Last connected server matches by exact server CN even if IP changed");
+        Check(MainLogic.ResolveLastConnectedTarget(targets, "tr", "1.1.1.1", "")?.Key == targetA.Key,
+            "Last connected server falls back to exact server IP");
+        Check(MainLogic.ResolveLastConnectedTarget(targets, "tr", "", "")?.Key == targetA.Key,
+            "Last connected server falls back to first server of saved region");
+        Check(MainLogic.ResolveLastConnectedTarget(targets, "missing", "1.1.1.1", "Server-A") is null,
+            "Last connected server null when saved region no longer exists");
+        Check(MainLogic.ResolveLastConnectedTarget(targets, "", "1.1.1.1", "Server-A") is null,
+            "Last connected server null when no region saved");
+    }
+
     private static void TestSettingsStore()
     {
         var dir = Path.Combine(Path.GetTempPath(), "PiaConfigTests-" + Guid.NewGuid().ToString("N"));
@@ -585,7 +640,8 @@ internal static class Program
             Check(defaults.LastRegion == "" && defaults.Favorites.Count == 0, "SettingsStore defaults for missing file");
             Check(defaults.ColumnWidths.Count == 7 && defaults.ColumnOrder.SequenceEqual(new[] { 0, 1, 2, 3, 4, 5, 6 }) &&
                   defaults.SortMode == "Default" && defaults.SpeedTestSizeBytes == SpeedTester.DefaultDownloadBytes &&
-                  !defaults.WindowMaximized && defaults.WindowWidth is null,
+                  !defaults.WindowMaximized && defaults.WindowWidth is null && defaults.HomeWindowWidth is null &&
+                  defaults.HomeWindowHeight is null,
                 "SettingsStore defaults for persisted UI state");
             var saved = new UiSettings { LastRegion = "us_california", Favorites = new List<string> { "us_california", "greenland" } };
             SettingsStore.Save(saved, path);
@@ -601,7 +657,12 @@ internal static class Program
                 WindowTop = 45.5,
                 WindowWidth = 1400,
                 WindowHeight = 900,
+                HomeWindowWidth = 560,
+                HomeWindowHeight = 620,
                 WindowMaximized = true,
+                LastServerRegion = "tr",
+                LastServerIp = "1.1.1.1",
+                LastServerCn = "Server-A",
                 ColumnWidths = new List<double> { 200, 150, 130, 90, 100, 110, 180 },
                 ColumnOrder = new List<int> { 6, 0, 1, 2, 3, 4, 5 },
                 SortMode = "Latency",
@@ -615,7 +676,11 @@ internal static class Program
             SettingsStore.Save(custom, path);
             var restored = SettingsStore.Load(path);
             Check(restored.WindowLeft == 123.5 && restored.WindowTop == 45.5 && restored.WindowWidth == 1400 &&
-                  restored.WindowHeight == 900 && restored.WindowMaximized, "SettingsStore round trips window state");
+                  restored.WindowHeight == 900 && restored.WindowMaximized &&
+                  restored.HomeWindowWidth == 560 && restored.HomeWindowHeight == 620,
+                "SettingsStore round trips window state and Home size");
+            Check(restored.LastServerRegion == "tr" && restored.LastServerIp == "1.1.1.1" && restored.LastServerCn == "Server-A",
+                "SettingsStore round trips last connected server identity");
             Check(restored.ColumnWidths.SequenceEqual(custom.ColumnWidths) &&
                   restored.ColumnOrder.SequenceEqual(custom.ColumnOrder), "SettingsStore round trips columns");
             Check(restored.SortMode == "Latency" && restored.SortDescending && restored.SearchText == "istanbul" &&
@@ -630,14 +695,16 @@ internal static class Program
                 "SettingsStore corrupt file falls back to defaults");
 
             File.WriteAllText(path,
-                "{\"columnWidths\":[1,2],\"columnOrder\":[0,0,1,2,3,4,5],\"sortMode\":\"Nope\",\"speedTestSizeBytes\":-5,\"windowWidth\":-3,\"windowHeight\":0,\"favoritesOnly\":true}",
+                "{\"columnWidths\":[1,2],\"columnOrder\":[0,0,1,2,3,4,5],\"sortMode\":\"Nope\",\"speedTestSizeBytes\":-5,\"windowWidth\":-3,\"windowHeight\":0,\"homeWindowWidth\":-7,\"homeWindowHeight\":0,\"favoritesOnly\":true}",
                 new UTF8Encoding(false));
             var sanitized = SettingsStore.Load(path);
             Check(sanitized.ColumnWidths.SequenceEqual(MainLogic.DefaultColumnWidths), "SettingsStore sanitizes bad column widths");
             Check(sanitized.ColumnOrder.SequenceEqual(new[] { 0, 1, 2, 3, 4, 5, 6 }), "SettingsStore sanitizes bad column order");
             Check(sanitized.SortMode == "Default" && !sanitized.SortDescending, "SettingsStore sanitizes bad sort mode");
             Check(sanitized.SpeedTestSizeBytes == SpeedTester.DefaultDownloadBytes, "SettingsStore sanitizes speed size");
-            Check(sanitized.WindowWidth is null && sanitized.WindowHeight is null, "SettingsStore sanitizes bad window size");
+            Check(sanitized.WindowWidth is null && sanitized.WindowHeight is null &&
+                  sanitized.HomeWindowWidth is null && sanitized.HomeWindowHeight is null,
+                "SettingsStore sanitizes bad window and Home sizes");
             Check(sanitized.FavoritesOnly, "SettingsStore keeps valid filter state after sanitize");
         }
         finally
@@ -2941,6 +3008,11 @@ internal static class Program
             var window = new MainWindow();
             Check(window.Title.StartsWith("PiaConfig"), "MainWindow constructs with title");
             Check(window.FlowDirection == System.Windows.FlowDirection.RightToLeft, "MainWindow is right-to-left");
+            Check(window.IsHomePageActive, "MainWindow opens on the Home page");
+            Check(window.MinWidth == MainLogic.HomeMinWindowWidth && window.MinHeight == MainLogic.HomeMinWindowHeight,
+                "MainWindow opens with compact Home minimum size");
+            Check(window.Width <= MainLogic.HomeDefaultWindowWidth && window.Height <= MainLogic.HomeDefaultWindowHeight,
+                "MainWindow opens at the compact Home size");
         }
         catch (Exception ex)
         {

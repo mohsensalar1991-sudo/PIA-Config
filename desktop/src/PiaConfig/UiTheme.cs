@@ -320,6 +320,37 @@ public static class UiTheme
     </Setter>
   </Style>
 
+  <Style x:Key="PowerButton" TargetType="Button">
+    <Setter Property="Background" Value="#171D2B"/>
+    <Setter Property="BorderBrush" Value="{StaticResource AB}"/>
+    <Setter Property="BorderThickness" Value="2.5"/>
+    <Setter Property="Width" Value="116"/>
+    <Setter Property="Height" Value="116"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="SnapsToDevicePixels" Value="True"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="58">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Bd" Property="Background" Value="{StaticResource HB}"/>
+              <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource AH}"/>
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+              <Setter TargetName="Bd" Property="Opacity" Value="0.85"/>
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter TargetName="Bd" Property="Opacity" Value="0.4"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
   <Style x:Key="NavButton" TargetType="Button">
     <Setter Property="Foreground" Value="{StaticResource MB}"/>
     <Setter Property="Background" Value="Transparent"/>
