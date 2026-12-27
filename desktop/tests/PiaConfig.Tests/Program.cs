@@ -2591,12 +2591,18 @@ internal static class Program
         var connectedColor = TrayIconFactory.StateColor(TrayVisualState.Connected);
         Check(connectedColor.G > connectedColor.R && connectedColor.G > connectedColor.B, "TrayIconFactory connected color is green");
         var readyColor = TrayIconFactory.StateColor(TrayVisualState.Ready);
-        Check(readyColor.R > readyColor.G && readyColor.G > readyColor.B, "TrayIconFactory ready color is orange");
+        Check(Math.Abs(readyColor.R - readyColor.G) < 40 &&
+              Math.Abs(readyColor.G - readyColor.B) < 40 &&
+              Math.Abs(readyColor.R - readyColor.B) < 40,
+            "TrayIconFactory ready color is gray");
         var disconnectedColor = TrayIconFactory.StateColor(TrayVisualState.Disconnected);
         Check(Math.Abs(disconnectedColor.R - disconnectedColor.G) < 40 &&
               Math.Abs(disconnectedColor.G - disconnectedColor.B) < 40 &&
               Math.Abs(disconnectedColor.R - disconnectedColor.B) < 40,
             "TrayIconFactory user-disconnected color is gray");
+        Check(readyColor.ToArgb() == disconnectedColor.ToArgb(), "TrayIconFactory ready and disconnected share gray");
+        var errorColor = TrayIconFactory.StateColor(TrayVisualState.Error);
+        Check(errorColor.R > errorColor.G && errorColor.R > errorColor.B, "TrayIconFactory error color is red");
         Check(TrayIconFactory.StateColor(TrayVisualState.Connecting, false).ToArgb() != TrayIconFactory.StateColor(TrayVisualState.Connecting, true).ToArgb(),
             "TrayIconFactory connecting blink colors differ");
         using (var lockBitmap = TrayIconFactory.RenderBitmap(TrayVisualState.Connected))
@@ -2606,6 +2612,11 @@ internal static class Program
             Check(corner.A == 0, "TrayIconFactory lock icon has no background square");
             Check(body.A == 255 && body.G > body.R && body.G > body.B, "TrayIconFactory lock body uses state color");
         }
+        var appIconSource = TrayIconFactory.CreateImageSource(TrayVisualState.Ready);
+        Check(appIconSource is not null && appIconSource.Width > 0 && appIconSource.Height > 0,
+            "TrayIconFactory creates a WPF app icon source in the state color");
+        Check(TrayLogic.VisualState(new QuickStatus(), false, error: true) == TrayVisualState.Error,
+            "TrayLogic surfaces the error visual state");
     }
 
     private static void TestIpv6LeakProtection()

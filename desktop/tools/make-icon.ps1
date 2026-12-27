@@ -26,17 +26,17 @@ function Draw-AppIcon([System.Drawing.Graphics]$g, [single]$size) {
     $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
     $g.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
 
-    $accent = [System.Drawing.Color]::FromArgb(255, 224, 138, 46)
+    $lockColor = [System.Drawing.Color]::FromArgb(255, 141, 152, 173)
 
     # Lock silhouette only (no background square); the tray icon renders the same lock in the state color.
-    $shacklePen = New-Object System.Drawing.Pen($accent, ([single](34 * $s)))
+    $shacklePen = New-Object System.Drawing.Pen($lockColor, ([single](34 * $s)))
     $shacklePen.StartCap = [System.Drawing.Drawing2D.LineCap]::Round
     $shacklePen.EndCap = [System.Drawing.Drawing2D.LineCap]::Round
     $g.DrawArc($shacklePen, ([single](76 * $s)), ([single](34 * $s)), ([single](104 * $s)), ([single](140 * $s)), 180, 180)
     $shacklePen.Dispose()
 
     $bodyPath = New-RoundedRectPath (48 * $s) (112 * $s) (160 * $s) (112 * $s) (24 * $s)
-    $bodyBrush = New-Object System.Drawing.SolidBrush($accent)
+    $bodyBrush = New-Object System.Drawing.SolidBrush($lockColor)
     $g.FillPath($bodyBrush, $bodyPath)
     $bodyPath.Dispose()
     $bodyBrush.Dispose()

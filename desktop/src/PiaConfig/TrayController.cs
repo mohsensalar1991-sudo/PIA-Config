@@ -34,6 +34,7 @@ public sealed class TrayController : IDisposable
     private bool _userDisconnected;
     private MainWindow? _window;
     private QuickStatus _status = new();
+    private bool _statusError;
     private bool _busy;
     private string _busyText = "";
     private TaskCompletionSource<bool>? _busyCompletion;
@@ -125,9 +126,11 @@ public sealed class TrayController : IDisposable
         try
         {
             _status = new ConnectionManager().GetQuickStatus();
+            _statusError = false;
         }
         catch (Exception ex)
         {
+            _statusError = true;
             AppLog.Warn("PC-8002", "tray status refresh failed: " + ex.GetType().Name);
         }
         if (_status.Connected && !_monitorActive && !_busy && !_reconnecting && !wasConnected && !_exiting)
@@ -145,7 +148,7 @@ public sealed class TrayController : IDisposable
     private void UpdateVisuals()
     {
         if (_disposed) return;
-        var visual = TrayLogic.VisualState(_status, _busy, _busyConnecting, _userDisconnected);
+        var visual = TrayLogic.VisualState(_status, _busy, _busyConnecting, _userDisconnected, _statusError);
         if (visual == TrayVisualState.Connecting)
         {
             if (_currentVisual != visual) _blinkOn = true;

@@ -4,23 +4,28 @@ using Drawing = System.Drawing;
 namespace PiaConfig;
 
 /// <summary>
-/// Builds the tray icon: a transparent lock silhouette (no background square) whose color reflects
-/// the current state: ready orange, connected green, user-disconnected gray, connecting blinking orange.
+/// Builds the tray/app lock silhouette: ready and user-disconnected gray, connecting blinking orange,
+/// connected green and error red.
 /// </summary>
 public static class TrayIconFactory
 {
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool DestroyIcon(IntPtr hIcon);
 
+    [DllImport("gdi32.dll")]
+    private static extern bool DeleteObject(IntPtr hObject);
+
     public static Drawing.Color StateColor(TrayVisualState state, bool alternate = false)
     {
         return state switch
         {
             TrayVisualState.Connected => Drawing.Color.FromArgb(59, 178, 124),
-            TrayVisualState.Ready => Drawing.Color.FromArgb(224, 138, 46),
+            TrayVisualState.Error => Drawing.Color.FromArgb(229, 107, 107),
+            TrayVisualState.Busy => Drawing.Color.FromArgb(224, 138, 46),
             TrayVisualState.Connecting => alternate ? Drawing.Color.FromArgb(122, 72, 24) : Drawing.Color.FromArgb(245, 160, 62),
+            TrayVisualState.Ready => Drawing.Color.FromArgb(141, 152, 173),
             TrayVisualState.Disconnected => Drawing.Color.FromArgb(141, 152, 173),
-            _ => Drawing.Color.FromArgb(224, 138, 46),
+            _ => Drawing.Color.FromArgb(141, 152, 173),
         };
     }
 
@@ -36,6 +41,33 @@ public static class TrayIconFactory
         finally
         {
             DestroyIcon(hIcon);
+        }
+    }
+
+    public static System.Windows.Media.ImageSource? CreateImageSource(TrayVisualState state, bool alternate = false)
+    {
+        try
+        {
+            using var bmp = RenderBitmap(state, alternate);
+            IntPtr hBitmap = bmp.GetHbitmap();
+            try
+            {
+                var source = System.Windows.Interop.Imaging.CreateBitmapSourceFromHBitmap(
+                    hBitmap,
+                    IntPtr.Zero,
+                    System.Windows.Int32Rect.Empty,
+                    System.Windows.Media.Imaging.BitmapSizeOptions.FromEmptyOptions());
+                source.Freeze();
+                return source;
+            }
+            finally
+            {
+                DeleteObject(hBitmap);
+            }
+        }
+        catch
+        {
+            return null;
         }
     }
 

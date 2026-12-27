@@ -1,13 +1,14 @@
 namespace PiaConfig;
 
-public enum TrayVisualState { Ready, Connected, Disconnected, Connecting, Busy }
+public enum TrayVisualState { Ready, Connected, Disconnected, Connecting, Busy, Error }
 
 /// <summary>Pure tray presentation logic, kept separate so it can be unit tested.</summary>
 public static class TrayLogic
 {
-    public static TrayVisualState VisualState(QuickStatus status, bool busy, bool connecting = false, bool userDisconnected = false)
+    public static TrayVisualState VisualState(QuickStatus status, bool busy, bool connecting = false, bool userDisconnected = false, bool error = false)
     {
         if (busy) return connecting ? TrayVisualState.Connecting : TrayVisualState.Busy;
+        if (error) return TrayVisualState.Error;
         if (status.Connected) return TrayVisualState.Connected;
         if (userDisconnected) return TrayVisualState.Disconnected;
         return TrayVisualState.Ready;

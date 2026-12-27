@@ -183,6 +183,8 @@ public sealed class MainWindow : Window
     private ServerTarget? _homeLastTarget;
     private List<ServerTarget> _homeFavoriteTargets = new();
     private string _homePinnedKey = "";
+    private Image? _brandLogoImage;
+    private TrayVisualState? _windowIconState;
 
     public bool IsHomePageActive => _activePageHome;
 
@@ -269,7 +271,8 @@ public sealed class MainWindow : Window
         var brandRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 12, 0) };
         if (windowIcon is not null)
         {
-            brandRow.Children.Add(new Image { Source = windowIcon, Width = 24, Height = 24, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 9, 0) });
+            _brandLogoImage = new Image { Source = windowIcon, Width = 24, Height = 24, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 9, 0) };
+            brandRow.Children.Add(_brandLogoImage);
         }
         brandRow.Children.Add(new TextBlock { Text = "PiaConfig", FontSize = 21, FontWeight = FontWeights.Bold, Foreground = TextBrush, VerticalAlignment = VerticalAlignment.Center });
         Grid.SetColumn(brandRow, 1);
@@ -2536,6 +2539,9 @@ public sealed class MainWindow : Window
             _statusText.Text = display.Text;
             _statusText.Foreground = TextBrush;
             _statusDot.Fill = StatusToneBrush(display.Tone);
+            ApplyWindowIcon(_connectBusy && _connecting
+                ? TrayVisualState.Connecting
+                : (status.Connected ? TrayVisualState.Connected : TrayVisualState.Ready));
             _publicIpValue.Text = string.IsNullOrEmpty(_publicIp) ? "—" : MainLogic.Ltr(_publicIp);
             if (!status.Connected)
             {
@@ -2566,6 +2572,7 @@ public sealed class MainWindow : Window
             var failed = MainWindowService.BuildStatusDisplay(null, statusReadFailed: true, false, false, "", "");
             _statusText.Text = failed.Text;
             _statusDot.Fill = StatusToneBrush(failed.Tone);
+            ApplyWindowIcon(TrayVisualState.Error);
         }
         if (_homeStatusText is not null)
         {
@@ -2574,6 +2581,16 @@ public sealed class MainWindow : Window
         }
         UpdateSpeedUi();
         UpdateConnectionButtons();
+    }
+
+    private void ApplyWindowIcon(TrayVisualState state)
+    {
+        if (_windowIconState == state) return;
+        var source = TrayIconFactory.CreateImageSource(state);
+        if (source is null) return;
+        _windowIconState = state;
+        Icon = source;
+        if (_brandLogoImage is not null) _brandLogoImage.Source = source;
     }
 
     private static Brush StatusToneBrush(StatusTone tone)
