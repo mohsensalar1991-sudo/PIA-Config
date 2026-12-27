@@ -71,7 +71,9 @@ public static class NetworkOps
         try
         {
             var state = JsonSerializer.Deserialize<SystemState>(json, JsonOpts);
-            return state ?? new SystemState();
+            if (state is null) return new SystemState();
+            state.Adapters = TunnelAdapterClassifier.LiveAdapters(state.Adapters);
+            return state;
         }
         catch (Exception ex)
         {
@@ -169,6 +171,14 @@ public static class NetworkOps
                 bool hasIpv4 = props.UnicastAddresses.Any(a => a.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork);
                 int ifIndex = 0;
                 try { ifIndex = props.GetIPv4Properties()?.Index ?? 0; } catch { }
+                var adapter = new AdapterInfo
+                {
+                    Name = ni.Name ?? "",
+                    Description = ni.Description ?? "",
+                    Status = status,
+                    IfIndex = ifIndex,
+                };
+                if (TunnelAdapterClassifier.IsGhostTunnelPnpDevice(adapter)) continue;
                 result = new AdapterWaitResult
                 {
                     Found = true,
@@ -188,10 +198,21 @@ public static class NetworkOps
         return false;
     }
 
+    /// <summary>Returns the live PIAConfigTunnel adapter (ignoring a leftover Wintun PnP ghost), if any.</summary>
+    public static AdapterInfo? TunnelAdapter(SystemState state)
+    {
+        return TunnelAdapterClassifier.FindTunnelAdapter(state.Adapters);
+    }
+
+    public static bool HasLiveTunnelAdapter(SystemState state)
+    {
+        return TunnelAdapterClassifier.HasLiveTunnelAdapter(state.Adapters);
+    }
+
     /// <summary>Returns the current ifIndex of the PIAConfigTunnel adapter, or 0 when it does not exist.</summary>
     public static int CurrentTunnelIfIndex(SystemState state)
     {
-        var adapter = state.Adapters.FirstOrDefault(a => string.Equals(a.Name, ServiceManager.TunnelName, StringComparison.OrdinalIgnoreCase));
+        var adapter = TunnelAdapter(state);
         return adapter?.IfIndex ?? 0;
     }
 

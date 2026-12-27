@@ -19,6 +19,7 @@ public sealed class RecoveryInspection
     public bool TunnelAdapterExists { get; init; }
     public bool TunnelAdapterUp { get; init; }
     public int TunnelAdapterIfIndex { get; init; }
+    public bool TunnelPnpLeftoverExists { get; init; }
     public bool SessionConfExists { get; init; }
 
     public bool IsInvalidState => StateHealth == StateFileHealth.CorruptJson || StateHealth == StateFileHealth.InvalidState;
@@ -34,7 +35,7 @@ public sealed class RecoveryInspection
     /// </summary>
     public bool ActiveTunnelEvidence => ServiceRunning && (!CaptureOk || ActualTunnelHealthy);
 
-    public bool HasPiaResources => ServiceExists || TunnelAdapterExists;
+    public bool HasPiaResources => ServiceExists || TunnelAdapterExists || TunnelPnpLeftoverExists;
 
     public bool StateFileExists => StateHealth != StateFileHealth.Missing;
 }
@@ -111,7 +112,8 @@ public static class RecoveryInspector
         {
             captureOk = false;
         }
-        var adapter = now.Adapters.FirstOrDefault(a => string.Equals(a.Name, ServiceManager.TunnelName, StringComparison.OrdinalIgnoreCase));
+        var adapter = NetworkOps.TunnelAdapter(now);
+        bool pnpLeftover = !serviceExists && WintunPnpDevice.HasExactTunnelDevice();
         var health = read.Status switch
         {
             StateFileStatus.Valid => StateFileHealth.Valid,
@@ -133,6 +135,7 @@ public static class RecoveryInspector
             TunnelAdapterExists = adapter is not null,
             TunnelAdapterUp = adapter is not null && string.Equals(adapter.Status, "Up", StringComparison.OrdinalIgnoreCase),
             TunnelAdapterIfIndex = adapter?.IfIndex ?? 0,
+            TunnelPnpLeftoverExists = pnpLeftover,
             SessionConfExists = File.Exists(AppPaths.SessionConf),
         };
     }

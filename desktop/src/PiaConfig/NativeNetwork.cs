@@ -120,13 +120,15 @@ internal static class NativeNetwork
             string status = ni.OperationalStatus == OperationalStatus.Up
                 ? "Up"
                 : (ni.OperationalStatus == OperationalStatus.Down ? "Disconnected" : ni.OperationalStatus.ToString());
-            state.Adapters.Add(new AdapterInfo
+            var adapterInfo = new AdapterInfo
             {
                 Name = ni.Name ?? "",
                 Description = ni.Description ?? "",
                 Status = status,
                 IfIndex = ifIndex,
-            });
+            };
+            if (TunnelAdapterClassifier.IsGhostTunnelPnpDevice(adapterInfo)) continue;
+            state.Adapters.Add(adapterInfo);
             if (ifIndex > 0)
             {
                 if (!aliasByIf.ContainsKey(ifIndex)) aliasByIf[ifIndex] = ni.Name ?? "";

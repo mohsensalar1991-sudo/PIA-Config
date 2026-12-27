@@ -42,6 +42,7 @@ internal static class Program
         TestPsQuote();
         TestCertHostMatch();
         TestNativeServiceQuery();
+        TestLeftoverWintunAdapter();
         TestSettingsStore();
         TestWindowPlacement();
         TestTrayLogic();
@@ -367,6 +368,147 @@ internal static class Program
         Check(eventLog.Running, "NativeQuery reports EventLog running");
         var missing = ServiceManager.NativeQuery("PiaConfigNoSuchServiceXyz");
         Check(!missing.Exists && !missing.Running, "NativeQuery reports missing service");
+    }
+
+    private static void TestLeftoverWintunAdapter()
+    {
+        var ghost = new AdapterInfo
+        {
+            Name = ServiceManager.TunnelName,
+            Description = "WireGuard Tunnel",
+            Status = "Disconnected",
+            IfIndex = 0,
+        };
+        var liveUp = new AdapterInfo
+        {
+            Name = ServiceManager.TunnelName,
+            Description = "WireGuard Tunnel",
+            Status = "Up",
+            IfIndex = 12,
+        };
+        var liveDown = new AdapterInfo
+        {
+            Name = ServiceManager.TunnelName,
+            Description = "WireGuard Tunnel",
+            Status = "Disconnected",
+            IfIndex = 18,
+        };
+        var liveDisabled = new AdapterInfo
+        {
+            Name = ServiceManager.TunnelName,
+            Description = "WireGuard Tunnel",
+            Status = "Disabled",
+            IfIndex = 0,
+        };
+        Check(TunnelAdapterClassifier.IsGhostTunnelPnpDevice(ghost), "Ghost Wintun PnP device is detected");
+        Check(!TunnelAdapterClassifier.IsLiveTunnelAdapter(ghost), "Ghost Wintun PnP device is not a live tunnel adapter");
+        Check(!TunnelAdapterClassifier.IsGhostTunnelPnpDevice(liveUp) && TunnelAdapterClassifier.IsLiveTunnelAdapter(liveUp),
+            "Live Up tunnel adapter is present");
+        Check(!TunnelAdapterClassifier.IsGhostTunnelPnpDevice(liveDown) && TunnelAdapterClassifier.IsLiveTunnelAdapter(liveDown),
+            "Live Down tunnel adapter is not counted as gone");
+        Check(!TunnelAdapterClassifier.IsGhostTunnelPnpDevice(liveDisabled) && TunnelAdapterClassifier.IsLiveTunnelAdapter(liveDisabled),
+            "Live Disabled tunnel adapter is not counted as gone");
+        var otherName = new AdapterInfo { Name = ServiceManager.TunnelName + "2", Description = "WireGuard Tunnel", Status = "Disconnected", IfIndex = 0 };
+        var otherDescription = new AdapterInfo { Name = ServiceManager.TunnelName, Description = "Intel(R) Ethernet", Status = "Disconnected", IfIndex = 0 };
+        Check(!TunnelAdapterClassifier.IsGhostTunnelPnpDevice(otherName) && !TunnelAdapterClassifier.IsLiveTunnelAdapter(otherName),
+            "Ghost filtering requires the exact PIAConfigTunnel name");
+        Check(!TunnelAdapterClassifier.IsGhostTunnelPnpDevice(otherDescription) && TunnelAdapterClassifier.IsLiveTunnelAdapter(otherDescription),
+            "Ghost filtering requires the Wintun/WireGuard description");
+        Check(TunnelAdapterClassifier.LiveAdapters(new[] { ghost, liveDown, liveDisabled }).Count == 2,
+            "LiveAdapters filters only the ghost device");
+
+        var ghostOnly = new SystemState { Adapters = new List<AdapterInfo> { ghost } };
+        Check(NetworkOps.CurrentTunnelIfIndex(ghostOnly) == 0, "Ghost adapter has no live tunnel ifIndex");
+        Check(!NetworkOps.HasLiveTunnelAdapter(ghostOnly), "Ghost-only state reports no live tunnel adapter");
+        var disabledState = new SystemState { Adapters = new List<AdapterInfo> { liveDisabled } };
+        Check(NetworkOps.HasLiveTunnelAdapter(disabledState), "Disabled adapter still counts as an existing tunnel adapter");
+        var downState = new SystemState { Adapters = new List<AdapterInfo> { liveDown } };
+        Check(NetworkOps.CurrentTunnelIfIndex(downState) == 18 && NetworkOps.HasLiveTunnelAdapter(downState),
+            "Down adapter keeps its ifIndex and counts as existing");
+        var mixed = new SystemState { Adapters = new List<AdapterInfo> { ghost, liveUp } };
+        Check(NetworkOps.CurrentTunnelIfIndex(mixed) == 12 && NetworkOps.HasLiveTunnelAdapter(mixed),
+            "Live adapter is preferred over a ghost while enumerating");
+
+        // PowerShell Get-NetAdapter does not show the leftover Wintun PnP ghost, while it does show
+        // a live adapter in Up, Disconnected or Disabled state; native classification must agree.
+        Check(!TunnelAdapterClassifier.IsLiveTunnelAdapter(ghost),
+            "Native ghost shape matches PowerShell absent tunnel adapter");
+        Check(TunnelAdapterClassifier.IsLiveTunnelAdapter(liveUp) &&
+              TunnelAdapterClassifier.IsLiveTunnelAdapter(liveDown) &&
+              TunnelAdapterClassifier.IsLiveTunnelAdapter(liveDisabled),
+            "Native Up/Down/Disabled shapes match PowerShell present tunnel adapter");
+
+        var records = new[]
+        {
+            new WintunDeviceRecord(@"SWD\Wintun\{111}", "PIAConfigTunnel"),
+            new WintunDeviceRecord(@"SWD\Wintun\{222}", "PIAConfigTunnel2"),
+            new WintunDeviceRecord(@"SWD\Wintun\{333}", "OtherTunnel"),
+            new WintunDeviceRecord(@"USB\VID_1234&PID_5678\1", "PIAConfigTunnel"),
+            new WintunDeviceRecord(@"SWD\Wintun\{444}", "piaconfigtunnel"),
+        };
+        var selected = WintunPnpDevice.SelectExactTunnelDevices(records);
+        Check(selected.Count == 2 && selected.Any(d => d.InstanceId == @"SWD\Wintun\{111}") &&
+              selected.Any(d => d.InstanceId == @"SWD\Wintun\{444}"),
+            "Wintun cleanup selects only exact SWD\\Wintun devices named PIAConfigTunnel");
+        Check(!WintunPnpDevice.IsExactTunnelDevice(new WintunDeviceRecord(@"SWD\Wintun\{555}", "PIAConfigTunnel2")),
+            "Wintun cleanup rejects suffix names");
+        Check(WintunPnpDevice.ShouldRemoveLeftover(false, 1) && !WintunPnpDevice.ShouldRemoveLeftover(true, 1) &&
+              !WintunPnpDevice.ShouldRemoveLeftover(false, 0),
+            "Wintun cleanup runs only when the service is absent and a device exists");
+
+        var ghostPlan = RecoveryLogic.DecideStartupRecovery(new RecoveryInspection
+        {
+            StateHealth = StateFileHealth.Missing,
+            ServiceExists = false,
+            TunnelAdapterExists = false,
+            TunnelPnpLeftoverExists = true,
+            CaptureOk = true,
+        });
+        Check(ghostPlan.RunDisconnectCleanup && !ghostPlan.PreserveTunnel,
+            "Startup recovery cleans a ghost-only Wintun leftover");
+        var cleanPlan = RecoveryLogic.DecideStartupRecovery(new RecoveryInspection
+        {
+            StateHealth = StateFileHealth.Missing,
+            ServiceExists = false,
+            TunnelAdapterExists = false,
+            TunnelPnpLeftoverExists = false,
+            CaptureOk = true,
+        });
+        Check(!cleanPlan.RunDisconnectCleanup && !cleanPlan.PreserveTunnel,
+            "Startup recovery stays idle when no live resources or ghost exist");
+
+        try
+        {
+            var nativeState = NetworkOps.CaptureState();
+            bool nativePresent = NetworkOps.TunnelAdapter(nativeState) is not null;
+            bool nativeTry = NetworkOps.TryGetAdapter(ServiceManager.TunnelName, out _);
+            var json = Ps.RunPowerShellJson(
+                "$adapters = @(Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue | Where-Object { $_.Name -ieq 'PIAConfigTunnel' } | ForEach-Object { @{ name = [string]$_.Name; status = [string]$_.Status; ifIndex = [int]$_.ifIndex } }); @{ adapters = $adapters }",
+                20000);
+            var parsed = JsonNode.Parse(json);
+            var adaptersNode = parsed?["adapters"];
+            var psAdapters = adaptersNode as JsonArray;
+            JsonNode? firstAdapter = psAdapters is not null
+                ? (psAdapters.Count > 0 ? psAdapters[0] : null)
+                : adaptersNode;
+            bool psPresent = firstAdapter is not null;
+            Check(nativePresent == psPresent,
+                "Native tunnel adapter reading matches PowerShell Get-NetAdapter presence");
+            Check(nativeTry == psPresent,
+                "Native TryGetAdapter matches PowerShell Get-NetAdapter presence");
+            if (nativePresent && psPresent)
+            {
+                int psIndex = 0;
+                try { psIndex = firstAdapter!["ifIndex"]?.GetValue<int>() ?? 0; } catch { }
+                var nativeAdapter = NetworkOps.TunnelAdapter(nativeState);
+                Check(nativeAdapter is not null && nativeAdapter.IfIndex == psIndex,
+                    "Native tunnel adapter ifIndex matches PowerShell Get-NetAdapter");
+            }
+        }
+        catch (Exception ex)
+        {
+            Check(false, "Native vs PowerShell adapter comparison threw " + ex.GetType().Name + ": " + ex.Message);
+        }
     }
 
     private static void TestSettingsStore()

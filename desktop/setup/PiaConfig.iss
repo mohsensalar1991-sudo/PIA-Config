@@ -1,6 +1,6 @@
 ; PiaConfig Setup (Inno Setup 6). Built by desktop/setup/build-setup.ps1.
 #ifndef AppVersion
-  #define AppVersion "0.8.3"
+  #define AppVersion "0.8.4"
 #endif
 #ifndef PublishDir
   #define PublishDir "publish"
@@ -175,6 +175,58 @@ begin
   Result := (Code = 0);
 end;
 
+function TunnelWintunDeviceExists(): Boolean;
+var
+  Code: Integer;
+  Script: String;
+begin
+  Script :=
+    '$net = ''HKLM:\SYSTEM\CurrentControlSet\Control\Network\{4D36E972-E325-11CE-BFC1-08002BE10318}''; ' +
+    '$root = ''HKLM:\SYSTEM\CurrentControlSet\Enum\SWD\Wintun''; ' +
+    '$found = $false; ' +
+    'if (Test-Path -Path $root) { ' +
+    'Get-ChildItem -Path $root -ErrorAction SilentlyContinue | ForEach-Object { ' +
+    '$ids = @($_.PSChildName); ' +
+    '$v = (Get-ItemProperty -Path $_.PSPath -ErrorAction SilentlyContinue).NetCfgInstanceId; if ($v) { $ids += [string]$v }; ' +
+    '$v = (Get-ItemProperty -Path ($_.PSPath + ''\Device Parameters'') -ErrorAction SilentlyContinue).NetCfgInstanceId; if ($v) { $ids += [string]$v }; ' +
+    'foreach ($id in $ids) { $g = [string]$id; if (-not $g.StartsWith(''{'')) { $g = ''{'' + $g + ''}'' }; ' +
+    '$n = (Get-ItemProperty -Path ($net + ''\'' + $g + ''\Connection'') -ErrorAction SilentlyContinue).Name; ' +
+    'if ($n -ieq ''PIAConfigTunnel'') { $found = $true } } } }; ' +
+    'if ($found) { exit 0 } else { exit 1 }';
+  Code := ExecHiddenAndWait(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+    '-NoProfile -ExecutionPolicy Bypass -Command "' + Script + '"');
+  Result := (Code = 0);
+end;
+
+function RemoveTunnelWintunDevice(): Boolean;
+var
+  Code: Integer;
+  Script: String;
+begin
+  Script :=
+    'if (Get-Service -Name ''PIAConfigTunnel'' -ErrorAction SilentlyContinue) { exit 2 }; ' +
+    'if (Test-Path -Path ''HKLM:\SYSTEM\CurrentControlSet\Services\PIAConfigTunnel'') { exit 2 }; ' +
+    '$net = ''HKLM:\SYSTEM\CurrentControlSet\Control\Network\{4D36E972-E325-11CE-BFC1-08002BE10318}''; ' +
+    '$root = ''HKLM:\SYSTEM\CurrentControlSet\Enum\SWD\Wintun''; ' +
+    '$pnputil = Join-Path $env:SystemRoot ''System32\pnputil.exe''; ' +
+    '$failed = $false; ' +
+    'if (Test-Path -Path $root) { ' +
+    'Get-ChildItem -Path $root -ErrorAction SilentlyContinue | ForEach-Object { ' +
+    '$inst = [string]$_.PSChildName; $ids = @($inst); ' +
+    '$v = (Get-ItemProperty -Path $_.PSPath -ErrorAction SilentlyContinue).NetCfgInstanceId; if ($v) { $ids += [string]$v }; ' +
+    '$v = (Get-ItemProperty -Path ($_.PSPath + ''\Device Parameters'') -ErrorAction SilentlyContinue).NetCfgInstanceId; if ($v) { $ids += [string]$v }; ' +
+    '$exact = $false; ' +
+    'foreach ($id in $ids) { $g = [string]$id; if (-not $g.StartsWith(''{'')) { $g = ''{'' + $g + ''}'' }; ' +
+    '$n = (Get-ItemProperty -Path ($net + ''\'' + $g + ''\Connection'') -ErrorAction SilentlyContinue).Name; ' +
+    'if ($n -ieq ''PIAConfigTunnel'') { $exact = $true } }; ' +
+    'if ($exact) { & $pnputil /remove-device (''SWD\Wintun\'' + $inst) *> $null; ' +
+    'if (($LASTEXITCODE -eq 0) -or ($LASTEXITCODE -eq 3010)) { } else { $failed = $true } } } }; ' +
+    'if ($failed) { exit 1 } else { exit 0 }';
+  Code := ExecHiddenAndWait(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+    '-NoProfile -ExecutionPolicy Bypass -Command "' + Script + '"');
+  Result := (Code = 0);
+end;
+
 procedure NotifyCleanupWarning(const Message: String);
 begin
   if (not WizardSilent()) and (not UninstallSilent()) then
@@ -200,7 +252,7 @@ begin
   // Run it even when only watchdog-state.json remains so the app can clear that recovery state.
   if FileExists(Exe) and (FileExists(DataDir + '\state.json') or FileExists(DataDir + '\tunnel-lease.json') or
       FileExists(DataDir + '\session.conf') or FileExists(DataDir + '\watchdog-state.json') or
-      RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\PIAConfigTunnel')) then
+      RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\PIAConfigTunnel') or TunnelWintunDeviceExists()) then
     DisconnectCode := ExecHiddenAndWait(Exe, 'disconnect');
   // Fallback: remove only our own PIAConfigTunnel service if anything remains.
   for I := 0 to 1 do
@@ -214,8 +266,11 @@ begin
   // Fallback: remove only our own PIAConfigTunnel adapter if anything remains.
   RunHiddenAndWait(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
     '-NoProfile -ExecutionPolicy Bypass -Command "Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq ''PIAConfigTunnel'' } | ForEach-Object { Disable-NetAdapter -Name $_.Name -Confirm:$false -ErrorAction SilentlyContinue; Remove-NetAdapter -Name $_.Name -Confirm:$false -ErrorAction SilentlyContinue }"');
+  // Fallback: remove only our exact leftover Wintun SWD PnP device when the service is gone.
+  if not RemoveTunnelWintunDevice() then
+    Log('Wintun PnP device removal returned non-zero or PIAConfigTunnel service still present');
   ServicePresent := RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\PIAConfigTunnel');
-  AdapterPresent := TunnelAdapterExists();
+  AdapterPresent := TunnelAdapterExists() or TunnelWintunDeviceExists();
   StatePresent := FileExists(DataDir + '\state.json');
   LeasePresent := FileExists(DataDir + '\tunnel-lease.json');
   WatchdogStatePresent := FileExists(DataDir + '\watchdog-state.json');
@@ -225,7 +280,7 @@ begin
   begin
     Log('tunnel cleanup incomplete: disconnect exit=' + IntToStr(DisconnectCode));
     if ServicePresent then Log('PIAConfigTunnel service still registered');
-    if AdapterPresent then Log('PIAConfigTunnel adapter still present');
+    if AdapterPresent then Log('PIAConfigTunnel adapter or Wintun PnP device still present');
     if StatePresent then Log('state.json still present');
     if LeasePresent then Log('tunnel-lease.json still present');
     if WatchdogStatePresent then Log('watchdog-state.json still present');
@@ -257,7 +312,8 @@ begin
   Result := '';
   NeedsRestart := False;
   if FileExists(ExpandConstant('{app}\{#AppExeName}')) or
-     RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\PIAConfigTunnel') then
+     RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\PIAConfigTunnel') or
+     TunnelWintunDeviceExists() then
   begin
     if not StopTunnelAndApp() then
       Result := 'پاکسازی کامل تونل انجام نشد؛ نصب یا ارتقا متوقف شد تا فایل‌های بازیابی، داده‌ها و تسک watchdog حفظ شوند. جزییات در لاگ نصب ثبت شد.';

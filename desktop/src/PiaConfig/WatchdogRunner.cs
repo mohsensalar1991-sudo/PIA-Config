@@ -84,6 +84,7 @@ public static class WatchdogRunner
         }
 
         var (serviceExists, serviceRunning) = ServiceManager.NativeQuery(ServiceManager.TunnelName);
+        if (!serviceExists) WintunPnpDevice.RemoveLeftoverIfSafe("watchdog");
         bool captureOk = true;
         SystemState now = new();
         try
@@ -95,7 +96,7 @@ public static class WatchdogRunner
             captureOk = false;
             AppLog.Warn("PC-8231", "watchdog network state capture failed; skipping destructive decisions: " + ex.GetType().Name);
         }
-        var adapter = now.Adapters.FirstOrDefault(a => string.Equals(a.Name, ServiceManager.TunnelName, StringComparison.OrdinalIgnoreCase));
+        var adapter = NetworkOps.TunnelAdapter(now);
         var healthFacts = new TunnelHealthFacts
         {
             CaptureOk = captureOk,

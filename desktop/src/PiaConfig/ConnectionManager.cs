@@ -950,6 +950,7 @@ public sealed class ConnectionManager
             ServiceManager.WaitStopped(8000);
             ServiceManager.Delete();
             ServiceManager.WaitGone(12000);
+            WintunPnpDevice.RemoveLeftoverIfSafe("connect-cleanup");
             var mid = NetworkOps.CaptureState();
             try
             {
@@ -968,7 +969,7 @@ public sealed class ConnectionManager
             }
             var now = NetworkOps.CaptureState();
             bool serviceGone = !ServiceManager.Exists();
-            bool adapterGone = !now.Adapters.Any(a => string.Equals(a.Name, ServiceManager.TunnelName, StringComparison.OrdinalIgnoreCase));
+            bool adapterGone = !NetworkOps.HasLiveTunnelAdapter(now);
             bool routesOk = NetworkOps.SnapshotsEqual(now.Routes, state.BaselineRoutes) ||
                             !NetworkOps.HasTunnelRouteResidue(now, state);
             routesOk = routesOk && !NetworkOps.HasIpv6BlockResidue(now);
@@ -1095,7 +1096,7 @@ public sealed class ConnectionManager
             AppLog.Warn("PC-4010", "disconnect: initial network state capture failed: " + ex.GetType().Name);
         }
         timer.Add("initialCapture", beforeSw.ElapsedMilliseconds);
-        bool hadAdapter = beforeCaptureOk && before.Adapters.Any(a => string.Equals(a.Name, ServiceManager.TunnelName, StringComparison.OrdinalIgnoreCase));
+        bool hadAdapter = beforeCaptureOk && NetworkOps.HasLiveTunnelAdapter(before);
         bool hadPiaEvidence = hadService || hadAdapter || hadConf;
         bool hadAnything = hadState || hadLease || hadConf || hadService || hadAdapter || !beforeCaptureOk;
         bool leaseEndpointCandidate = lease is not null && lease.HasEndpointMetadata && beforeCaptureOk &&
@@ -1108,6 +1109,7 @@ public sealed class ConnectionManager
         ServiceManager.WaitStopped(8000);
         ServiceManager.Delete();
         ServiceManager.WaitGone(15000);
+        WintunPnpDevice.RemoveLeftoverIfSafe("disconnect");
         timer.Add("serviceStopDelete", serviceStopSw.ElapsedMilliseconds);
 
         var routeCleanupSw = Stopwatch.StartNew();
@@ -1222,7 +1224,7 @@ public sealed class ConnectionManager
         }
         timer.Add("finalCapture", finalCaptureSw.ElapsedMilliseconds);
         bool serviceGone = !ServiceManager.Exists();
-        bool adapterGone = nowCaptureOk && !now.Adapters.Any(a => string.Equals(a.Name, ServiceManager.TunnelName, StringComparison.OrdinalIgnoreCase));
+        bool adapterGone = nowCaptureOk && !NetworkOps.HasLiveTunnelAdapter(now);
         var residueProbe = new PiaState
         {
             EndpointIp = leaseEndpointMetadataUsed ? lease!.EndpointIp : "",
@@ -1390,7 +1392,7 @@ public sealed class ConnectionManager
         SystemState now;
         try { now = NetworkOps.CaptureState(); }
         catch (PiaStepException ex) { return Fail(ex); }
-        var adapter = now.Adapters.FirstOrDefault(a => string.Equals(a.Name, ServiceManager.TunnelName, StringComparison.OrdinalIgnoreCase));
+        var adapter = NetworkOps.TunnelAdapter(now);
         bool connected = svc.Exists && string.Equals(svc.Status, "Running", StringComparison.OrdinalIgnoreCase) &&
                          adapter != null && string.Equals(adapter.Status, "Up", StringComparison.OrdinalIgnoreCase);
         _out("Status: " + (connected ? "CONNECTED" : "DISCONNECTED"));
@@ -1432,7 +1434,7 @@ public sealed class ConnectionManager
         var svc = ServiceManager.Status();
         SystemState now;
         try { now = NetworkOps.CaptureState(); } catch { now = new SystemState(); }
-        var adapter = now.Adapters.FirstOrDefault(a => string.Equals(a.Name, ServiceManager.TunnelName, StringComparison.OrdinalIgnoreCase));
+        var adapter = NetworkOps.TunnelAdapter(now);
         var others = NetworkOps.OtherTunnels(now.Adapters);
         var pubIp = await GetPublicIpAsync(5000);
         var tunnelDll = Path.Combine(AppPaths.BaseDir, "tunnel.dll");

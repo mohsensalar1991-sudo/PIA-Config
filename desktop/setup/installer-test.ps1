@@ -127,11 +127,36 @@ function Get-UninstallEntry {
     return $items | Where-Object { $_.DisplayName -eq 'PiaConfig' } | Select-Object -First 1
 }
 
+function Get-WintunGhostInstanceIds {
+    $ids = @()
+    $net = 'HKLM:\SYSTEM\CurrentControlSet\Control\Network\{4D36E972-E325-11CE-BFC1-08002BE10318}'
+    $root = 'HKLM:\SYSTEM\CurrentControlSet\Enum\SWD\Wintun'
+    if (Test-Path -Path $root) {
+        foreach ($item in @(Get-ChildItem -Path $root -ErrorAction SilentlyContinue)) {
+            $candidates = @([string]$item.PSChildName)
+            $v = (Get-ItemProperty -Path $item.PSPath -ErrorAction SilentlyContinue).NetCfgInstanceId
+            if ($v) { $candidates += [string]$v }
+            $v = (Get-ItemProperty -Path ($item.PSPath + '\Device Parameters') -ErrorAction SilentlyContinue).NetCfgInstanceId
+            if ($v) { $candidates += [string]$v }
+            $exact = $false
+            foreach ($id in $candidates) {
+                $g = [string]$id
+                if (-not $g.StartsWith('{')) { $g = '{' + $g + '}' }
+                $name = (Get-ItemProperty -Path ($net + '\' + $g + '\Connection') -ErrorAction SilentlyContinue).Name
+                if ($name -ieq 'PIAConfigTunnel') { $exact = $true }
+            }
+            if ($exact) { $ids += ('SWD\Wintun\' + [string]$item.PSChildName) }
+        }
+    }
+    return @($ids)
+}
+
 function Test-NoTunnel {
     $svc = Get-Service -Name 'PIAConfigTunnel' -ErrorAction SilentlyContinue
     if ($svc) { return $false }
     $ad = @(Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq 'PIAConfigTunnel' }) | Select-Object -First 1
     if ($ad) { return $false }
+    if (@(Get-WintunGhostInstanceIds).Count -gt 0) { return $false }
     return $true
 }
 
@@ -241,6 +266,12 @@ function Remove-FakeTunnelService {
         $ad = @(Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq 'PIAConfigTunnel' }) | Select-Object -First 1
         if ($ad) {
             & powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue | Where-Object { `$_.Name -eq 'PIAConfigTunnel' } | ForEach-Object { Disable-NetAdapter -Name `$_.Name -Confirm:`$false -ErrorAction SilentlyContinue; Remove-NetAdapter -Name `$_.Name -Confirm:`$false -ErrorAction SilentlyContinue }" | Out-Null
+        }
+        $svcLeft = Get-Service -Name $fakeTunnelService -ErrorAction SilentlyContinue
+        if (-not $svcLeft) {
+            foreach ($ghost in @(Get-WintunGhostInstanceIds)) {
+                & "$env:SystemRoot\System32\pnputil.exe" /remove-device $ghost 2>$null | Out-Null
+            }
         }
     } catch { }
 }
