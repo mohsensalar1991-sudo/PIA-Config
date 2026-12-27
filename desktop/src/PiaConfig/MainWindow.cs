@@ -1907,24 +1907,16 @@ public sealed class MainWindow : Window
 
     private void UpdateCountryOptions()
     {
-        _countryOptions = MainLogic.BuildCountryOptions(_allTargets);
-        if (_selectedCountryCode.Length > 0 && !_countryOptions.Any(o => string.Equals(o.Code, _selectedCountryCode, StringComparison.OrdinalIgnoreCase)))
-        {
-            _selectedCountryCode = "";
-        }
-        UpdateCountryButtonLabel();
+        var selection = MainWindowService.RefreshCountryOptions(_allTargets, _selectedCountryCode);
+        _countryOptions = selection.Options;
+        _selectedCountryCode = selection.SelectedCountryCode;
+        _countryButtonText.Text = selection.ButtonText;
         if (_countryPopup.IsOpen) RefreshCountryList();
     }
 
     private void UpdateCountryButtonLabel()
     {
-        var selected = _countryOptions.FirstOrDefault(o => string.Equals(o.Code, _selectedCountryCode, StringComparison.OrdinalIgnoreCase));
-        if (selected is null || selected.Code.Length == 0)
-        {
-            _countryButtonText.Text = "همه کشورها";
-            return;
-        }
-        _countryButtonText.Text = MainLogic.Ltr(selected.Label);
+        _countryButtonText.Text = MainWindowService.BuildCountryButtonText(_countryOptions, _selectedCountryCode);
     }
 
     private void CountryButton_Click(object sender, RoutedEventArgs e)
@@ -1988,37 +1980,23 @@ public sealed class MainWindow : Window
 
     private void UpdateLastUpdatedText()
     {
-        var text = "بروزرسانی: " + MainLogic.Ltr(MainLogic.FormatLastUpdated(_listFetchedAtUtc));
-        if (_listFromCache) text += " (ذخیره شده)";
-        _lastUpdatedText.Text = text;
-        _lastUpdatedText.ToolTip = "آخرین بروزرسانی فهرست سرورها: " + MainLogic.Ltr(MainLogic.FormatLastUpdated(_listFetchedAtUtc)) +
-                                   (_listFromCache ? " (نسخه ذخیره شده)" : "");
+        _lastUpdatedText.Text = MainWindowService.BuildLastUpdatedText(_listFetchedAtUtc, _listFromCache);
+        _lastUpdatedText.ToolTip = MainWindowService.BuildLastUpdatedToolTip(_listFetchedAtUtc, _listFromCache);
     }
 
     private void SetSortMode(ServerSortMode mode)
     {
         _sortMode = mode;
-        _sortDescending = DefaultDescending(mode);
+        _sortDescending = MainWindowService.DefaultSortDescending(mode);
         ApplyFilter();
     }
 
     private void OnHeaderSortClicked(ServerSortMode mode)
     {
-        if (_sortMode == mode)
-        {
-            _sortDescending = !_sortDescending;
-        }
-        else
-        {
-            _sortMode = mode;
-            _sortDescending = DefaultDescending(mode);
-        }
+        var next = MainWindowService.NextSortState(_sortMode, _sortDescending, mode);
+        _sortMode = next.Mode;
+        _sortDescending = next.Descending;
         ApplyFilter();
-    }
-
-    private static bool DefaultDescending(ServerSortMode mode)
-    {
-        return mode is ServerSortMode.Speed or ServerSortMode.LastTest;
     }
 
     private void UpdateSortIndicators()
@@ -2050,25 +2028,23 @@ public sealed class MainWindow : Window
     {
         if (_rowsCanvas is null) return;
         var settings = SettingsStore.Load();
-        _favorites = settings.Favorites?.ToList() ?? new List<string>();
         bool favOnly = _favOnlyCheck.IsChecked == true;
-        var now = DateTimeOffset.UtcNow;
-        var filtered = MainLogic.FilterServerTargets(_allTargets, _searchBox.Text, favOnly, _favorites, _selectedCountryCode);
-        var ordered = ServerHealthLogic.SortForDisplay(
-            filtered,
+        var result = MainWindowService.ApplyServerFilter(
+            _allTargets,
+            _searchBox.Text,
+            favOnly,
+            settings.Favorites?.ToList() ?? new List<string>(),
+            _selectedCountryCode,
             _healthStore.Records,
-            now,
-            ServerHealthLogic.FailureCooldown,
+            DateTimeOffset.UtcNow,
             _sortMode,
-            _favorites,
             _sortDescending);
+        _favorites = result.Favorites;
         _orderedTargets.Clear();
-        _orderedTargets.AddRange(ordered);
+        _orderedTargets.AddRange(result.OrderedTargets);
         UpdateRowsCanvasSize();
         UpdateVirtualRows(true);
-        _footerText.Text = "نمایش " + MainLogic.Ltr(ordered.Count.ToString(CultureInfo.InvariantCulture)) + " سرور از " +
-                           MainLogic.Ltr(_allTargets.Count.ToString(CultureInfo.InvariantCulture)) + " | علاقه مندی ها: " +
-                           MainLogic.Ltr(_favorites.Count.ToString(CultureInfo.InvariantCulture));
+        _footerText.Text = result.FooterText;
         UpdateSortIndicators();
         UpdateSpeedUi();
     }
@@ -2508,14 +2484,11 @@ public sealed class MainWindow : Window
         UpdateSpeedUi();
         _testProgress.Maximum = targets.Count;
         _testProgress.Value = 0;
-        _testStatusText.Text = label + ": 0 از " + MainLogic.Ltr(targets.Count.ToString(CultureInfo.InvariantCulture));
+        _testStatusText.Text = MainWindowService.BuildHealthInitialText(label, targets.Count);
         var progress = new Progress<HealthProgress>(p =>
         {
             _testProgress.Value = p.Completed;
-            _testStatusText.Text = label + ": " + MainLogic.Ltr(p.Completed.ToString(CultureInfo.InvariantCulture)) + " از " +
-                                   MainLogic.Ltr(p.Total.ToString(CultureInfo.InvariantCulture)) + " — سالم: " +
-                                   MainLogic.Ltr(p.HealthyCount.ToString(CultureInfo.InvariantCulture)) + "، ناموفق: " +
-                                   MainLogic.Ltr(p.FailedCount.ToString(CultureInfo.InvariantCulture));
+            _testStatusText.Text = MainWindowService.BuildHealthProgressText(label, p);
         });
         List<HealthTestResult> results = new();
         string? errorText = null;
@@ -2542,39 +2515,9 @@ public sealed class MainWindow : Window
             UpdateSpeedUi();
         }
         var now = DateTimeOffset.UtcNow;
-        foreach (var result in results)
-        {
-            _healthStore.Records.TryGetValue(result.Target.Key, out var previous);
-            _healthStore.Records[result.Target.Key] = new ServerHealthRecord
-            {
-                ServerKey = result.Target.Key,
-                Healthy = result.Healthy,
-                LatencyMs = result.LatencyMs,
-                TestedAtUtc = now,
-                Error = result.Error,
-                DownloadMbps = previous?.DownloadMbps ?? 0,
-                SpeedTestedAtUtc = previous?.SpeedTestedAtUtc,
-            };
-        }
+        MainWindowService.ApplyHealthResults(_healthStore, results, now);
         _healthStore.Save();
-        var healthyCount = results.Count(r => r.Healthy);
-        var failedCount = results.Count - healthyCount;
-        if (errorText != null)
-        {
-            _testStatusText.Text = label + " ناموفق بود: " + errorText;
-        }
-        else if (canceled)
-        {
-            _testStatusText.Text = "تست لغو شد و نتایج تست شده ذخیره شد. سالم: " + MainLogic.Ltr(healthyCount.ToString(CultureInfo.InvariantCulture)) +
-                                   "، ناموفق: " + MainLogic.Ltr(failedCount.ToString(CultureInfo.InvariantCulture));
-        }
-        else
-        {
-            var notRun = targets.Count - results.Count;
-            _testStatusText.Text = label + " پایان یافت — سالم: " + MainLogic.Ltr(healthyCount.ToString(CultureInfo.InvariantCulture)) +
-                                   "، ناموفق: " + MainLogic.Ltr(failedCount.ToString(CultureInfo.InvariantCulture)) +
-                                   (notRun > 0 ? "، انجام نشده: " + MainLogic.Ltr(notRun.ToString(CultureInfo.InvariantCulture)) : "");
-        }
+        _testStatusText.Text = MainWindowService.BuildHealthFinalStatus(label, targets.Count, results, errorText, canceled);
         ApplyFilter();
     }
 
@@ -2583,29 +2526,16 @@ public sealed class MainWindow : Window
         try
         {
             var status = new ConnectionManager().GetQuickStatus();
-            if (_connectBusy && _connecting)
-            {
-                _statusText.Text = string.IsNullOrWhiteSpace(_connectingTargetName)
-                    ? "در حال اتصال…"
-                    : "در حال اتصال به " + MainLogic.Ltr(_connectingTargetName);
-                _statusDot.Fill = AccentBrush;
-            }
-            else if (status.Connected)
-            {
-                _statusText.Text = TrayLogic.ConnectedLabel(status, DisplayNameForStatus(status));
-                _statusDot.Fill = SuccessBrush;
-            }
-            else if (TrayLogic.NeedsDisconnectPrompt(status))
-            {
-                _statusText.Text = "قطع — باقیمانده اتصال قبلی";
-                _statusDot.Fill = AccentBrush;
-            }
-            else
-            {
-                _statusText.Text = "قطع";
-                _statusDot.Fill = MutedBrush;
-            }
+            var display = MainWindowService.BuildStatusDisplay(
+                status,
+                statusReadFailed: false,
+                _connectBusy,
+                _connecting,
+                _connectingTargetName,
+                DisplayNameForStatus(status));
+            _statusText.Text = display.Text;
             _statusText.Foreground = TextBrush;
+            _statusDot.Fill = StatusToneBrush(display.Tone);
             _publicIpValue.Text = string.IsNullOrEmpty(_publicIp) ? "—" : MainLogic.Ltr(_publicIp);
             if (!status.Connected)
             {
@@ -2633,8 +2563,9 @@ public sealed class MainWindow : Window
         }
         catch
         {
-            _statusText.Text = "نامشخص";
-            _statusDot.Fill = ErrorBrush;
+            var failed = MainWindowService.BuildStatusDisplay(null, statusReadFailed: true, false, false, "", "");
+            _statusText.Text = failed.Text;
+            _statusDot.Fill = StatusToneBrush(failed.Tone);
         }
         if (_homeStatusText is not null)
         {
@@ -2645,34 +2576,40 @@ public sealed class MainWindow : Window
         UpdateConnectionButtons();
     }
 
+    private static Brush StatusToneBrush(StatusTone tone)
+    {
+        return tone switch
+        {
+            StatusTone.Accent => AccentBrush,
+            StatusTone.Success => SuccessBrush,
+            StatusTone.Error => ErrorBrush,
+            _ => MutedBrush,
+        };
+    }
+
     private void UpdateConnectionButtons()
     {
         var status = GetStatusSafe();
         bool loggedIn = !string.IsNullOrEmpty(CredentialStore.LoadUsername());
-        bool busy = _connectBusy || _testing || _speedTesting;
-        _connectButton.IsEnabled = !busy && loggedIn && _selectedTarget != null && !status.Connected;
-        bool canCancelConnect = _connectBusy && _connecting && !_cancelRequested;
-        _disconnectButton.IsEnabled = canCancelConnect || (!busy && TrayLogic.NeedsDisconnectPrompt(status));
+        var buttons = MainWindowService.BuildConnectionButtons(
+            status,
+            loggedIn,
+            _selectedTarget != null,
+            _connectBusy,
+            _connecting,
+            _testing,
+            _speedTesting,
+            _cancelRequested);
+        _connectButton.IsEnabled = buttons.ConnectEnabled;
+        _disconnectButton.IsEnabled = buttons.DisconnectEnabled;
         UpdateHomeControls(status);
         if (_connectBusy) return;
-        if (_selectedTarget == null)
-        {
-            _selectionHintText.Text = loggedIn
-                ? "برای اتصال، یک سرور را از فهرست انتخاب کنید یا روی سرور دوبار کلیک کنید."
-                : "ابتدا وارد شوید، سپس یک سرور را از فهرست انتخاب کنید.";
-        }
-        else if (!loggedIn)
-        {
-            _selectionHintText.Text = "برای اتصال، ابتدا با نام کاربری و رمز یا با نشست کلاینت PIA وارد شوید.";
-        }
-        else if (status.Connected)
-        {
-            _selectionHintText.Text = "";
-        }
-        else
-        {
-            _selectionHintText.Text = "سرور انتخاب شده: " + MainLogic.Ltr(DisplayNameFor(_selectedTarget)) + " — " + MainLogic.Ltr(_selectedTarget.Server.Ip);
-        }
+        _selectionHintText.Text = MainWindowService.BuildSelectionHint(
+            status,
+            loggedIn,
+            _selectedTarget != null,
+            _selectedTarget is null ? "" : DisplayNameFor(_selectedTarget),
+            _selectedTarget?.Server.Ip ?? "");
     }
 
     private async void ConnectButton_Click(object sender, RoutedEventArgs e)
@@ -2927,18 +2864,7 @@ public sealed class MainWindow : Window
 
     private List<ServerTarget> GetSpeedTargets()
     {
-        var result = new List<ServerTarget>();
-        if (_speedSelectionKeys.Count > 0)
-        {
-            foreach (var key in _speedSelectionKeys)
-            {
-                var match = _allTargets.FirstOrDefault(t => string.Equals(t.Key, key, StringComparison.OrdinalIgnoreCase));
-                if (match is not null) result.Add(match);
-            }
-            if (result.Count > 0) return result;
-        }
-        if (_selectedTarget is not null) result.Add(_selectedTarget);
-        return result;
+        return MainWindowService.SelectSpeedTargets(_allTargets, _speedSelectionKeys, _selectedTarget);
     }
 
     private void UpdateSelectionVisuals()
@@ -2977,73 +2903,30 @@ public sealed class MainWindow : Window
         var targets = GetSpeedTargets();
         bool loggedIn = !string.IsNullOrEmpty(CredentialStore.LoadUsername());
         bool wireproxyExists = File.Exists(System.IO.Path.Combine(AppPaths.BaseDir, "wireproxy-awg.exe"));
-        bool singleConnected = targets.Count == 1 && MainLogic.MatchesConnectedServer(targets[0], status);
-        bool canRun = false;
-        string readiness;
-        if (targets.Count == 0)
-        {
-            readiness = "برای تست سرعت یک یا چند سرور را انتخاب کنید.";
-        }
-        else if (singleConnected)
-        {
-            readiness = "آماده برای تست سرعت " + MainLogic.Ltr(DisplayNameFor(targets[0])) + " از سرور " +
-                        MainLogic.Ltr(targets[0].Server.Ip) + " از داخل تونل فعلی";
-            canRun = true;
-        }
-        else if (!loggedIn)
-        {
-            readiness = "برای تست سرعت سرورهای دیگر ابتدا وارد حساب کاربری شوید.";
-        }
-        else if (!wireproxyExists)
-        {
-            readiness = "ابزار wireproxy-awg.exe در کنار برنامه پیدا نشد.";
-        }
-        else if (targets.Count == 1)
-        {
-            readiness = "آماده برای تست سرعت " + MainLogic.Ltr(DisplayNameFor(targets[0])) + " از سرور " +
-                        MainLogic.Ltr(targets[0].Server.Ip) + " از طریق wireproxy (اتصال فعلی قطع نمی شود)";
-            canRun = true;
-        }
-        else
-        {
-            readiness = "آماده برای تست سرعت " + MainLogic.Ltr(targets.Count.ToString(CultureInfo.InvariantCulture)) +
-                        " سرور به صورت پشت سر هم از طریق wireproxy (اتصال فعلی قطع نمی شود)";
-            canRun = true;
-        }
-        _speedTestButton.Content = targets.Count > 1
-            ? "تست سرعت " + MainLogic.Ltr(targets.Count.ToString(CultureInfo.InvariantCulture)) + " سرور"
-            : "تست سرعت سرور انتخاب شده";
-        _speedTestButton.IsEnabled = canRun && !_testing;
-        _cancelSpeedButton.IsEnabled = false;
-        long totalBytes = _speedDownloadBytes * Math.Max(1, targets.Count);
-        string usage = targets.Count > 1
-            ? "مصرف تقریبی برای " + MainLogic.Ltr(targets.Count.ToString(CultureInfo.InvariantCulture)) + " سرور: " +
-              MainLogic.Ltr(SpeedTester.FormatSizeMb(totalBytes)) + " مگابایت (هر سرور " +
-              MainLogic.Ltr(SpeedTester.FormatSizeMb(_speedDownloadBytes)) + " مگابایت)"
-            : "مصرف تقریبی هر تست: " + MainLogic.Ltr(SpeedTester.FormatSizeMb(_speedDownloadBytes)) + " مگابایت";
-        if (targets.Count <= 1) usage += " | برای انتخاب چند سرور، Ctrl را نگه دارید و روی سرورها کلیک کنید.";
-        _speedUsageText.Text = usage;
-        _speedStatusText.Text = string.IsNullOrEmpty(_lastSpeedResult) ? readiness : readiness + " | " + _lastSpeedResult;
+        var ui = MainWindowService.BuildSpeedUiState(
+            targets,
+            status,
+            loggedIn,
+            wireproxyExists,
+            _testing,
+            _speedDownloadBytes,
+            _lastSpeedResult,
+            DisplayNameFor);
+        _speedTestButton.Content = ui.ButtonContent;
+        _speedTestButton.IsEnabled = ui.TestEnabled;
+        _cancelSpeedButton.IsEnabled = ui.CancelEnabled;
+        _speedUsageText.Text = ui.UsageText;
+        _speedStatusText.Text = ui.StatusText;
     }
 
     private static string FormatMb(long bytes)
     {
-        return (bytes / 1_000_000.0).ToString("0.0", CultureInfo.InvariantCulture);
+        return MainWindowService.FormatMb(bytes);
     }
 
     private static string DescribeSpeedError(string? error)
     {
-        var raw = (error ?? "").Trim();
-        if (raw.Length == 0) return "خطای نامشخص";
-        if (raw.Contains("PC-6001", StringComparison.OrdinalIgnoreCase)) return "ابزار wireproxy-awg.exe پیدا نشد.";
-        if (raw.Contains("PC-1001", StringComparison.OrdinalIgnoreCase)) return "برای تست سرورهای دیگر ابتدا وارد حساب کاربری شوید.";
-        if (raw.Contains("PC-6004", StringComparison.OrdinalIgnoreCase)) return "پورت خالی برای تست سرعت پیدا نشد.";
-        if (raw.Contains("PC-6002", StringComparison.OrdinalIgnoreCase)) return "wireproxy-awg برای تست سرعت شروع نشد.";
-        if (raw.StartsWith("PC-6003:", StringComparison.OrdinalIgnoreCase))
-        {
-            return "اتصال تست از طریق wireproxy برقرار نشد: " + raw.Substring(raw.IndexOf(':') + 1).Trim();
-        }
-        return raw;
+        return MainWindowService.DescribeSpeedError(error);
     }
 
     private async void SpeedTestButton_Click(object sender, RoutedEventArgs e)
@@ -3192,21 +3075,9 @@ public sealed class MainWindow : Window
                 }
                 _speedProgress.Value = Math.Min(_speedProgress.Maximum, (double)bytes * (i + 1));
             }
-            foreach (var item in successesForStore)
-            {
-                var existing = _healthStore.Records.TryGetValue(item.Target.Key, out var rec) ? rec : null;
-                var updated = existing ?? new ServerHealthRecord { ServerKey = item.Target.Key, TestedAtUtc = DateTimeOffset.MinValue };
-                updated.ServerKey = item.Target.Key;
-                updated.DownloadMbps = item.Result.DownloadMbps;
-                updated.SpeedTestedAtUtc = DateTimeOffset.UtcNow;
-                _healthStore.Records[item.Target.Key] = updated;
-            }
+            MainWindowService.ApplySpeedResults(_healthStore, successesForStore, DateTimeOffset.UtcNow);
             if (successesForStore.Count > 0) _healthStore.Save();
-            var parts = new List<string>();
-            if (canceled) parts.Add("تست لغو شد.");
-            if (summary.Count > 0) parts.Add("موفق: " + string.Join(" | ", summary));
-            if (failures.Count > 0) parts.Add("ناموفق: " + string.Join(" | ", failures));
-            _lastSpeedResult = parts.Count > 0 ? string.Join(" | ", parts) : (canceled ? "تست لغو شد." : "نتیجه ای ثبت نشد.");
+            _lastSpeedResult = MainWindowService.BuildSpeedSummary(canceled, summary, failures);
         }
         finally
         {

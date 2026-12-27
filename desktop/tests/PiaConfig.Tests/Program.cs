@@ -78,6 +78,7 @@ internal static class Program
         TestNamedMutexGuard();
         TestTrayIconFactory();
         TestMainLogic();
+        TestMainWindowService();
         TestMainWindowConstruction();
         TestHealthLogic();
         TestSpeedLogic();
@@ -3180,6 +3181,228 @@ internal static class Program
             "Virtualized row range clamps at the end");
         var rangeEmpty = MainLogic.VisibleRowRange(0, 460, MainLogic.RowSlotHeight, 0, 2);
         Check(rangeEmpty.First == 0 && rangeEmpty.LastExclusive == 0, "Virtualized row range is empty for no rows");
+    }
+
+    private static void TestMainWindowService()
+    {
+        var connected = new QuickStatus
+        {
+            Connected = true,
+            Region = "us_california",
+            ServerIp = "147.90.21.29",
+            ServerCn = "Server-1",
+            ServiceExists = true,
+            StateExists = true,
+        };
+        var ready = new QuickStatus();
+        var leftover = new QuickStatus { StateExists = true, ServiceRunning = true };
+
+        var displayConnected = MainWindowService.BuildStatusDisplay(connected, false, false, false, "", "US California");
+        Check(displayConnected.Tone == StatusTone.Success &&
+              displayConnected.Text == TrayLogic.ConnectedLabel(connected, "US California"),
+            "MainWindowService connected status display");
+        var displayConnecting = MainWindowService.BuildStatusDisplay(ready, false, true, true, "Server-1", "");
+        Check(displayConnecting.Tone == StatusTone.Accent &&
+              displayConnecting.Text == "در حال اتصال به " + MainLogic.Ltr("Server-1"),
+            "MainWindowService connecting status display uses target name");
+        var displayConnectingNoName = MainWindowService.BuildStatusDisplay(ready, false, true, true, "", "");
+        Check(displayConnectingNoName.Tone == StatusTone.Accent && displayConnectingNoName.Text == "در حال اتصال…",
+            "MainWindowService connecting status display without target name");
+        var displayLeftover = MainWindowService.BuildStatusDisplay(leftover, false, false, false, "", "");
+        Check(displayLeftover.Tone == StatusTone.Accent && displayLeftover.Text == "قطع — باقیمانده اتصال قبلی",
+            "MainWindowService leftover status display");
+        var displayReady = MainWindowService.BuildStatusDisplay(ready, false, false, false, "", "");
+        Check(displayReady.Tone == StatusTone.Muted && displayReady.Text == "قطع",
+            "MainWindowService disconnected status display");
+        var displayFailed = MainWindowService.BuildStatusDisplay(null, true, true, true, "x", "");
+        Check(displayFailed.Tone == StatusTone.Error && displayFailed.Text == "نامشخص",
+            "MainWindowService status read failure display");
+
+        var buttonsSelected = MainWindowService.BuildConnectionButtons(ready, true, true, false, false, false, false, false);
+        Check(buttonsSelected.ConnectEnabled && !buttonsSelected.DisconnectEnabled && !buttonsSelected.CanCancelConnect,
+            "MainWindowService connection buttons allow connect for selected server");
+        var buttonsConnected = MainWindowService.BuildConnectionButtons(connected, true, true, false, false, false, false, false);
+        Check(!buttonsConnected.ConnectEnabled && buttonsConnected.DisconnectEnabled,
+            "MainWindowService connection buttons allow disconnect when connected");
+        var buttonsCancel = MainWindowService.BuildConnectionButtons(connected, true, true, true, true, false, false, false);
+        Check(!buttonsCancel.ConnectEnabled && buttonsCancel.DisconnectEnabled && buttonsCancel.CanCancelConnect,
+            "MainWindowService connection buttons allow cancel while connecting");
+        var buttonsCancelRequested = MainWindowService.BuildConnectionButtons(ready, true, true, true, true, false, false, true);
+        Check(!buttonsCancelRequested.ConnectEnabled && !buttonsCancelRequested.DisconnectEnabled && !buttonsCancelRequested.CanCancelConnect,
+            "MainWindowService connection buttons disable cancel after request");
+        var buttonsNotLoggedIn = MainWindowService.BuildConnectionButtons(ready, false, true, false, false, false, false, false);
+        Check(!buttonsNotLoggedIn.ConnectEnabled && !buttonsNotLoggedIn.DisconnectEnabled,
+            "MainWindowService connection buttons require login");
+        var buttonsTesting = MainWindowService.BuildConnectionButtons(ready, true, true, false, false, true, false, false);
+        Check(!buttonsTesting.ConnectEnabled && !buttonsTesting.DisconnectEnabled,
+            "MainWindowService connection buttons disable actions during tests");
+
+        Check(MainWindowService.BuildSelectionHint(ready, true, false, "", "") ==
+              "برای اتصال، یک سرور را از فهرست انتخاب کنید یا روی سرور دوبار کلیک کنید.",
+            "MainWindowService selection hint without selection");
+        Check(MainWindowService.BuildSelectionHint(ready, false, false, "", "").Contains("ابتدا وارد شوید"),
+            "MainWindowService selection hint requires login");
+        Check(MainWindowService.BuildSelectionHint(ready, true, true, "Server-1", "1.2.3.4") ==
+              "سرور انتخاب شده: " + MainLogic.Ltr("Server-1") + " — " + MainLogic.Ltr("1.2.3.4"),
+            "MainWindowService selection hint names selected server");
+        Check(MainWindowService.BuildSelectionHint(connected, true, true, "Server-1", "1.2.3.4") == "",
+            "MainWindowService selection hint empty when connected");
+
+        var targetA = new ServerTarget
+        {
+            Region = new RegionInfo { Id = "us_california", Name = "US California", Country = "US" },
+            Server = new ServerEntry("147.90.21.29", "Server-1", 1338),
+        };
+        var targetB = new ServerTarget
+        {
+            Region = new RegionInfo { Id = "nl_amsterdam", Name = "NL Amsterdam", Country = "NL" },
+            Server = new ServerEntry("1.2.3.4", "Server-2", 1338),
+        };
+        var targetC = new ServerTarget
+        {
+            Region = new RegionInfo { Id = "us_california", Name = "US California", Country = "US" },
+            Server = new ServerEntry("5.6.7.8", "Server-3", 1338),
+        };
+        var all = new List<ServerTarget> { targetA, targetB, targetC };
+        var now = new DateTimeOffset(2026, 1, 2, 3, 4, 0, TimeSpan.Zero);
+        var records = new Dictionary<string, ServerHealthRecord>(StringComparer.OrdinalIgnoreCase)
+        {
+            [targetA.Key] = new ServerHealthRecord { ServerKey = targetA.Key, Healthy = true, LatencyMs = 100, TestedAtUtc = now },
+            [targetB.Key] = new ServerHealthRecord { ServerKey = targetB.Key, Healthy = false, LatencyMs = 0, TestedAtUtc = now },
+        };
+        var favorites = new List<string> { MainLogic.FavoriteKey(targetA) };
+
+        var filtered = MainWindowService.ApplyServerFilter(all, "", false, favorites, "", records, now, ServerSortMode.Default, false);
+        Check(filtered.OrderedTargets.Count == 3 && filtered.Favorites.Count == 1 &&
+              filtered.FooterText == MainWindowService.BuildFooterText(3, 3, 1),
+            "MainWindowService filter returns ordered list and footer");
+        Check(filtered.OrderedTargets[0].Key == targetA.Key && filtered.OrderedTargets[1].Key == targetC.Key &&
+              filtered.OrderedTargets[2].Key == targetB.Key,
+            "MainWindowService filter keeps healthy then untested then failed order");
+        var favoritesOnly = MainWindowService.ApplyServerFilter(all, "", true, favorites, "", records, now, ServerSortMode.Default, false);
+        Check(favoritesOnly.OrderedTargets.Count == 1 && favoritesOnly.OrderedTargets[0].Key == targetA.Key,
+            "MainWindowService favorites filter keeps only favorites");
+        var countryOnly = MainWindowService.ApplyServerFilter(all, "", false, favorites, "NL", records, now, ServerSortMode.Default, false);
+        Check(countryOnly.OrderedTargets.Count == 1 && countryOnly.OrderedTargets[0].Key == targetB.Key,
+            "MainWindowService country filter applies selected country");
+        var searchOnly = MainWindowService.ApplyServerFilter(all, "Server-3", false, favorites, "", records, now, ServerSortMode.Default, false);
+        Check(searchOnly.OrderedTargets.Count == 1 && searchOnly.OrderedTargets[0].Key == targetC.Key,
+            "MainWindowService search filter matches server cn");
+        Check(MainWindowService.BuildFooterText(1, 3, 1) ==
+              "نمایش " + MainLogic.Ltr("1") + " سرور از " + MainLogic.Ltr("3") + " | علاقه مندی ها: " + MainLogic.Ltr("1"),
+            "MainWindowService footer text exact");
+        Check(MainWindowService.DefaultSortDescending(ServerSortMode.Speed) &&
+              MainWindowService.DefaultSortDescending(ServerSortMode.LastTest) &&
+              !MainWindowService.DefaultSortDescending(ServerSortMode.Latency),
+            "MainWindowService default sort direction");
+        var toggled = MainWindowService.NextSortState(ServerSortMode.Default, false, ServerSortMode.Default);
+        Check(toggled.Mode == ServerSortMode.Default && toggled.Descending,
+            "MainWindowService clicking same column toggles direction");
+        var changed = MainWindowService.NextSortState(ServerSortMode.Default, false, ServerSortMode.Speed);
+        Check(changed.Mode == ServerSortMode.Speed && changed.Descending,
+            "MainWindowService clicking new column uses default direction");
+
+        var countryMissing = MainWindowService.RefreshCountryOptions(all, "ZZ");
+        Check(countryMissing.SelectedCountryCode == "" && countryMissing.ButtonText == "همه کشورها" &&
+              countryMissing.Options.Any(o => o.Code == "US") && countryMissing.Options.Any(o => o.Code == "NL"),
+            "MainWindowService clears missing selected country and builds options");
+        var countryUs = MainWindowService.RefreshCountryOptions(all, "us");
+        Check(countryUs.SelectedCountryCode == "us" &&
+              countryUs.ButtonText == MainWindowService.BuildCountryButtonText(countryUs.Options, "US"),
+            "MainWindowService keeps valid selected country and button text");
+        Check(MainWindowService.BuildLastUpdatedText(null, false) == "بروزرسانی: " + MainLogic.Ltr("نامشخص"),
+            "MainWindowService last updated text unknown");
+        Check(!MainWindowService.BuildLastUpdatedText(now, false).EndsWith(" (ذخیره شده)") &&
+              MainWindowService.BuildLastUpdatedText(now, true).EndsWith(" (ذخیره شده)") &&
+              MainWindowService.BuildLastUpdatedToolTip(now, true).Contains("(نسخه ذخیره شده)"),
+            "MainWindowService last updated cache suffix and tooltip");
+
+        var speedTargets = MainWindowService.SelectSpeedTargets(all, new List<string> { targetB.Key, "missing" }, targetA);
+        Check(speedTargets.Count == 1 && speedTargets[0].Key == targetB.Key,
+            "MainWindowService speed selection prefers selected keys present in list");
+        var fallbackSpeed = MainWindowService.SelectSpeedTargets(all, new List<string>(), targetA);
+        Check(fallbackSpeed.Count == 1 && fallbackSpeed[0].Key == targetA.Key,
+            "MainWindowService speed selection falls back to selected target");
+        var connectedStatus = new QuickStatus
+        {
+            Connected = true,
+            Region = targetA.RegionId,
+            ServerIp = targetA.Server.Ip,
+            ServerCn = targetA.Server.Cn,
+        };
+        var speedUiEmpty = MainWindowService.BuildSpeedUiState(new List<ServerTarget>(), ready, true, true, false, 20_000_000, "", t => t.Server.Cn);
+        Check(!speedUiEmpty.TestEnabled && speedUiEmpty.StatusText.Contains("سروری انتخاب کنید"),
+            "MainWindowService speed UI empty selection");
+        var speedUiConnected = MainWindowService.BuildSpeedUiState(new List<ServerTarget> { targetA }, connectedStatus, true, false, false, 20_000_000, "", t => "US California");
+        Check(speedUiConnected.TestEnabled && speedUiConnected.StatusText.Contains("از داخل تونل فعلی"),
+            "MainWindowService speed UI single connected server runs without wireproxy");
+        var speedUiWireproxy = MainWindowService.BuildSpeedUiState(new List<ServerTarget> { targetA }, ready, true, false, false, 20_000_000, "", t => "US California");
+        Check(!speedUiWireproxy.TestEnabled && speedUiWireproxy.StatusText.Contains("wireproxy-awg.exe"),
+            "MainWindowService speed UI reports missing wireproxy");
+        var speedUiMulti = MainWindowService.BuildSpeedUiState(new List<ServerTarget> { targetA, targetB }, ready, true, true, false, 20_000_000, "قبلی", t => t.Server.Cn);
+        Check(speedUiMulti.TestEnabled && speedUiMulti.ButtonContent.Contains("2") &&
+              speedUiMulti.StatusText.EndsWith(" | قبلی") && speedUiMulti.UsageText.Contains("Ctrl"),
+            "MainWindowService speed UI multi-server summary and usage");
+        Check(MainWindowService.FormatMb(1_500_000) == "1.5", "MainWindowService FormatMb");
+        Check(MainWindowService.DescribeSpeedError("PC-6001: x").Contains("wireproxy-awg.exe"),
+            "MainWindowService speed error maps PC-6001");
+        Check(MainWindowService.DescribeSpeedError("PC-6003: boom") == "اتصال تست از طریق wireproxy برقرار نشد: boom",
+            "MainWindowService speed error maps PC-6003");
+        var mixedSummary = MainWindowService.BuildSpeedSummary(false, new List<string> { "ok" }, new List<string> { "bad" });
+        Check(mixedSummary.Contains("موفق: ok") && mixedSummary.Contains("ناموفق: bad"),
+            "MainWindowService speed summary combines success and failure");
+        Check(MainWindowService.BuildSpeedSummary(true, new List<string>(), new List<string>()) == "تست لغو شد." &&
+              MainWindowService.BuildSpeedSummary(false, new List<string>(), new List<string>()) == "نتیجه ای ثبت نشد.",
+            "MainWindowService speed summary empty cases");
+
+        var tempPath = Path.Combine(Path.GetTempPath(), "PiaConfigServiceTests-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            var store = new ServerHealthStore(tempPath);
+            store.Records[targetA.Key] = new ServerHealthRecord
+            {
+                ServerKey = targetA.Key,
+                Healthy = true,
+                LatencyMs = 50,
+                TestedAtUtc = now,
+                DownloadMbps = 42,
+                SpeedTestedAtUtc = now.AddMinutes(-1),
+            };
+            MainWindowService.ApplyHealthResults(store, new[]
+            {
+                new HealthTestResult { Target = targetA, Healthy = false, LatencyMs = 0, Error = "timeout" },
+            }, now.AddMinutes(5));
+            Check(!store.Records[targetA.Key].Healthy && store.Records[targetA.Key].Error == "timeout" &&
+                  store.Records[targetA.Key].DownloadMbps == 42,
+                "MainWindowService health results keep previous speed fields");
+            MainWindowService.ApplySpeedResults(store, new (ServerTarget Target, SpeedTestResult Result)[]
+            {
+                (targetA, new SpeedTestResult { Ok = true, DownloadMbps = 88.5 }),
+            }, now.AddMinutes(6));
+            Check(store.Records[targetA.Key].DownloadMbps == 88.5 && !store.Records[targetA.Key].Healthy &&
+                  store.Records[targetA.Key].LatencyMs == 0,
+                "MainWindowService speed results update speed fields and keep health fields");
+        }
+        finally
+        {
+            try { File.Delete(tempPath); } catch { }
+        }
+
+        var healthResults = new List<HealthTestResult>
+        {
+            new() { Target = targetA, Healthy = true, LatencyMs = 10 },
+            new() { Target = targetB, Healthy = false },
+        };
+        Check(MainWindowService.BuildHealthInitialText("تست", 2) == "تست: 0 از " + MainLogic.Ltr("2"),
+            "MainWindowService health initial text");
+        Check(MainWindowService.BuildHealthProgressText("تست", new HealthProgress { Completed = 1, Total = 2, HealthyCount = 1, FailedCount = 0 }) ==
+              "تست: " + MainLogic.Ltr("1") + " از " + MainLogic.Ltr("2") + " — سالم: " + MainLogic.Ltr("1") + "، ناموفق: " + MainLogic.Ltr("0"),
+            "MainWindowService health progress text");
+        Check(MainWindowService.BuildHealthFinalStatus("تست", 3, healthResults, null, false).Contains("انجام نشده: " + MainLogic.Ltr("1")),
+            "MainWindowService health final status reports not run");
+        Check(MainWindowService.BuildHealthFinalStatus("تست", 2, healthResults.GetRange(0, 1), null, true).StartsWith("تست لغو شد") &&
+              MainWindowService.BuildHealthFinalStatus("تست", 2, healthResults, "خطا", false).Contains("ناموفق بود: خطا"),
+            "MainWindowService health final status handles cancel and error");
     }
 
     private static void TestMainWindowConstruction()

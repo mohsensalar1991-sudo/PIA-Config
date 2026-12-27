@@ -1,0 +1,1714 @@
+<!doctype html>
+<html lang="fa" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PiaConfig - طراحی نسخه 6</title>
+<meta name="description" content="نسخه ۴ طراحی رابط PiaConfig: صفحه Home فشرده با نوار بازشونده کارت ها، نوار ناوبری Home و VPN، پرچم کشورها، نمای درختی کشورها، جابه جایی کارت ها با ذخیره ترتیب، تم شب جدید، قواعد مسیریابی کشوری، آمار مصرف و بروزرسانی خودکار. همه داده ها ساختگی اند.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#e6eaf2;--win:#fff;--win2:#fff;--card:#f4f6fa;--line:#dfe4ee;--tx:#141c2e;--mut:#5f6b85;--ac:#3b5bdb;--onac:#fff;--acs:#e7ecfd;--g:#0f9d6e;--m:#b26b00;--r:#d6373d;--dgrbg:#fdecec;--st:#8892a8;--cardbd:transparent;--cardhover:#eef1f8;--bgimg:none;--appshadow:0 18px 50px #0003;color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#04060c;--win:#0a1020;--win2:#0e1628;--card:#121c31;--line:#263553;--tx:#f2f7ff;--mut:#9fadcc;--ac:#7fa2ff;--onac:#07122e;--acs:#18294f;--g:#3ee0a0;--m:#ffc857;--r:#ff7a8a;--dgrbg:#2e1520;--st:#8f9dbb;--cardbd:#22314f;--cardhover:#16223a;--bgimg:radial-gradient(900px 420px at 50% -180px,#14213d 0%,rgba(4,6,12,0) 62%);--appshadow:0 22px 60px #0009,0 0 0 1px #1b2840;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#04060c;--win:#0a1020;--win2:#0e1628;--card:#121c31;--line:#263553;--tx:#f2f7ff;--mut:#9fadcc;--ac:#7fa2ff;--onac:#07122e;--acs:#18294f;--g:#3ee0a0;--m:#ffc857;--r:#ff7a8a;--dgrbg:#2e1520;--st:#8f9dbb;--cardbd:#22314f;--cardhover:#16223a;--bgimg:radial-gradient(900px 420px at 50% -180px,#14213d 0%,rgba(4,6,12,0) 62%);--appshadow:0 22px 60px #0009,0 0 0 1px #1b2840;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background-color:var(--bg);background-image:var(--bgimg);background-repeat:no-repeat;color:var(--tx);font:13.5px/1.55 Vazirmatn,Tahoma,sans-serif;display:flex;flex-direction:column;align-items:center;gap:10px;padding:16px 8px;font-variant-numeric:tabular-nums}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none;padding:0}
+:focus-visible{outline:2px solid var(--ac);outline-offset:1px}
+svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.grow{flex:1;min-width:0}
+.ltr{direction:ltr;unicode-bidi:isolate;font-weight:600}
+.mut{color:var(--mut);font-size:12px}
+.g{color:var(--g)}.m{color:var(--m)}.b{color:var(--r)}
+.row{display:flex;align-items:center;gap:8px;min-width:0}
+.wrap{flex-wrap:wrap}
+/* window */
+.app{position:relative;display:flex;flex-direction:column;width:380px;max-width:100%;height:744px;background:var(--win);border:1px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:var(--appshadow)}
+html,body{scrollbar-width:none}
+html::-webkit-scrollbar,body::-webkit-scrollbar{display:none}
+.app *{scrollbar-width:none}
+.app *::-webkit-scrollbar{display:none}
+.app.open{width:1020px;height:744px}
+.app.mini{width:312px;height:312px}
+.app.cards{width:380px;height:744px}
+.app.mini .mini{width:100%}
+.app.mini .scroll{justify-content:center;overflow:hidden;padding:4px 10px 2px;gap:5px}
+.app.mini [data-theme],.app.mini [data-layoutedit],.app.mini [data-min],.app.mini [data-max]{display:none}
+.app.mini .tb{justify-content:space-between}
+.app.mini .brand .ver{font-size:11px;padding:0 4px}
+.app.mini .brand{font-size:13.5px;gap:5px}
+.app.mini .power{width:70px;height:70px;border-width:4px;box-shadow:0 0 0 6px color-mix(in srgb,var(--st) 13%,transparent)}
+.app.mini .power svg{width:28px;height:28px}
+.app.mini .hero b{font-size:16px;margin-top:7px}
+.app.mini .hero .sub{font-size:11.5px;margin-top:2px}
+.app.mini .hero .timer{font-size:14px;margin-top:1px}
+.app.mini .hero .hact{margin-top:4px}
+.app.mini .banner{padding:6px 8px;font-size:11px}
+.app.mini .banner .bic{width:20px;height:20px}
+.app.cards .scroll,.app.open .mini .scroll{overflow:auto}
+.app.layoutedit .scroll{overflow:auto!important}
+.app[data-st=wait],.app[data-st=re],.app[data-st=stop],.app[data-st=res]{--st:var(--m)}
+.app[data-st=err]{--st:var(--r)}
+.app[data-st=on]{--st:var(--g)}
+.tb{height:46px;flex:none;display:flex;align-items:center;gap:5px;padding:0 6px;border-bottom:1px solid var(--line);background:var(--win2)}
+.tb .win{display:flex;direction:ltr;flex:none}
+.wb{width:30px;height:28px;border-radius:6px;display:grid;place-items:center;color:var(--mut)}
+.wb:hover{background:var(--card);color:var(--tx)}
+.wb.x:hover{background:#c42b1c;color:#fff}
+.wb svg{width:14px;height:14px;stroke-width:1.6}
+.brand{display:flex;align-items:center;gap:6px;font-size:15px;font-weight:700}
+.brand .logo{width:24px;height:24px;border-radius:7px;display:grid;place-items:center;background:var(--acs);color:var(--ac)}
+.brand .logo svg{width:15px;height:15px}
+.brand .ver{font-size:12px;font-weight:600;border:1px solid var(--line);background:var(--card);border-radius:5px;padding:0 5px;color:var(--ac)}
+.btn{height:30px;padding:0 11px;border-radius:8px;font-size:12.5px;font-weight:600;background:var(--card);border:1px solid var(--line);display:inline-flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap}
+.btn:hover{border-color:var(--ac)}
+.btn.pri{background:var(--ac);border-color:var(--ac);color:var(--onac)}
+.btn.dgr{background:var(--dgrbg);border-color:var(--r);color:var(--r)}
+.btn.ghost svg{width:15px;height:15px}
+.body{flex:1;display:flex;min-height:0}
+.mini{width:380px;max-width:100%;flex:none;display:flex;flex-direction:column;min-width:0}
+.scroll{flex:1;overflow:auto;padding:8px 12px 10px;display:flex;flex-direction:column;gap:7px}
+.panel{display:none;width:640px;min-width:0;border-right:1px solid var(--line)}
+.app.open .panel{display:flex}
+.nav{width:88px;flex:none;display:flex;flex-direction:column;gap:4px;padding:10px 6px;border-left:1px solid var(--line);background:var(--win)}
+.nav button{display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 2px;border-radius:10px;color:var(--mut);font-size:12px}
+.nav button:hover{color:var(--tx)}
+.nav .act{background:var(--card);color:var(--ac);font-weight:700}
+#page{flex:1;min-width:0;display:flex;overflow:hidden}
+/* hero */
+.hero{text-align:center;padding:2px 0 0}
+.power{width:88px;height:88px;border-radius:50%;border:5px solid var(--st);color:var(--st);background:var(--card);box-shadow:0 0 0 8px color-mix(in srgb,var(--st) 13%,transparent);display:inline-grid;place-items:center}
+.power svg{width:36px;height:36px}
+.app[data-st=wait] .power,.app[data-st=re] .power,.app[data-st=stop] .power{border-color:var(--line);border-top-color:var(--st);animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.hero b{display:block;font-size:17px;font-weight:700;color:var(--st);margin-top:9px}
+.hero .sub{display:block;color:var(--mut);font-size:12px;margin-top:3px}
+.hero .timer{display:block;font-size:15px;font-weight:600;letter-spacing:.5px;margin-top:3px}
+.hero .hact{display:flex;justify-content:center;margin-top:5px}
+.hero .hact .btn{height:28px}
+/* cards */
+.card{background:var(--card);border-radius:12px;padding:8px 10px;min-width:0;box-shadow:inset 0 0 0 1px var(--cardbd)}
+.ctitle{font-size:12px;color:var(--mut);margin-bottom:4px}
+.prot{display:flex;justify-content:space-between;gap:4px;padding:8px 10px;cursor:pointer}
+.pi{display:flex;flex-direction:column;align-items:center;gap:1px;min-width:0;font-size:12px;line-height:1.5}
+.pi .pl{font-size:12px;color:var(--mut)}
+.two{display:grid;grid-template-columns:1fr 1fr;text-align:center;gap:0}
+.two>div+div{border-right:1px solid var(--line)}
+.two b{font-size:13px}
+.quick{display:grid;grid-template-columns:repeat(5,1fr);gap:4px}
+.q{height:42px;border-radius:9px;background:var(--win);border:1px solid var(--line);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;font-size:12px;line-height:1.35}
+.q:hover{border-color:var(--ac)}
+.q.sel{border-color:var(--ac);box-shadow:inset 0 0 0 1px var(--ac)}
+.q .qlat{font-size:12px;direction:ltr;font-weight:600}
+.srvpick{display:flex;align-items:center;gap:6px;text-align:start;min-width:0;font-size:13px}
+.srvpick b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cc{display:inline-grid;place-items:center;min-width:32px;height:22px;padding:0 5px;border-radius:5px;background:var(--win);border:1px solid var(--line);font-size:12px;font-weight:700;direction:ltr;color:var(--mut);flex:none}
+.ib{width:28px;height:28px;border-radius:7px;display:inline-grid;place-items:center;color:var(--mut);flex:none}
+.ib:hover{background:var(--win);color:var(--tx)}
+.ib.on{color:var(--ac)}
+.ib svg{width:16px;height:16px}
+/* pages */
+.pg{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px;padding:10px 12px;overflow:auto}
+.pg.servers{overflow:hidden}
+.h{font-size:14px;font-weight:700}
+input[type=search],input[type=text],input[type=password],input[type=number],select{height:32px;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:0 9px;min-width:0}
+select{padding:0 5px;font-size:12.5px;max-width:120px}
+input::placeholder{color:var(--mut);opacity:.85}
+.in{width:100%;margin-top:4px}
+.fl{display:block;font-size:12px;color:var(--mut);margin-top:9px}
+.chip{height:28px;padding:0 10px;border-radius:8px;border:1px solid var(--line);background:var(--win);color:var(--mut);font-size:12px;white-space:nowrap;display:inline-flex;align-items:center;gap:4px;justify-content:center}
+.chip:hover{color:var(--tx);border-color:var(--ac)}
+.chip.on{background:var(--ac);border-color:var(--ac);color:var(--onac);font-weight:600}
+.chip[disabled]{opacity:.45;cursor:default}
+.prog{display:flex;flex-direction:column;gap:6px;padding:8px 10px}
+.bar{height:6px;border-radius:6px;background:var(--line);display:flex;overflow:hidden}
+.bar i{display:block;height:100%}
+.tr{display:grid;grid-template-columns:minmax(0,1fr) 66px 60px 94px;gap:5px;align-items:center;height:40px;padding:0 7px;border-bottom:1px solid var(--line);flex:none}
+.tr.th{height:28px;border:0;color:var(--mut)}
+.tr.th button{font-size:12px;color:inherit;display:flex;align-items:center;gap:3px;justify-content:center;width:100%}
+.tr.th button:first-child{justify-content:flex-start}
+.tr.th .thc{font-size:12px;text-align:center}
+.tr:not(.th):hover{background:var(--cardhover)}
+.tr.sel{background:var(--acs)}
+.tr.on{box-shadow:inset -3px 0 0 var(--g)}
+.srvcell{display:flex;align-items:center;gap:6px;min-width:0;text-align:start}
+.sname{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12.5px}
+.cname{white-space:nowrap;font-size:12px}
+.lat{text-align:center;font-size:12px;direction:ltr}
+.spd{text-align:center;font-size:12px;direction:ltr}
+.ops{display:flex;justify-content:flex-end;gap:0}
+#list{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column}
+.more{align-self:center;margin:8px 0}
+.foot{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;padding-top:2px}
+/* events */
+.ev{display:flex;align-items:center;gap:8px;padding:7px 10px;border-bottom:1px solid var(--line);min-height:34px}
+.ev:last-child{border-bottom:0}
+.et{font-size:12px;color:var(--mut);direction:ltr;font-weight:600;flex:none}
+.lvl{font-size:12px;border-radius:20px;padding:0 8px;border:1px solid var(--line);flex:none;line-height:1.6}
+.lvl.warn{color:var(--m);border-color:var(--m)}
+.lvl.err{color:var(--r);border-color:var(--r)}
+.lvl.info{color:var(--mut)}
+/* settings */
+.set{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:36px;border-bottom:1px solid var(--line);font-size:13px}
+.set:last-child{border-bottom:0}
+.set input[type=checkbox]{accent-color:var(--ac);width:16px;height:16px}
+.tag{font-size:12px;border:1px solid var(--line);border-radius:20px;padding:0 8px;color:var(--mut);white-space:nowrap}
+.seg{display:flex;gap:5px;flex-wrap:wrap}
+.sec{font-size:12px;font-weight:700;color:var(--mut);margin:8px 0 2px}
+.avatar{width:36px;height:36px;border-radius:50%;background:var(--win);border:1px solid var(--line);display:grid;place-items:center;color:var(--mut);flex:none}
+.path{font-size:12px;font-weight:600;color:var(--mut);word-break:break-all}
+/* menu, dialog, toast */
+#menu{position:fixed;display:none;background:var(--win);border:1px solid var(--line);border-radius:10px;padding:4px;box-shadow:0 8px 24px #0005;z-index:30;min-width:190px}
+#menu button{display:flex;align-items:center;gap:8px;width:100%;text-align:start;padding:7px 9px;border-radius:7px;font-size:12.5px}
+#menu button:hover{background:var(--card)}
+#menu button.dgr{color:var(--r)}
+#menu button svg{width:15px;height:15px;color:var(--mut)}
+#modal{position:absolute;inset:0;display:none;place-items:center;background:#0009;z-index:20;padding:12px}
+#modal.show{display:grid}
+.dlg{width:min(400px,100%);background:var(--win);border:1px solid var(--line);border-radius:12px;padding:14px;box-shadow:0 20px 60px #0008;display:flex;flex-direction:column;gap:10px}
+.dlg h4{margin:0;font-size:15px}
+.db{font-size:13px;line-height:1.75;display:flex;flex-direction:column;gap:7px}
+.db p{margin:0}
+.df{display:flex;gap:6px;flex-wrap:wrap}
+#toasts{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);width:min(340px,92%);display:flex;flex-direction:column;gap:6px;z-index:40;pointer-events:none}
+.toast{pointer-events:auto;display:flex;align-items:flex-start;gap:8px;width:100%;background:var(--win);border:1px solid var(--line);border-right:4px solid var(--ac);border-radius:10px;padding:8px 10px;box-shadow:0 12px 32px #0005;font-size:12.5px;line-height:1.6;animation:tin .18s ease-out}
+.toast.ok{border-right-color:var(--g)}
+.toast.warn{border-right-color:var(--m)}
+.toast.err{border-right-color:var(--r)}
+.toast .tic{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;flex:none;background:var(--acs);color:var(--ac)}
+.toast.ok .tic{background:color-mix(in srgb,var(--g) 16%,transparent);color:var(--g)}
+.toast.warn .tic{background:color-mix(in srgb,var(--m) 16%,transparent);color:var(--m)}
+.toast.err .tic{background:color-mix(in srgb,var(--r) 16%,transparent);color:var(--r)}
+.toast .tic svg{width:14px;height:14px}
+.toast .tx{flex:1;min-width:0}
+.toast .tt{display:block;font-weight:700;font-size:12.5px}
+.toast .tm{display:block;color:var(--mut);font-size:12px}
+.toast .tclose{width:22px;height:22px;border-radius:6px;display:grid;place-items:center;color:var(--mut);flex:none}
+.toast .tclose:hover{background:var(--card);color:var(--tx)}
+@keyframes tin{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.dicon{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;flex:none;background:var(--acs);color:var(--ac)}
+.dicon.warn{background:color-mix(in srgb,var(--m) 16%,transparent);color:var(--m)}
+.dicon.err{background:color-mix(in srgb,var(--r) 16%,transparent);color:var(--r)}
+.dicon.ok{background:color-mix(in srgb,var(--g) 16%,transparent);color:var(--g)}
+.dicon svg{width:16px;height:16px}
+.btn.sm{height:26px;padding:0 9px;font-size:12px;border-radius:7px}
+.btn.sm svg{width:14px;height:14px}
+.srvacts{display:flex;align-items:center;gap:6px;margin-top:7px}
+.linkbtn{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--ac);font-weight:600}
+.linkbtn svg{width:14px;height:14px}
+.showcase{width:min(1020px,100%);display:flex;flex-direction:column;gap:10px}
+.showcase h3{margin:6px 0 0;font-size:14px}
+.scgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px;align-items:start}
+.scard{background:var(--win);border:1px solid var(--line);border-radius:12px;padding:12px}
+.scard .stitle{font-size:12px;color:var(--mut);margin-bottom:8px}
+.tray{width:270px;max-width:100%;background:var(--win);border:1px solid var(--line);border-radius:10px;padding:5px;box-shadow:0 10px 28px #0003;font-size:12.5px}
+.tray .thead{display:flex;align-items:center;gap:8px;padding:7px 8px;border-bottom:1px solid var(--line);margin-bottom:4px}
+.tray .thead .logo svg{width:13px;height:13px}
+.tray .titem{display:flex;align-items:center;gap:8px;width:100%;text-align:start;padding:7px 8px;border-radius:7px;color:var(--tx)}
+.tray .titem:hover{background:var(--card)}
+.tray .titem.dgr{color:var(--r)}
+.tray .titem svg{width:15px;height:15px;color:var(--mut)}
+.tray .tsep{height:1px;background:var(--line);margin:4px 0}
+.tray .tsub{display:flex;flex-wrap:wrap;gap:4px;padding:4px 8px 6px}
+.tray .tsub .cc{min-width:30px;height:22px}
+.wnotify{width:320px;max-width:100%;background:var(--win);border:1px solid var(--line);border-radius:10px;padding:10px 12px;box-shadow:0 10px 28px #0003;font-size:12.5px}
+.wnotify .wh{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.wnotify .wh .logo{width:22px;height:22px;border-radius:6px;display:grid;place-items:center;background:var(--acs);color:var(--ac)}
+.wnotify .wh .logo svg{width:13px;height:13px}
+.wnotify .wa{display:flex;gap:6px;margin-top:8px}
+.banner{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-right:4px solid var(--ac);background:var(--card);border-radius:10px;padding:8px 10px;font-size:12px}
+.banner.warn{border-right-color:var(--m)}
+.banner.err{border-right-color:var(--r)}
+.banner.ok{border-right-color:var(--g)}
+.banner .bic{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:var(--win);color:var(--ac);flex:none}
+.banner.warn .bic{color:var(--m)}
+.banner.err .bic{color:var(--r)}
+.banner.ok .bic{color:var(--g)}
+.banner .bic svg{width:14px;height:14px}
+.msgcenter{display:flex;flex-direction:column;gap:6px}
+.msgrow{display:flex;align-items:flex-start;gap:8px;border:1px solid var(--line);border-radius:9px;padding:7px 9px;background:var(--card);font-size:12px}
+.msgrow .tic{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;flex:none;background:var(--win);color:var(--ac)}
+.msgrow .tic.ok{color:var(--g)}
+.msgrow .tic.warn{color:var(--m)}
+.msgrow .tic.err{color:var(--r)}
+.msgrow .tic svg{width:13px;height:13px}
+.closed{position:absolute;inset:0;display:grid;place-items:center;background:var(--win);z-index:50;padding:24px;text-align:center}
+.closed[hidden]{display:none}
+.closed p{max-width:330px;margin:10px auto 14px}
+/* demo bar and notes */
+.demo{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px;max-width:1000px}
+.demo .sep{width:1px;height:20px;background:var(--line);margin:0 2px}
+.note{max-width:1000px;margin:0;font-size:12px;color:var(--mut);text-align:center;line-height:1.8}
+.dnote{max-width:1000px;width:100%;font-size:12px;color:var(--mut);border:1px solid var(--line);border-radius:10px;padding:8px 12px;background:var(--win)}
+.dnote summary{cursor:pointer;font-size:12.5px;color:var(--tx);font-weight:600}
+.dnote ul{margin:8px 0 0;padding-right:18px;display:flex;flex-direction:column;gap:4px;line-height:1.8}
+@media(max-width:1100px){.app.open{width:100%;height:auto}.app.open .body{flex-direction:column}.app.open .mini{width:100%}.app.open .panel{width:100%;height:660px;border-right:0;border-top:1px solid var(--line)}}
+@media(max-width:700px){.nav{width:68px;padding:8px 4px}.nav button{padding:7px 0}.tr{grid-template-columns:minmax(0,1fr) 54px 84px;gap:4px;padding:0 5px}.tr>*:nth-child(3){display:none}.cname{display:none}.srvcell .sname{min-width:0;flex:0 1 auto}.tb .brand .ver{display:none}select{max-width:96px}}
+/* v3 additions */
+.app[data-st=snooze]{--st:var(--m)}
+.badge{font-size:11px;border:1px solid var(--ac);color:var(--ac);border-radius:20px;padding:0 6px;line-height:1.6;flex:none;white-space:nowrap}
+.badge.g{border-color:var(--g);color:var(--g)}
+.badge.mut{border-color:var(--line);color:var(--mut)}
+.spark{width:74px;height:22px;flex:none}
+.spark polyline{fill:none;stroke:var(--ac);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.speedrow{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:5px;border-top:1px solid var(--line);padding-top:5px;font-size:12px}
+.check{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line);font-size:12.5px}
+.check:last-child{border-bottom:0}
+.check .cic{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;flex:none;background:color-mix(in srgb,var(--g) 16%,transparent);color:var(--g)}
+.check.bad .cic{background:color-mix(in srgb,var(--r) 16%,transparent);color:var(--r)}
+.check.pend .cic{background:var(--acs);color:var(--m)}
+.check .cic svg{width:13px;height:13px}
+.listrow{display:flex;align-items:center;gap:8px;min-height:34px;border-bottom:1px solid var(--line);font-size:12.5px}
+.listrow:last-child{border-bottom:0}
+.listrow input[type=checkbox]{accent-color:var(--ac);width:15px;height:15px}
+.listrow .p{font-size:11px;color:var(--mut);direction:ltr;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:150px}
+.wiz{display:flex;gap:8px;align-items:flex-start;padding:5px 0}
+.wiz .wn{width:22px;height:22px;border-radius:50%;background:var(--acs);color:var(--ac);display:grid;place-items:center;font-size:12px;font-weight:700;flex:none}
+.subcard{border:1px solid var(--line);border-radius:9px;padding:7px 9px;background:var(--win)}
+.state-empty{border:1px dashed var(--line);border-radius:10px;padding:12px;text-align:center;color:var(--mut);font-size:12px}
+.skel{height:10px;border-radius:6px;background:linear-gradient(90deg,var(--line),var(--card),var(--line));margin:5px 0}
+.colrow{display:flex;align-items:center;gap:6px;padding:6px 0;border-bottom:1px solid var(--line);font-size:12.5px}
+.colrow:last-child{border-bottom:0}
+.tipbox{display:inline-block;background:var(--win);border:1px solid var(--line);border-radius:7px;padding:5px 9px;font-size:12px;box-shadow:0 6px 18px #0003}
+.bar i.m{background:var(--m)}
+.barrow{display:flex;align-items:center;gap:8px;font-size:12px}
+.barrow .bar{flex:1}
+/* v4 additions */
+.flag{width:24px;height:16px;border-radius:3px;box-shadow:0 0 0 1px var(--line);flex:none;display:inline-block;background-color:#fff}
+.fl-NL{background:linear-gradient(180deg,#ae1c28 0 33.33%,#fff 33.33% 66.66%,#21468b 66.66%)}
+.fl-DE{background:linear-gradient(180deg,#111 0 33.33%,#d00 33.33% 66.66%,#fc0 66.66%)}
+.fl-FR{background:linear-gradient(90deg,#0055a4 0 33.33%,#fff 33.33% 66.66%,#ef4135 66.66%)}
+.fl-IT{background:linear-gradient(90deg,#009246 0 33.33%,#fff 33.33% 66.66%,#ce2b37 66.66%)}
+.fl-BE{background:linear-gradient(90deg,#111 0 33.33%,#fd3 33.33% 66.66%,#e33 66.66%)}
+.fl-AM{background:linear-gradient(180deg,#d90012 0 33.33%,#0033a0 33.33% 66.66%,#f2a800 66.66%)}
+.fl-AT{background:linear-gradient(180deg,#c8102e 0 33.33%,#fff 33.33% 66.66%,#c8102e 66.66%)}
+.fl-RO{background:linear-gradient(90deg,#002b7f 0 33.33%,#fcd116 33.33% 66.66%,#ce1126 66.66%)}
+.fl-JP{background:radial-gradient(circle at 50% 50%,#bc002d 0 28%,#fff 29%)}
+.fl-US{background:linear-gradient(#3c3b6e,#3c3b6e) left top/45% 55% no-repeat,repeating-linear-gradient(180deg,#b22234 0 2px,#fff 2px 4px)}
+.fl-GB{background:linear-gradient(90deg,transparent 40%,#cf142b 40% 60%,transparent 60%),linear-gradient(180deg,transparent 38%,#cf142b 38% 62%,transparent 62%),linear-gradient(90deg,transparent 33%,#fff 33% 67%,transparent 67%),linear-gradient(180deg,transparent 30%,#fff 30% 70%,transparent 70%),#00247d}
+.fl-SE{background:linear-gradient(90deg,transparent 28%,#fecc00 28% 44%,transparent 44%),linear-gradient(180deg,transparent 38%,#fecc00 38% 62%,transparent 62%),#006aa7}
+.fl-CH{background:linear-gradient(90deg,transparent 41%,#fff 41% 59%,transparent 59%),linear-gradient(180deg,transparent 34%,#fff 34% 66%,transparent 66%),#d52b1e}
+.fl-CA{background:linear-gradient(90deg,#d80621 0 25%,#fff 25% 75%,#d80621 75%)}
+/* rail removed: see FEATURE-IDEAS decision (category rail never returns) */
+.expandbar{flex:none;border-top:1px solid var(--line);background:var(--win2);padding:6px 10px;display:flex;align-items:center;justify-content:center}
+.expbtn{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;color:var(--ac);padding:4px 10px;border-radius:8px}
+.expbtn:hover{background:var(--acs)}
+.expbtn svg{width:16px;height:16px}
+.cedit{display:flex;align-items:center;gap:4px;padding:0 2px;margin-bottom:2px}
+.cedit .ib{width:24px;height:22px;background:var(--win);border:1px solid var(--line);border-radius:6px;font-size:12px;color:var(--tx)}
+.cardwrap{display:flex;flex-direction:column;gap:2px;border-radius:12px}
+.cardwrap[draggable=true]{cursor:grab}
+.cardwrap.dragover{outline:2px dashed var(--ac);outline-offset:2px}
+.grp{border:1px solid var(--line);border-radius:12px;background:var(--win);overflow:hidden}
+.grp+.grp{margin-top:8px}
+.grphead{display:flex;align-items:center;gap:9px;width:100%;padding:11px 12px;text-align:start;font-size:13px;min-height:54px}
+.grphead:hover{background:var(--card)}
+.grphead .chev{display:inline-grid;place-items:center;color:var(--mut);flex:none;transition:transform .15s}
+.grphead .chev svg{width:15px;height:15px}
+.grphead .chev.op{transform:rotate(-90deg)}
+.grphead .flag{width:28px;height:19px;border-radius:4px}
+.gcname{font-size:13.5px;font-weight:700}
+.gcount{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:var(--mut);background:var(--card);border:1px solid var(--line);border-radius:20px;padding:2px 9px;white-space:nowrap}
+.gdot{width:7px;height:7px;border-radius:50%;background:var(--g);display:inline-block}
+.grpbody{border-top:1px solid var(--line);background:var(--card);padding:6px 8px 8px;display:flex;flex-direction:column;gap:5px}
+.gi{display:flex;align-items:center;gap:9px;background:var(--win);border:1px solid var(--line);border-radius:10px;padding:8px 10px;min-height:50px;cursor:pointer}
+.gi:hover{border-color:var(--ac);background:var(--cardhover)}
+.gi.sel{border-color:var(--ac);box-shadow:inset 3px 0 0 var(--ac)}
+.gi.on{box-shadow:inset 3px 0 0 var(--g)}
+.gi .gmain{flex:1;min-width:0}
+.gi .giname{font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:5px}
+.gi .gsub{font-size:11.5px;color:var(--mut);display:flex;gap:7px;align-items:center;margin-top:2px;white-space:nowrap;overflow:hidden}
+.gi .lat{flex:none;min-width:56px;text-align:center;font-size:12px;direction:ltr;font-weight:600}
+.gi .spd{flex:none;min-width:46px;text-align:center;font-size:12px;direction:ltr;color:var(--mut)}
+.statrow{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);font-size:12.5px}
+.statrow:last-child{border-bottom:0}
+.statrow .sl{width:80px;flex:none;color:var(--mut)}
+.statrow .strack{flex:1;height:10px;border-radius:6px;background:var(--line);overflow:hidden}
+.statrow .sfill{display:block;height:100%;border-radius:6px;background:var(--ac)}
+.statrow .sv{width:92px;flex:none;text-align:end;font-weight:600}
+.statrow .sp{width:46px;flex:none;text-align:end;color:var(--mut);font-size:11.5px}
+.statrow.head{border-bottom:1px solid var(--line);color:var(--mut);font-size:11.5px;padding:2px 0 7px}
+.statrow.head .sv{font-weight:400}
+.chart{display:flex;align-items:flex-end;gap:5px;height:96px;padding:8px 4px 0;border-bottom:1px solid var(--line)}
+.chart .col{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;height:100%;justify-content:flex-end}
+.chart .bar{width:100%;max-width:22px;border-radius:5px 5px 0 0;background:linear-gradient(180deg,var(--ac),var(--acs));min-height:4px}
+.chart .cl{font-size:10.5px;color:var(--mut)}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center}
+.stats .subcard{padding:8px 6px}
+.stats b{font-size:14px}
+.rulechip{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;border:1px solid var(--line);background:var(--win);border-radius:8px;padding:2px 4px 2px 8px;margin:2px 2px 0 0;direction:ltr}
+.rulechip button{width:18px;height:18px;border-radius:5px;color:var(--mut);font-size:12px;line-height:1}
+.rulechip button:hover{background:var(--dgrbg);color:var(--r)}
+.swatch{display:flex;gap:6px;flex-wrap:wrap}
+.swatch span{width:46px;height:28px;border-radius:6px;border:1px solid var(--line);display:grid;place-items:center;font-size:9.5px}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.fl-GB{background:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2060%2030%22%20preserveAspectRatio%3D%22none%22%3E%3Cpath%20fill%3D%22%23012169%22%20d%3D%22M0%200h60v30H0z%22/%3E%3Cpath%20stroke%3D%22%23fff%22%20stroke-width%3D%226%22%20d%3D%22M0%200l60%2030M60%200L0%2030%22/%3E%3CclipPath%20id%3D%22c%22%3E%3Cpath%20d%3D%22M30%2015h30v15zv15H0zH0V0zV0h30z%22/%3E%3C/clipPath%3E%3Cpath%20clip-path%3D%22url%28%23c%29%22%20stroke%3D%22%23C8102E%22%20stroke-width%3D%224%22%20d%3D%22M0%200l60%2030M60%200L0%2030%22/%3E%3Cpath%20stroke%3D%22%23fff%22%20stroke-width%3D%2210%22%20d%3D%22M30%200v30M0%2015h60%22/%3E%3Cpath%20stroke%3D%22%23C8102E%22%20stroke-width%3D%226%22%20d%3D%22M30%200v30M0%2015h60%22/%3E%3C/svg%3E") center/100% 100%}.fl-CH{background:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2060%2040%22%20preserveAspectRatio%3D%22none%22%3E%3Cpath%20fill%3D%22%23d52b1e%22%20d%3D%22M0%200h60v40H0z%22/%3E%3Cpath%20fill%3D%22%23fff%22%20d%3D%22M26%208h8v8h8v8h-8v8h-8v-8h-8v-8h8z%22/%3E%3C/svg%3E") center/100% 100%}.fl-CA{background:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2060%2040%22%20preserveAspectRatio%3D%22none%22%3E%3Cpath%20fill%3D%22%23d80621%22%20d%3D%22M0%200h60v40H0z%22/%3E%3Cpath%20fill%3D%22%23fff%22%20d%3D%22M15%200h30v40H15z%22/%3E%3Cpath%20fill%3D%22%23d80621%22%20d%3D%22M30%206l3%206%203-2-1%2010%205-5%201%203%205-1-2%207%203%202-9%207%201%203-8-1v6h-1v-6l-8%201%201-3-9-7%203-2-2-7%205%201%201-3%205%205-1-10%203%202z%22/%3E%3C/svg%3E") center/100% 100%}.fl-US{background:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2060%2039%22%20preserveAspectRatio%3D%22none%22%3E%3Cpath%20fill%3D%22%23fff%22%20d%3D%22M0%200h60v39H0z%22/%3E%3Cpath%20fill%3D%22%23b22234%22%20d%3D%22M0%200h60v3H0z%22/%3E%3Cpath%20fill%3D%22%23b22234%22%20d%3D%22M0%206h60v3H0z%22/%3E%3Cpath%20fill%3D%22%23b22234%22%20d%3D%22M0%2012h60v3H0z%22/%3E%3Cpath%20fill%3D%22%23b22234%22%20d%3D%22M0%2018h60v3H0z%22/%3E%3Cpath%20fill%3D%22%23b22234%22%20d%3D%22M0%2024h60v3H0z%22/%3E%3Cpath%20fill%3D%22%23b22234%22%20d%3D%22M0%2030h60v3H0z%22/%3E%3Cpath%20fill%3D%22%23b22234%22%20d%3D%22M0%2036h60v3H0z%22/%3E%3Cpath%20fill%3D%22%233c3b6e%22%20d%3D%22M0%200h26v21H0z%22/%3E%3Cg%20fill%3D%22%23fff%22%3E%3Ccircle%20cx%3D%222.4%22%20cy%3D%222.5%22%20r%3D%221%22/%3E%3Ccircle%20cx%3D%226.4%22%20cy%3D%222.5%22%20r%3D%221%22/%3E%3Ccircle%20cx%3D%2210.4%22%20cy%3D%222.5%22%20r%3D%221%22/%3E%3Ccircle%20cx%3D%2214.4%22%20cy%3D%222.5%22%20r%3D%221%22/%3E%3Ccircle%20cx%3D%2218.4%22%20cy%3D%222.5%22%20r%3D%221%22/%3E%3Ccircle%20cx%3D%2222.4%22%20cy%3D%222.5%22%20r%3D%221%22/%3E%3Ccircle%20cx%3D%224.4%22%20cy%3D%226.3%22%20r%3D%221%22/%3E%3Ccircle%20cx%3D%228.4%22%20cy%3D%226.3%22%20r%3D%221%22/%3E%3Ccircle%20cx%3D%2212.4%22%20cy%3D%226.3%22%20r%3D%221%22/%3E%3Ccircle%20cx%3D%2216.4%22%20cy%3D%226.3%22%20r%3D%221%22/%3E%3Ccircle%20cx%3D%2220.4%22%20cy%3D%226.3%22%20r%3D%221%22/%3E%3Ccircle%20cx%3D%222.4%22%20cy%3D%2210.1%22%20r%3D%221%22/%3E%3Ccircle%20cx%3D%226.4%22%20cy%3D%2210.1%22%20r%3D%221%22/%3E%3Ccircle%20cx%3D%2210.4%22%20cy%3D%2210.1%22%20r%3D%221%22/%3E%3Ccircle%20cx%3D%2214.4%22%20cy%3D%2210.1%22%20r%3D%221%22/%3E%3Ccircle%20cx%3D%2218.4%22%20cy%3D%2210.1%22%20r%3D%221%22/%3E%3Ccircle%20cx%3D%2222.4%22%20cy%3D%2210.1%22%20r%3D%221%22/%3E%3Ccircle%20cx%3D%224.4%22%20cy%3D%2213.899999999999999%22%20r%3D%221%22/%3E%3Ccircle%20cx%3D%228.4%22%20cy%3D%2213.899999999999999%22%20r%3D%221%22/%3E%3Ccircle%20cx%3D%2212.4%22%20cy%3D%2213.899999999999999%22%20r%3D%221%22/%3E%3Ccircle%20cx%3D%2216.4%22%20cy%3D%2213.899999999999999%22%20r%3D%221%22/%3E%3Ccircle%20cx%3D%2220.4%22%20cy%3D%2213.899999999999999%22%20r%3D%221%22/%3E%3Ccircle%20cx%3D%222.4%22%20cy%3D%2217.7%22%20r%3D%221%22/%3E%3Ccircle%20cx%3D%226.4%22%20cy%3D%2217.7%22%20r%3D%221%22/%3E%3Ccircle%20cx%3D%2210.4%22%20cy%3D%2217.7%22%20r%3D%221%22/%3E%3Ccircle%20cx%3D%2214.4%22%20cy%3D%2217.7%22%20r%3D%221%22/%3E%3Ccircle%20cx%3D%2218.4%22%20cy%3D%2217.7%22%20r%3D%221%22/%3E%3Ccircle%20cx%3D%2222.4%22%20cy%3D%2217.7%22%20r%3D%221%22/%3E%3C/g%3E%3C/svg%3E") center/100% 100%}
+.tb{position:relative}.tb .brand{position:absolute;left:50%;transform:translateX(-50%)}
+.brand span,.tray .logo,.wnotify .logo{transition:color .2s}
+.app .brand span{color:var(--st,var(--mut))}
+.expandbar{position:relative;min-height:38px}.appver{position:absolute;left:12px;top:50%;transform:translateY(-50%);font-size:10.5px;color:var(--mut);opacity:.65}
+.grphead .chev svg{transform:scaleX(-1)}
+body{--tc:#8a93a8}body[data-st=on]{--tc:var(--g)}body[data-st=wait],body[data-st=re],body[data-st=stop],body[data-st=res],body[data-st=snooze]{--tc:var(--m)}body[data-st=err]{--tc:var(--r)}
+.tray .thead .logo{color:var(--tc)!important;background:color-mix(in srgb,var(--tc) 16%,transparent)!important}
+#cards{padding:6px 12px;gap:5px;line-height:1.35}#cards .card{padding:5px 10px}#cards .ctitle{margin-bottom:2px}#cards .power{width:70px;height:70px}#cards .power svg{width:30px;height:30px}#cards .hero b{margin-top:7px;font-size:16px}#cards .hero .sub,#cards .hero .timer{margin-top:1px}#cards .hero .hact{margin-top:3px}
+#cards{padding-top:10px}.app.mini .tb .win{display:flex!important}.app.mini .tb .wb{display:inline-grid!important;place-items:center;width:30px}.wb[data-max]:disabled{opacity:.35;cursor:default}
+.grp{flex:none}.badge{direction:ltr;unicode-bidi:isolate}
+.cname{display:none}.qcity{font-size:9px;direction:ltr;max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}#cards .q{height:48px;line-height:1.15}
+.fmenu{position:relative}.fmenu summary{list-style:none;cursor:pointer}.fmenu>div{position:absolute;left:0;top:calc(100% + 4px);z-index:20;display:flex;flex-direction:column;gap:4px;min-width:170px;padding:6px;background:var(--win);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px #0004}
+.foot{flex-wrap:nowrap;white-space:nowrap;overflow:hidden;font-size:11px;gap:5px}.foot .chip{padding:0 7px;font-size:11px}
+[data-soon]{opacity:.55;cursor:not-allowed}.soon{font-size:10px;border:1px solid var(--line);border-radius:8px;padding:0 5px;margin-inline-start:6px;white-space:nowrap}
+.tray .thead .logo svg,.wnotify .logo svg{fill:none;stroke:currentColor}.wnotify .logo{color:var(--tc)!important}
+</style></head><body>
+<div class="app" id="app" data-st="off">
+  <header class="tb" id="tb"></header>
+  <div class="body">
+    <section class="mini"><div class="scroll" id="cards"></div><div class="expandbar" id="expandbar"></div></section>
+    <section class="panel"><nav class="nav" id="nav"></nav><div id="page"></div></section>
+  </div>
+  <div id="menu" role="menu"></div>
+  <div id="modal" role="presentation"></div>
+  <div id="toasts" aria-live="polite"></div>
+  <div id="closed" class="closed" hidden>
+    <div>
+      <b style="font-size:15px">PiaConfig بسته شد</b>
+      <p class="mut">پنجره نمایشی است. در برنامه واقعی، پنجره بسته می شود و برنامه بسته به گزینه انتخابی، تونل را قطع یا نگه می دارد.</p>
+      <button class="btn pri" data-reopen>اجرای دوباره</button>
+    </div>
+  </div>
+</div>
+<div class="demo">
+  <span class="mut">نمایش حالت ها برای بررسی طراحی:</span>
+  <button class="chip" data-demo="off">قطع</button>
+  <button class="chip" data-demo="wait">در حال اتصال</button>
+  <button class="chip" data-demo="on">متصل</button>
+  <button class="chip" data-demo="re">اتصال مجدد</button>
+  <button class="chip" data-demo="snooze">توقف موقت</button>
+  <button class="chip" data-demo="res">باقی مانده اتصال</button>
+  <button class="chip" data-demo="err">خطا</button>
+  <span class="sep"></span>
+  <button class="chip" data-demodetached>تونل از قبل فعال</button>
+  <button class="chip" data-demoothervpn>VPN دیگر</button>
+  <button class="chip" data-demonewnet>شبکه جدید</button>
+  <span class="sep"></span>
+  <button class="chip" data-demologin>وارد شده</button>
+  <span class="sep"></span>
+  <span class="mut">پیام ها:</span>
+  <button class="chip" data-msg="ok">موفقیت</button>
+  <button class="chip" data-msg="warn">هشدار</button>
+  <button class="chip" data-msg="err">خطا</button>
+  <button class="chip" data-msg="info">اطلاع</button>
+  <button class="chip" data-dlgdemo>دیالوگ خطا</button>
+  <button class="chip" data-wizarddemo>راهنمای اولین اجرا</button>
+</div>
+<section class="showcase" id="showcase"></section>
+<p class="note">این نمونه طراحی است: سرورها، آدرس ها و عددها ساختگی اند و اتصالی برقرار نمی شود. عنوان پنجره و دکمه های آن نمایشی است. راست کلیک روی سرورها و کارت علاقه مندی ها منوی گزینه ها را باز می کند.</p>
+<details class="dnote">
+  <summary>یادداشت نسخه ۴ (با اصلاحات)</summary>
+  <ul>
+    <li>صفحه اول برنامه Mini Home است: پنجره کوچک و مربعی (312 در 312) فقط با دکمه Power، وضعیت و اتصال سریع و قطع اتصال؛ اندازه دکمه و متن ها برای این پنجره کوچک جمع و جور شده تا در هیچ حالت (اتصال، خطا، اتصال مجدد یا بنر) چیزی بریده نشود. دکمه انتهای پنجره فقط یک فلش رو به پایین است (بدون متن) و با زدن آن پنجره کش می آید و به حالت کارت های نسخه ۳ با همان اندازه ها و فاصله های نسخه ۳ می رود. ارتفاع پیش فرض حالت کارت ها دقیقا اندازه نسخه ۳ (744 پیکسل) است؛ با مخفی کردن هر کارت به اندازه همان کارت کم می شود و با اضافه کردن کارت به همان اندازه زیاد می شود.</li>
+    <li>حالت نمایش در تنظیمات ذخیره می شود: اگر در حالت کارت ها بسته شود دفعه بعد با کارت ها باز می شود و اگر در Mini Home بسته شود دفعه بعد Mini Home باز می شود. پنل همیشه مخفی است و فقط با دکمه «پنل» باز می شود (در آن حالت هم کارت ها دیده می شوند و هم پنل).</li>
+    <li>نوار کناری (خانه / VPN) که در نسخه ۴ اولیه بود حذف شد و طبق تصمیم ثبت شده در FEATURE-IDEAS دیگر اضافه نمی شود.</li>
+    <li>چیدمان هدر: بدون لوگو؛ نام PiaConfig و نسخه Ver (ترتیب دیداری از چپ: Ver سپس PiaConfig).</li>
+    <li>پرچم کشورها برگشت و در همه جا نمایش داده می شود: کارت سرور، ردیف های فهرست، علاقه مندی ها، اخیرها، دیالوگ ها و سرگروه های نمای درختی.</li>
+    <li>نمای درختی کشورها بازطراحی شد: سرگروه بزرگ تر با پرچم، نام فارسی و انگلیسی و شمارنده های سالم و کل، و سرورها به صورت کارت های خوانا با نام، کشور و شهر، IP، تاخیر، سرعت و دکمه های علاقه مندی و تست ها؛ جستجو و فیلترها روی همین نما هم کار می کنند.</li>
+    <li>کارت «آخرین سرور متصل» که در نسخه ۴ اضافه شده بود حذف شد چون با سرورهای اخیر تکراری بود.</li>
+    <li>جابه جایی کارت های صفحه اصلی: با درگ در حالت «چیدمان» یا دکمه های بالا و پایین در تنظیمات؛ ترتیب و پنهان بودن کارت ها در تنظیمات ذخیره و در اجرای بعدی بازیابی می شود؛ دکمه بازنشانی به ترتیب پیش فرض.</li>
+    <li>تم شب جدید: پالت تیره تر و پرکنتراست تر با رنگ تاکیدی روشن، پس زمینه گرادیانی و حاشیه ظریف کارت ها؛ همه دیالوگ ها و اجزا با همان متغیرها هماهنگ شدند.</li>
+    <li>رویدادها: حذف هر رویداد، حذف رویدادهای قدیمی تر از ۲۴ ساعت و حذف همه با تأیید.</li>
+    <li>آمار مصرف در تنظیمات: گزارش ساده و واضح مصرف روزانه، هفتگی و ماهانه با نوار سهم، مقدار، درصد، مجموع، میانگین و بیشترین بازه (بدون نمودار پیچیده).</li>
+    <li>قواعد مسیریابی آماده کشوری، بروزرسانی و تست خودکار زمان بندی شده، و نسخه ۳ در فایل PiaConfig-Design-v3.html بدون تغییر نگه داشته شده است.</li>
+  </ul>
+</details>
+<script>
+const $=s=>document.querySelector(s);
+const I=p=>`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${p}"/></svg>`;
+const IC={
+ power:'M12 3v9M6.3 6.5a8 8 0 1 0 11.4 0',
+ star:'M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2 7.5 14 3 9.6l6.2-.9z',
+ speed:'M13 2 4 14h7l-1 8 9-12h-7z',
+ ping:'M5 20v-4M10 20v-8M15 20V8M20 20V4',
+ sun:'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5',
+ moon:'M20 14A8 8 0 1 1 10 4a7 7 0 0 0 10 10z',
+ panel:'M4 4h16v16H4zM15 4v16',
+ close:'M6 6l12 12M18 6 6 18',
+ min:'M5 12h14',
+ max:'M5 5h14v14H5z',
+ refresh:'M4 12a8 8 0 0 1 13.7-5.6L20 9M20 4v5h-5M20 12a8 8 0 0 1-13.7 5.6L4 15M4 20v-5h5',
+ user:'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8M4 21a8 8 0 0 1 16 0',
+ settings:'M4 7h8M16 7h4M4 12h12M4 17h4M12 17h8M14 5v4M18 10v4M10 15v4',
+ list:'M5 6h14M5 12h14M5 18h9',
+ clock:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 8v5l3 2',
+ shield:'M12 3l7 3v6c0 4-3 6.5-7 8-4-1.5-7-4-7-8V6z',
+ copy:'M9 9h11v11H9zM5 15V4h11',
+ play:'M7 4v16l12-8z',
+ x:'M6 6l12 12M18 6 6 18',
+ check:'M5 12l4 4 10-10',
+ info:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 11v6M12 8h.01',
+ alert:'M12 4l9 16H3zM12 10v4M12 17h.01',
+ chevron:'M9 6l6 6-6 6',
+ chevdown:'M6 6l6 5 6-5M6 12l6 5 6-5',
+ chevup:'M6 14l6-5 6 5M6 8l6-5 6 5',
+ grid:'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
+ home:'M4 11l8-7 8 7M6 10v9h12v-9'
+};
+const L=t=>`<span class="ltr">${t}</span>`;
+const esc=t=>String(t).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+/* ---- mock data ---- */
+const C={
+ NL:['هلند','Netherlands',[['Amsterdam',182]]],
+ DE:['آلمان','Germany',[['Frankfurt',196],['Berlin',214]]],
+ US:['آمریکا','United States',[['Washington DC',341],['New York',352],['Texas',398]]],
+ FR:['فرانسه','France',[['Paris',203]]],
+ IT:['ایتالیا','Italy',[['Milano',225],['Napoli',244]]],
+ BE:['بلژیک','Belgium',[['Brussels',210]]],
+ AM:['ارمنستان','Armenia',[['Yerevan',128]]],
+ JP:['ژاپن','Japan',[['Tokyo',412]]],
+ AT:['اتریش','Austria',[['Vienna',188]]],
+ RO:['رومانی','Romania',[['Bucharest',167]]],
+ GB:['بریتانیا','United Kingdom',[['London',236],['Manchester',248]]],
+ SE:['سوئد','Sweden',[['Stockholm',222]]],
+ CH:['سوئیس','Switzerland',[['Zurich',205]]],
+ CA:['کانادا','Canada',[['Toronto',318],['Vancouver',330]]]
+};
+const flag=c=>`<span class="flag fl-${c}" title="${C[c]?C[c][1]:c}" role="img" aria-label="${C[c]?C[c][1]:c}"></span>`;
+const base=Object.entries(C).flatMap(([cc,[fa,en,cities]])=>cities.map(([city,b])=>({cc,fa,en,city,b})));
+const S=Array.from({length:543},(_,i)=>{const x=base[i%base.length];const dead=i>9&&(i*7)%13===0;return{id:'s'+i,...x,name:x.en+' - '+x.city+' '+(Math.floor(i/base.length)+1),dead,ms:i<10?x.b:null,sp:null,stream:i%7===0,ip:'198.51.100.'+((i%200)+1),lt:i<10?new Date(Date.now()-(12+(i%40))*60000):null,hs:i<10?Math.round(x.b*0.25+8+(i%9)):null,jit:i<10?2+(i%7):null}});
+const CN=Object.keys(C).length;
+const get=id=>S.find(s=>s.id===id);
+const fmt=m=>m===null?'—':m===0?'ناموفق':m+' ms';
+const cls=m=>m===null?'mut':m===0?'b':m<220?'g':m<350?'m':'b';
+const fmtHM=d=>String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
+const fmtHMS=d=>String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')+':'+String(d.getSeconds()).padStart(2,'0');
+/* ---- state ---- */
+const CARD_DEFAULT=['محافظت و نشت','سرور انتخاب شده','سرورهای اخیر','آدرس IP','مصرف','علاقه مندی ها'];
+const CARD_EST={'محافظت و نشت':58,'سرور انتخاب شده':96,'سرورهای اخیر':62,'آدرس IP':80,'مصرف':112,'علاقه مندی ها':132};
+let st='off',logged=true,user='p•••••••',cur=S[0].id,conn=null,since=0,tab=0,openP=false,hide={},fav=S.slice(0,10).map(s=>s.id),rec=[],lastConn=S[0].id,cardOrder=[...CARD_DEFAULT],layoutEdit=false,cardsExpanded=false,viewMode='mini',treeView=false,openCountries=new Set(),statsRange='week',routeRules=['*.ir','digikala.com','aparat.com','snapp.ir'],dragCard=null,panelFrom='mini',
+ q='',ccFilter='',status='',view='all',favOnly=false,fastOnly=false,streamOnly=false,recentOnly=false,sort='ms',dir=1,page=0,pageSize=10,evPage=0,evPageSize=8,setTab=0,
+ scan=null,scanTimer=null,speedBusy=null,refreshBusy=false,refreshCount=0,listNote='',lastUpd=new Date(),
+ theme='auto',speedMb=20,dl=0,up=0,dlv=0,upv=0,dlHist=Array(24).fill(0),closed=false,uiTimer=null,toastTimer=null,
+ colOrder=[0,1,2,3],detached=false,otherVpn=false,newNet=false,snoozeUntil=0,reAttempt=2,leakAt=null,sessionExp=new Date(Date.now()+19*3600000),
+ bypassApps=[{n:'chrome.exe',p:'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',on:true},{n:'Telegram.exe',p:'C:\\Users\\User\\AppData\\Roaming\\Telegram Desktop\\Telegram.exe',on:true},{n:'BankingApp.exe',p:'C:\\Program Files\\Bank\\BankingApp.exe',on:false}],
+ opt={autoStart:true,startTray:true,autoConnect:false,autoNewNet:true,trusted:['Home-5G','Office-WiFi'],autoReconnect:'same',retryCount:3,dnsMode:'pia',customDns:'1.1.1.1',adblock:false,killSwitch:false,
+  bypassMode:'exclude',lanBypass:true,bypassIps:'',bypassPresets:['بانک ها','پیام رسان ها'],
+  notifConn:true,notifErr:true,notifSound:false,trayClick:'open',closeToTray:true,hotkey:'Ctrl+Alt+Q',taskbarProgress:true,alwaysTop:false,scale:100,lang:'fa',routeMode:'off',autoListRefresh:true,listRefreshEvery:'12h',autoHealthTest:false,healthEvery:'6h'},
+ research={portFwd:false,dedicated:false,multiHop:false,mace:false,proxy:false,protocol:'awg'};
+const nowMinAgo=min=>new Date(Date.now()-min*60000);
+let events=[
+ {t:nowMinAgo(45),lvl:'info',code:'PC-2010',text:'توکن ورود PIA دریافت شد'},
+ {t:nowMinAgo(44),lvl:'info',code:'PC-2003',text:'ورود به سرور PIA انجام شد'},
+ {t:nowMinAgo(43),lvl:'info',code:'PC-3001',text:'سرویس تونل اجرا شد'},
+ {t:nowMinAgo(5),lvl:'info',code:'PC-8141',text:'باقی مانده اتصال قبلی پاک شد'},
+ {t:nowMinAgo(4),lvl:'info',code:'PC-4000',text:'اتصال قطع شد و تنظیمات اینترنت به حالت عادی برگشت'}
+];
+let evSeq=events.length+1;
+events.forEach((e,i)=>{if(!e.id)e.id='e'+(i+1);});
+function addEv(lvl,code,text){events.push({id:'e'+(evSeq++),t:new Date(),lvl,code,text});}
+const CUR=()=>get(cur),CONN=()=>conn?get(conn):null;
+/* ---- render ---- */
+const NAV=[['سرورها','list'],['رویدادها','clock'],['حساب','user'],['تنظیمات','settings']];
+function titlebarHtml(dark){
+ return `<div class="win">
+  <button class="wb" data-min title="کوچک کردن پنجره" aria-label="کوچک کردن پنجره">${I(IC.min)}</button>
+  <button class="wb" data-max title="بزرگ کردن پنجره" aria-label="بزرگ کردن پنجره">${I(IC.max)}</button>
+  <button class="wb x" data-close title="بستن پنجره" aria-label="بستن پنجره">${I(IC.close)}</button>
+ </div>
+ <div class="brand"><span>PiaConfig</span></div>
+ <span class="grow"></span>
+ <button class="ib${layoutEdit?' on':''}" data-layoutedit title="${layoutEdit?'پایان چیدمان کارت ها':'چیدمان کارت ها (جابه جایی با درگ یا دکمه ها)'}" aria-label="چیدمان کارت ها" aria-pressed="${layoutEdit}">${I(IC.grid)}</button>
+ <button class="ib" data-theme title="تغییر تم روشن و تیره" aria-label="تغییر تم روشن و تیره">${I(dark?IC.sun:IC.moon)}</button>
+ <button class="btn ghost" data-panel aria-expanded="${viewMode==='panel'}" title="پنل: سرورها، رویدادها، حساب و تنظیمات">${I(IC.panel)}<span>پنل</span></button>`;
+}
+function navHtml(){return NAV.map(([n,ic],i)=>`<button class="${i===tab?'act':''}" data-tab="${i}">${I(IC[ic])}<span>${n}</span></button>`).join('');}
+function clockStr(){const t=Math.max(0,Math.floor((Date.now()-since)/1000));return [Math.floor(t/3600),Math.floor(t/60)%60,t%60].map(v=>String(v).padStart(2,'0')).join(':');}
+function heroHtml(){
+ const s=CUR(),cs=CONN(); let t,sub,extra='';
+ if(st==='off'&&detached){t='تونل از قبل فعال است';sub='اتصال از اجرای قبلی برنامه باقی مانده است.';}
+ else if(st==='off'){t='قطع';sub=logged?'برای اتصال دکمه را بزنید':'برای اتصال ابتدا وارد حساب کاربری شوید';
+  if(!logged)extra='<div class="hact"><button class="btn pri" data-goaccount>ورود به حساب کاربری</button></div>';
+  else extra=`<div class="hact"><button class="btn pri" data-quick>${I(IC.power)}<span>اتصال سریع به سریع ترین</span></button></div>`;}
+ else if(st==='wait'){t='در حال اتصال…';sub=`در حال اتصال به ${L(s.name)}`;}
+ else if(st==='on'){t='متصل';sub=`${L(cs?cs.name:s.name)} · ${(cs||s).fa}`;extra='<div class="hact"><button class="chip" data-snooze>توقف موقت</button></div>';}
+ else if(st==='stop'){t='در حال قطع اتصال…';sub='صبر کنید…';}
+ else if(st==='re'){t='اتصال مجدد…';sub=`تلاش ${L(reAttempt)} از ${L(opt.retryCount)} برای اتصال به ${L((cs||s).name)}`;extra='<div class="row" style="justify-content:center;gap:4px;margin-top:6px"><button class="chip" data-stopre>توقف</button><button class="chip" data-restore>بازگرداندن اینترنت</button></div>';}
+ else if(st==='err'){t='اتصال ناموفق بود';sub='جزئیات در بخش رویدادها ثبت شد.';extra='<div class="row" style="justify-content:center;gap:4px;margin-top:6px"><button class="chip" data-retry>تلاش دوباره</button><button class="chip" data-restore>بازگرداندن اینترنت</button></div>';}
+ else if(st==='res'){t='قطع — باقی مانده اتصال قبلی';sub='بخشی از اتصال قبلی روی سیستم مانده است.';extra='<div class="row" style="justify-content:center;gap:4px;margin-top:6px"><button class="chip" data-clean>پاکسازی باقی مانده</button><button class="chip" data-restore>بازگرداندن اینترنت</button></div>';}
+ else if(st==='snooze'){const left=Math.max(0,Math.floor((snoozeUntil-Date.now())/1000));t='توقف موقت';sub=`اتصال خودکار پس از ${L(Math.floor(left/60)+':'+String(left%60).padStart(2,'0'))} دیگر`;extra='<div class="hact"><button class="chip" data-resume>ادامه اتصال</button></div>';}
+ const timer=st==='on'?`<span class="timer ltr" id="clock">${clockStr()}</span>`:'';
+ return `<div class="hero"><button class="power" data-power aria-label="${st==='on'?'قطع اتصال':'اتصال یا تلاش دوباره'}" title="${st==='on'?'قطع اتصال':'اتصال'}">${I(IC.power)}</button><b role="status">${t}</b><span class="sub">${sub}</span>${timer}${extra}</div>`;
+}
+function sparkPoints(){const n=dlHist.length;return dlHist.map((v,i)=>(i*(74/(n-1))).toFixed(1)+','+(20-Math.min(19,v*4.2)).toFixed(1)).join(' ');}
+const bypassOnCount=()=>bypassApps.filter(a=>a.on).length;
+const lastTestStr=s=>s.lt?fmtHM(s.lt):'تست نشده';
+const CARDS={
+ 'سرور انتخاب شده':()=>{
+  const s=CUR(),f=fav.includes(s.id);
+  return `<div class="card"><div class="ctitle">سرور انتخاب شده</div>
+   <div class="row">
+    ${flag(s.cc)}
+    <button class="grow srvpick" data-pickopen title="انتخاب سریع از اخیرها و علاقه مندی ها"><b class="ltr">${esc(s.name)}</b><span class="mut">${s.fa}</span>${s.stream?'<span class="badge">Stream+</span>':''}</button>
+    <span class="lat ${cls(s.ms)}" style="text-align:end" title="آخرین تست: ${lastTestStr(s)}">${fmt(s.ms)}</span>
+   </div>
+   <div class="srvacts">
+    <button class="btn sm pri" data-open="0" title="دسترسی سریع به همه سرورها">${I(IC.list)}<span>همه سرورها</span></button>
+    <button class="btn sm" data-details="${s.id}" title="جزئیات سرور">${I(IC.info)}<span>جزئیات</span></button>
+    <span class="grow"></span>
+    <button class="ib${f?' on':''}" data-fav="${s.id}" title="${f?'حذف از علاقه مندی ها':'افزودن به علاقه مندی ها'}" aria-label="${f?'حذف از علاقه مندی ها':'افزودن به علاقه مندی ها'}">${I(IC.star)}</button>
+    <button class="ib" data-speed="${s.id}" title="تست سرعت این سرور" aria-label="تست سرعت این سرور">${I(IC.speed)}</button>
+   </div>
+  </div>`;
+ },
+ 'سرورهای اخیر':()=>{
+  const tiles=rec.slice(0,5).map(id=>{const s=get(id);if(!s)return '';
+   return `<button class="q${s.id===cur?' sel':''}" data-go="${s.id}" data-srv="${s.id}" title="${esc(s.name)} · ${s.fa}" aria-label="اتصال به ${esc(s.name)}">${flag(s.cc)}<span class="qcity">${s.city}</span><span class="qlat ${cls(s.ms)}">${s.ms===null?'—':s.ms===0?'خطا':s.ms}</span></button>`;
+  }).join('');
+  return `<div class="card"><div class="ctitle">سرورهای اخیر</div>${tiles?`<div class="quick">${tiles}</div>`:'<div class="mut">هنوز به سروری وصل نشده اید.</div>'}</div>`;
+ },
+ 'آدرس IP':()=>`<div class="card"><div class="ctitle">آدرس های IP</div><div class="two">
+   <div><div class="mut">IP عمومی</div><b class="ltr">198.51.100.24</b></div>
+   </div></div>`,
+  'مصرف':()=>`<div class="card"><div class="ctitle">مصرف این اتصال</div><div class="two">
+   <div><div class="mut">دانلود</div><b class="ltr" id="dn">${st==='on'?dl.toFixed(1)+' MB':'—'}</b></div>
+   <div><div class="mut">آپلود</div><b class="ltr" id="up">${st==='on'?up.toFixed(1)+' MB':'—'}</b></div>
+  </div><div class="speedrow"><span class="mut">سرعت زنده</span><span class="ltr" style="font-size:12px">↓ <b id="dlv">${st==='on'?dlv.toFixed(1):'0.0'}</b> · ↑ <b id="upv">${st==='on'?upv.toFixed(1):'0.0'}</b> <span class="mut">MB/s</span></span><svg class="spark" viewBox="0 0 74 22" aria-hidden="true"><polyline id="sparkp" points="${sparkPoints()}"/></svg></div></div>`,
+ 'علاقه مندی ها':()=>{
+  const tiles=fav.map(id=>{const s=get(id);if(!s)return '';
+   return `<button class="q${s.id===cur?' sel':''}" data-go="${s.id}" data-srv="${s.id}" title="${esc(s.name)} · ${s.fa}" aria-label="اتصال به ${esc(s.name)}">${flag(s.cc)}<span class="qlat ${cls(s.ms)}">${s.ms===null?'—':s.ms===0?'خطا':s.ms}</span></button>`;
+  }).join('');
+  return `<div class="card"><div class="row" style="margin-bottom:4px"><div class="ctitle grow" style="margin:0">علاقه مندی ها · اتصال سریع</div><button class="linkbtn" data-testfav title="تست پینگ علاقه مندی ها">${I(IC.ping)}<span>تست پینگ</span></button></div>${tiles?`<div class="quick">${tiles}</div>`:'<div class="mut">هنوز سروری را ستاره نزده اید. در فهرست سرورها ستاره بزنید.</div>'}</div>`;
+ },
+ 'محافظت و نشت':()=>{
+  const on=st==='on',bc=bypassOnCount();
+  return `<div class="card prot" data-protect role="button" tabindex="0" title="برای دیدن جزئیات محافظت و تست نشتی کلیک کنید">
+   <span class="pi"><span class="pl ltr">Kill-switch</span><b class="m">خاموش</b></span>
+   <span class="pi"><span class="pl ltr">IPv6</span><b class="${on?'g':'mut'}">${on?'مسدود':'—'}</b></span>
+   <span class="pi"><span class="pl ltr">DNS</span><b class="${on?'g':'mut'}">${on?'از تونل':'—'}</b></span>
+   <span class="pi"><span class="pl ltr">Bypass</span><b class="${bc?'m':'mut'}">${bc?L(bc)+' برنامه':'—'}</b></span>
+  </div>`;
+ }
+};
+function cardWrap(k){
+ const edit=layoutEdit?`<div class="cedit"><span class="mut">${esc(k)}</span><span class="grow"></span><button class="ib" data-cardup="${esc(k)}" title="انتقال به بالا" aria-label="انتقال به بالا">↑</button><button class="ib" data-carddown="${esc(k)}" title="انتقال به پایین" aria-label="انتقال به پایین">↓</button></div>`:'';
+ return `<div class="cardwrap" data-cardkey="${esc(k)}"${layoutEdit?' draggable="true"':''}>${edit}${CARDS[k]()}</div>`;
+}
+function bannersHtml(){
+ let h='';
+ if(detached){h+=`<div class="banner warn"><span class="bic">${I(IC.shield)}</span><div class="grow"><b>تونل از قبل فعال است</b><div class="mut">اتصال از اجرای قبلی برنامه روی سیستم مانده است.</div></div><div class="row" style="gap:4px"><button class="chip" data-usedet>ادامه استفاده</button><button class="chip" data-restore>قطع اتصال</button></div></div>`;}
+ if(otherVpn){h+=`<div class="banner warn"><span class="bic">${I(IC.alert)}</span><div class="grow"><b>VPN یا آداپتور TUN دیگری فعال است</b><div class="mut">ممکن است مسیرها و DNS با هم تداخل کنند.</div></div><button class="chip" data-dismissbanner="otherVpn">باشه</button></div>`;}
+ if(newNet){h+=`<div class="banner"><span class="bic">${I(IC.info)}</span><div class="grow"><b>شبکه جدید شناسایی شد</b><div class="mut">اتصال خودکار روی شبکه ناشناس فعال شود؟</div></div><div class="row" style="gap:4px"><button class="chip" data-connectnow>اتصال</button><button class="chip" data-dismissbanner="newNet">بعدا</button></div></div>`;}
+ return h;
+}
+function expandbarHtml(){
+ const open=viewMode!=='mini';
+ return `<button class="expbtn" data-expandcards aria-expanded="${open}" title="${open?'بستن کارت ها و برگشت به Mini Home':'نمایش کارت ها'}" aria-label="${open?'بستن کارت ها':'نمایش کارت ها'}">${I(open?IC.chevup:IC.chevdown)}</button>`;
+}
+function miniHtml(){
+ let h=bannersHtml()+heroHtml();
+ if(viewMode==='mini'&&!layoutEdit)return h;
+ const order=cardOrder.filter(k=>CARDS[k]);
+ if(layoutEdit){h+=order.map(cardWrap).join('');return h;}
+ for(const k of order){if(!hide[k])h+=cardWrap(k);}
+ return h;
+}
+const testedCount=()=>S.reduce((n,s)=>n+(s.ms!==null?1:0),0);
+const okCount=()=>S.reduce((n,s)=>n+(s.ms>0?1:0),0);
+const badCount=()=>S.reduce((n,s)=>n+(s.ms===0?1:0),0);
+function sortList(l){
+ const d=dir;
+ const val=s=>sort==='name'?(C[s.cc][1]+' '+s.city+' '+s.name):sort==='sp'?(s.sp===null?null:parseFloat(s.sp)):(s.ms===null||s.ms===0?null:s.ms);
+ return l.sort((a,b)=>{
+  const x=val(a),y=val(b);
+  if(x===null&&y===null)return 0;
+  if(x===null)return 1;
+  if(y===null)return -1;
+  const c=(x>y?1:x<y?-1:0);
+  return d>0?c:-c;
+ });
+}
+function filteredList(){
+ const qq=q.trim().toLowerCase();
+ let l=S.filter(s=>{
+  if(qq&&!((s.name+' '+s.city+' '+C[s.cc][0]+' '+C[s.cc][1]+' '+s.cc+' '+s.ip).toLowerCase().includes(qq)))return false;
+  if(ccFilter&&s.cc!==ccFilter)return false;
+  if(status==='ok'&&!(s.ms>0))return false;
+  if(status==='bad'&&s.ms!==0)return false;
+  if(status==='new'&&s.ms!==null)return false;
+  if(favOnly&&!fav.includes(s.id))return false;
+  if(fastOnly&&!(s.ms!==null&&s.ms>0&&s.ms<250))return false;
+  if(streamOnly&&!s.stream)return false;
+  if(recentOnly&&!rec.includes(s.id))return false;
+  return true;
+ });
+ if(view==='top')l=l.filter(s=>s.ms>0).sort((a,b)=>a.ms-b.ms).slice(0,20);
+ else{l=sortList(l);if(sort==='ms'||sort==='sp'){const k=sort,en=(a,b)=>a.name.localeCompare(b.name,'en',{numeric:true});const has=l.filter(x=>x[k]),no=l.filter(x=>!x[k]).sort(en);l=has.concat(no);}}
+ return l;
+}
+function viewList(){
+ const l=filteredList();
+ const pages=Math.max(1,Math.ceil(l.length/pageSize));
+ if(page>=pages)page=pages-1;
+ if(page<0)page=0;
+ return {rows:l.slice(0,(page+1)*40),total:l.length,pages,page};
+}
+function ordStyle(k){return `style="order:${colOrder.indexOf(k)}"`;}
+function rowHtml(s){
+ const isSel=s.id===cur,isConn=st==='on'&&s.id===conn,f=fav.includes(s.id);
+ const spd=speedBusy===s.id?'…':s.sp===null?'—':s.sp;
+ return `<div class="tr${isSel?' sel':''}${isConn?' on':''}" data-srv="${s.id}" data-row="1" title="آخرین تست: ${lastTestStr(s)}">
+  <div class="srvcell" ${ordStyle(0)}>${flag(s.cc)}<span class="sname ltr">${esc(s.name)}</span>${s.stream?'<span class="badge">Stream+</span>':''}<span class="mut cname">${s.fa}</span></div>
+  <span class="lat ${cls(s.ms)}" ${ordStyle(1)}>${fmt(s.ms)}</span>
+  <span class="spd${s.sp===null&&speedBusy!==s.id?' mut':''}" ${ordStyle(2)}>${spd}</span>
+  <span class="ops" ${ordStyle(3)}>
+   <button class="ib${f?' on':''}" data-fav="${s.id}" title="${f?'حذف از علاقه مندی ها':'افزودن به علاقه مندی ها'}" aria-label="علاقه مندی">${I(IC.star)}</button>
+   <button class="ib" data-speed="${s.id}" title="تست سرعت این سرور" aria-label="تست سرعت این سرور">${I(IC.speed)}</button>
+   <button class="ib" data-ping="${s.id}" title="تست سلامت و تاخیر" aria-label="تست سلامت و تاخیر">${I(IC.ping)}</button>
+  </span>
+ </div>`;
+}
+function rowsHtml(){
+ const v=viewList();
+ let h=v.rows.map(rowHtml).join('');
+ if(!h)h='<p class="mut" style="padding:12px 8px;margin:0">سروری با این فیلترها پیدا نشد. فیلترها را پاک کنید.</p>';
+ return h;
+}
+function treeItemHtml(s){
+ const isSel=s.id===cur,isConn=st==='on'&&s.id===conn,f=fav.includes(s.id);
+ const spd=speedBusy===s.id?'…':s.sp===null?'—':s.sp;
+ return `<div class="gi${isSel?' sel':''}${isConn?' on':''}" data-srv="${s.id}" data-row="1" title="آخرین تست: ${lastTestStr(s)}">
+   <div class="gmain">
+    <div class="giname"><span class="ltr">${esc(s.name)}</span>${s.stream?'<span class="badge">Stream+</span>':''}</div>
+    <div class="gsub"><span>${s.fa} · ${s.city}</span><span class="ltr">${s.ip}</span></div>
+   </div>
+   <span class="lat ${cls(s.ms)}">${fmt(s.ms)}</span>
+   <span class="spd" title="Mbps">${spd}</span>
+   <span class="ops">
+    <button class="ib${f?' on':''}" data-fav="${s.id}" title="${f?'حذف از علاقه مندی ها':'افزودن به علاقه مندی ها'}" aria-label="علاقه مندی">${I(IC.star)}</button>
+    <button class="ib" data-speed="${s.id}" title="تست سرعت این سرور" aria-label="تست سرعت این سرور">${I(IC.speed)}</button>
+    <button class="ib" data-ping="${s.id}" title="تست سلامت و تاخیر" aria-label="تست سلامت و تاخیر">${I(IC.ping)}</button>
+   </span>
+  </div>`;
+}
+function treeHtml(){
+ const l=filteredList();
+ const groups={};
+ [...l].sort((a,b)=>C[a.cc][1].localeCompare(C[b.cc][1],'en')).forEach(s=>{(groups[s.cc]=groups[s.cc]||[]).push(s);});
+ const keys=Object.keys(groups).sort((a,b)=>C[a][0].localeCompare(C[b][0],'fa'));
+ if(!keys.length)return '<div class="state-empty">سروری با این فیلترها پیدا نشد. فیلترها را پاک کنید.</div>';
+ return keys.map(cc=>{
+  const list=groups[cc];
+  const open=openCountries.has(cc);
+  const okc=list.filter(s=>s.ms>0).length;
+  return `<div class="grp"><button class="grphead" data-grptoggle="${cc}" aria-expanded="${open}"><span class="chev${open?' op':''}">${I(IC.chevron)}</span>${flag(cc)}<span class="grow"><span class="gcname">${C[cc][0]}</span> <span class="mut ltr" style="font-size:11.5px">${C[cc][1]}</span></span><span class="gcount"><span class="gdot"></span>${L(okc)} سالم</span><span class="gcount">${L(list.length)} سرور</span></button>${open?`<div class="grpbody">${list.map(treeItemHtml).join('')}</div>`:''}</div>`;
+ }).join('');
+}
+function progHtml(){
+ const running=!!(scan&&scan.running);
+ const ok=okCount(),bad=badCount();
+ return `<div class="row wrap">
+  <span class="mut">تست شده <b class="ltr">${testedCount()}</b> از <b class="ltr">${S.length}</b> · <b class="g ltr">${ok}</b> سالم · <b class="b ltr">${bad}</b> خراب${running?' · در حال تست…':''}</span>
+  <span class="grow"></span>
+  <button class="chip" data-scan="def">تست پیش فرض</button>
+  <button class="chip${running?' on':''}" data-scan="all">${running?'توقف':'تست همه'}</button>
+ </div>
+ <div class="bar"><i style="width:${(ok/S.length*100).toFixed(1)}%;background:var(--g)"></i><i style="width:${(bad/S.length*100).toFixed(1)}%;background:var(--r)"></i></div>`;
+}
+function footHtml(){
+ if(treeView){
+  const l=filteredList();const c=new Set(l.map(s=>s.cc)).size;
+  return `<span class="mut">نمایش ${L(c)} کشور · ${L(l.length)} سرور</span><span class="grow"></span>${listNote?`<span class="m">${listNote}</span>`:''}${openCountries.size?'<button class="chip" data-grpcloseall>بستن همه کشورها</button>':''}<button class="chip" data-flatview>فهرست ساده</button><span class="mut">بروزرسانی: ${L(fmtHM(lastUpd))}</span><button class="chip" data-refresh>${refreshBusy?'در حال بروزرسانی…':'بروزرسانی'}</button>`;
+ }
+ const v=viewList();
+ return `<span class="mut">نمایش ${L(v.rows.length)} از ${L(v.total)} سرور</span><span class="grow"></span>${listNote?`<span class="m">${listNote}</span>`:''}<button class="chip" data-columns title="چیدمان ستون ها">${I(IC.settings)} ستون ها</button><button class="chip" data-multispeed title="تست سرعت چند سرور">تست گروهی</button><span class="mut">بروزرسانی: ${L(fmtHM(lastUpd))}</span><button class="chip" data-refresh>${refreshBusy?'در حال بروزرسانی…':'بروزرسانی'}</button>`;
+}
+function arrow(k){return sort===k?(dir>0?'↑':'↓'):'';}
+function hasFilters(){return !!(q||ccFilter||status||favOnly||fastOnly||streamOnly||recentOnly||view!=='all');}
+function serversPage(){
+ const opts=Object.entries(C).map(([cc,v])=>`<option value="${cc}"${ccFilter===cc?' selected':''}>${v[0]}</option>`).join('');
+ const stOpts=[['','همه وضعیت ها'],['ok','سالم'],['bad','خراب'],['new','تست نشده']].map(([v,n])=>`<option value="${v}"${status===v?' selected':''}>${n}</option>`).join('');
+ const allOn=view==='all'&&!favOnly&&!fastOnly&&!streamOnly&&!recentOnly;
+ return `<div class="pg servers">
+  <div class="row">
+   <input type="search" id="q" class="grow" placeholder="جستجو: کشور، شهر، نام سرور یا IP" value="${esc(q)}" aria-label="جستجو در سرورها">
+   <select data-f="country" aria-label="فیلتر کشور"><option value="">همه کشورها</option>${opts}</select>
+   <select data-f="status" aria-label="فیلتر وضعیت">${stOpts}</select>
+  </div>
+  <div class="row wrap">
+   <button class="chip${allOn?' on':''}" data-chip="all">همه</button>
+   <button class="chip${view==='top'?' on':''}" data-chip="top">20 کم تاخیر</button>
+   <button class="chip${favOnly?' on':''}" data-chip="fav">علاقه مندی ها</button>
+   <button class="chip${treeView?' on':''}" data-treeview title="نمایش شاخه ای کشورها و سرورهایشان">نمای درختی کشورها</button>
+   <details class="fmenu"><summary class="chip${fastOnly||streamOnly||recentOnly?' on':''}">فیلتر ▾</summary><div><button class="chip${fastOnly?' on':''}" data-chip="fast">تاخیر زیر ${L('250')}</button>
+   <button class="chip${streamOnly?' on':''}" data-chip="stream" title="سرورهای بهینه استریم (Stream+)">استریم</button>
+   <button class="chip${recentOnly?' on':''}" data-chip="recent">اخیرها</button>
+   <button class="chip" data-preset="game" title="مرتب سازی بر اساس کمترین تاخیر">بازی</button>
+   <button class="chip" data-preset="dl" title="مرتب سازی بر اساس بیشترین سرعت">دانلود</button>
+   <button class="chip" data-portfwd title="نیاز به بررسی پرچم فهرست v7">پورت فوروارد</button><button class="chip" data-compare title="مقایسه نتایج تست ها">مقایسه</button>${hasFilters()?'<button class="chip" data-clearfilter>پاک کردن فیلترها</button>':''}</div></details>
+   </div>
+  <div class="card prog" id="prog">${progHtml()}</div>
+  ${treeView?'':`<div class="tr th">
+   <button data-sort="name" ${ordStyle(0)}>سرور ${arrow('name')}</button>
+   <button data-sort="ms" ${ordStyle(1)}>تاخیر ${arrow('ms')}</button>
+   <button data-sort="sp" ${ordStyle(2)}>Mbps ${arrow('sp')}</button>
+   <span class="thc" ${ordStyle(3)}>عملیات</span>
+  </div>`}
+  <div id="list"${treeView?' class="tree"':''}>${treeView?treeHtml():rowsHtml()}</div>
+  <div class="foot" id="foot">${footHtml()}</div>
+ </div>`;
+}
+function eventsPage(){
+ const lvl={info:'اطلاع',warn:'هشدار',err:'خطا'};
+ const all=[...events].sort((a,b)=>b.t-a.t);
+ const pages=Math.max(1,Math.ceil(all.length/evPageSize));
+ if(evPage>=pages)evPage=pages-1;
+ if(evPage<0)evPage=0;
+ const list=all.slice(evPage*evPageSize,evPage*evPageSize+evPageSize);
+ const body=list.length?`<div class="card" style="padding:0;overflow:hidden">${list.map(e=>`<div class="ev"><span class="et">${fmtHMS(e.t)}</span><span class="lvl ${e.lvl}">${lvl[e.lvl]||'اطلاع'}</span><span class="et">${e.code}</span><span class="grow">${e.text}</span><button class="ib" data-evedel="${e.id}" title="حذف این رویداد" aria-label="حذف این رویداد">${I(IC.x)}</button></div>`).join('')}</div>`:'<div class="card mut">رویداد مهمی ثبت نشده است.</div>';
+ return `<div class="pg">
+  <div class="row wrap"><b class="h">رویدادهای مهم</b><span class="mut">${L(all.length)} رویداد</span><span class="grow"></span><button class="chip" data-copyev>${I(IC.copy)} کپی همه</button><button class="chip" data-evclean title="حذف رویدادهای قدیمی تر از ۲۴ ساعت">حذف قدیمی ها</button><button class="chip" data-evclear>حذف همه</button><button class="chip" data-evrefresh>بروزرسانی</button></div>
+  <div class="mut">فقط رویدادهای مهم برنامه نمایش داده می شوند: اتصال، ورود، خطاها و هشدارها. رویدادهای قدیمی را می توانید حذف کنید.</div>
+  ${body}
+  <div class="row" style="margin-top:auto"><span class="mut">صفحه ${L(evPage+1)} از ${L(pages)}</span><span class="grow"></span><button class="chip" data-evpage="prev" ${evPage<=0?'disabled':''}>قبلی</button><button class="chip" data-evpage="next" ${evPage>=pages-1?'disabled':''}>بعدی</button></div>
+ </div>`;
+}
+function accountPage(){
+ if(logged){
+  return `<div class="pg">
+   <b class="h">حساب کاربری</b>
+   <div class="card">
+    <div class="row"><span class="avatar">${I(IC.user)}</span><div class="grow"><div>وارد شده اید: <b>${esc(user||'کاربر')}</b></div><div class="mut">رمز و توکن به صورت رمزنگاری شده با DPAPI ذخیره شده اند و فقط مدیران و SYSTEM به آن دسترسی دارند.</div></div></div>
+    <div class="set" style="margin-top:8px;border-top:1px solid var(--line)"><span>اعتبار نشست</span><span class="ltr">تا ${L(fmtHM(sessionExp))} (${L(Math.max(0,Math.round((sessionExp-Date.now())/3600000)))} ساعت دیگر)</span></div>
+    <div class="row wrap" style="margin-top:8px"><button class="chip" data-renew>تمدید نشست</button><button class="btn dgr" data-logout>خروج از حساب</button></div>
+   </div>
+   <div class="card">
+    <div class="set"><span>اشتراک PIA <span class="tag">در حال تحقیق</span></span><span class="mut">نیاز به بررسی API حساب</span></div>
+    <div class="row" style="margin-top:8px"><button class="chip" data-piaaccount>باز کردن صفحه حساب PIA</button></div>
+   </div>
+   <div class="mut">پس از خروج، برای اتصال دوباره باید نام کاربری و رمز عبور را وارد کنید.</div>
+  </div>`;
+ }
+ return `<div class="pg">
+  <b class="h">حساب کاربری</b>
+  <div class="card">
+   <div class="mut">وارد نشده اید. برای اتصال باید وارد حساب PIA شوید.</div>
+   <label class="fl" for="lu">نام کاربری</label>
+   <input type="text" id="lu" class="in" dir="ltr" autocomplete="off" placeholder="نام کاربری PIA">
+   <label class="fl" for="lp">رمز عبور</label>
+   <input type="password" id="lp" class="in" dir="ltr" placeholder="رمز عبور">
+   <div class="row wrap" style="margin-top:10px"><button class="btn pri" data-login>ورود</button><button class="btn" data-session>ورود با نشست PIA</button></div>
+   <div class="mut" style="margin-top:8px">اگر کلاینت رسمی PIA روی همین سیستم وارد شده باشد، بدون نام کاربری و رمز وارد می شوید. اگر کلاینت PIA نصب یا وارد نباشد، نام کاربری و رمز را وارد کنید.</div>
+   <div id="lmsg" class="mut" style="margin-top:6px"></div>
+  </div>
+  <div class="mut">این نمونه طراحی است؛ نام کاربری و رمز فقط در همین صفحه استفاده می شود و جایی ذخیره نمی شود.</div>
+ </div>`;
+}
+function settingsPage(){
+ const presets=[5,20,50,100];
+ const tabs=['ظاهر و کارت ها','اتصال','برنامه های عبوری','عمومی','آمار مصرف','داده ها','درباره'];
+ let body='';
+ if(setTab===0){
+  body=`<div class="card">
+   <div class="sec" style="margin-top:0">تم برنامه</div>
+   <div class="seg">${[['auto','پیروی از ویندوز'],['light','روشن'],['dark','تیره']].map(([v,n])=>`<button class="chip${theme===v?' on':''}" data-themeopt="${v}">${n}</button>`).join('')}</div>
+   <label class="set" style="margin-top:6px"><span>پنجره همیشه جلو</span><input type="checkbox" data-opt="alwaysTop" ${opt.alwaysTop?'checked':''}></label>
+   <div class="set"><span>مقیاس رابط</span><span class="tag">${L(opt.scale)}% (آزمایشی)</span></div>
+  </div>
+  <div class="sec">کارت های صفحه اصلی — ترتیب و نمایش</div>
+  <div class="card">${cardOrder.map((k,i)=>`<div class="set"><button class="ib" data-cardup="${esc(k)}" title="انتقال به بالا" aria-label="انتقال به بالا" ${i===0?'disabled':''}>↑</button><button class="ib" data-carddown="${esc(k)}" title="انتقال به پایین" aria-label="انتقال به پایین" ${i===cardOrder.length-1?'disabled':''}>↓</button><span class="grow">${esc(k)}</span><input type="checkbox" data-card="${esc(k)}" ${hide[k]?'':'checked'} aria-label="نمایش ${esc(k)}"></div>`).join('')}</div>
+  <div class="row wrap"><button class="chip" data-resetcards>بازنشانی ترتیب پیش فرض</button><span class="mut">ترتیب با درگ در حالت چیدمان یا با دکمه های بالا و پایین تغییر می کند و در تنظیمات ذخیره می شود.</span></div>`;
+ }else if(setTab===1){
+  body=`<div class="card">
+   <div class="sec" style="margin-top:0">اتصال خودکار</div>
+   <label class="set"><span>اتصال خودکار هنگام اجرای برنامه</span><input type="checkbox" data-opt="autoConnect" ${opt.autoConnect?'checked':''}></label>
+   <label class="set"><span>اتصال خودکار روی شبکه ناشناس</span><input type="checkbox" data-opt="autoNewNet" ${opt.autoNewNet?'checked':''}></label>
+   <div class="sec">شبکه های مورداعتماد (اتصال خودکار قطع می شود)</div>
+   <div class="row wrap">${opt.trusted.map((t,i)=>`<span class="tag">${esc(t)} <button data-trusteddel="${i}" aria-label="حذف شبکه">×</button></span>`).join('')||'<span class="mut">شبکه ای ثبت نشده است.</span>'}</div>
+   <button class="chip" style="margin-top:8px" data-trustedadd>افزودن شبکه فعلی</button>
+  </div>
+  <div class="card">
+   <div class="sec" style="margin-top:0">اتصال مجدد</div>
+   <div class="set"><span>رفتار وقتی اتصال قطع شد</span><select data-optsel="autoReconnect"><option value="same"${opt.autoReconnect==='same'?' selected':''}>همان منطقه</option><option value="next"${opt.autoReconnect==='next'?' selected':''}>منطقه بعدی</option><option value="stop"${opt.autoReconnect==='stop'?' selected':''}>توقف</option></select></div>
+   <div class="set"><span>تعداد تلاش</span><input type="number" min="1" max="10" value="${opt.retryCount}" data-opttxt="retryCount" style="width:70px" dir="ltr"></div>
+  </div>
+  <div class="card">
+   <div class="sec" style="margin-top:0">بروزرسانی و تست خودکار</div>
+   <label class="set"><span>بروزرسانی خودکار فهرست سرورها</span><input type="checkbox" data-opt="autoListRefresh" ${opt.autoListRefresh?'checked':''}></label>
+   <div class="set"><span>فاصله بروزرسانی فهرست</span><select data-optsel="listRefreshEvery"><option value="6h"${opt.listRefreshEvery==='6h'?' selected':''}>هر ۶ ساعت</option><option value="12h"${opt.listRefreshEvery==='12h'?' selected':''}>هر ۱۲ ساعت</option><option value="24h"${opt.listRefreshEvery==='24h'?' selected':''}>روزانه</option></select></div>
+   <label class="set"><span>تست خودکار سلامت در پس زمینه</span><input type="checkbox" data-opt="autoHealthTest" ${opt.autoHealthTest?'checked':''}></label>
+   <div class="set"><span>فاصله تست سلامت</span><select data-optsel="healthEvery"><option value="1h"${opt.healthEvery==='1h'?' selected':''}>هر ۱ ساعت</option><option value="6h"${opt.healthEvery==='6h'?' selected':''}>هر ۶ ساعت</option><option value="24h"${opt.healthEvery==='24h'?' selected':''}>روزانه</option></select></div>
+   <div class="mut" style="margin-top:6px">فهرست و تست ها در پس زمینه و با محدودیت هم زمان اجرا می شوند و رابط کند نمی شود.</div>
+  </div>
+  <div class="card">
+   <div class="sec" style="margin-top:0">DNS و محافظت</div>
+   <div class="seg">${[['pia','DNS خود PIA'],['custom','DNS دلخواه']].map(([v,n])=>`<button class="chip${opt.dnsMode===v?' on':''}" data-optset="dnsMode" data-val="${v}">${n}</button>`).join('')}</div>
+   ${opt.dnsMode==='custom'?`<input type="text" class="in" dir="ltr" value="${esc(opt.customDns)}" data-opttxt="customDns" placeholder="مثلا 1.1.1.1" aria-label="DNS دلخواه">`:'<div class="mut" style="margin-top:6px">DNS روی آداپتور تونل از سرورهای PIA تنظیم می شود.</div>'}
+   <div class="set"><span>مسدودساز تبلیغات و تراکر (DNS) <span class="tag">در حال تحقیق</span></span><input type="checkbox" disabled></div>
+   <div class="set"><span>Kill-switch <span class="tag">به زودی</span></span><span class="tag">خاموش</span></div>
+  </div>
+  <div class="sec">در حال تحقیق (وابسته به حساب PIA)</div>
+  <div class="card">
+   ${[['پورت فورواردینگ','دریافت پورت عمومی برای بازی یا آپلود'],['Dedicated IP','نمایش سرور IP اختصاصی حساب'],['Multi-hop','اتصال از دو سرور پشت سر هم'],['MACE','فیلتر DNS تبلیغات و بدافزار PIA'],['پروکسی PIA','مسیر جایگزین Shadowsocks یا SOCKS5']].map(([n,d])=>`<div class="set"><span>${n}<div class="mut">${d}</div></span><span class="tag">در حال تحقیق</span></div>`).join('')}
+   <div class="set"><span>انتخاب پروتکل<div class="mut">AWG یا WireGuard ساده یا پروکسی</div></span><select disabled aria-label="انتخاب پروتکل"><option>AWG (فعلی)</option></select></div>
+  </div>`;
+ }else if(setTab===2){
+  const apps=bypassApps.map((a,i)=>`<div class="listrow"><input type="checkbox" data-appon="${i}" ${a.on?'checked':''} aria-label="فعال بودن ${esc(a.n)}"><span class="grow">${esc(a.n)}<div class="p">${esc(a.p)}</div></span><button class="ib" data-bypassdel="${i}" title="حذف برنامه" aria-label="حذف برنامه">${I(IC.x)}</button></div>`).join('');
+  body=`<div class="card">
+   <div class="mut">بر اساس سند امکان سنجی (WireSock یا sing-box یا WFP). این بخش طراحی رابط است؛ موتور Bypass هنوز انتخاب نشده است.</div>
+   <div class="seg" style="margin-top:8px">
+    <button class="chip${opt.bypassMode==='exclude'?' on':''}" data-optset="bypassMode" data-val="exclude">خارج کردن برنامه ها از تونل</button>
+    <button class="chip${opt.bypassMode==='include'?' on':''}" data-optset="bypassMode" data-val="include">فقط عبور برنامه ها از تونل</button>
+   </div>
+   <div class="sec">برنامه ها</div>
+   ${apps||'<div class="mut">برنامه ای اضافه نشده است.</div>'}
+   <div class="row wrap" style="margin-top:8px"><button class="chip" data-bypassadd>افزودن برنامه…</button><button class="chip" data-bypassfile>مرور فایل exe…</button></div>
+  </div>
+  <div class="card">
+   <div class="sec" style="margin-top:0">شبکه محلی و آدرس ها</div>
+   <label class="set"><span>دسترسی به شبکه محلی (چاپگر، NAS و روتر)</span><input type="checkbox" data-opt="lanBypass" ${opt.lanBypass?'checked':''}></label>
+   <div class="mut">محدوده ها: ${L('192.168.0.0/16')} · ${L('10.0.0.0/8')} · ${L('172.16.0.0/12')}</div>
+   <div class="row" style="margin-top:8px"><input type="text" class="grow" dir="ltr" placeholder="دامنه یا IP برای خارج کردن، مثلا bank.example" value="${esc(opt.bypassIps)}" data-opttxt="bypassIps" aria-label="IP یا دامنه"><button class="chip" data-bypassipadd>افزودن</button></div>
+   <div class="sec">پروفایل های آماده</div>
+   <div class="row wrap">${opt.bypassPresets.map(p=>`<button class="chip" data-bypasspreset="${esc(p)}">${esc(p)}</button>`).join('')}</div>
+  </div>
+  <div class="card">
+   <div class="sec" style="margin-top:0">قواعد آماده کشوری</div>
+   <div class="seg">${[['off','خاموش'],['iran','ایران: سایت های ایرانی مستقیم'],['custom','سفارشی']].map(([v,n])=>`<button class="chip${opt.routeMode===v?' on':''}" data-optset="routeMode" data-val="${v}">${n}</button>`).join('')}</div>
+   ${opt.routeMode==='off'?'<div class="mut" style="margin-top:6px">همه ترافیک از تونل عبور می کند، به جز برنامه ها و آدرس های بخش بالا.</div>':`<div class="mut" style="margin-top:6px">دامنه ها و آدرس های زیر مستقیم از اینترنت رد می شوند و بقیه ترافیک از تونل عبور می کند. فهرست پیش فرض ایران: ${L('*.ir, digikala.com, aparat.com, snapp.ir')}</div><div class="row wrap" style="margin-top:4px">${routeRules.map((r,i)=>`<span class="rulechip"><span>${esc(r)}</span><button data-routeruledel="${i}" title="حذف قاعده" aria-label="حذف قاعده">×</button></span>`).join('')||'<span class="mut">قاعده ای ثبت نشده است.</span>'}</div><div class="row" style="margin-top:6px"><input type="text" class="grow" dir="ltr" id="routerule" placeholder="دامنه یا IP، مثلا example.ir" aria-label="قاعده جدید"><button class="chip" data-routeruleadd>افزودن قاعده</button></div>`}
+   <div class="mut" style="margin-top:6px">قابل ویرایش است؛ اعمال این قواعد به موتور Bypass نیاز دارد.</div>
+  </div>
+  <div class="banner warn"><span class="bic">${I(IC.alert)}</span><div class="grow"><b>تداخل با VPN دیگر</b><div class="mut">اگر Hiddify یا VPN دیگری فعال باشد، هم زمان بودن دو مدیر مسیر و DNS می تواند مشکل بسازد.</div></div></div>`;
+ }else if(setTab===3){
+  body=`<div class="card">
+   <div class="sec" style="margin-top:0">شروع و پنجره</div>
+   <label class="set"><span>اجرای برنامه هنگام شروع ویندوز</span><input type="checkbox" data-opt="autoStart" ${opt.autoStart?'checked':''}></label>
+   <label class="set"><span>شروع فقط در tray (بدون باز کردن پنجره)</span><input type="checkbox" data-opt="startTray" ${opt.startTray?'checked':''}></label>
+   <label class="set"><span>بستن پنجره به tray</span><input type="checkbox" data-opt="closeToTray" ${opt.closeToTray?'checked':''}></label>
+   <label class="set"><span>نمایش پیشرفت تست روی نوار وظیفه</span><input type="checkbox" data-opt="taskbarProgress" ${opt.taskbarProgress?'checked':''}></label>
+  </div>
+  <div class="card">
+   <div class="sec" style="margin-top:0">اعلان ها</div>
+   <label class="set"><span>اعلان اتصال و قطع</span><input type="checkbox" data-opt="notifConn" ${opt.notifConn?'checked':''}></label>
+   <label class="set"><span>اعلان خطاها و هشدارها</span><input type="checkbox" data-opt="notifErr" ${opt.notifErr?'checked':''}></label>
+   <label class="set"><span>صدای اعلان</span><input type="checkbox" data-opt="notifSound" ${opt.notifSound?'checked':''}></label>
+  </div>
+  <div class="card">
+   <div class="sec" style="margin-top:0">Tray و میانبر</div>
+   <div class="set"><span>کلیک روی آیکون tray</span><select data-optsel="trayClick"><option value="open"${opt.trayClick==='open'?' selected':''}>باز کردن پنجره</option><option value="connect"${opt.trayClick==='connect'?' selected':''}>اتصال یا قطع</option></select></div>
+   <div class="set"><span>میانبر سراسری اتصال و قطع</span><input type="text" dir="ltr" value="${esc(opt.hotkey)}" data-opttxt="hotkey" style="width:110px" aria-label="میانبر سراسری"></div>
+  </div>
+  <div class="card">
+   <div class="sec" style="margin-top:0">زبان</div>
+   <div class="seg"><button class="chip on" data-optset="lang" data-val="fa">فارسی</button><button class="chip" disabled title="در نسخه های بعدی">English (به زودی)</button></div>
+  </div>`;
+ }else if(setTab===4){
+  const ranges=[['day','روزانه'],['week','هفتگی'],['month','ماهانه']];
+  const data={
+   day:{unit:'GB',rows:[['امروز',4.2],['دیروز',6.8],['۲ روز قبل',3.1],['۳ روز قبل',8.4],['۴ روز قبل',5.6],['۵ روز قبل',7.2],['۶ روز قبل',9.1]]},
+   week:{unit:'GB',rows:[['هفته جاری',24],['هفته قبل',31],['۲ هفته قبل',18],['۳ هفته قبل',42],['۴ هفته قبل',36],['۵ هفته قبل',28],['۶ هفته قبل',45]]},
+   month:{unit:'GB',rows:[['این ماه',112],['ماه قبل',98],['۲ ماه قبل',140],['۳ ماه قبل',121],['۴ ماه قبل',163],['۵ ماه قبل',137]]}
+  };
+  const cur=data[statsRange],mx=Math.max.apply(null,cur.rows.map(r=>r[1])),sum=cur.rows.reduce((a,r)=>a+r[1],0),peak=cur.rows.reduce((a,r)=>r[1]>a[1]?r:a,cur.rows[0]);
+  body=`<div class="stats">
+    <div class="subcard"><div class="mut">مصرف امروز</div><b class="ltr">4.2 GB</b></div>
+    <div class="subcard"><div class="mut">این هفته</div><b class="ltr">36.4 GB</b></div>
+    <div class="subcard"><div class="mut">این ماه</div><b class="ltr">124.8 GB</b></div>
+   </div>
+   <div class="card">
+    <div class="row"><div class="sec" style="margin:0">گزارش مصرف</div><span class="grow"></span><div class="seg">${ranges.map(([v,n])=>`<button class="chip${statsRange===v?' on':''}" data-statsrange="${v}">${n}</button>`).join('')}</div></div>
+    <div class="statrow head"><span class="sl">بازه</span><span class="grow">مصرف</span><span class="sv">مقدار</span><span class="sp">سهم</span></div>
+    ${cur.rows.map(r=>`<div class="statrow"><span class="sl">${r[0]}</span><span class="strack" title="${L(r[1])} ${cur.unit}"><span class="sfill" style="width:${Math.max(4,Math.round(r[1]/mx*100))}%"></span></span><span class="sv ltr">${L(r[1])} ${cur.unit}</span><span class="sp ltr">${L(Math.round(r[1]/sum*100))}%</span></div>`).join('')}
+    <div class="row wrap" style="margin-top:8px"><span class="mut">مجموع بازه: <b class="ltr">${L(sum.toFixed(1))} ${cur.unit}</b></span><span class="grow"></span><span class="mut">میانگین: <b class="ltr">${L((sum/cur.rows.length).toFixed(1))} ${cur.unit}</b></span><span class="grow"></span><span class="mut">بیشترین: <b>${peak[0]}</b> (<span class="ltr">${L(peak[1])} ${cur.unit}</span>)</span></div>
+   </div>
+   <div class="card">
+    <div class="set"><span>ذخیره آمار</span><span class="path ltr">C:\\ProgramData\\PiaConfig\\usage.json</span></div>
+    <div class="mut" style="margin-top:6px">آمار از ترافیک تونل (rx و tx آمار AmneziaWG) محاسبه و روزانه جمع می شود و در تنظیمات می ماند تا صفحه اصلی شلوغ نشود.</div>
+    <div class="row wrap" style="margin-top:8px"><button class="chip" data-resetusage>بازنشانی آمار</button></div>
+   </div>`;
+ }else if(setTab===5){
+  body=`<div class="card">
+   <div class="mut" style="margin-bottom:6px">حجم دانلود پیش فرض تست سرعت (مگابایت)</div>
+   <div class="row wrap">${presets.map(v=>`<button class="chip${speedMb===v?' on':''}" data-sizepre="${v}">${v}</button>`).join('')}<input type="number" id="szcustom" min="1" max="500" value="${speedMb}" style="width:78px" aria-label="حجم دلخواه به مگابایت"><span class="mut">مگابایت (1 تا 500)</span></div>
+   <div class="mut" style="margin-top:6px">مصرف تقریبی هر تست: ${L(speedMb)} مگابایت. تست سرور غیرمتصل از طریق wireproxy انجام می شود و اتصال فعلی قطع نمی شود.</div>
+  </div>
+  <div class="card">
+   <div class="set"><span>پوشه داده و لاگ</span><span class="path ltr">C:\\ProgramData\\PiaConfig</span></div>
+   <div class="set"><span>فایل لاگ</span><span class="path ltr">...\\logs\\pia-config.log</span></div>
+   <div class="set"><span>دسترسی</span><span class="mut">فقط مدیران و SYSTEM</span></div>
+   <div class="row wrap" style="margin-top:8px"><button class="chip" data-openfolder>باز کردن پوشه داده</button><button class="chip" data-diag>دریافت گزارش تشخیصی</button><button class="chip" data-exportconf>خروجی کانفیگ AWG</button></div>
+  </div>
+  <div class="card">
+   <div class="sec" style="margin-top:0">پشتیبان گیری و بازنشانی</div>
+   <div class="row wrap"><button class="chip" data-backup>پشتیبان گیری (JSON)</button><button class="chip" data-restorebak>بازیابی از فایل</button><button class="chip" data-resetdata>بازنشانی تنظیمات و داده ها</button></div>
+   <div class="mut" style="margin-top:6px">پشتیبان شامل تنظیمات، علاقه مندی ها، سرورهای اخیر و چیدمان ستون ها است؛ رمز و توکن در آن نیست.</div>
+  </div>`;
+ }else{
+  body=`<div class="card">
+   <div class="set"><span>نسخه</span><span class="ltr">v0.9.0</span></div>
+   <div class="set"><span>به روزرسانی</span><button class="chip" data-checkupd>بررسی به روزرسانی</button></div>
+   <div class="row wrap" style="margin-top:8px"><button class="chip" data-guide>راهنمای فارسی</button><button class="chip" data-opengithub>گزارش خطا در GitHub</button></div>
+  </div>
+  <div class="card">
+   <div class="sec" style="margin-top:0">مجوز اجزای شخص ثالث</div>
+   ${['tunnel.dll — AmneziaWG Windows (amnezia-vpn)','wintun.dll — WireGuard (GPL-2.0)','wireproxy-awg.exe — تست سلامت و سرعت','فونت Vazirmatn — SIL OFL'].map(x=>`<div class="set"><span>${x}</span></div>`).join('')}
+  </div>
+  <div class="card">
+   <div class="mut">PiaConfig یک برنامه غیررسمی است و به Private Internet Access وابسته نیست. Kill-switch در این برنامه عمدا خاموش است و در نوار محافظت نمایش داده می شود.</div>
+  </div>`;
+ }
+ return `<div class="pg">
+  <div class="row"><b class="h">تنظیمات</b><span class="grow"></span><span class="mut">تغییرات این نمونه تا بستن صفحه نگه داشته می شوند.</span></div>
+  <div class="seg">${tabs.map((t,i)=>`<button class="chip${setTab===i?' on':''}" data-settab="${i}">${t}</button>`).join('')}</div>
+  ${body}
+ </div>`;
+}
+function showcaseHtml(){
+ const t=(tone,title,msg)=>`<div class="toast ${tone}"><span class="tic">${I(tone==='ok'?IC.check:tone==='info'?IC.info:IC.alert)}</span><span class="tx"><b class="tt">${title}</b><span class="tm">${msg}</span></span></div>`;
+ return `<h3>اجزای پیام و اعلان (نسخه ۲)</h3>
+ <div class="scgrid">
+  <div class="scard"><div class="stitle">پیام های درون برنامه (Toast)</div><div style="display:flex;flex-direction:column;gap:6px">${t('ok','انجام شد','فهرست سرورها بروزرسانی شد.')}${t('warn','هشدار','فهرست علاقه مندی ها پر است (10 مورد).')}${t('err','خطا','اتصال ناموفق بود؛ جزئیات در رویدادها ثبت شد.')}${t('info','اطلاع','اتصال لغو شد.')}</div></div>
+  <div class="scard"><div class="stitle">اعلان ویندوز</div><div class="wnotify"><div class="wh"><span class="logo">${I(IC.power)}</span><b>PiaConfig</b><span class="mut" style="margin-right:auto">الان</span></div><b>اتصال امن برقرار شد</b><div class="mut">Netherlands - Amsterdam 1</div><div class="wa"><button class="btn sm">قطع اتصال</button><button class="btn sm pri">نمایش پنجره</button></div></div></div>
+  <div class="scard"><div class="stitle">منوی آیکون نوار وظیفه</div><div class="tray"><div class="thead"><span class="logo" style="width:22px;height:22px;border-radius:6px;display:grid;place-items:center;background:var(--acs);color:var(--ac)">${I(IC.power)}</span><div class="grow"><b>PiaConfig</b></div></div><button class="titem">${I(IC.power)} قطع اتصال</button><button class="titem">${I(IC.list)} تغییر سرور…</button><div class="tsep"></div><div class="mut" style="padding:2px 8px">علاقه مندی ها</div><div class="tsub">${flag('NL')}${flag('DE')}${flag('FR')}${flag('AM')}${flag('AT')}</div><div class="tsep"></div><button class="titem dgr">${I(IC.x)} خروج از برنامه</button></div></div>
+  <div class="scard"><div class="stitle">بنرهای وضعیت</div><div style="display:flex;flex-direction:column;gap:6px"><div class="banner"><span class="bic">${I(IC.user)}</span><div class="grow"><b>وارد نشده اید</b><div class="mut">برای اتصال ابتدا وارد حساب کاربری شوید.</div></div><button class="btn sm pri">ورود به حساب</button></div><div class="banner warn"><span class="bic">${I(IC.alert)}</span><div class="grow"><b>بروزرسانی فهرست ناموفق بود</b><div class="mut">آخرین نسخه ذخیره شده استفاده شد.</div></div><button class="btn sm">تلاش دوباره</button></div><div class="banner ok"><span class="bic">${I(IC.shield)}</span><div class="grow"><b>محافظت فعال است</b><div class="mut">IPv6 مسدود و DNS از تونل عبور می کند.</div></div></div></div></div>
+  <div class="scard"><div class="stitle">دیالوگ ها</div><div class="dlg" style="width:100%;box-shadow:none"><div class="row"><span class="dicon warn">${I(IC.alert)}</span><h4>قطع اتصال ناقص بود</h4></div><div class="db"><p>بخشی از تنظیمات اتصال قبلی پاک نشد. برای تلاش دوباره از دکمه زیر استفاده کنید.</p></div><div class="df"><button class="btn pri">تلاش دوباره</button><button class="btn">بستن</button></div></div></div>
+  <div class="scard"><div class="stitle">مرکز پیام ها</div><div class="msgcenter"><div class="row"><b>پیام ها</b><span class="grow"></span><button class="linkbtn">پاک کردن همه</button></div><div class="msgrow"><span class="tic ok">${I(IC.check)}</span><div class="grow"><b>اتصال برقرار شد</b><div class="mut">Netherlands - Amsterdam 1</div></div><span class="mut">12:04</span></div><div class="msgrow"><span class="tic warn">${I(IC.alert)}</span><div class="grow"><b>بروزرسانی فهرست ناموفق بود</b><div class="mut">آخرین نسخه ذخیره شده استفاده شد.</div></div><span class="mut">11:58</span></div><div class="msgrow"><span class="tic">${I(IC.info)}</span><div class="grow"><b>اتصال قطع شد</b><div class="mut">تنظیمات اینترنت به حالت عادی برگشت.</div></div><span class="mut">11:40</span></div></div></div>
+ </div>`;
+}
+function showcase2Html(){
+ return `<h3>اجزای نسخه ۳</h3>
+ <div class="scgrid">
+  <div class="scard"><div class="stitle">حالت های خالی و بارگذاری</div><div style="display:flex;flex-direction:column;gap:6px">
+   <div class="state-empty">سروری با این فیلترها پیدا نشد. فیلترها را پاک کنید.</div>
+   <div class="state-empty">هنوز تستی انجام نشده است. «تست پیش فرض» را بزنید.</div>
+   <div class="subcard"><div class="skel" style="width:60%"></div><div class="skel"></div><div class="skel" style="width:80%"></div><div class="mut" style="text-align:center;margin-top:4px">در حال گرفتن فهرست سرورها…</div></div>
+   <div class="state-empty">اتصال اینترنت برقرار نیست. فهرست ذخیره شده نمایش داده می شود.</div>
+  </div></div>
+  <div class="scard"><div class="stitle">راهنمای اولین اجرا</div>
+   ${[['ورود به حساب PIA','نام کاربری و رمز یا «ورود با نشست PIA»'],['انتخاب منطقه','از فهرست کشورها یک سرور انتخاب کنید'],['تست پیش فرض','علاقه مندی ها و یک سرور از هر کشور تست می شوند'],['اتصال','دکمه اتصال را بزنید و وضعیت را ببینید']].map(([t,d],i)=>`<div class="wiz"><span class="wn ltr">${i+1}</span><div class="grow"><b>${t}</b><div class="mut">${d}</div></div></div>`).join('')}
+   <button class="btn sm pri" style="margin-top:6px" data-wizarddemo>نمایش راهنما</button>
+  </div>
+  <div class="scard"><div class="stitle">تست سرعت در حال اجرا</div>
+   <div class="subcard"><div class="row">${flag('NL')}<b class="ltr">Amsterdam 1</b><span class="grow"></span><span class="ltr">42.6 Mbps</span></div><div class="barrow" style="margin-top:6px"><div class="bar"><i style="width:63%;background:var(--ac)"></i></div><span class="mut ltr">6.3 / 20 MB</span></div><div class="row wrap" style="margin-top:6px"><button class="btn sm dgr">لغو تست</button><span class="mut">از طریق wireproxy انجام می شود؛ اتصال فعلی قطع نمی شود.</span></div></div>
+  </div>
+  <div class="scard"><div class="stitle">بنرهای تازه</div><div style="display:flex;flex-direction:column;gap:6px">
+   <div class="banner warn"><span class="bic">${I(IC.shield)}</span><div class="grow"><b>تونل از قبل فعال است</b><div class="mut">اتصال از اجرای قبلی برنامه روی سیستم مانده است.</div></div><div class="row" style="gap:4px"><button class="chip">ادامه استفاده</button><button class="chip">قطع اتصال</button></div></div>
+   <div class="banner warn"><span class="bic">${I(IC.alert)}</span><div class="grow"><b>VPN یا آداپتور TUN دیگری فعال است</b><div class="mut">ممکن است مسیرها و DNS با هم تداخل کنند.</div></div></div>
+   <div class="banner"><span class="bic">${I(IC.info)}</span><div class="grow"><b>شبکه جدید شناسایی شد</b><div class="mut">اتصال خودکار روی شبکه ناشناس فعال شود؟</div></div><button class="chip">اتصال</button></div>
+  </div></div>
+  <div class="scard"><div class="stitle">کد خطا و راهنما</div><div class="dlg" style="width:100%;box-shadow:none"><div class="row"><span class="dicon err">${I(IC.alert)}</span><h4>اتصال ناموفق بود</h4></div><div class="db"><p>تونل در زمان مقرر برقرار نشد. <span class="ltr">PC-3006</span></p><p class="mut">راهنما: تایید اتصال تونل در 25 ثانیه انجام نشد. سرور دیگری امتحان کنید یا جزئیات را کپی کنید.</p></div><div class="df"><button class="btn pri">تلاش دوباره</button><button class="btn">کپی جزئیات</button><button class="btn">باشه</button></div></div></div>
+  <div class="scard"><div class="stitle">Tooltip آیکون tray</div><div class="tipbox">PiaConfig — متصل · NL Amsterdam 1 · 203.0.113.42 · 00:08:21</div><div class="mut" style="margin-top:8px">در حالت خطا: اتصال ناموفق — PC-3006</div><div class="tipbox" style="margin-top:4px">PiaConfig — در حال اتصال به NL Amsterdam 1…</div></div>
+ </div>`;
+}
+function showcase3Html(){
+ return `<h3>اجزای نسخه ۴</h3>
+ <div class="scgrid">
+  <div class="scard"><div class="stitle">پرچم کشورهای پشتیبانی شده</div><div class="row wrap" style="gap:8px">${Object.keys(C).map(cc=>`<span class="row" style="gap:4px">${flag(cc)}<span class="mut ltr">${cc}</span></span>`).join('')}</div><div class="mut" style="margin-top:8px">پرچم ها با CSS ساخته می شوند و در کارت سرور، فهرست سرورها، علاقه مندی ها، اخیرها، دیالوگ ها و نمای درختی یکسان نمایش داده می شوند.</div></div>
+  <div class="scard"><div class="stitle">پالت تم شب (نسخه ۴)</div><div class="swatch"><span style="background:#04060c;color:#9fadcc">bg</span><span style="background:#0a1020;color:#9fadcc">win</span><span style="background:#121c31;color:#9fadcc">card</span><span style="background:#263553;color:#f2f7ff">line</span><span style="background:#7fa2ff;color:#07122e">accent</span><span style="background:#3ee0a0;color:#07122e">ok</span><span style="background:#ffc857;color:#07122e">warn</span><span style="background:#ff7a8a;color:#07122e">err</span></div><div class="mut" style="margin-top:8px">پس زمینه عمیق تر، کارت های تیره با حاشیه ظریف، متن پرکنتراست تر و رنگ تاکیدی روشن؛ همه دیالوگ ها و اجزا از همین متغیرها استفاده می کنند.</div></div>
+  <div class="scard"><div class="stitle">نمونه سرگروه نمای درختی</div><div class="grp"><div class="grphead"><span class="chev">${I(IC.chevron)}</span>${flag('NL')}<b class="grow">هلند <span class="mut ltr">Netherlands</span></b><span class="mut">${L(39)} سرور</span><span class="mut g">${L(35)} سالم</span></div></div><div class="mut" style="margin-top:8px">در صفحه سرورها دکمه «نمای درختی کشورها» همین نما را با سرورهای واقعی همان کشور باز می کند.</div></div>
+ </div>`;
+}
+function updateDemo(){
+ document.querySelectorAll('[data-demo]').forEach(b=>b.classList.toggle('on',b.dataset.demo===st));
+ const l=$('[data-demologin]');if(l){l.classList.toggle('on',logged);l.textContent=logged?'وارد شده':'وارد نشده';}
+ const dd=$('[data-demodetached]');if(dd)dd.classList.toggle('on',detached);
+ const ov=$('[data-demoothervpn]');if(ov)ov.classList.toggle('on',otherVpn);
+ const nn=$('[data-demonewnet]');if(nn)nn.classList.toggle('on',newNet);
+}
+function updateServersDom(){
+ if(tab!==0)return;
+ const l=$('#list');if(l){const s=l.scrollTop;l.innerHTML=treeView?treeHtml():rowsHtml();l.classList.toggle('tree',treeView);l.scrollTop=s;}
+ const p=$('#prog');if(p)p.innerHTML=progHtml();
+ const f=$('#foot');if(f)f.innerHTML=footHtml();
+}
+document.addEventListener('scroll',e=>{const t=e.target;if(t.id==='list'&&!t.classList.contains('tree')&&t.scrollTop+t.clientHeight>t.scrollHeight-80){const v=viewList();if(v.rows.length<v.total){page++;const y=t.scrollTop;updateServersDom();$('#list').scrollTop=y;}}},true);
+function draw(){
+ const dark=resolvedDark();
+ $('#app').className='app '+(viewMode==='panel'?'open':viewMode==='cards'?'cards':'mini')+(layoutEdit?' layoutedit':'');
+ $('#app').dataset.st=st;
+ if(viewMode==='cards'&&!layoutEdit){
+  let h=744;
+  for(const k of CARD_DEFAULT){if(hide[k])h-=(CARD_EST[k]||60)+7;}
+  $('#app').style.height=Math.max(360,Math.round(h))+'px';
+ }else{
+  $('#app').style.height='';
+ }
+ $('#tb').innerHTML=titlebarHtml(dark);if(viewMode==='mini')$('#tb [data-max]').disabled=true;
+ $('#nav').innerHTML=navHtml();
+ $('#expandbar').innerHTML=expandbarHtml()+'<span class="appver">نسخه <bdi dir="ltr">0.9.0</bdi></span>';document.body.dataset.st=st;
+ const c=$('#cards'),cs=c.scrollTop;c.innerHTML=miniHtml();c.scrollTop=cs;
+ const ls=$('#list')?$('#list').scrollTop:0;
+ $('#page').innerHTML=[serversPage,eventsPage,accountPage,settingsPage][tab]();
+ const nl=$('#list');if(nl)nl.scrollTop=ls;
+ $('#closed').hidden=!closed;
+ updateDemo();
+}
+function saveCards(){try{localStorage.setItem('piacfg.design.v4.cards',JSON.stringify({order:cardOrder,hide:hide}));}catch(e){}}
+function saveMode(){try{localStorage.setItem('piacfg.design.v4.mode',JSON.stringify({cards:viewMode!=='mini'}));}catch(e){}}
+function setMode(m){viewMode=m;openP=(m==='panel');cardsExpanded=(m!=='mini');saveMode();}
+function openPanel(){if(viewMode!=='panel')panelFrom=viewMode;setMode('panel');}
+function moveCard(k,delta){
+ const i=cardOrder.indexOf(k),j=i+delta;
+ if(i<0||j<0||j>=cardOrder.length)return;
+ const t=cardOrder[i];cardOrder[i]=cardOrder[j];cardOrder[j]=t;
+ saveCards();draw();
+}
+/* ---- actions ---- */
+let connTimer=null,dlgSize=20,dlgBtns=[],pickTimer=null,pickId=null;
+function toast(msg,tone='info',title){
+ const box=$('#toasts');if(!box)return;
+ const meta={ok:['انجام شد',IC.check],warn:['هشدار',IC.alert],err:['خطا',IC.alert],info:['اطلاع',IC.info]}[tone]||['اطلاع',IC.info];
+ const el=document.createElement('div');el.className='toast '+tone;
+ el.innerHTML=`<span class="tic">${I(meta[1])}</span><span class="tx"><b class="tt">${title||meta[0]}</b><span class="tm">${msg}</span></span><button class="tclose" aria-label="بستن پیام">${I(IC.x)}</button>`;
+ el.querySelector('.tclose').addEventListener('click',()=>el.remove());
+ box.appendChild(el);
+ while(box.children.length>3)box.firstElementChild.remove();
+ setTimeout(()=>{if(el.parentNode)el.remove();},3800);
+}
+function testServer(s){s.ms=s.dead?0:Math.max(60,s.b+Math.round(Math.random()*28-14));}
+function needLogin(){
+ addEv('warn','PC-1001','برای اتصال باید وارد حساب کاربری شوید');
+ openDialog('ورود لازم است','<p>برای اتصال به سرور ابتدا باید وارد حساب کاربری خود شوید.</p>',[{t:'رفتن به حساب',cls:'btn pri',act:()=>{tab=2;openPanel();draw();}},{t:'انصراف',cls:'btn'}],'warn');
+}
+function connect(){
+ if(!logged){needLogin();return;}
+ const s=CUR();
+ clearTimeout(connTimer);
+ detached=false;snoozeUntil=0;
+ st='wait';conn=null;draw();
+ addEv('info','PC-1010','درخواست اتصال به منطقه '+s.name);
+ connTimer=setTimeout(()=>{
+  if(st!=='wait')return;
+  if(s.dead){st='err';addEv('err','PC-3006','تایید اتصال تونل در زمان مقرر انجام نشد');toast('اتصال ناموفق بود.','err');draw();return;}
+  st='on';conn=s.id;since=Date.now();dl=0;up=0;dlv=0;upv=0;dlHist=Array(24).fill(0);lastConn=s.id;
+  rec=[s.id,...rec.filter(x=>x!==s.id)].slice(0,5);
+  addEv('info','PC-3100','اتصال برقرار شد');draw();
+ },1500);
+}
+function disconnect(){
+ if(st==='wait'){clearTimeout(connTimer);st='off';addEv('info','PC-1010','اتصال لغو شد');toast('اتصال لغو شد.','info');draw();return;}
+ if(st==='re'){clearTimeout(connTimer);st='stop';draw();connTimer=setTimeout(()=>{st='off';conn=null;dl=0;up=0;draw();},450);return;}
+ if(st==='snooze'){snoozeUntil=0;st='off';conn=null;dl=0;up=0;addEv('info','PC-4000','اتصال قطع شد و تنظیمات اینترنت به حالت عادی برگشت');draw();return;}
+ if(st!=='on')return;
+ clearTimeout(connTimer);
+ st='stop';draw();
+ connTimer=setTimeout(()=>{st='off';conn=null;dl=0;up=0;dlv=0;upv=0;addEv('info','PC-4000','اتصال قطع شد و تنظیمات اینترنت به حالت عادی برگشت');addEv('info','PC-4010','کش DNS بعد از قطع اتصال پاک شد');draw();},550);
+}
+function cleanResidue(){
+ if(st!=='res')return;
+ clearTimeout(connTimer);
+ st='stop';draw();
+ connTimer=setTimeout(()=>{st='off';conn=null;addEv('info','PC-8141','باقی مانده اتصال قبلی پاک شد');toast('باقی مانده اتصال قبلی پاک شد.','ok');draw();},650);
+}
+function restoreInternet(){
+ clearTimeout(connTimer);detached=false;snoozeUntil=0;
+ const was=st;
+ st='stop';draw();
+ connTimer=setTimeout(()=>{
+  st='off';conn=null;dl=0;up=0;dlv=0;upv=0;
+  addEv('info','PC-4000','اتصال قطع شد و تنظیمات اینترنت به حالت عادی برگشت');
+  if(was==='res')addEv('info','PC-8141','باقی مانده اتصال قبلی پاک شد');
+  toast('اینترنت به حالت عادی برگشت.','ok');draw();
+ },450);
+}
+function quickConnect(){
+ if(!logged){needLogin();return;}
+ const ok=[...S].filter(s=>s.ms>0).sort((a,b)=>a.ms-b.ms)[0];
+ if(!ok){toast('سرور سالمی پیدا نشد؛ تست پیش فرض اجرا شد.','warn');defaultScan();return;}
+ cur=ok.id;connect();
+}
+function startSnooze(min){
+ if(st!=='on'){toast('برای توقف موقت اول باید متصل باشید.','warn');return;}
+ snoozeUntil=Date.now()+min*60000;st='snooze';addEv('info','PC-4100','اتصال موقتا متوقف شد ('+min+' دقیقه)');toast('اتصال برای '+min+' دقیقه متوقف شد و بعد خودکار وصل می شود.','info');draw();
+}
+function resumeFromSnooze(){
+ if(st!=='snooze')return;
+ snoozeUntil=0;addEv('info','PC-4101','اتصال از حالت توقف موقت برگشت');connect();
+}
+function snoozeDialog(){
+ openDialog('توقف موقت','<p>اتصال امن برای مدت انتخاب شده قطع می شود و بعد خودکار به همین سرور وصل می شود.</p><div class="row wrap">'+[5,30,120].map(m=>`<button class="chip" data-snoozemin="${m}">${m} دقیقه</button>`).join('')+'</div>',[{t:'انصراف',cls:'btn'}],'info');
+}
+function useDetached(){
+ detached=false;st='on';conn=cur;since=Date.now()-4*60000-12000;lastConn=cur;
+ rec=[cur,...rec.filter(x=>x!==cur)].slice(0,5);
+ addEv('info','PC-3100','اتصال برقرار شد');toast('تونل موجود به حساب آمد.','ok');draw();
+}
+function powerClick(){
+ if(!logged){needLogin();return;}
+ if(st==='off'||st==='err')connect();
+ else if(st==='res')cleanResidue();
+ else if(st==='snooze')resumeFromSnooze();
+ else if(st==='on'||st==='wait'||st==='re')disconnect();
+}
+function pick(id){if(!get(id))return;cur=id;draw();}
+function rowClick(id){
+ if(pickTimer&&pickId===id){clearTimeout(pickTimer);pickTimer=null;pickId=null;go(id);return;}
+ clearTimeout(pickTimer);pickId=id;
+ pickTimer=setTimeout(()=>{pickTimer=null;pickId=null;pick(id);},220);
+}
+function switchTo(id){
+ clearTimeout(connTimer);
+ st='stop';draw();
+ connTimer=setTimeout(()=>{st='off';conn=null;dl=0;up=0;cur=id;connect();},500);
+}
+function confirmSwitch(id){
+ const cs=CONN(),ns=get(id);if(!ns||!cs)return;
+ openDialog('تغییر سرور',`<p>اتصال فعلی به ${L(cs.name)} قطع و به ${L(ns.name)} وصل شود؟</p>`,[
+  {t:'قطع و اتصال',cls:'btn pri',act:()=>switchTo(id)},{t:'انصراف',cls:'btn'}
+ ],'warn');
+}
+function go(id){
+ const s=get(id);if(!s)return;
+ if(!logged){cur=id;draw();needLogin();return;}
+ if(st==='on'){
+  if(conn===id){cur=id;draw();return;}
+  cur=id;draw();confirmSwitch(id);return;
+ }
+ if(st==='wait'||st==='re'||st==='stop'){cur=id;draw();toast('ابتدا اتصال فعلی را قطع کنید.','warn');return;}
+ if(st==='res'){cur=id;draw();toast('ابتدا باقی مانده اتصال قبلی را پاک کنید.','warn');return;}
+ cur=id;connect();
+}
+function best(){
+ const ok=[...S].filter(s=>s.ms>0).sort((a,b)=>a.ms-b.ms)[0];
+ if(!ok){toast('سرور سالمی پیدا نشد؛ اول تست کنید.','warn');return;}
+ go(ok.id);
+}
+function toggleFav(id){
+ if(!get(id))return;
+ const i=fav.indexOf(id);
+ if(i>=0)fav.splice(i,1);
+ else if(fav.length<10)fav.push(id);
+ else{toast('فهرست علاقه مندی ها پر است (10 مورد).','warn');return;}
+ draw();
+}
+function pingOne(id){const s=get(id);if(!s)return;if(scan&&scan.running){toast('تست سلامت در حال اجراست.','warn');return;}testServer(s);draw();}
+function startScan(targets,label){
+ if(scan&&scan.running)return;
+ if(!targets.length){toast('سروری برای تست پیدا نشد.','warn');return;}
+ scan={queue:targets.slice(),label,running:true};
+ stepScan();
+}
+function stepScan(){
+ if(!scan||!scan.running)return;
+ const batch=scan.queue.splice(0,10);
+ batch.forEach(testServer);
+ if(tab===0)updateServersDom();else draw();
+ if(!scan.queue.length){
+  scan.running=false;
+  toast(scan.label+' پایان یافت: '+okCount()+' سالم، '+badCount()+' خراب','ok');
+  draw();
+  return;
+ }
+ clearTimeout(scanTimer);scanTimer=setTimeout(stepScan,200);
+}
+function stopScan(){if(!scan||!scan.running)return;clearTimeout(scanTimer);scan.running=false;toast('تست متوقف شد.','info');draw();}
+function confirmTestAll(){
+ openDialog('تست همه',`<p>همه ${L(S.length)} سرور تست می شوند و ممکن است چند دقیقه طول بکشد. ادامه می دهید؟</p>`,[
+  {t:'شروع تست',cls:'btn pri',act:()=>startScan(S.slice(),'تست همه')},{t:'انصراف',cls:'btn'}
+ ],'info');
+}
+function defaultScan(){
+ const ids=new Set(fav.slice()),seen={};
+ S.forEach(s=>{if(!seen[s.cc]){seen[s.cc]=1;ids.add(s.id);}});
+ startScan([...ids].map(get).filter(Boolean),'تست پیش فرض');
+}
+function doSpeed(id){
+ const s=get(id);if(!s)return;
+ closeDialog();
+ speedBusy=id;draw();
+ setTimeout(()=>{
+  if(speedBusy!==id)return;
+  speedBusy=null;
+  if(s.dead){toast('تست سرعت ناموفق بود: سرور پاسخ نداد.','err');draw();return;}
+  s.sp=(9+Math.random()*38).toFixed(1);
+  toast('سرعت '+s.name+': '+s.sp+' Mbps','ok');
+  draw();
+ },1500);
+}
+function syncDlg(){
+ const z=$('#dlgsz');if(z)z.textContent=dlgSize;
+ document.querySelectorAll('[data-sz]').forEach(b=>b.classList.toggle('on',+b.dataset.sz===dlgSize));
+ const inp=$('#dlsz');if(inp&&document.activeElement!==inp)inp.value=dlgSize;
+}
+function speedDialog(id){
+ const s=get(id);if(!s)return;
+ if(!logged){needLogin();return;}
+ if(scan&&scan.running){toast('تا پایان تست سلامت صبر کنید.','warn');return;}
+ dlgSize=speedMb;
+ const isConn=st==='on'&&conn===id;
+ const presets=[5,20,50,100];
+ const body=`<div class="row">${flag(s.cc)}<b class="ltr">${esc(s.name)}</b><span class="mut">${s.fa}</span></div>
+ <p class="mut">حجم دانلود برای هر سرور: <span class="ltr" id="dlgsz">${dlgSize}</span> مگابایت</p>
+ <div class="row wrap" id="sizes">${presets.map(v=>`<button class="chip${v===dlgSize?' on':''}" data-sz="${v}">${v}</button>`).join('')}<input type="number" id="dlsz" min="1" max="500" value="${dlgSize}" style="width:78px" aria-label="حجم دلخواه به مگابایت"><span class="mut">مگابایت (1 تا 500)</span></div>
+ <p class="mut">${isConn?'تست از طریق تونل فعلی انجام می شود.':'تست از طریق wireproxy انجام می شود و اتصال فعلی قطع نمی شود.'}</p>
+ <label class="listrow" style="border:0"><span class="grow">تست آپلود هم انجام شود <span class="tag">آزمایشی</span></span><input type="checkbox" disabled></label>`;
+ openDialog('تست سرعت',body,[{t:'شروع تست',cls:'btn pri',act:()=>{speedMb=dlgSize;doSpeed(id);}},{t:'انصراف',cls:'btn'}],'info');
+}
+function openDialog(title,body,buttons,tone){
+ dlgBtns=buttons||[];
+ const ic=tone==='warn'||tone==='err'?IC.alert:tone==='ok'?IC.check:IC.info;
+ const m=$('#modal');
+ m.innerHTML=`<div class="dlg" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="row"><span class="dicon ${tone||''}">${I(ic)}</span><h4>${title}</h4></div><div class="db">${body}</div><div class="df">${dlgBtns.map((b,i)=>`<button class="${b.cls||'btn'}" data-dlg="${i}">${b.t}</button>`).join('')}</div></div>`;
+ m.classList.add('show');
+}
+function closeDialog(){const m=$('#modal');m.classList.remove('show');m.innerHTML='';dlgBtns=[];}
+function copyText(t,okMsg){
+ if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t).then(()=>toast(okMsg||'کپی شد.','ok'),()=>toast('کپی ممکن نشد.','err'));
+ else toast('کپی در این مرورگر ممکن نیست.','warn');
+}
+function protectDialog(){
+ const on=st==='on',bc=bypassOnCount();
+ const row=(ok,t)=>`<div class="check${ok?'':' bad'}"><span class="cic">${I(ok?IC.check:IC.x)}</span><span class="grow">${t}</span></div>`;
+ const body=`<div>
+  ${row(on, on?'IP خروج با IP قبل از اتصال فرق دارد':'برای بررسی IP خروج، اول متصل شوید')}
+  ${row(on,'مسیر '+L('IPv6')+' خارج از تونل مسدود است')}
+  ${row(on,'پرس و جوی '+L('DNS')+' از تونل عبور می کند')}
+  ${row(on,'بررسی وب بعد از اتصال موفق بود')}
+ </div>
+ <p class="mut">آخرین بررسی نشتی: ${leakAt?L(fmtHMS(leakAt)):'انجام نشده'} · Kill-switch خاموش است؛ اگر تونل قطع شود ممکن است ترافیک مستقیم برود.</p>
+ <p class="mut">Bypass: ${bc?L(bc)+' برنامه خارج از تونل':'غیرفعال'} · شبکه محلی: ${opt.lanBypass?'خارج از تونل':'از تونل'} ${otherVpn?'· VPN دیگری فعال است':''}</p>`;
+ openDialog('محافظت، نشت و Bypass', body, [
+  {t:'تست نشتی و امنیت',cls:'btn pri',act:()=>{leakAt=new Date();addEv('info','PC-3106','تست نشتی و امنیت اتصال انجام شد: IPv6 و DNS سالم');toast('تست نشتی انجام شد: IP خروج، IPv6 و DNS سالم اند.','ok');protectDialog();}},
+  {t:'بستن',cls:'btn'}
+ ],'info');
+}
+function errorDemoDialog(){
+ const body=`<p>تونل در زمان مقرر برقرار نشد. <span class="ltr">PC-3006</span></p><p class="mut">راهنما: تایید اتصال تونل در 25 ثانیه انجام نشد. سرور دیگری امتحان کنید یا جزئیات را کپی کنید.</p>`;
+ openDialog('اتصال ناموفق بود',body,[
+  {t:'تلاش دوباره',cls:'btn pri',act:()=>connect()},
+  {t:'کپی جزئیات',cls:'btn',act:()=>copyText('PC-3006 — تایید اتصال تونل در زمان مقرر انجام نشد','جزئیات خطا کپی شد.')},
+  {t:'باشه',cls:'btn'}
+ ],'err');
+}
+function serverDialog(id){
+ const s=get(id);if(!s)return;
+ const body=`<div class="row">${flag(s.cc)}<b class="ltr">${esc(s.name)}</b><span class="mut">${s.fa}</span>${s.stream?'<span class="badge">Stream+</span>':''}</div>
+ <div class="card" style="padding:4px 9px">
+  <div class="set"><span>آدرس IP</span><span class="ltr">${s.ip}</span></div>
+  <div class="set"><span>وضعیت</span><span>${s.ms===null?'تست نشده':s.ms===0?'خراب':'سالم'}</span></div>
+  <div class="set"><span>تاخیر</span><span class="ltr">${fmt(s.ms)}</span></div>
+  <div class="set"><span>زمان دست دادن</span><span class="ltr">${s.hs?s.hs+' ms':'—'}</span></div>
+  <div class="set"><span>نوسان</span><span class="ltr">${s.jit?s.jit+' ms':'—'}</span></div>
+  <div class="set"><span>سرعت</span><span class="ltr">${s.sp?s.sp+' Mbps':'—'}</span></div>
+  <div class="set"><span>آخرین تست</span><span>${lastTestStr(s)}</span></div>
+ </div>`;
+ openDialog('جزئیات سرور',body,[
+  {t:'اتصال',cls:'btn pri',act:()=>go(id)},
+  {t:'تست سلامت',cls:'btn',act:()=>pingOne(id)},
+  {t:'تست سرعت',cls:'btn',act:()=>speedDialog(id)},
+  {t:'بستن',cls:'btn'}
+ ],'info');
+}
+function quickPick(){
+ const mk=list=>list.map(id=>{const s=get(id);return s?`<button class="chip" data-dlgpick="${s.id}" title="${esc(s.name)}">${esc(s.name)}</button>`:'';}).join('');
+ const body=`${rec.length?`<div class="sec" style="margin-top:0">اخیرها</div><div class="row wrap">${mk(rec)}</div>`:''}
+ <div class="sec">علاقه مندی ها</div><div class="row wrap">${fav.length?mk(fav):'<span class="mut">سروری ستاره نشده است.</span>'}</div>`;
+ openDialog('انتخاب سریع سرور',body,[{t:'همه سرورها…',cls:'btn pri',act:()=>{tab=0;openPanel();draw();}},{t:'بستن',cls:'btn'}],'info');
+}
+const COLNAMES=['سرور','تاخیر','Mbps','عملیات'];
+function columnsDialog(){
+ const rows=colOrder.map((k,i)=>`<div class="colrow"><span class="grow">${COLNAMES[k]}</span><button class="chip" data-colmove="${i}" data-dir="-1" ${i===0?'disabled':''} title="بالا">↑</button><button class="chip" data-colmove="${i}" data-dir="1" ${i===colOrder.length-1?'disabled':''} title="پایین">↓</button></div>`).join('');
+ openDialog('چیدمان ستون ها',`<p class="mut">ترتیب ستون های جدول سرورها را تغییر دهید. این چیدمان در تنظیمات ذخیره می شود.</p>${rows}`,[{t:'بازنشانی',cls:'btn',act:()=>{colOrder=[0,1,2,3];draw();columnsDialog();}},{t:'بستن',cls:'btn pri'}],'info');
+}
+function compareDialog(){
+ const tested=S.filter(s=>s.ms!==null).sort((a,b)=>(a.ms===0?1e9:a.ms)-(b.ms===0?1e9:b.ms)).slice(0,8);
+ const body=tested.length?`<div class="card" style="padding:0;overflow:hidden">${tested.map(s=>`<div class="ev">${flag(s.cc)}<span class="grow ltr" style="font-size:12px">${esc(s.name)}</span><span class="ltr ${cls(s.ms)}">${fmt(s.ms)}</span><span class="ltr mut">${s.sp?s.sp+'M':'—'}</span></div>`).join('')}</div><p class="mut">کمترین تاخیر: ${L(tested[0].ms>0?tested[0].name:'—')}</p>`:'<p class="mut">اول تست سلامت را اجرا کنید.</p>';
+ const okBest=tested.length&&tested[0].ms>0;
+ openDialog('مقایسه سرورها',body,okBest?[{t:'اتصال به بهترین',cls:'btn pri',act:()=>go(tested[0].id)},{t:'بستن',cls:'btn'}]:[{t:'تست پیش فرض',cls:'btn pri',act:defaultScan},{t:'بستن',cls:'btn'}],'info');
+}
+function multiSpeedDialog(){
+ const targets=fav.slice(0,3).map(get).filter(Boolean);
+ if(!targets.length){toast('اول چند سرور را ستاره بزنید.','warn');return;}
+ const total=(speedMb*targets.length).toFixed(0);
+ const body=`<p>تست سرعت برای ${L(targets.length)} سرور انتخاب شده پشت سر هم انجام می شود.</p><div class="card" style="padding:4px 9px">${targets.map(s=>`<div class="set"><span class="ltr">${esc(s.name)}</span><span class="ltr mut">${s.sp?s.sp+' Mbps':'—'}</span></div>`).join('')}</div><p class="mut">حجم هر سرور: ${L(speedMb)} مگابایت · مصرف تقریبی کل: ${L(total)} مگابایت. سرورها از طریق wireproxy تست می شوند و اتصال فعلی قطع نمی شود.</p>`;
+ openDialog('تست گروهی',body,[{t:'شروع تست',cls:'btn pri',act:()=>runMultiSpeed(targets)},{t:'انصراف',cls:'btn'}],'info');
+}
+function runMultiSpeed(targets){
+ let i=0;
+ const step=()=>{
+  if(i>=targets.length){toast('تست گروهی پایان یافت.','ok');draw();return;}
+  const s=targets[i++];speedBusy=s.id;draw();
+  setTimeout(()=>{speedBusy=null;if(!s.dead)s.sp=(9+Math.random()*38).toFixed(1);toast('سرعت '+s.name+': '+(s.dead?'ناموفق':s.sp+' Mbps'),s.dead?'warn':'ok');draw();step();},700);
+ };
+ step();
+}
+function groupDialog(){
+ const counts={};S.forEach(s=>{counts[s.cc]=(counts[s.cc]||0)+1;});
+ const body=`<div class="row wrap">${Object.entries(counts).map(([cc,n])=>`<button class="chip${ccFilter===cc?' on':''}" data-groupcc="${cc}"><span class="ltr">${cc}</span> ${C[cc][0]} (${L(n)})</button>`).join('')}</div><p class="mut">پس از انتخاب کشور، فهرست سرورها روی همان کشور فیلتر می شود.</p>`;
+ openDialog('نمای کشوری',body,[{t:'همه کشورها',cls:'btn',act:()=>{ccFilter='';page=0;draw();}},{t:'بستن',cls:'btn pri'}],'info');
+}
+function bypassAddDialog(){
+ const procs=[['chrome.exe','C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'],['Telegram.exe','C:\\Users\\User\\AppData\\Roaming\\Telegram Desktop\\Telegram.exe'],['BankingApp.exe','C:\\Program Files\\Bank\\BankingApp.exe'],['WhatsApp.exe','C:\\Users\\User\\AppData\\Local\\WhatsApp\\WhatsApp.exe'],['Discord.exe','C:\\Users\\User\\AppData\\Local\\Discord\\Discord.exe'],['Spotify.exe','C:\\Users\\User\\AppData\\Roaming\\Spotify\\Spotify.exe']];
+ const body=`<p class="mut">برنامه های در حال اجرا که می توانید به فهرست Bypass اضافه کنید:</p><div class="card" style="padding:4px 9px">${procs.map(([p,full])=>`<div class="listrow"><span class="grow ltr" style="font-size:12px">${p}</span><button class="chip" data-bypassaddone="${p}" data-bypasspath="${esc(full)}">افزودن</button></div>`).join('')}</div>`;
+ openDialog('افزودن برنامه',body,[{t:'بستن',cls:'btn pri'}],'info');
+}
+function wizardDialog(){
+ const steps=[['ورود به حساب PIA','نام کاربری و رمز عبور PIA یا «ورود با نشست PIA» از کلاینت رسمی نصب شده'],['انتخاب منطقه','از فهرست کشورها یک سرور انتخاب کنید یا «اتصال به سریع ترین» را بزنید'],['تست پیش فرض','علاقه مندی ها و یک سرور از هر کشور تست می شوند تا تاخیر مشخص شود'],['اتصال','دکمه اتصال را بزنید و وضعیت، IP خروج و محافظت را ببینید']];
+ openDialog('راهنمای اولین اجرا',steps.map(([t,d],i)=>`<div class="wiz"><span class="wn ltr">${i+1}</span><div class="grow"><b>${t}</b><div class="mut">${d}</div></div></div>`).join(''),[{t:'متوجه شدم',cls:'btn pri'}],'info');
+}
+function diagDialog(){
+ const body=`<p>گزارش تشخیصی شامل نسخه برنامه، وضعیت سرویس و آداپتور تونل، مسیرها، DNS، آداپتورهای VPN دیگر، وضعیت اتصال و آخرین خطاها است. رمز، توکن و کلید خصوصی در آن نیست.</p><p class="mut">در برنامه واقعی خروجی «diagnose» و فایل لاگ در یک پوشه یا فایل زیپ ذخیره می شود.</p>`;
+ openDialog('گزارش تشخیصی',body,[
+  {t:'ذخیره گزارش',cls:'btn pri',act:()=>{addEv('info','PC-9000','گزارش تشخیصی ذخیره شد');toast('گزارش تشخیصی ذخیره شد (بدون رمز و توکن).','ok');}},
+  {t:'کپی خلاصه',cls:'btn',act:()=>copyText('PiaConfig 0.9.0 — diagnose — OK','خلاصه گزارش کپی شد.')},
+  {t:'انصراف',cls:'btn'}
+ ],'info');
+}
+function resetDialog(){
+ openDialog('بازنشانی تنظیمات و داده ها','<p>تنظیمات، علاقه مندی ها، سرورهای اخیر، نتایج تست و کش سرورها پاک می شوند. حساب کاربری و رمز حذف نمی شوند.</p><p class="mut">این کار برگشت پذیر نیست؛ از پشتیبان گیری مطمئن شوید.</p>',[
+  {t:'بازنشانی',cls:'btn dgr',act:()=>{fav=[];rec=[];S.forEach(s=>{s.ms=s.dead&&false?0:s.ms;s.sp=null});hide={};cardOrder=[...CARD_DEFAULT];saveCards();colOrder=[0,1,2,3];treeView=false;viewMode='mini';openP=false;cardsExpanded=false;saveMode();speedMb=20;theme='auto';opt.autoConnect=false;applyTheme();addEv('warn','PC-9001','تنظیمات و داده ها بازنشانی شد');toast('تنظیمات و داده ها بازنشانی شد.','ok');draw();}},
+  {t:'انصراف',cls:'btn'}
+ ],'warn');
+}
+function exportConfDialog(){
+ openDialog('خروجی کانفیگ AWG','<p>یک فایل <span class="ltr">.conf</span> برای همین سرور ساخته می شود که در برنامه AmneziaWG روی گوشی یا روتر هم قابل استفاده است.</p><p class="warn mut">هشدار: فایل کانفیگ کلید خصوصی دارد. بعد از استفاده آن را حذف کنید و در جاهای عمومی نگه ندارید.</p>',[
+  {t:'ساخت فایل',cls:'btn pri',act:()=>toast('فایل کانفیگ ذخیره شد؛ کلید خصوصی داخل آن است.','ok')},
+  {t:'انصراف',cls:'btn'}
+ ],'warn');
+}
+function askExit(){
+ const active=st==='on'||st==='wait'||st==='re'||st==='res';
+ if(active){
+  openDialog('خروج از PiaConfig','<p>آیا هنگام خروج، اتصال امن هم قطع شود؟</p>',[
+   {t:'بله: قطع اتصال و خروج',cls:'btn pri',act:()=>{clearTimeout(connTimer);if(st!=='off'){st='off';conn=null;dl=0;up=0;addEv('info','PC-4000','اتصال قطع شد و تنظیمات اینترنت به حالت عادی برگشت');}closeWin();}},
+   {t:'خیر: خروج بدون قطع اتصال',cls:'btn',act:closeWin},
+   {t:'انصراف',cls:'btn'}
+  ],'warn');
+ }else{
+  openDialog('خروج از PiaConfig','<p>برنامه بسته شود؟</p>',[{t:'بستن برنامه',cls:'btn pri',act:closeWin},{t:'انصراف',cls:'btn'}],'warn');
+ }
+}
+function closeWin(){closed=true;draw();}
+function demoSet(v){
+ clearTimeout(connTimer);
+ if(scan){scan.running=false;}clearTimeout(scanTimer);
+ detached=false;snoozeUntil=0;
+ if(v==='off'){st='off';conn=null;dl=0;up=0;dlv=0;upv=0;addEv('info','PC-4000','اتصال قطع شد و تنظیمات اینترنت به حالت عادی برگشت');}
+ else if(v==='wait'){st='wait';conn=null;}
+ else if(v==='on'){st='on';conn=cur;since=Date.now()-8*60000-21000;dl=12.4;up=1.8;reAttempt=2;lastConn=cur;rec=[cur,...rec.filter(x=>x!==cur)].slice(0,5);addEv('info','PC-3100','اتصال برقرار شد');}
+ else if(v==='re'){st='re';conn=cur;reAttempt=2;addEv('warn','PC-8120','اتصال قطع شد؛ تلاش برای اتصال مجدد');}
+ else if(v==='snooze'){st='snooze';conn=cur;since=Date.now()-9*60000;snoozeUntil=Date.now()+90000;addEv('info','PC-4100','اتصال موقتا متوقف شد');}
+ else if(v==='res'){st='res';conn=null;addEv('warn','PC-8140','در شروع برنامه باقی مانده اتصال قبلی پیدا شد و پاکسازی شروع شد');}
+ else if(v==='err'){st='err';conn=null;addEv('err','PC-3006','تایید اتصال تونل در زمان مقرر انجام نشد');}
+ draw();
+}
+function doLogin(){
+ const u=($('#lu')?$('#lu').value:'').trim(),p=($('#lp')?$('#lp').value:'');
+ const msg=$('#lmsg');
+ if(!u||!p){if(msg){msg.className='m';msg.textContent='نام کاربری و رمز عبور را وارد کنید.';}return;}
+ user=u;logged=true;
+ addEv('info','PC-2003','ورود به سرور PIA انجام شد');
+ toast('ورود موفق بود و رمز به صورت رمزنگاری شده ذخیره شد.','ok');
+ draw();
+}
+function doSession(){
+ logged=true;user='نشست PIA';
+ addEv('info','PC-2010','توکن ورود PIA دریافت شد');
+ toast('ورود با نشست PIA انجام شد.','ok');
+ draw();
+}
+function logoutDialog(){
+ openDialog('خروج از حساب','<p>از حساب کاربری خارج می شوید؟ برای اتصال دوباره باید نام کاربری و رمز عبور را وارد کنید.</p>',[
+  {t:'خروج از حساب',cls:'btn dgr',act:()=>{
+   logged=false;user='';clearTimeout(connTimer);
+   if(st!=='off'){st='off';conn=null;dl=0;up=0;}
+   addEv('info','PC-1000','به روزرسانی وضعیت حساب کاربری');
+   toast('از حساب خارج شدید.');draw();
+  }},{t:'انصراف',cls:'btn'}
+ ],'warn');
+}
+function refreshList(){
+ if(refreshBusy)return;
+ refreshBusy=true;listNote='';draw();
+ setTimeout(()=>{
+  refreshBusy=false;refreshCount++;
+  if(refreshCount%4===0){
+   listNote='بروزرسانی ناموفق بود؛ آخرین نسخه ذخیره شده استفاده شد.';
+   addEv('warn','PC-2002','بروزرسانی فهرست سرورها ناموفق بود');
+   toast('بروزرسانی فهرست ناموفق بود؛ فهرست قبلی حفظ شد.','warn');
+  }else{
+   lastUpd=new Date();
+   toast('فهرست سرورها بروزرسانی شد.','ok');
+  }
+  draw();
+ },1200);
+}
+/* ---- theme ---- */
+const mq=matchMedia('(prefers-color-scheme:dark)');
+function resolvedDark(){return theme==='dark'||(theme==='auto'&&mq.matches);}
+function applyTheme(){const r=document.documentElement;if(theme==='auto')r.removeAttribute('data-theme');else r.dataset.theme=theme;try{localStorage.setItem('piacfg.design.theme',theme);}catch(e){}}
+function setTheme(t){theme=t;applyTheme();draw();}
+function toggleTheme(){setTheme(resolvedDark()?'light':'dark');}
+/* ---- menu ---- */
+function hideMenu(){const m=$('#menu');if(m)m.style.display='none';}
+function openMenu(id,x,y){
+ const s=get(id);if(!s)return;
+ const items=[];
+ if(!(st==='on'&&conn===id))items.push(['go','اتصال به این سرور',IC.power]);
+ if(st==='on')items.push(['disconnect','قطع اتصال',IC.x]);
+ items.push(['details','جزئیات سرور',IC.info]);
+ items.push(['ping','تست سلامت و تاخیر',IC.ping]);
+ items.push(['speed','تست سرعت این سرور',IC.speed]);
+ items.push(['copyip','کپی IP',IC.copy]);
+ items.push(['copyname','کپی نام سرور',IC.copy]);
+ const f=fav.includes(id);
+ items.push(['fav',f?'حذف از علاقه مندی ها':'افزودن به علاقه مندی ها',IC.star]);
+ const m=$('#menu');
+ m.innerHTML=items.map(([k,n,ic])=>`<button role="menuitem" data-menu="${k}" data-id="${id}">${I(ic)}${n}</button>`).join('');
+ m.style.display='block';
+ const w=210,h=items.length*35+10;
+ m.style.left=Math.max(4,Math.min(x,innerWidth-w-6))+'px';
+ m.style.top=Math.max(4,Math.min(y,innerHeight-h-6))+'px';
+}
+function menuAction(k,id){
+ const s=get(id);
+ if(k==='go')go(id);
+ else if(k==='disconnect')disconnect();
+ else if(k==='details')serverDialog(id);
+ else if(k==='ping')pingOne(id);
+ else if(k==='speed')speedDialog(id);
+ else if(k==='copyip'){if(s)copyText(s.ip,'IP سرور کپی شد.');}
+ else if(k==='copyname'){if(s)copyText(s.name,'نام سرور کپی شد.');}
+ else if(k==='fav')toggleFav(id);
+}
+/* ---- events ---- */
+document.addEventListener('click',e=>{
+ if(e.target.id==='modal'){closeDialog();return;}
+ hideMenu();
+ const mb=e.target.closest('[data-menu]');
+ if(mb){menuAction(mb.dataset.menu,mb.dataset.id);return;}
+ const pb=e.target.closest('[data-protect]');
+ if(pb){protectDialog();return;}
+ const b=e.target.closest('button');
+ if(!b){const row=e.target.closest('[data-row]');if(row)rowClick(row.dataset.srv);return;}
+ clearTimeout(pickTimer);pickTimer=null;pickId=null;
+ const d=b.dataset;
+ if('dlg' in d){const i=+d.dlg,btn=dlgBtns[i];closeDialog();if(btn&&btn.act)btn.act();return;}
+ if('dlgpick' in d){closeDialog();go(d.dlgpick);return;}
+ if('snoozemin' in d){const m=+d.snoozemin;closeDialog();startSnooze(m);return;}
+ if('sz' in d){dlgSize=+d.sz;syncDlg();return;}
+ if('min' in d||'max' in d){toast('این دکمه ها در برنامه واقعی پنجره را کوچک یا بزرگ می کنند.','info');return;}
+ if('close' in d){askExit();return;}
+ if('theme' in d){toggleTheme();return;}
+ if('panel' in d){if(viewMode==='panel'){setMode(panelFrom==='mini'?'mini':'cards');}else{panelFrom=viewMode;setMode('panel');}draw();return;}
+ if('tab' in d){tab=+d.tab;openPanel();draw();return;}
+ if('open' in d){tab=0;openPanel();draw();return;}
+ if('goaccount' in d){tab=2;openPanel();draw();return;}
+ if('demo' in d){demoSet(d.demo);return;}
+ if('demodetached' in d){detached=!detached;if(detached){st='off';conn=null;}draw();return;}
+ if('demoothervpn' in d){otherVpn=!otherVpn;draw();return;}
+ if('demonewnet' in d){newNet=!newNet;draw();return;}
+ if('msg' in d){
+  const m={ok:['فهرست سرورها بروزرسانی شد.','ok'],warn:['فهرست علاقه مندی ها پر است (10 مورد).','warn'],err:['اتصال ناموفق بود؛ جزئیات در رویدادها ثبت شد.','err'],info:['اتصال لغو شد.','info']}[d.msg];
+  if(m)toast(m[0],m[1]);
+  return;
+ }
+ if('dlgdemo' in d){errorDemoDialog();return;}
+ if('wizarddemo' in d){wizardDialog();return;}
+ if('demologin' in d){logged=!logged;user=logged?'p•••••••':'';if(!logged&&st!=='off'){st='off';conn=null;dl=0;up=0;}draw();return;}
+ if('power' in d){powerClick();return;}
+ if('quick' in d){quickConnect();return;}
+ if('restore' in d){restoreInternet();return;}
+ if('stopre' in d){clearTimeout(connTimer);st='off';conn=null;addEv('info','PC-1010','اتصال مجدد متوقف شد');toast('اتصال مجدد متوقف شد.','info');draw();return;}
+ if('resume' in d){resumeFromSnooze();return;}
+ if('snooze' in d){snoozeDialog();return;}
+ if('usedet' in d){useDetached();return;}
+ if('dismissbanner' in d){if(d.dismissbanner==='otherVpn')otherVpn=false;if(d.dismissbanner==='newNet')newNet=false;draw();return;}
+ if('connectnow' in d){newNet=false;quickConnect();return;}
+ if('retry' in d){connect();return;}
+ if('clean' in d){cleanResidue();return;}
+ if('fav' in d){toggleFav(d.fav);return;}
+ if('speed' in d){speedDialog(d.speed);return;}
+ if('ping' in d){pingOne(d.ping);return;}
+ if('details' in d){serverDialog(d.details);return;}
+ if('pickopen' in d){quickPick();return;}
+ if('go' in d){go(d.go);return;}
+ if('best' in d){best();return;}
+ if('refresh' in d){refreshList();return;}
+ if('page' in d){const v=viewList();if(d.page==='prev'&&page>0)page--;else if(d.page==='next'&&page<v.pages-1)page++;updateServersDom();return;}
+ if('sort' in d){if(sort===d.sort)dir=-dir;else{sort=d.sort;dir=sort==='sp'?-1:1;}page=0;draw();return;}
+ if('chip' in d){
+  const k=d.chip;
+  if(k==='all'){view='all';favOnly=false;fastOnly=false;streamOnly=false;recentOnly=false;}
+  else if(k==='top'){view=view==='top'?'all':'top';favOnly=false;fastOnly=false;streamOnly=false;recentOnly=false;}
+  else if(k==='fav'){favOnly=!favOnly;if(favOnly)view='all';}
+  else if(k==='fast'){fastOnly=!fastOnly;if(fastOnly)view='all';}
+  else if(k==='stream'){streamOnly=!streamOnly;if(streamOnly)view='all';}
+  else if(k==='recent'){recentOnly=!recentOnly;if(recentOnly)view='all';}
+  page=0;draw();return;
+ }
+ if('preset' in d){const p=d.preset;view='all';favOnly=false;fastOnly=false;streamOnly=false;recentOnly=false;if(p==='game'){sort='ms';dir=1;}else{sort='sp';dir=-1;}page=0;toast(p==='game'?'مرتب سازی برای بازی: کمترین تاخیر':'مرتب سازی برای دانلود: بیشترین سرعت','info');draw();return;}
+ if('group' in d){groupDialog();return;}
+ if('groupcc' in d){ccFilter=d.groupcc;page=0;tab=0;openPanel();closeDialog();draw();return;}
+ if('portfwd' in d){toast('فیلتر پورت فوروارد بعد از بررسی پرچم فهرست v7 اضافه می شود (در حال تحقیق).','info');return;}
+ if('clearfilter' in d){q='';ccFilter='';status='';view='all';favOnly=false;fastOnly=false;streamOnly=false;recentOnly=false;page=0;draw();return;}
+ if('compare' in d){compareDialog();return;}
+ if('columns' in d){columnsDialog();return;}
+ if('colmove' in d){const i=+d.colmove,j=i+(+d.dir);if(j>=0&&j<colOrder.length){const t=colOrder[i];colOrder[i]=colOrder[j];colOrder[j]=t;draw();columnsDialog();}return;}
+ if('multispeed' in d){multiSpeedDialog();return;}
+ if('testfav' in d){fav.forEach(id=>{const s=get(id);if(s)testServer(s);});toast('تاخیر علاقه مندی ها دوباره تست شد.','ok');draw();return;}
+ if('scan' in d){
+  if(d.scan==='all'){if(scan&&scan.running)stopScan();else confirmTestAll();}
+  else if(!(scan&&scan.running))defaultScan();
+  return;
+ }
+ if('copyev' in d){
+  const txt=[...events].sort((a,b)=>b.t-a.t).map(e=>fmtHMS(e.t)+' '+e.lvl+' '+e.code+' '+e.text).join('\n');
+  copyText(txt,'رویدادها کپی شد.');
+  return;
+ }
+ if('evedel' in d){events=events.filter(e=>e.id!==d.evedel);toast('رویداد حذف شد.','info');draw();return;}
+ if('evclean' in d){const cut=Date.now()-24*3600000;const before=events.length;events=events.filter(e=>e.t.getTime()>=cut);toast(before-events.length?('رویدادهای قدیمی حذف شد: '+L(before-events.length)):'رویداد قدیمی تری وجود ندارد.','info');evPage=0;draw();return;}
+ if('evclear' in d){if(!events.length){toast('رویدادی برای حذف نیست.','info');return;}openDialog('حذف همه رویدادها','<p>همه رویدادهای مهم حذف شوند؟ این کار برگشت پذیر نیست.</p>',[{t:'حذف همه',cls:'btn dgr',act:()=>{events=[];evPage=0;toast('همه رویدادها حذف شد.','ok');draw();}},{t:'انصراف',cls:'btn'}],'warn');return;}
+ if('evrefresh' in d){evPage=0;toast('رویدادها بروزرسانی شد.','info');draw();return;}
+ if('evpage' in d){const pages=Math.max(1,Math.ceil(events.length/evPageSize));if(d.evpage==='prev'&&evPage>0)evPage--;else if(d.evpage==='next'&&evPage<pages-1)evPage++;draw();return;}
+ if('settab' in d){setTab=+d.settab;draw();return;}
+ if('login' in d){doLogin();return;}
+ if('session' in d){doSession();return;}
+ if('logout' in d){logoutDialog();return;}
+ if('renew' in d){sessionExp=new Date(Date.now()+20*3600000);addEv('info','PC-2011','نشست PIA تمدید شد');toast('نشست تا 20 ساعت دیگر تمدید شد.','ok');draw();return;}
+ if('piaaccount' in d){toast('در برنامه واقعی، صفحه حساب PIA در مرورگر باز می شود.','info');return;}
+ if('themeopt' in d){setTheme(d.themeopt);return;}
+ if('sizepre' in d){speedMb=+d.sizepre;draw();return;}
+ if('openfolder' in d){toast('در برنامه واقعی، پوشه داده در ویندوز باز می شود.','info');return;}
+ if('diag' in d){diagDialog();return;}
+ if('backup' in d){openDialog('پشتیبان گیری','<p>فایل پشتیبان شامل تنظیمات، علاقه مندی ها، سرورهای اخیر و چیدمان ستون ها است و رمز و توکن در آن نیست.</p><p class="mut">مسیر پیشنهادی: Documents\\PiaConfig-backup.json</p>',[{t:'ذخیره فایل',cls:'btn pri',act:()=>toast('فایل پشتیبان ذخیره شد.','ok')},{t:'انصراف',cls:'btn'}],'info');return;}
+ if('restorebak' in d){openDialog('بازیابی از فایل','<p>تنظیمات و علاقه مندی ها از فایل پشتیبان جایگزین می شوند. ادامه می دهید؟</p>',[{t:'انتخاب فایل',cls:'btn pri',act:()=>toast('تنظیمات از فایل پشتیبان بازیابی شد.','ok')},{t:'انصراف',cls:'btn'}],'warn');return;}
+ if('resetdata' in d){resetDialog();return;}
+ if('exportconf' in d){exportConfDialog();return;}
+ if('checkupd' in d){openDialog('بررسی به روزرسانی','<p>نسخه فعلی: <span class="ltr">v0.9.0</span></p><p>آخرین نسخه منتشرشده: <span class="ltr">v0.9.0</span> — برنامه به روز است.</p>',[{t:'باشه',cls:'btn pri'}],'info');return;}
+ if('guide' in d){toast('در برنامه واقعی، راهنمای فارسی باز می شود.','info');return;}
+ if('opengithub' in d){toast('در برنامه واقعی، صفحه GitHub پروژه باز می شود.','info');return;}
+ if('bypassdel' in d){bypassApps.splice(+d.bypassdel,1);toast('برنامه از فهرست حذف شد.','info');draw();return;}
+ if('bypassadd' in d){bypassAddDialog();return;}
+ if('bypassaddone' in d){const n=d.bypassaddone;if(!bypassApps.some(a=>a.n===n))bypassApps.push({n,p:d.bypasspath||('C:\\Program Files\\'+n),on:true});toast(n+' اضافه شد.','ok');closeDialog();draw();return;}
+ if('bypassfile' in d){toast('در برنامه واقعی، پنجره انتخاب فایل exe باز می شود.','info');return;}
+ if('bypasspreset' in d){const p=d.bypasspreset;const names=p==='بانک ها'?['BankingApp.exe','BankPortal.exe']:['Telegram.exe','WhatsApp.exe'];let added=0;names.forEach(n=>{if(!bypassApps.some(a=>a.n===n)){bypassApps.push({n,p:'C:\\Program Files\\'+n,on:true});added++;}});toast(added?p+' اضافه شد.':'برنامه های '+p+' از قبل در فهرست هستند.','ok');draw();return;}
+ if('bypassipadd' in d){if(opt.bypassIps.trim()){addEv('info','PC-1100','آدرس برای Bypass ثبت شد: '+opt.bypassIps);toast('آدرس به فهرست خارج از تونل اضافه شد.','ok');}return;}
+ if('trustedadd' in d){if(!opt.trusted.includes('Home-5G-2'))opt.trusted.push('Home-5G-2');toast('شبکه فعلی به فهرست مورداعتماد اضافه شد.','ok');draw();return;}
+ if('trusteddel' in d){opt.trusted.splice(+d.trusteddel,1);draw();return;}
+ if('optset' in d){opt[d.optset]=d.val;draw();return;}
+ if('expandcards' in d){layoutEdit=false;if(viewMode==='mini')setMode('cards');else setMode('mini');draw();return;}
+ if('layoutedit' in d){layoutEdit=!layoutEdit;if(layoutEdit&&viewMode==='mini')setMode('cards');draw();return;}
+ if('cardup' in d){moveCard(d.cardup,-1);return;}
+ if('carddown' in d){moveCard(d.carddown,1);return;}
+ if('resetcards' in d){cardOrder=[...CARD_DEFAULT];hide={};saveCards();toast('ترتیب کارت ها به حالت پیش فرض برگشت.','ok');draw();return;}
+ if('picklast' in d){const s=get(d.picklast);if(s){cur=s.id;lastConn=s.id;toast('سرور '+s.name+' انتخاب شد.','info');draw();}return;}
+ if('connectlast' in d){const s=get(d.connectlast);if(!s)return;cur=s.id;if(st==='on'&&conn!==s.id){draw();confirmSwitch(s.id);}else if(st==='off'||st==='err'){connect();}else{draw();}return;}
+ if('treeview' in d){if(!treeView){treeView=true;const c=CUR();if(c)openCountries.add(c.cc);}else treeView=false;page=0;draw();return;}
+ if('flatview' in d){treeView=false;page=0;draw();return;}
+ if('grptoggle' in d){const cc=d.grptoggle;if(openCountries.has(cc))openCountries.delete(cc);else openCountries.add(cc);updateServersDom();return;}
+ if('grpcloseall' in d){openCountries.clear();updateServersDom();return;}
+ if('statsrange' in d){statsRange=d.statsrange;draw();return;}
+ if('resetusage' in d){toast('آمار مصرف بازنشانی شد.','ok');return;}
+ if('routeruledel' in d){routeRules.splice(+d.routeruledel,1);draw();return;}
+ if('routeruleadd' in d){const inp=$('#routerule');if(inp&&inp.value.trim()){routeRules.push(inp.value.trim());draw();}return;}
+ if('reopen' in d){closed=false;draw();return;}
+});
+document.addEventListener('dblclick',e=>{
+ if(e.target.closest('button'))return;
+ const row=e.target.closest('[data-row]');
+ if(row){clearTimeout(pickTimer);pickTimer=null;pickId=null;}
+});
+document.addEventListener('contextmenu',e=>{
+ const t=e.target.closest('[data-srv]');
+ if(!t)return;
+ e.preventDefault();
+ openMenu(t.dataset.srv,e.clientX,e.clientY);
+});
+document.addEventListener('dragstart',e=>{
+ const w=e.target.closest('.cardwrap[data-cardkey]');if(!w||!layoutEdit)return;
+ dragCard=w.dataset.cardkey;
+ try{e.dataTransfer.setData('text/plain',dragCard);e.dataTransfer.effectAllowed='move';}catch(_){}
+});
+document.addEventListener('dragover',e=>{
+ const w=e.target.closest('.cardwrap[data-cardkey]');if(!w||!layoutEdit||!dragCard)return;
+ e.preventDefault();
+ document.querySelectorAll('.cardwrap.dragover').forEach(x=>x.classList.remove('dragover'));
+ w.classList.add('dragover');
+});
+document.addEventListener('drop',e=>{
+ const w=e.target.closest('.cardwrap[data-cardkey]');if(!w||!layoutEdit||!dragCard)return;
+ e.preventDefault();
+ const target=w.dataset.cardkey;
+ if(target!==dragCard){
+  const from=cardOrder.indexOf(dragCard),to=cardOrder.indexOf(target);
+  if(from>=0&&to>=0){cardOrder.splice(from,1);cardOrder.splice(to,0,dragCard);saveCards();}
+ }
+ dragCard=null;draw();
+});
+document.addEventListener('dragend',()=>{dragCard=null;document.querySelectorAll('.cardwrap.dragover').forEach(x=>x.classList.remove('dragover'));});
+document.addEventListener('input',e=>{
+ if(e.target.id==='q'){q=e.target.value;page=0;updateServersDom();}
+ else if(e.target.id==='dlsz'){const v=+e.target.value;if(v>=1&&v<=500){dlgSize=v;syncDlg();}}
+});
+document.addEventListener('change',e=>{
+ const d=e.target.dataset;
+ if(d.f==='country'){ccFilter=e.target.value;page=0;updateServersDom();}
+ else if(d.f==='status'){status=e.target.value;page=0;updateServersDom();}
+ else if('card' in d){hide[d.card]=!e.target.checked;saveCards();draw();}
+ else if(e.target.id==='szcustom'){speedMb=Math.min(500,Math.max(1,Math.round(+e.target.value||20)));draw();}
+ else if('opt' in d){opt[d.opt]=e.target.checked;draw();}
+ else if('appon' in d){bypassApps[+d.appon].on=e.target.checked;draw();}
+ else if('optsel' in d){opt[d.optsel]=e.target.value;draw();}
+ else if('opttxt' in d){const k=d.opttxt;if(k==='retryCount'){opt[k]=Math.min(10,Math.max(1,+e.target.value||1));draw();}else{opt[k]=e.target.value;}}
+});
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'){hideMenu();closeDialog();return;}
+ if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='f'&&openP&&tab===0){const qq=$('#q');if(qq){e.preventDefault();qq.focus();qq.select();}return;}
+ if(e.key==='F5'){e.preventDefault();refreshList();return;}
+ if((e.key==='Enter'||e.key===' ')&&e.target.matches('[data-protect]')){e.preventDefault();protectDialog();}
+ if(e.target.id==='lp'&&e.key==='Enter')doLogin();
+ if(e.target.id==='lu'&&e.key==='Enter'){const p=$('#lp');if(p)p.focus();}
+});
+mq.addEventListener?mq.addEventListener('change',()=>{if(theme==='auto')draw();}):null;
+/* ---- timer ---- */
+setInterval(()=>{
+ if(st==='snooze'){
+  if(Date.now()>=snoozeUntil){resumeFromSnooze();return;}
+  const sub=$('.hero .sub');
+  if(sub){const left=Math.max(0,Math.floor((snoozeUntil-Date.now())/1000));sub.textContent='اتصال خودکار پس از '+Math.floor(left/60)+':'+String(left%60).padStart(2,'0')+' دیگر';}
+  return;
+ }
+ if(st!=='on')return;
+ const c=$('#clock');if(c)c.textContent=clockStr();
+ if(!speedBusy&&!closed){
+  dl+=Math.random()*0.6;up+=Math.random()*0.1;
+  dlv=0.2+Math.random()*4.2;upv=0.02+Math.random()*0.7;
+  dlHist.push(dlv);dlHist.shift();
+  const dv=$('#dlv'),uv=$('#upv'),sp=$('#sparkp');
+  if(dv)dv.textContent=dlv.toFixed(1);
+  if(uv)uv.textContent=upv.toFixed(1);
+  if(sp)sp.setAttribute('points',sparkPoints());
+ }
+ const dn=$('#dn'),uel=$('#up');
+ if(dn)dn.textContent=dl.toFixed(1)+' MB';
+ if(uel)uel.textContent=up.toFixed(1)+' MB';
+},1000);
+/* ---- init ---- */
+try{const t=localStorage.getItem('piacfg.design.theme');if(t==='light'||t==='dark'||t==='auto')theme=t;}catch(e){}
+try{const saved=JSON.parse(localStorage.getItem('piacfg.design.v4.cards')||'null');if(saved&&Array.isArray(saved.order)){const valid=saved.order.filter(k=>CARD_DEFAULT.includes(k));cardOrder=valid.concat(CARD_DEFAULT.filter(k=>!valid.includes(k)));}if(saved&&saved.hide&&typeof saved.hide==='object')hide=saved.hide;}catch(e){}
+try{const sm=JSON.parse(localStorage.getItem('piacfg.design.v4.mode')||'null');if(sm&&sm.cards===true){viewMode='cards';cardsExpanded=true;}else{viewMode='mini';cardsExpanded=false;}openP=false;}catch(e){viewMode='mini';cardsExpanded=false;openP=false;}
+applyTheme();
+draw();
+$('#showcase').innerHTML=showcaseHtml()+showcase2Html()+showcase3Html();
+
+const SOON=/Kill|DNS دلخواه|Bypass|Split|تبلیغات|MACE|پورت|Port|Dedicated|اختصاصی|Multi|پروکسی|پروتکل|پلن|آپلود|کانفیگ|اتصال خودکار|مورداعتماد|شبکه جدید|توقف موقت|نوسان|دست دادن/;
+const LOCK='<svg viewBox="0 0 24 24" stroke-width="2"><path d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3"/></svg>';
+function polish(){
+ document.querySelectorAll('#app .set,#app .chip,#app .btn,.dlg .set,.dlg tr').forEach(el=>{if(el.dataset.soon||!SOON.test(el.textContent)||el.closest('.speedrow,.two'))return;
+  el.dataset.soon=1;el.setAttribute('aria-disabled','true');el.title='نیازمند هسته: هنوز پیاده سازی نشده';
+  el.querySelectorAll('input,select,button').forEach(c=>{c.disabled=true;if(c.type==='checkbox'||c.type==='radio')c.checked=false;else if(c.tagName==='INPUT')c.value=''});
+  el.insertAdjacentHTML('beforeend','<span class="soon">به زودی</span>')});
+ document.querySelectorAll('#cards .card div>b,#cards .card div>span').forEach(e=>{if(e.textContent==='2 برنامه')e.textContent='به زودی'});
+ document.querySelectorAll('.tray .thead .logo,.wnotify .logo').forEach(e=>{if(!e.dataset.l){e.dataset.l=1;e.innerHTML=LOCK}});
+ const t=document.querySelector('.tray .titem');if(t){const w=document.body.dataset.st==='on'?'قطع اتصال':'اتصال به '+get(cur).name;if(t.textContent.trim()!==w)t.textContent=w}
+ const d=[...document.querySelectorAll('.dlg')].find(x=>x.offsetParent&&!x.closest('.scard')&&/جزئیات/.test(x.querySelector('h4')?.textContent||''));
+ if(d&&document.body.dataset.st==='on'&&!d.querySelector('.exitip'))d.querySelector('.db')?.insertAdjacentHTML('beforeend','<div class="set exitip"><span>IP خروج تونل</span><b class="ltr">203.0.113.42</b></div>');
+ const c=document.getElementById('cards');
+ if(c&&!document.querySelector('#app.layoutedit,#app.mini')){const card=r=>[...c.children].find(x=>r.test(x.querySelector('.ctitle')?.textContent||''));
+  const low=[c.querySelector('.hero .sub'),card(/اخیر/),c.querySelector('.speedrow'),c.querySelector('.prot')||card(/محافظت/)||[...c.children].find(x=>/Kill-switch/.test(x.textContent)),card(/IP/),card(/مصرف/),card(/انتخاب شده/)].filter(Boolean);
+  low.forEach(x=>x.style.display='');for(const x of low){if(c.scrollHeight<=c.clientHeight)break;x.style.display='none'}}
+ const a=document.getElementById('app'),z=Math.min(1,(innerHeight-8)/744);if(a.style.zoom!=String(z))a.style.zoom=z;
+}
+new MutationObserver(polish).observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['data-st']});
+addEventListener('resize',polish);polish();
+document.addEventListener('click',e=>{if(e.target.closest('[data-soon]')){e.preventDefault();e.stopPropagation();toast('این قابلیت هنوز در هسته پیاده سازی نشده','info')}},true);
+</script></body></html>
