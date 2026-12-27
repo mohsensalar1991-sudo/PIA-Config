@@ -183,6 +183,13 @@ public sealed class ConnectionManager
         }
     }
 
+    private static async Task<(T Value, long ElapsedMs)> MeasureTaskAsync<T>(Task<T> task)
+    {
+        var sw = Stopwatch.StartNew();
+        var value = await task;
+        return (value, sw.ElapsedMilliseconds);
+    }
+
     public static Task<string?> QueryPublicIpAsync(int timeoutMs = 5000) => GetPublicIpAsync(timeoutMs);
 
     private static async Task<bool> HttpExampleOkAsync(int timeoutMs)
@@ -793,7 +800,7 @@ public sealed class ConnectionManager
                 timer.Add("waitReady", readinessSw.ElapsedMilliseconds);
 
                 const int verifyChecksGraceMs = 4000;
-                int retryDelayMs = 400;
+                int retryDelayMs = 200;
                 int verifyAttempt = 0;
                 long? evidenceAtMs = null;
                 while (DateTime.UtcNow < deadline)
@@ -802,27 +809,29 @@ public sealed class ConnectionManager
                     int remaining = (int)Math.Max(0, (deadline - DateTime.UtcNow).TotalMilliseconds);
                     if (remaining < 500) break;
                     verifyAttempt++;
-                    if (exitIp is null)
+                    int attemptBudget = Math.Min(5000, remaining);
+                    var attemptSw = Stopwatch.StartNew();
+                    // Public IP, HTTP/DNS checks and UAPI stats are independent; run them together so an
+                    // attempt takes the slowest probe instead of the sum. Acceptance still requires the
+                    // same evidence after all three finish (fresh handshake, data path or new exit IP).
+                    var ipTask = exitIp is null
+                        ? MeasureTaskAsync(GetPublicIpAsync(attemptBudget, cancelToken))
+                        : Task.FromResult<(string? Value, long ElapsedMs)>((null, 0));
+                    var checksTask = MeasureTaskAsync(QueryTunnelChecksAsync(attemptBudget, dnsServers));
+                    var statsTask = MeasureTaskAsync(TunnelStatsReader.QueryAsync(ServiceManager.TunnelName, 1000));
+                    await Task.WhenAll(ipTask, checksTask, statsTask);
+                    var ipResult = await ipTask;
+                    if (ipResult.Value != null && (string.IsNullOrEmpty(baselineIp) || !string.Equals(ipResult.Value, baselineIp, StringComparison.Ordinal)))
                     {
-                        int ipBudget = Math.Min(5000, remaining);
-                        var ip = await GetPublicIpAsync(ipBudget, cancelToken);
-                        if (ip != null && (string.IsNullOrEmpty(baselineIp) || !string.Equals(ip, baselineIp, StringComparison.Ordinal)))
-                        {
-                            exitIp = ip;
-                            unverified = false;
-                        }
+                        exitIp = ipResult.Value;
+                        unverified = false;
                     }
                     cancelToken.ThrowIfCancellationRequested();
-                    remaining = (int)Math.Max(0, (deadline - DateTime.UtcNow).TotalMilliseconds);
-                    if (remaining >= 500)
-                    {
-                        int checkBudget = Math.Min(5000, remaining);
-                        var checks = await QueryTunnelChecksAsync(checkBudget, dnsServers);
-                        httpOk = checks.HttpOk;
-                        dnsOk = checks.DnsOk;
-                    }
-                    cancelToken.ThrowIfCancellationRequested();
-                    var stats = await TunnelStatsReader.QueryAsync(ServiceManager.TunnelName, 1000);
+                    var checksResult = await checksTask;
+                    httpOk = checksResult.Value.HttpOk;
+                    dnsOk = checksResult.Value.DnsOk;
+                    var statsResult = await statsTask;
+                    var stats = statsResult.Value;
                     lastStats = stats;
                     bool bothChecksOk = httpOk && dnsOk;
                     bool dataPathOk = httpOk || dnsOk;
@@ -834,9 +843,9 @@ public sealed class ConnectionManager
                         if (!evidenceAtMs.HasValue) evidenceAtMs = verifySw.ElapsedMilliseconds;
                         if (verifySw.ElapsedMilliseconds - evidenceAtMs.Value >= verifyChecksGraceMs) break;
                     }
-                    AppLog.Info("PC-3004", $"verify attempt={verifyAttempt} elapsed_ms={verifySw.ElapsedMilliseconds} exit_ip={(exitIp is null ? "none" : "ok")} http={(httpOk ? "ok" : "failed")} dns={(dnsOk ? "ok" : "failed")} handshake_evidence={unverifiedEvidence} stats_available={(stats?.Available ?? false)}");
+                    AppLog.Info("PC-3004", $"verify attempt={verifyAttempt} elapsed_ms={verifySw.ElapsedMilliseconds} attempt_ms={attemptSw.ElapsedMilliseconds} ip_ms={ipResult.ElapsedMs} checks_ms={checksResult.ElapsedMs} stats_ms={statsResult.ElapsedMs} exit_ip={(exitIp is null ? "none" : "ok")} http={(httpOk ? "ok" : "failed")} dns={(dnsOk ? "ok" : "failed")} handshake_evidence={unverifiedEvidence} stats_available={(stats?.Available ?? false)}");
                     await Task.Delay(retryDelayMs, cancelToken);
-                    retryDelayMs = Math.Min(1500, retryDelayMs + 300);
+                    retryDelayMs = Math.Min(1000, retryDelayMs + 200);
                 }
             }
             finally
