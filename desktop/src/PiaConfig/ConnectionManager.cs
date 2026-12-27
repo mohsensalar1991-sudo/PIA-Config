@@ -753,70 +753,97 @@ public sealed class ConnectionManager
             bool unverified = false;
             TunnelStats? lastStats = null;
             var verifySw = Stopwatch.StartNew();
+            var deadline = DateTime.UtcNow.AddSeconds(25);
             try
             {
-                var ready = NetworkOps.CaptureState();
-                var readyRoutes = NetworkOps.TunnelRouteDestinations(ready, adapter.IfIndex);
-                var readyDns = NetworkOps.DnsForInterface(ready, adapter.IfIndex);
-                bool endpointRoutePresent = ready.Routes.Any(r => r.StartsWith(key.ServerIp + "/32|", StringComparison.OrdinalIgnoreCase));
-                AppLog.Info("PC-3004", $"verify readiness: tunnel_routes=[{string.Join(",", readyRoutes)}] tunnel_dns=[{string.Join(",", readyDns)}] endpoint_route={endpointRoutePresent} adapter_ifIndex={adapter.IfIndex}");
-            }
-            catch (Exception ex)
-            {
-                AppLog.Warn("PC-3004", "verify readiness snapshot failed: " + ex.GetType().Name);
-            }
-            // Routes and DNS were just applied by PowerShell; give the network stack and DNS client a
-            // short settling window before the first probe, then retry with spaced delays.
-            await Task.Delay(250, cancelToken);
-            const int verifyChecksGraceMs = 4000;
-            int retryDelayMs = 400;
-            int verifyAttempt = 0;
-            long? evidenceAtMs = null;
-            var deadline = DateTime.UtcNow.AddSeconds(25);
-            while (DateTime.UtcNow < deadline)
-            {
-                cancelToken.ThrowIfCancellationRequested();
-                int remaining = (int)Math.Max(0, (deadline - DateTime.UtcNow).TotalMilliseconds);
-                if (remaining < 500) break;
-                verifyAttempt++;
-                if (exitIp is null)
+                // Wait until the adapter has an IPv4 address, both split routes exist and DNS is
+                // assigned before firing full probes; probes used to fail three times while the
+                // network configuration was still settling. The 25s verification deadline starts
+                // before this wait, so acceptance is not loosened.
+                var readinessSw = Stopwatch.StartNew();
+                var readinessDeadline = DateTime.UtcNow.AddSeconds(5);
+                TunnelReadiness readiness = new(false, false, false, false, false);
+                while (true)
                 {
-                    int ipBudget = Math.Min(5000, remaining);
-                    var ip = await GetPublicIpAsync(ipBudget, cancelToken);
-                    if (ip != null && (string.IsNullOrEmpty(baselineIp) || !string.Equals(ip, baselineIp, StringComparison.Ordinal)))
+                    cancelToken.ThrowIfCancellationRequested();
+                    try
                     {
-                        exitIp = ip;
-                        unverified = false;
+                        AdapterWaitResult? wait = NetworkOps.TryGetAdapter(ServiceManager.TunnelName, out var found) ? found : null;
+                        var snap = NetworkOps.CaptureState();
+                        readiness = NetworkOps.EvaluateTunnelReadiness(snap, wait, key.ServerIp);
+                        if (readiness.Ready)
+                        {
+                            var live = NetworkOps.TunnelAdapter(snap);
+                            AppLog.Info("PC-3004", $"verify readiness: ready=true wait_ms={readinessSw.ElapsedMilliseconds} tunnel_routes=[{string.Join(",", live is null ? Array.Empty<string>() : NetworkOps.TunnelRouteDestinations(snap, live.IfIndex))}] tunnel_dns=[{string.Join(",", live is null ? Array.Empty<string>() : NetworkOps.DnsForInterface(snap, live.IfIndex))}] endpoint_route={readiness.EndpointRoute} adapter_up={readiness.AdapterUp} adapter_address={readiness.HasAddress} adapter_ifIndex={live?.IfIndex ?? 0}");
+                            break;
+                        }
+                        if (DateTime.UtcNow >= readinessDeadline || DateTime.UtcNow >= deadline.AddMilliseconds(-500))
+                        {
+                            var live = NetworkOps.TunnelAdapter(snap);
+                            AppLog.Warn("PC-3004", $"verify readiness timed out wait_ms={readinessSw.ElapsedMilliseconds} ready=false adapter_up={readiness.AdapterUp} adapter_address={readiness.HasAddress} split_routes={readiness.SplitRoutes} dns={readiness.Dns} endpoint_route={readiness.EndpointRoute} adapter_ifIndex={live?.IfIndex ?? 0}");
+                            break;
+                        }
                     }
+                    catch (Exception ex)
+                    {
+                        AppLog.Warn("PC-3004", "verify readiness snapshot failed: " + ex.GetType().Name);
+                    }
+                    await Task.Delay(100, cancelToken);
                 }
-                cancelToken.ThrowIfCancellationRequested();
-                remaining = (int)Math.Max(0, (deadline - DateTime.UtcNow).TotalMilliseconds);
-                if (remaining >= 500)
+                timer.Add("waitReady", readinessSw.ElapsedMilliseconds);
+
+                const int verifyChecksGraceMs = 4000;
+                int retryDelayMs = 400;
+                int verifyAttempt = 0;
+                long? evidenceAtMs = null;
+                while (DateTime.UtcNow < deadline)
                 {
-                    int checkBudget = Math.Min(5000, remaining);
-                    var checks = await QueryTunnelChecksAsync(checkBudget, dnsServers);
-                    httpOk = checks.HttpOk;
-                    dnsOk = checks.DnsOk;
+                    cancelToken.ThrowIfCancellationRequested();
+                    int remaining = (int)Math.Max(0, (deadline - DateTime.UtcNow).TotalMilliseconds);
+                    if (remaining < 500) break;
+                    verifyAttempt++;
+                    if (exitIp is null)
+                    {
+                        int ipBudget = Math.Min(5000, remaining);
+                        var ip = await GetPublicIpAsync(ipBudget, cancelToken);
+                        if (ip != null && (string.IsNullOrEmpty(baselineIp) || !string.Equals(ip, baselineIp, StringComparison.Ordinal)))
+                        {
+                            exitIp = ip;
+                            unverified = false;
+                        }
+                    }
+                    cancelToken.ThrowIfCancellationRequested();
+                    remaining = (int)Math.Max(0, (deadline - DateTime.UtcNow).TotalMilliseconds);
+                    if (remaining >= 500)
+                    {
+                        int checkBudget = Math.Min(5000, remaining);
+                        var checks = await QueryTunnelChecksAsync(checkBudget, dnsServers);
+                        httpOk = checks.HttpOk;
+                        dnsOk = checks.DnsOk;
+                    }
+                    cancelToken.ThrowIfCancellationRequested();
+                    var stats = await TunnelStatsReader.QueryAsync(ServiceManager.TunnelName, 1000);
+                    lastStats = stats;
+                    bool bothChecksOk = httpOk && dnsOk;
+                    bool dataPathOk = httpOk || dnsOk;
+                    bool unverifiedEvidence = TunnelLogic.ShouldAcceptConnectAsUnverified(stats, state.StartedAtUtc, dataPathOk);
+                    if (exitIp is not null || unverifiedEvidence)
+                    {
+                        if (exitIp is null) unverified = true;
+                        if (bothChecksOk) break;
+                        if (!evidenceAtMs.HasValue) evidenceAtMs = verifySw.ElapsedMilliseconds;
+                        if (verifySw.ElapsedMilliseconds - evidenceAtMs.Value >= verifyChecksGraceMs) break;
+                    }
+                    AppLog.Info("PC-3004", $"verify attempt={verifyAttempt} elapsed_ms={verifySw.ElapsedMilliseconds} exit_ip={(exitIp is null ? "none" : "ok")} http={(httpOk ? "ok" : "failed")} dns={(dnsOk ? "ok" : "failed")} handshake_evidence={unverifiedEvidence} stats_available={(stats?.Available ?? false)}");
+                    await Task.Delay(retryDelayMs, cancelToken);
+                    retryDelayMs = Math.Min(1500, retryDelayMs + 300);
                 }
-                cancelToken.ThrowIfCancellationRequested();
-                var stats = await TunnelStatsReader.QueryAsync(ServiceManager.TunnelName, 1000);
-                lastStats = stats;
-                bool bothChecksOk = httpOk && dnsOk;
-                bool dataPathOk = httpOk || dnsOk;
-                bool unverifiedEvidence = TunnelLogic.ShouldAcceptConnectAsUnverified(stats, state.StartedAtUtc, dataPathOk);
-                if (exitIp is not null || unverifiedEvidence)
-                {
-                    if (exitIp is null) unverified = true;
-                    if (bothChecksOk) break;
-                    if (!evidenceAtMs.HasValue) evidenceAtMs = verifySw.ElapsedMilliseconds;
-                    if (verifySw.ElapsedMilliseconds - evidenceAtMs.Value >= verifyChecksGraceMs) break;
-                }
-                AppLog.Info("PC-3004", $"verify attempt={verifyAttempt} elapsed_ms={verifySw.ElapsedMilliseconds} exit_ip={(exitIp is null ? "none" : "ok")} http={(httpOk ? "ok" : "failed")} dns={(dnsOk ? "ok" : "failed")} handshake_evidence={unverifiedEvidence} stats_available={(stats?.Available ?? false)}");
-                await Task.Delay(retryDelayMs, cancelToken);
-                retryDelayMs = Math.Min(1500, retryDelayMs + 300);
+            }
+            finally
+            {
+                timer.Add("verify", verifySw.ElapsedMilliseconds);
             }
             cancelToken.ThrowIfCancellationRequested();
-            timer.Add("verify", verifySw.ElapsedMilliseconds);
             if (exitIp is null && !unverified)
             {
                 AppLog.Error("PC-3006", $"tunnel verification timed out (no handshake/traffic within 25s; statsAvailable={lastStats?.Available} handshake={lastStats?.LastHandshakeUtc:o} rx_bytes={lastStats?.RxBytes} tx_bytes={lastStats?.TxBytes} statsError={lastStats?.Error})");
@@ -1105,10 +1132,13 @@ public sealed class ConnectionManager
         bool leaseEndpointMetadataUsed = false;
 
         var serviceStopSw = Stopwatch.StartNew();
-        ServiceManager.Stop();
-        ServiceManager.WaitStopped(8000);
-        ServiceManager.Delete();
-        ServiceManager.WaitGone(15000);
+        if (hadService)
+        {
+            ServiceManager.Stop();
+            ServiceManager.WaitStopped(8000);
+            ServiceManager.Delete();
+            ServiceManager.WaitGone(15000);
+        }
         WintunPnpDevice.RemoveLeftoverIfSafe("disconnect");
         timer.Add("serviceStopDelete", serviceStopSw.ElapsedMilliseconds);
 

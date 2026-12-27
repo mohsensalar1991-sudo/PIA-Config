@@ -43,6 +43,7 @@ internal static class Program
         TestCertHostMatch();
         TestNativeServiceQuery();
         TestLeftoverWintunAdapter();
+        TestConnectReadiness();
         TestSettingsStore();
         TestWindowPlacement();
         TestTrayLogic();
@@ -509,6 +510,68 @@ internal static class Program
         {
             Check(false, "Native vs PowerShell adapter comparison threw " + ex.GetType().Name + ": " + ex.Message);
         }
+    }
+
+    private static void TestConnectReadiness()
+    {
+        var readyState = new SystemState
+        {
+            Adapters = new List<AdapterInfo> { new() { Name = ServiceManager.TunnelName, Description = "WireGuard Tunnel", Status = "Up", IfIndex = 12 } },
+            Routes = new List<string>
+            {
+                "0.0.0.0/1|0.0.0.0|12|0",
+                "128.0.0.0/1|0.0.0.0|12|0",
+                "147.90.21.29/32|10.1.0.1|5|1",
+            },
+            Dns = new List<string> { "12|10.0.0.243,10.0.0.242" },
+        };
+        var readyWait = new AdapterWaitResult { Found = true, Up = true, HasIp = true, IfIndex = 12, Name = ServiceManager.TunnelName };
+        var ready = NetworkOps.EvaluateTunnelReadiness(readyState, readyWait, "147.90.21.29");
+        Check(ready.AdapterUp && ready.HasAddress && ready.SplitRoutes && ready.Dns && ready.EndpointRoute && ready.Ready,
+            "Connect readiness accepts a fully configured tunnel");
+        var noRoutes = new SystemState
+        {
+            Adapters = readyState.Adapters,
+            Routes = new List<string> { "0.0.0.0/0|10.1.0.1|5|0", "147.90.21.29/32|10.1.0.1|5|1" },
+            Dns = readyState.Dns,
+        };
+        Check(!NetworkOps.EvaluateTunnelReadiness(noRoutes, readyWait, "147.90.21.29").Ready,
+            "Connect readiness waits for split routes");
+        var oneRoute = new SystemState
+        {
+            Adapters = readyState.Adapters,
+            Routes = new List<string> { "0.0.0.0/1|0.0.0.0|12|0", "147.90.21.29/32|10.1.0.1|5|1" },
+            Dns = readyState.Dns,
+        };
+        Check(!NetworkOps.EvaluateTunnelReadiness(oneRoute, readyWait, "147.90.21.29").Ready,
+            "Connect readiness waits for both split routes");
+        var noDns = new SystemState { Adapters = readyState.Adapters, Routes = readyState.Routes, Dns = new List<string> { "12|" } };
+        Check(!NetworkOps.EvaluateTunnelReadiness(noDns, readyWait, "147.90.21.29").Ready,
+            "Connect readiness waits for tunnel DNS");
+        var noAddress = new AdapterWaitResult { Found = true, Up = true, HasIp = false, IfIndex = 12 };
+        Check(!NetworkOps.EvaluateTunnelReadiness(readyState, noAddress, "147.90.21.29").Ready,
+            "Connect readiness waits for tunnel adapter address");
+        var downWait = new AdapterWaitResult { Found = true, Up = false, HasIp = true, IfIndex = 12 };
+        Check(!NetworkOps.EvaluateTunnelReadiness(readyState, downWait, "147.90.21.29").Ready,
+            "Connect readiness waits for tunnel adapter up");
+        Check(!NetworkOps.EvaluateTunnelReadiness(readyState, null, "147.90.21.29").Ready,
+            "Connect readiness requires the live adapter wait result");
+        var noEndpoint = new SystemState
+        {
+            Adapters = readyState.Adapters,
+            Routes = new List<string> { "0.0.0.0/1|0.0.0.0|12|0", "128.0.0.0/1|0.0.0.0|12|0" },
+            Dns = readyState.Dns,
+        };
+        Check(!NetworkOps.EvaluateTunnelReadiness(noEndpoint, readyWait, "147.90.21.29").Ready,
+            "Connect readiness waits for the endpoint route");
+        var ghostOnly = new SystemState
+        {
+            Adapters = new List<AdapterInfo> { new() { Name = ServiceManager.TunnelName, Description = "WireGuard Tunnel", Status = "Disconnected", IfIndex = 0 } },
+            Routes = readyState.Routes,
+            Dns = readyState.Dns,
+        };
+        Check(!NetworkOps.EvaluateTunnelReadiness(ghostOnly, null, "147.90.21.29").Ready,
+            "Connect readiness ignores a ghost adapter");
     }
 
     private static void TestSettingsStore()

@@ -25,6 +25,16 @@ public sealed class PhysicalDefaultRoute
     public string Alias { get; set; } = "";
 }
 
+public sealed record TunnelReadiness(
+    bool AdapterUp,
+    bool HasAddress,
+    bool SplitRoutes,
+    bool Dns,
+    bool EndpointRoute)
+{
+    public bool Ready => AdapterUp && HasAddress && SplitRoutes && Dns && EndpointRoute;
+}
+
 public sealed class SystemState
 {
     public List<string> Routes { get; set; } = new();
@@ -207,6 +217,35 @@ public static class NetworkOps
     public static bool HasLiveTunnelAdapter(SystemState state)
     {
         return TunnelAdapterClassifier.HasLiveTunnelAdapter(state.Adapters);
+    }
+
+    /// <summary>
+    /// Checks that the tunnel adapter, its IPv4 address, both split routes and tunnel DNS are ready
+    /// before starting the post-connect probes. Probes are not loosened: this only avoids firing
+    /// full public-IP/HTTP/DNS attempts while the network configuration is still settling.
+    /// </summary>
+    public static TunnelReadiness EvaluateTunnelReadiness(SystemState state, AdapterWaitResult? wait, string? endpointIp)
+    {
+        var live = TunnelAdapter(state);
+        int index = wait is not null && wait.IfIndex > 0 ? wait.IfIndex : live?.IfIndex ?? 0;
+        bool up = wait is not null && wait.Up && index > 0;
+        bool hasAddress = wait is not null && wait.HasIp && index > 0;
+        bool splitRoutes = false;
+        bool dns = false;
+        if (index > 0)
+        {
+            var routes = TunnelRouteDestinations(state, index);
+            splitRoutes = routes.Contains("0.0.0.0/1", StringComparer.OrdinalIgnoreCase) &&
+                          routes.Contains("128.0.0.0/1", StringComparer.OrdinalIgnoreCase);
+            dns = DnsForInterface(state, index).Count > 0;
+        }
+        bool endpointRoute = false;
+        if (!string.IsNullOrWhiteSpace(endpointIp))
+        {
+            string prefix = endpointIp.Trim() + "/32|";
+            endpointRoute = state.Routes.Any(r => r.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+        }
+        return new TunnelReadiness(up, hasAddress, splitRoutes, dns, endpointRoute);
     }
 
     /// <summary>Returns the current ifIndex of the PIAConfigTunnel adapter, or 0 when it does not exist.</summary>
