@@ -433,24 +433,41 @@ public sealed class ConnectionManager
             return 1;
         }
 
+        using var prefetchCts = CancellationTokenSource.CreateLinkedTokenSource(cancelToken);
+        var serverListTask = MeasureTaskAsync(PiaApi.GetServerListAsync(prefetchCts.Token));
+        var baselineIpTask = MeasureTaskAsync(GetPublicIpAsync(5000, prefetchCts.Token));
+        var tokenTask = MeasureTaskAsync(PiaSession.GetTokenAsync(creds.Username, creds.Password, ct: prefetchCts.Token));
+        async Task CancelPrefetchAsync()
+        {
+            try { prefetchCts.Cancel(); } catch { }
+            try { await baselineIpTask; } catch { }
+            try { await tokenTask; } catch { }
+        }
+
         ServerListResult serverList;
-        var serverListSw = Stopwatch.StartNew();
-        try { serverList = await PiaApi.GetServerListAsync(); }
+        try
+        {
+            var serverListResult = await serverListTask;
+            serverList = serverListResult.Value;
+            timer.Add("serverList", serverListResult.ElapsedMs);
+        }
         catch (PiaStepException ex)
         {
-            timer.Add("serverList", serverListSw.ElapsedMilliseconds);
+            await CancelPrefetchAsync();
+            if (cancelToken.IsCancellationRequested) cancelToken.ThrowIfCancellationRequested();
             return Fail(ex);
         }
-        timer.Add("serverList", serverListSw.ElapsedMilliseconds);
         cancelToken.ThrowIfCancellationRequested();
         var region = serverList.Regions.FirstOrDefault(r => string.Equals(r.Id, regionId, StringComparison.OrdinalIgnoreCase));
         if (region is null)
         {
+            await CancelPrefetchAsync();
             _err($"ERROR PC-2002: region '{regionId}' not found. Run 'servers' to list region ids.");
             return 1;
         }
         if (region.AwgServers.Count == 0)
         {
+            await CancelPrefetchAsync();
             _err($"ERROR PC-2002: region '{regionId}' has no AWG servers.");
             return 1;
         }
@@ -464,13 +481,14 @@ public sealed class ConnectionManager
         catch (PiaStepException ex)
         {
             timer.Add("baselineCapture", baselineSw.ElapsedMilliseconds);
+            await CancelPrefetchAsync();
             return Fail(ex);
         }
         timer.Add("baselineCapture", baselineSw.ElapsedMilliseconds);
         cancelToken.ThrowIfCancellationRequested();
-        var baselineIpSw = Stopwatch.StartNew();
-        var baselineIp = await GetPublicIpAsync(5000, cancelToken);
-        timer.Add("baselineIp", baselineIpSw.ElapsedMilliseconds);
+        var baselineIpResult = await baselineIpTask;
+        var baselineIp = baselineIpResult.Value;
+        timer.Add("baselineIp", baselineIpResult.ElapsedMs);
         cancelToken.ThrowIfCancellationRequested();
         if (baselineIp is null) ShowWarning("PC-3006", "could not determine the pre-connect public IP; continuing without IP comparison");
         var others = NetworkOps.OtherTunnels(baseline.Adapters);
@@ -480,19 +498,23 @@ public sealed class ConnectionManager
         }
         if (baseline.DefaultRoute is null || baseline.DefaultRoute.IfIndex <= 0)
         {
+            await CancelPrefetchAsync();
             _err("ERROR PC-3004: no IPv4 default route found; cannot route the endpoint via the physical gateway.");
             return 1;
         }
 
         var tokenBox = new TokenBox();
-        var tokenSw = Stopwatch.StartNew();
-        try { tokenBox.Value = await PiaSession.GetTokenAsync(creds.Username, creds.Password); }
+        try
+        {
+            var tokenResult = await tokenTask;
+            tokenBox.Value = tokenResult.Value;
+            timer.Add("token", tokenResult.ElapsedMs);
+        }
         catch (PiaStepException ex)
         {
-            timer.Add("token", tokenSw.ElapsedMilliseconds);
+            if (cancelToken.IsCancellationRequested) cancelToken.ThrowIfCancellationRequested();
             return Fail(ex);
         }
-        timer.Add("token", tokenSw.ElapsedMilliseconds);
         cancelToken.ThrowIfCancellationRequested();
         AppLog.Info("PC-2010", "token acquired");
 
