@@ -37,8 +37,14 @@ jobs:
         run: |
           $work = Join-Path $env:RUNNER_TEMP 'setup'
           $pub = Join-Path $work 'publish'
-          dotnet publish desktop/src/PiaConfig/PiaConfig.csproj -c Release -r win-x64 --self-contained true -o $pub --nologo -p:DebugType=None -p:DebugSymbols=false
-          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $sw = [System.Diagnostics.Stopwatch]::StartNew()
+          dotnet publish desktop/src/PiaConfig/PiaConfig.csproj -c Release -r win-x64 --self-contained true -o $pub --nologo -p:DebugType=None -p:DebugSymbols=false -p:PublishReadyToRun=true
+          $code = $LASTEXITCODE
+          $sw.Stop()
+          if ($code -ne 0) { exit 1 }
+          $pubFiles = @(Get-ChildItem -LiteralPath $pub -Recurse -File)
+          $pubBytes = ($pubFiles | Measure-Object -Property Length -Sum).Sum
+          Write-Host ("publish_seconds=" + [math]::Round($sw.Elapsed.TotalSeconds, 1) + " publish_files=" + $pubFiles.Count + " publish_bytes=" + $pubBytes)
           $bin = Join-Path $work 'bin'
           Copy-Item (Join-Path $bin 'tunnel.dll') $pub -Force
           Copy-Item (Join-Path $bin 'wintun.dll') $pub -Force
@@ -47,8 +53,13 @@ jobs:
         shell: pwsh
         run: |
           $work = Join-Path $env:RUNNER_TEMP 'setup'
+          $sw = [System.Diagnostics.Stopwatch]::StartNew()
           & desktop/setup/build-setup.ps1 -PublishDir (Join-Path $work 'publish') -OutputDir (Join-Path $work 'out')
-          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $code = $LASTEXITCODE
+          $sw.Stop()
+          if ($code -ne 0) { exit 1 }
+          $setup = Join-Path $work 'out\Setup.exe'
+          Write-Host ("setup_build_seconds=" + [math]::Round($sw.Elapsed.TotalSeconds, 1) + " setup_bytes=" + (Get-Item -LiteralPath $setup).Length)
       - name: Upload Setup artifact
         uses: actions/upload-artifact@v4
         with:

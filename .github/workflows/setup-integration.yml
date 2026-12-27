@@ -29,7 +29,7 @@ jobs:
         run: |
           $work = Join-Path $env:RUNNER_TEMP 'setup'
           $pub = Join-Path $work 'publish'
-          dotnet publish desktop/src/PiaConfig/PiaConfig.csproj -c Release -r win-x64 --self-contained true -o $pub --nologo -p:DebugType=None -p:DebugSymbols=false
+          dotnet publish desktop/src/PiaConfig/PiaConfig.csproj -c Release -r win-x64 --self-contained true -o $pub --nologo -p:DebugType=None -p:DebugSymbols=false -p:PublishReadyToRun=true
           if ($LASTEXITCODE -ne 0) { exit 1 }
           $bin = Join-Path $work 'bin'
           Copy-Item (Join-Path $bin 'tunnel.dll') $pub -Force

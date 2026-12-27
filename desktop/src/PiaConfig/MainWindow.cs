@@ -1064,6 +1064,8 @@ public sealed class MainWindow : Window
 
         Loaded += async (_, _) =>
         {
+            await Dispatcher.Yield(DispatcherPriority.Background);
+            if (!IsLoaded) return;
             UpdateLoginState();
             UpdateStatus();
             UpdateSearchUi();
@@ -1071,9 +1073,7 @@ public sealed class MainWindow : Window
             _statusTimer.Start();
             _ipTimer.Start();
             _statsTimer.Start();
-            await RefreshServersAsync();
-            await RefreshPublicIpAsync();
-            await RefreshTunnelStatsAsync();
+            await Task.WhenAll(RefreshServersAsync(), RefreshPublicIpAsync(), RefreshTunnelStatsAsync());
             UpdateSpeedUi();
             if (_logHost.Visibility == Visibility.Visible) RefreshLogTab();
         };
@@ -1848,10 +1848,16 @@ public sealed class MainWindow : Window
         _listNote.Text = "در حال بروزرسانی فهرست سرورها…";
         try
         {
-            var list = await PiaApi.GetServerListAsync();
-            _allTargets = ServerHealthLogic.Flatten(list.Regions);
+            var list = await Task.Run(() => PiaApi.GetServerListAsync());
+            var loaded = await Task.Run(() =>
+            {
+                var targets = ServerHealthLogic.Flatten(list.Regions);
+                var names = ServerNaming.BuildNames(targets);
+                return (Targets: targets, Names: names);
+            });
+            _allTargets = loaded.Targets;
             _displayNames.Clear();
-            foreach (var pair in ServerNaming.BuildNames(_allTargets))
+            foreach (var pair in loaded.Names)
             {
                 _displayNames[pair.Key] = pair.Value;
             }
@@ -1863,9 +1869,11 @@ public sealed class MainWindow : Window
             _lastConnectedKey = null;
             _listFetchedAtUtc = list.FetchedAtUtc;
             _listFromCache = list.FromCache && !list.UsingFreshCache;
-            _listNote.Text = list.FromCache
-                ? "بروزرسانی آنلاین ناموفق بود؛ آخرین نسخه ذخیره شده استفاده شد."
-                : "فهرست سرورها بروزرسانی شد.";
+            _listNote.Text = !list.FromCache
+                ? "فهرست سرورها بروزرسانی شد."
+                : (list.UsingFreshCache
+                    ? "فهرست سرورها از نسخه ذخیره شده تازه بارگذاری شد."
+                    : "بروزرسانی آنلاین ناموفق بود؛ آخرین نسخه ذخیره شده استفاده شد.");
             UpdateCountryOptions();
             ApplyFilter();
             UpdateStatus();

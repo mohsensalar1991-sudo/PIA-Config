@@ -39,7 +39,7 @@ jobs:
         run: |
           $work = Join-Path $env:RUNNER_TEMP 'phase1'
           $pub = Join-Path $work 'publish'
-          dotnet publish desktop/src/PiaConfig/PiaConfig.csproj -c Release -r win-x64 --self-contained true -o $pub --nologo
+          dotnet publish desktop/src/PiaConfig/PiaConfig.csproj -c Release -r win-x64 --self-contained true -o $pub --nologo -p:PublishReadyToRun=true
           if ($LASTEXITCODE -ne 0) { exit 1 }
           Copy-Item (Join-Path $work 'bin\tunnel.dll') $pub -Force
           Copy-Item (Join-Path $work 'bin\wintun.dll') $pub -Force
