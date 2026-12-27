@@ -94,6 +94,10 @@ internal static class Program
         {
             RunSpeedIntegration();
         }
+        if (Environment.GetEnvironmentVariable("PIACONFIG_RUN_NATIVE_NETWORK_INTEGRATION") == "1")
+        {
+            RunNativeNetworkIntegration();
+        }
 
         Console.WriteLine($"Tests: {_passed} passed, {_failed} failed");
         if (_failed == 0) Console.WriteLine("ALL TESTS PASSED");
@@ -2242,6 +2246,62 @@ internal static class Program
         };
         Check(!NetworkOps.HasTunnelRouteResidue(unrelated32, state),
             "D07 unrelated /32 route is not considered endpoint residue");
+    }
+
+    private static void RunNativeNetworkIntegration()
+    {
+        Console.WriteLine("NATIVE integration admin=" + AppPaths.IsAdministrator());
+        Check(AppPaths.IsAdministrator(), "Native network integration runs as Administrator");
+        var state = NetworkOps.CaptureState();
+        int ifIndex = state.DefaultRoute?.IfIndex ?? 0;
+        if (ifIndex <= 0)
+        {
+            var fallback = state.Adapters.FirstOrDefault(a => a.IfIndex > 0 &&
+                string.Equals(a.Status, "Up", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(a.Name, ServiceManager.TunnelName, StringComparison.OrdinalIgnoreCase));
+            ifIndex = fallback?.IfIndex ?? 0;
+        }
+        Check(ifIndex > 0, "Native network integration finds a real adapter");
+        if (ifIndex <= 0) return;
+        var adapterInfo = state.Adapters.FirstOrDefault(a => a.IfIndex == ifIndex);
+        bool gotRow = NativeNetwork.TryGetIpInterfaceRow(ifIndex, out var originalRow, out uint getError);
+        Check(gotRow && originalRow is not null,
+            $"Native network integration reads real adapter row ifIndex={ifIndex} error={getError}");
+        if (!gotRow || originalRow is null) return;
+        int originalMetric = BitConverter.ToInt32(originalRow, NativeNetwork.OffsetIpInterfaceMetric);
+        bool originalAuto = originalRow[NativeNetwork.OffsetIpInterfaceUseAutomaticMetric] != 0;
+        byte originalSite = originalRow[NativeNetwork.OffsetIpInterfaceSitePrefixLength];
+        Console.WriteLine("NATIVE adapter name=" + (adapterInfo?.Name ?? "") + " ifIndex=" + ifIndex +
+                          " metric=" + originalMetric + " automatic=" + originalAuto +
+                          " sitePrefixLength=" + originalSite);
+        try
+        {
+            bool setOk = NativeNetwork.TrySetInterfaceMetric(ifIndex, 1);
+            var afterState = NetworkOps.CaptureState();
+            int metricAfter = afterState.IpInterfaces.FirstOrDefault(i => i.IfIndex == ifIndex)?.Metric ?? -1;
+            bool readAfter = NativeNetwork.TryGetIpInterfaceRow(ifIndex, out var afterRow, out uint readError);
+            int rowMetric = afterRow is null ? -1 : BitConverter.ToInt32(afterRow, NativeNetwork.OffsetIpInterfaceMetric);
+            bool rowAuto = afterRow is not null && afterRow[NativeNetwork.OffsetIpInterfaceUseAutomaticMetric] != 0;
+            byte rowSite = afterRow is null ? (byte)255 : afterRow[NativeNetwork.OffsetIpInterfaceSitePrefixLength];
+            Console.WriteLine("NATIVE set result=" + setOk + " captureMetric=" + metricAfter +
+                              " readRow=" + readAfter + " readError=" + readError +
+                              " rowMetric=" + rowMetric + " automatic=" + rowAuto + " sitePrefixLength=" + rowSite);
+            Check(setOk, "Native TrySetInterfaceMetric succeeds on real adapter");
+            Check(metricAfter == 1 && readAfter && afterRow is not null && rowMetric == 1 && !rowAuto && rowSite == 0,
+                "Native TrySetInterfaceMetric sets real adapter metric 1 and disables automatic metric with SitePrefixLength 0");
+        }
+        finally
+        {
+            bool restored = NativeNetwork.SetIpInterfaceRow(originalRow, out uint restoreError);
+            NativeNetwork.TryGetIpInterfaceRow(ifIndex, out var restoredRow, out _);
+            int restoredMetric = restoredRow is null ? -1 : BitConverter.ToInt32(restoredRow, NativeNetwork.OffsetIpInterfaceMetric);
+            bool restoredAuto = restoredRow is not null && restoredRow[NativeNetwork.OffsetIpInterfaceUseAutomaticMetric] != 0;
+            Console.WriteLine("NATIVE restore result=" + restored + " error=" + restoreError +
+                              " metric=" + restoredMetric + " automatic=" + restoredAuto);
+            Check(restored, $"Native network integration restores original adapter metric row error={restoreError}");
+            Check(restoredRow is not null && restoredMetric == originalMetric && restoredAuto == originalAuto,
+                "Native network integration restores metric and automatic metric to original values");
+        }
     }
 
     private static void TestReadOnlyTimingDiagnostics()

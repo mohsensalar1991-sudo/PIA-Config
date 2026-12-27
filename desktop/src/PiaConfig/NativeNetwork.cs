@@ -198,10 +198,10 @@ internal static class NativeNetwork
 
     private static int ReadInterfaceMetric(int ifIndex, string? interfaceId)
     {
-        IntPtr p = Marshal.AllocHGlobal(256);
+        IntPtr p = Marshal.AllocHGlobal(IpInterfaceRowSize);
         try
         {
-            for (int i = 0; i < 256; i++) Marshal.WriteByte(p, i, 0);
+            for (int i = 0; i < IpInterfaceRowSize; i++) Marshal.WriteByte(p, i, 0);
             // MIB_IPINTERFACE_ROW: Family at 0, InterfaceLuid at 8, InterfaceIndex at 16, Metric at 148.
             Marshal.WriteInt16(p, 0, AF_INET);
             NET_LUID luid;
@@ -216,7 +216,7 @@ internal static class NativeNetwork
             uint ret = GetIpInterfaceEntry(p);
             if (ret == NO_ERROR)
             {
-                int metric = Marshal.ReadInt32(p, 148);
+                int metric = Marshal.ReadInt32(p, OffsetIpInterfaceMetric);
                 if (metric >= 0 && metric < 1000000) return metric;
             }
         }
@@ -559,27 +559,138 @@ internal static class NativeNetwork
         }
     }
 
-    private static bool TrySetInterfaceMetric(int ifIndex, uint metric)
+    internal const int IpInterfaceRowSize = 256;
+    internal const int OffsetIpInterfaceUseAutomaticMetric = 44;
+    internal const int OffsetIpInterfaceSitePrefixLength = 144;
+    internal const int OffsetIpInterfaceMetric = 148;
+
+    internal static bool TrySetInterfaceMetric(int ifIndex, uint metric)
     {
-        IntPtr p = Marshal.AllocHGlobal(256);
+        bool ok = TrySetInterfaceMetricCore(ifIndex, metric, useAutomaticMetric: false, out uint errorCode);
+        if (!ok)
+        {
+            AppLog.Warn("PC-7000", "SetIpInterfaceEntry failed ifIndex=" + ifIndex.ToString(CultureInfo.InvariantCulture) +
+                                   " metric=" + metric.ToString(CultureInfo.InvariantCulture) +
+                                   " error=" + errorCode.ToString(CultureInfo.InvariantCulture));
+        }
+        return ok;
+    }
+
+    internal static bool TrySetInterfaceMetricCore(int ifIndex, uint metric, bool useAutomaticMetric, out uint errorCode)
+    {
+        errorCode = NO_ERROR;
+        IntPtr p = Marshal.AllocHGlobal(IpInterfaceRowSize);
         try
         {
-            for (int i = 0; i < 256; i++) Marshal.WriteByte(p, i, 0);
+            for (int i = 0; i < IpInterfaceRowSize; i++) Marshal.WriteByte(p, i, 0);
             // MIB_IPINTERFACE_ROW: Family at 0, InterfaceLuid at 8, InterfaceIndex at 16,
-            // UseAutomaticMetric at 44, Metric at 148.
+            // UseAutomaticMetric at 44, SitePrefixLength at 144, Metric at 148.
             Marshal.WriteInt16(p, 0, AF_INET);
             uint conv = ConvertInterfaceIndexToLuid((uint)ifIndex, out NET_LUID luid);
-            if (conv != NO_ERROR) return false;
+            if (conv != NO_ERROR)
+            {
+                errorCode = conv;
+                return false;
+            }
             Marshal.WriteInt64(p, 8, (long)luid.Value);
             Marshal.WriteInt32(p, 16, ifIndex);
-            if (GetIpInterfaceEntry(p) != NO_ERROR) return false;
+            uint getResult = GetIpInterfaceEntry(p);
+            if (getResult != NO_ERROR)
+            {
+                errorCode = getResult;
+                return false;
+            }
             // Set-NetIPInterface -InterfaceMetric disables automatic metric automatically.
-            Marshal.WriteByte(p, 44, 0);
-            Marshal.WriteInt32(p, 148, (int)metric);
-            return SetIpInterfaceEntry(p) == NO_ERROR;
+            Marshal.WriteByte(p, OffsetIpInterfaceUseAutomaticMetric, useAutomaticMetric ? (byte)1 : (byte)0);
+            Marshal.WriteInt32(p, OffsetIpInterfaceMetric, (int)metric);
+            uint ret = SetIpInterfaceEntry(p);
+            if (ret != NO_ERROR)
+            {
+                errorCode = ret;
+                return false;
+            }
+            return true;
         }
-        catch
+        catch (Exception ex)
         {
+            errorCode = uint.MaxValue;
+            AppLog.Warn("PC-7000", "SetIpInterfaceEntry exception ifIndex=" + ifIndex.ToString(CultureInfo.InvariantCulture) +
+                                   ": " + ex.GetType().Name + ": " + ex.Message);
+            return false;
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(p);
+        }
+    }
+
+    internal static bool TryGetIpInterfaceRow(int ifIndex, out byte[]? row, out uint errorCode)
+    {
+        row = null;
+        errorCode = NO_ERROR;
+        IntPtr p = Marshal.AllocHGlobal(IpInterfaceRowSize);
+        try
+        {
+            for (int i = 0; i < IpInterfaceRowSize; i++) Marshal.WriteByte(p, i, 0);
+            Marshal.WriteInt16(p, 0, AF_INET);
+            uint conv = ConvertInterfaceIndexToLuid((uint)ifIndex, out NET_LUID luid);
+            if (conv != NO_ERROR)
+            {
+                errorCode = conv;
+                return false;
+            }
+            Marshal.WriteInt64(p, 8, (long)luid.Value);
+            Marshal.WriteInt32(p, 16, ifIndex);
+            uint getResult = GetIpInterfaceEntry(p);
+            if (getResult != NO_ERROR)
+            {
+                errorCode = getResult;
+                return false;
+            }
+            var bytes = new byte[IpInterfaceRowSize];
+            Marshal.Copy(p, bytes, 0, bytes.Length);
+            row = bytes;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            errorCode = uint.MaxValue;
+            AppLog.Warn("PC-7000", "GetIpInterfaceEntry exception ifIndex=" + ifIndex.ToString(CultureInfo.InvariantCulture) +
+                                   ": " + ex.GetType().Name + ": " + ex.Message);
+            return false;
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(p);
+        }
+    }
+
+    internal static bool SetIpInterfaceRow(byte[] row, out uint errorCode)
+    {
+        errorCode = NO_ERROR;
+        if (row is null || row.Length < IpInterfaceRowSize)
+        {
+            errorCode = 87; // ERROR_INVALID_PARAMETER
+            return false;
+        }
+        IntPtr p = Marshal.AllocHGlobal(IpInterfaceRowSize);
+        try
+        {
+            Marshal.Copy(row, 0, p, IpInterfaceRowSize);
+            // For IPv4 MIB_IPINTERFACE_ROW SitePrefixLength must be zero.
+            Marshal.WriteByte(p, OffsetIpInterfaceSitePrefixLength, 0);
+            uint ret = SetIpInterfaceEntry(p);
+            errorCode = ret;
+            if (ret != NO_ERROR)
+            {
+                AppLog.Warn("PC-7000", "SetIpInterfaceEntry row restore failed error=" + ret.ToString(CultureInfo.InvariantCulture));
+            }
+            return ret == NO_ERROR;
+        }
+        catch (Exception ex)
+        {
+            errorCode = uint.MaxValue;
+            AppLog.Warn("PC-7000", "SetIpInterfaceEntry row restore exception: " + ex.GetType().Name + ": " + ex.Message);
             return false;
         }
         finally

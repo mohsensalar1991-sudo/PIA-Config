@@ -26,6 +26,13 @@ jobs:
       - name: Unit tests
         shell: pwsh
         run: dotnet run --project desktop/tests/PiaConfig.Tests/PiaConfig.Tests.csproj -c Release
+      - name: Native network integration (real adapter)
+        shell: pwsh
+        env:
+          PIACONFIG_RUN_NATIVE_NETWORK_INTEGRATION: '1'
+        run: |
+          dotnet run --project desktop/tests/PiaConfig.Tests/PiaConfig.Tests.csproj -c Release
+          if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Tray UI startup smoke
         shell: pwsh
         run: |
