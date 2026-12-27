@@ -176,6 +176,17 @@ public static class MainLogic
         return CountryNames.TryGetValue(key, out var name) ? name : key;
     }
 
+    public static bool IsKnownCountryCode(string? countryCode)
+    {
+        var key = (countryCode ?? "").Trim();
+        return key.Length > 0 && CountryNames.ContainsKey(key);
+    }
+
+    public static List<string> KnownCountryCodes()
+    {
+        return CountryNames.Keys.OrderBy(k => k, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
     public static string CountryEnglishName(string code)
     {
         var key = (code ?? "").Trim().ToUpperInvariant();

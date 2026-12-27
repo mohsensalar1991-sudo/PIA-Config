@@ -38,6 +38,7 @@
     <Resource Include="Fonts\Vazirmatn-Regular.ttf" />
     <Resource Include="Fonts\Vazirmatn-Medium.ttf" />
     <Resource Include="Fonts\Vazirmatn-Bold.ttf" />
+    <Resource Include="Flags\*.png" />
     <Content Include="Fonts\Vazirmatn-Regular.ttf">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>

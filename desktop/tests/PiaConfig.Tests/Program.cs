@@ -80,6 +80,7 @@ internal static class Program
         TestMainLogic();
         TestMainWindowService();
         TestUiThemeBase();
+        TestFlagIcons();
         TestMainWindowConstruction();
         TestHealthLogic();
         TestSpeedLogic();
@@ -3484,6 +3485,41 @@ internal static class Program
               setter.Property == System.Windows.Controls.VirtualizingPanel.VirtualizationModeProperty &&
               Equals(setter.Value, System.Windows.Controls.VirtualizationMode.Recycling)),
             "UiTheme list style enables virtualization recycling");
+    }
+
+    private static void TestFlagIcons()
+    {
+        var codes = MainLogic.KnownCountryCodes();
+        Check(codes.Count >= 90, "FlagIconProvider known country list covers PIA countries");
+        Check(codes.All(c => MainLogic.IsKnownCountryCode(c) && FlagIconProvider.CodeFor(c) == c.ToUpperInvariant()),
+            "FlagIconProvider keeps every known country code");
+        bool allImages = true;
+        int loaded = 0;
+        foreach (var code in codes)
+        {
+            var image = FlagIconProvider.GetFlag(code) as System.Windows.Media.Imaging.BitmapSource;
+            if (image is null || image.PixelWidth != 48 || image.PixelHeight != 36)
+            {
+                allImages = false;
+                break;
+            }
+            loaded++;
+        }
+        Check(allImages && loaded == codes.Count,
+            "FlagIconProvider embeds a 48x36 PNG for every known country code");
+        Check(FlagIconProvider.CodeFor("zz") == FlagIconProvider.NeutralCode &&
+              FlagIconProvider.CodeFor("") == FlagIconProvider.NeutralCode &&
+              FlagIconProvider.CodeFor(null) == FlagIconProvider.NeutralCode,
+            "FlagIconProvider maps unknown and empty codes to the neutral icon");
+        var neutral = FlagIconProvider.GetNeutral() as System.Windows.Media.Imaging.BitmapSource;
+        var unknown = FlagIconProvider.GetFlag("zz") as System.Windows.Media.Imaging.BitmapSource;
+        Check(neutral is not null && unknown is not null &&
+              neutral.PixelWidth == 48 && neutral.PixelHeight == 36 &&
+              unknown.PixelWidth == 48 && unknown.PixelHeight == 36,
+            "FlagIconProvider neutral icon loads for unknown codes");
+        var us = FlagIconProvider.GetFlag(" us ") as System.Windows.Media.Imaging.BitmapSource;
+        Check(us is not null && us.PixelWidth == 48 && us.PixelHeight == 36,
+            "FlagIconProvider trims and resolves known country codes");
     }
 
     private static void TestMainWindowConstruction()

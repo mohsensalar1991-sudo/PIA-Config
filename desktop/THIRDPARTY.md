@@ -26,8 +26,16 @@ resources; not a separate binary next to the EXE):
 | `Vazirmatn-Bold.ttf` | https://github.com/rastikerdar/vazirmatn (`fonts/ttf/Vazirmatn-Bold.ttf`) | v33.003 | `f635fdbea28f265de395ba83b4b1570dcf2f58d13c65469e61903b1c2d2ae723` | SIL OFL 1.1 |
 | `OFL.txt` | https://github.com/rastikerdar/vazirmatn (`OFL.txt`) | v33.003 | `17e355067c8284f47743a1ee3b1ef7ff684ff0601eda357f9353b10b3016ab31` | SIL OFL 1.1 |
 
+Bundled country flags (committed in `desktop/src/PiaConfig/Flags/` and compiled into the app as
+WPF resources; 48x36 PNGs rasterized from flag-icons 4x3 SVG):
+
+| Files | Source | Version / commit | SHA-256 | License |
+|---|---|---|---|---|
+| `Flags/*.png` (94 country codes + `neutral.png`) | https://github.com/lipis/flag-icons (`flags/4x3/*.svg`) | v7.10.0, commit `a5c42303493da4afb43613011795c7910e115e0e` | generated deterministically as 48x36 PNGs by `desktop/tools/make-flags.cjs`; files are committed in `desktop/src/PiaConfig/Flags/` | MIT |
+
 Build-time only (not shipped in the app): Inno Setup 6.7.1 (`https://jrsoftware.org/isinfo.php`,
 preinstalled on `windows-latest`) compiles `desktop/setup/PiaConfig.iss` into `Setup.exe`;
 `desktop/setup/Farsi.isl` is the Unofficial Farsi translation from
 `https://github.com/jrsoftware/issrc/blob/main/Files/Languages/Unofficial/Farsi.isl` (Inno Setup
-license).
+license). `desktop/tools/make-flags.cjs` (run by `.github/workflows/make-flags.yml`) uses
+`sharp@0.33.5` (Apache-2.0) at build time to rasterize the flag-icons SVGs.
