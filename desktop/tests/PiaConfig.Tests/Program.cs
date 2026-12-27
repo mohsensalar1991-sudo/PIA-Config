@@ -79,6 +79,7 @@ internal static class Program
         TestTrayIconFactory();
         TestMainLogic();
         TestMainWindowService();
+        TestUiThemeBase();
         TestMainWindowConstruction();
         TestHealthLogic();
         TestSpeedLogic();
@@ -3403,6 +3404,74 @@ internal static class Program
         Check(MainWindowService.BuildHealthFinalStatus("تست", 2, healthResults.GetRange(0, 1), null, true).StartsWith("تست لغو شد") &&
               MainWindowService.BuildHealthFinalStatus("تست", 2, healthResults, "خطا", false).Contains("ناموفق بود: خطا"),
             "MainWindowService health final status handles cancel and error");
+    }
+
+    private static void TestUiThemeBase()
+    {
+        var light = UiTheme.LoadThemeResources(UiThemeMode.Light);
+        var dark = UiTheme.LoadThemeResources(UiThemeMode.Dark);
+        Check(light["UiFontFamily"] is System.Windows.Media.FontFamily font &&
+              font.Source.Contains("Vazirmatn", StringComparison.OrdinalIgnoreCase),
+            "UiTheme light theme supplies the Vazirmatn font");
+        Check(dark["UiFontFamily"] is System.Windows.Media.FontFamily darkFont &&
+              darkFont.Source.Contains("Vazirmatn", StringComparison.OrdinalIgnoreCase),
+            "UiTheme dark theme supplies the Vazirmatn font");
+        Check(light.MergedDictionaries.Count == 2 && dark.MergedDictionaries.Count == 2,
+            "UiTheme theme resources merge colors and base styles");
+        var lightColors = light.MergedDictionaries[0];
+        var darkColors = dark.MergedDictionaries[0];
+        var baseStyles = light.MergedDictionaries[1];
+        string[] brushKeys =
+        {
+            "UiBgBrush", "UiWindowBrush", "UiWindowAltBrush", "UiCardBrush", "UiLineBrush", "UiTextBrush",
+            "UiMutedBrush", "UiAccentBrush", "UiAccentHoverBrush", "UiOnAccentBrush", "UiAccentSoftBrush",
+            "UiSuccessBrush", "UiWarningBrush", "UiErrorBrush", "UiErrorSoftBrush", "UiCardBorderBrush",
+            "UiCardHoverBrush", "UiSelectionBrush", "UiScrollThumbBrush",
+        };
+        bool KeysMatch(System.Windows.ResourceDictionary dict, string[] keys)
+        {
+            var present = dict.Keys.Cast<object>().Select(k => k?.ToString() ?? "").OrderBy(k => k, StringComparer.Ordinal).ToList();
+            var expected = keys.OrderBy(k => k, StringComparer.Ordinal).ToList();
+            return present.SequenceEqual(expected);
+        }
+        Check(KeysMatch(lightColors, brushKeys) && KeysMatch(darkColors, brushKeys),
+            "UiTheme light and dark palettes define the same color keys");
+        System.Windows.Media.Color ColorOf(System.Windows.ResourceDictionary dict, string key)
+        {
+            return ((System.Windows.Media.SolidColorBrush)dict[key]).Color;
+        }
+        Check(ColorOf(lightColors, "UiBgBrush") == System.Windows.Media.Color.FromRgb(0xE6, 0xEA, 0xF2) &&
+              ColorOf(lightColors, "UiAccentBrush") == System.Windows.Media.Color.FromRgb(0x3B, 0x5B, 0xDB) &&
+              ColorOf(darkColors, "UiBgBrush") == System.Windows.Media.Color.FromRgb(0x04, 0x06, 0x0C) &&
+              ColorOf(darkColors, "UiAccentBrush") == System.Windows.Media.Color.FromRgb(0x7F, 0xA2, 0xFF),
+            "UiTheme palettes use the design v6 light and dark base colors");
+
+        string[] styleKeys =
+        {
+            "UiWindowTitle", "UiSectionTitle", "UiBodyText", "UiCaptionText", "UiLtrText",
+            "UiButtonPrimary", "UiButtonSecondary", "UiButtonDanger", "UiButtonGhost", "UiIconButton",
+            "UiCard", "UiCardFlat", "UiChip", "UiChipActive", "UiInputTextBox", "UiInputPasswordBox",
+            "UiListBox", "UiListItem", "UiListHeader", "UiListRowText",
+        };
+        bool HasKey(System.Windows.ResourceDictionary dict, object key)
+        {
+            return dict.Keys.Cast<object>().Any(k => Equals(k, key));
+        }
+        Check(styleKeys.All(k => HasKey(baseStyles, k)),
+            "UiTheme base dictionary defines typography, button, card, chip, input and list styles");
+        Check(HasKey(baseStyles, typeof(System.Windows.Controls.TextBox)) &&
+              HasKey(baseStyles, typeof(System.Windows.Controls.PasswordBox)) &&
+              HasKey(baseStyles, typeof(System.Windows.Controls.ListBox)) &&
+              HasKey(baseStyles, typeof(System.Windows.Controls.ListBoxItem)),
+            "UiTheme base dictionary provides implicit input and list styles");
+        var primaryStyle = (System.Windows.Style)baseStyles["UiButtonPrimary"];
+        Check(primaryStyle.TargetType == typeof(System.Windows.Controls.Button) && primaryStyle.Setters.Count >= 4,
+            "UiTheme primary button style has control setters");
+        var listStyle = (System.Windows.Style)baseStyles["UiListBox"];
+        Check(listStyle.Setters.Any(s => s is System.Windows.Setter setter &&
+              setter.Property == System.Windows.Controls.VirtualizingPanel.VirtualizationModeProperty &&
+              Equals(setter.Value, System.Windows.Controls.VirtualizationMode.Recycling)),
+            "UiTheme list style enables virtualization recycling");
     }
 
     private static void TestMainWindowConstruction()

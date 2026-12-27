@@ -7,6 +7,8 @@ using System.Windows.Shapes;
 
 namespace PiaConfig;
 
+public enum UiThemeMode { Light, Dark }
+
 /// <summary>
 /// Shared visual theme for every PiaConfig window, dialog and menu. All screens use these colours,
 /// fonts and control styles; do not introduce different colours elsewhere.
@@ -616,6 +618,22 @@ public static class UiTheme
     public static ResourceDictionary LoadResources()
     {
         return (ResourceDictionary)XamlReader.Parse(ThemeXaml);
+    }
+
+    public static ResourceDictionary LoadThemeResources(UiThemeMode mode)
+    {
+        string colorsFile = mode == UiThemeMode.Dark ? "ThemeColorsDark.xaml" : "ThemeColorsLight.xaml";
+        var result = new ResourceDictionary();
+        result.MergedDictionaries.Add(new ResourceDictionary
+        {
+            Source = new Uri("pack://application:,,,/PiaConfig;component/Themes/" + colorsFile, UriKind.Absolute),
+        });
+        result.MergedDictionaries.Add(new ResourceDictionary
+        {
+            Source = new Uri("pack://application:,,,/PiaConfig;component/Themes/ThemeBase.xaml", UriKind.Absolute),
+        });
+        result["UiFontFamily"] = LoadAppFont();
+        return result;
     }
 
     public static FontFamily LoadAppFont()

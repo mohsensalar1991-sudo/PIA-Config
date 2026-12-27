@@ -1,0 +1,23 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!-- Design v6 dark palette. Keep keys in sync with ThemeColorsLight.xaml. -->
+  <SolidColorBrush x:Key="UiBgBrush" Color="#04060C"/>
+  <SolidColorBrush x:Key="UiWindowBrush" Color="#0A1020"/>
+  <SolidColorBrush x:Key="UiWindowAltBrush" Color="#0E1628"/>
+  <SolidColorBrush x:Key="UiCardBrush" Color="#121C31"/>
+  <SolidColorBrush x:Key="UiLineBrush" Color="#263553"/>
+  <SolidColorBrush x:Key="UiTextBrush" Color="#F2F7FF"/>
+  <SolidColorBrush x:Key="UiMutedBrush" Color="#9FADCC"/>
+  <SolidColorBrush x:Key="UiAccentBrush" Color="#7FA2FF"/>
+  <SolidColorBrush x:Key="UiAccentHoverBrush" Color="#9AB7FF"/>
+  <SolidColorBrush x:Key="UiOnAccentBrush" Color="#07122E"/>
+  <SolidColorBrush x:Key="UiAccentSoftBrush" Color="#18294F"/>
+  <SolidColorBrush x:Key="UiSuccessBrush" Color="#3EE0A0"/>
+  <SolidColorBrush x:Key="UiWarningBrush" Color="#FFC857"/>
+  <SolidColorBrush x:Key="UiErrorBrush" Color="#FF7A8A"/>
+  <SolidColorBrush x:Key="UiErrorSoftBrush" Color="#2E1520"/>
+  <SolidColorBrush x:Key="UiCardBorderBrush" Color="#22314F"/>
+  <SolidColorBrush x:Key="UiCardHoverBrush" Color="#16223A"/>
+  <SolidColorBrush x:Key="UiSelectionBrush" Color="#18294F"/>
+  <SolidColorBrush x:Key="UiScrollThumbBrush" Color="#2C3A56"/>
+</ResourceDictionary>
