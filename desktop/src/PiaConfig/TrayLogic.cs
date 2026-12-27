@@ -42,6 +42,17 @@ public static class TrayLogic
         return status.Connected || status.ServiceExists || status.ServiceRunning || status.StateExists || status.LeaseExists;
     }
 
+    public const int CleanupRetryBaseDelayMs = 5000;
+    public const int CleanupRetryMaxDelayMs = 30000;
+
+    /// <summary>Short capped backoff between automatic cleanup retries after a failed reconnect.</summary>
+    public static int CleanupRetryDelayMs(int attempt)
+    {
+        int exponent = Math.Clamp(attempt - 1, 0, 3);
+        long delay = (long)CleanupRetryBaseDelayMs << exponent;
+        return (int)Math.Min(CleanupRetryMaxDelayMs, delay);
+    }
+
     public static string ConnectMenuLabel(UiSettings settings, string? displayLabel = null)
     {
         if (string.IsNullOrWhiteSpace(settings.LastRegion)) return "اتصال";

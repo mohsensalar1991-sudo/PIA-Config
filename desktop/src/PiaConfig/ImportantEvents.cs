@@ -13,12 +13,12 @@ public static class ImportantEvents
 {
     private static readonly HashSet<string> InfoCodes = new(StringComparer.OrdinalIgnoreCase)
     {
-        "PC-1000", "PC-1010", "PC-2003", "PC-2010", "PC-3100", "PC-4000", "PC-8122", "PC-8141",
+        "PC-1000", "PC-1010", "PC-2003", "PC-2010", "PC-3100", "PC-4000", "PC-8122", "PC-8128", "PC-8141",
     };
 
     private static readonly HashSet<string> WarnCodes = new(StringComparer.OrdinalIgnoreCase)
     {
-        "PC-2002", "PC-3006", "PC-3101", "PC-3102", "PC-3103", "PC-3104", "PC-8115", "PC-8120", "PC-8124", "PC-8140", "PC-8142", "PC-8242",
+        "PC-2002", "PC-3006", "PC-3101", "PC-3102", "PC-3103", "PC-3104", "PC-8115", "PC-8120", "PC-8124", "PC-8126", "PC-8127", "PC-8140", "PC-8142", "PC-8242",
     };
 
     public static List<ImportantEvent> LoadRecent(string? path = null, int max = 120)
@@ -135,6 +135,12 @@ public static class ImportantEvents
                 return "اتصال مجدد برقرار شد";
             case "PC-8124":
                 return "اتصال مجدد ناموفق بود؛ اینترنت عادی برگردانده شد";
+            case "PC-8126":
+                return "پاک سازی ناقص بعد از اتصال مجدد؛ تلاش خودکار برای پاک سازی ادامه دارد";
+            case "PC-8127":
+                return "تلاش خودکار پاک سازی ناقص ناموفق بود؛ تلاش بعدی ادامه دارد";
+            case "PC-8128":
+                return "پاک سازی ناقص با تلاش خودکار کامل شد";
             case "PC-8140":
                 return "در شروع برنامه باقیمانده اتصال قبلی پیدا شد و پاکسازی شروع شد";
             case "PC-8141":

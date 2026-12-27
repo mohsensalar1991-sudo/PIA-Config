@@ -900,6 +900,17 @@ internal static class Program
         Check(TrayLogic.BestError(new List<string>(), new List<string> { "ERROR PC-2005: TLS verification failed" }, "fallback").Contains("PC-2005"), "TrayLogic BestError uses error list");
         Check(TrayLogic.BestError(new List<string>(), genericOnly, "fallback").Contains("PC-3010"), "TrayLogic BestError falls back to generic PC-3010");
         Check(TrayLogic.BestError(new List<string>(), new List<string>(), "fallback") == "fallback", "TrayLogic BestError fallback");
+        Check(TrayLogic.CleanupRetryDelayMs(1) == 5000 && TrayLogic.CleanupRetryDelayMs(2) == 10000 &&
+              TrayLogic.CleanupRetryDelayMs(3) == 20000,
+            "TrayLogic cleanup retry backoff grows from 5 to 20 seconds");
+        Check(TrayLogic.CleanupRetryDelayMs(4) == TrayLogic.CleanupRetryMaxDelayMs &&
+              TrayLogic.CleanupRetryDelayMs(10) == TrayLogic.CleanupRetryMaxDelayMs &&
+              TrayLogic.CleanupRetryDelayMs(0) == TrayLogic.CleanupRetryBaseDelayMs,
+            "TrayLogic cleanup retry backoff is capped at 30 seconds");
+        Check(ImportantEvents.ParseLine("2026-01-02T03:04:05Z [WARN] [PC-8126] incomplete cleanup") != null &&
+              ImportantEvents.ParseLine("2026-01-02T03:04:06Z [WARN] [PC-8127] retry failed") != null &&
+              ImportantEvents.ParseLine("2026-01-02T03:04:07Z [INFO] [PC-8128] retry succeeded") != null,
+            "ImportantEvents surfaces cleanup retry scheduled, failed and succeeded events");
     }
 
     private static void TestTunnelMonitorLogic()

@@ -44,6 +44,9 @@ public sealed class TrayController : IDisposable
     private bool _disposed;
     private bool _monitorActive;
     private bool _reconnecting;
+    private bool _cleanupRetryPending;
+    private int _cleanupRetryAttempt;
+    private DateTime _nextCleanupRetryUtc = DateTime.MinValue;
     private bool _probing;
     private readonly MonitorProbeTracker _probeTracker = new();
     private DateTime _nextProbeUtc = DateTime.MinValue;
@@ -327,6 +330,8 @@ public sealed class TrayController : IDisposable
             return 1;
         }
         _monitorActive = false;
+        _cleanupRetryPending = false;
+        _cleanupRetryAttempt = 0;
         ResetProbeFailureState();
         StopLeaseHeartbeat();
         var output = new List<string>();
@@ -344,6 +349,8 @@ public sealed class TrayController : IDisposable
             if (code == 0)
             {
                 _userDisconnected = false;
+                _cleanupRetryPending = false;
+                _cleanupRetryAttempt = 0;
                 _monitorActive = true;
                 ResetProbeFailureState();
                 _nextProbeUtc = DateTime.UtcNow + HealthyProbeInterval;
@@ -412,6 +419,8 @@ public sealed class TrayController : IDisposable
             return 1;
         }
         _monitorActive = false;
+        _cleanupRetryPending = false;
+        _cleanupRetryAttempt = 0;
         ResetProbeFailureState();
         StopLeaseHeartbeat();
         var output = new List<string>();
@@ -421,7 +430,12 @@ public sealed class TrayController : IDisposable
         try
         {
             var code = await Task.Run(() => cm.DisconnectAsync());
-            if (code == 0) _userDisconnected = true;
+            if (code == 0)
+            {
+                _userDisconnected = true;
+                _cleanupRetryPending = false;
+                _cleanupRetryAttempt = 0;
+            }
             EndBusy();
             if (code != 0)
             {
@@ -698,7 +712,13 @@ public sealed class TrayController : IDisposable
     {
         if (_exiting) return;
         RefreshStatus();
-        if (_disposed || _exiting || _busy || _reconnecting || !_monitorActive) return;
+        if (_disposed || _exiting || _busy || _reconnecting) return;
+        if (_cleanupRetryPending)
+        {
+            await RetryFailedReconnectCleanupAsync();
+            return;
+        }
+        if (!_monitorActive) return;
         TryReclaimLeaseOwnership();
         _leaseHeartbeat?.TouchMonitor();
         EnsureWatchdogTaskPeriodically();
@@ -788,6 +808,8 @@ public sealed class TrayController : IDisposable
     {
         if (_disposed || _exiting || _busy || _reconnecting) return;
         _reconnecting = true;
+        _cleanupRetryPending = false;
+        _cleanupRetryAttempt = 0;
         StopLeaseHeartbeat();
         var prev = new ConnectionManager().GetQuickStatus();
         var settings = SettingsStore.Load();
@@ -840,6 +862,9 @@ public sealed class TrayController : IDisposable
     private async Task RestoreInternetAfterFailedReconnectAsync(string failureDetail)
     {
         _monitorActive = false;
+        _cleanupRetryPending = false;
+        _cleanupRetryAttempt = 0;
+        _nextCleanupRetryUtc = DateTime.MinValue;
         ResetProbeFailureState();
         StopLeaseHeartbeat();
         bool restored = false;
@@ -856,6 +881,14 @@ public sealed class TrayController : IDisposable
         {
             AppLog.Error("PC-8125", "cleanup after failed reconnect threw: " + ex.GetType().Name + ": " + ex.Message);
         }
+        if (!restored)
+        {
+            _cleanupRetryPending = true;
+            _monitorActive = true;
+            int retryDelayMs = TrayLogic.CleanupRetryDelayMs(1);
+            _nextCleanupRetryUtc = DateTime.UtcNow.AddMilliseconds(retryDelayMs);
+            AppLog.Warn("PC-8126", $"tunnel monitor: incomplete cleanup after failed reconnect; automatic retry scheduled in {retryDelayMs}ms");
+        }
         try
         {
             if (restored)
@@ -865,12 +898,56 @@ public sealed class TrayController : IDisposable
             }
             else
             {
-                ShowToast("اتصال مجدد ناموفق بود و حذف کامل تونل انجام نشد؛ وضعیت را بررسی کنید.", ToastTone.Error, 6000);
-                ShowMessage("اتصال مجدد ناموفق بود", failureDetail + "\n\nحذف کامل تونل انجام نشد؛ جزییات در بخش رویدادها است.", true);
+                ShowToast("اتصال مجدد ناموفق بود و حذف کامل تونل انجام نشد؛ تلاش خودکار ادامه دارد.", ToastTone.Error, 6000);
+                ShowMessage("اتصال مجدد ناموفق بود", failureDetail + "\n\nحذف کامل تونل انجام نشد؛ برنامه به صورت خودکار پاک سازی را دوباره تلاش می کند.", true);
             }
         }
         catch
         {
+        }
+    }
+
+    private async Task RetryFailedReconnectCleanupAsync()
+    {
+        if (_disposed || _exiting || _busy || _reconnecting || !_cleanupRetryPending) return;
+        if (DateTime.UtcNow < _nextCleanupRetryUtc) return;
+        _reconnecting = true;
+        int attempt = _cleanupRetryAttempt + 1;
+        _cleanupRetryAttempt = attempt;
+        try
+        {
+            var cleanupOut = new List<string>();
+            var cleanupErr = new List<string>();
+            var cleanupCm = new ConnectionManager(cleanupOut.Add, cleanupErr.Add);
+            int cleanupCode = await Task.Run(() => cleanupCm.DisconnectAsync());
+            if (_disposed || _exiting) return;
+            if (cleanupCode == 0)
+            {
+                _cleanupRetryPending = false;
+                _monitorActive = false;
+                _cleanupRetryAttempt = 0;
+                _nextCleanupRetryUtc = DateTime.MinValue;
+                ResetProbeFailureState();
+                StopLeaseHeartbeat();
+                AppLog.Info("PC-8128", $"tunnel monitor: incomplete cleanup retry succeeded attempt={attempt}");
+                ShowToast("پاک سازی تونل پس از تلاش دوباره کامل شد.", ToastTone.Success, 5000);
+            }
+            else
+            {
+                int delayMs = TrayLogic.CleanupRetryDelayMs(attempt + 1);
+                _nextCleanupRetryUtc = DateTime.UtcNow.AddMilliseconds(delayMs);
+                AppLog.Warn("PC-8127", $"tunnel monitor: incomplete cleanup retry failed attempt={attempt} exit={cleanupCode} next_retry_ms={delayMs}");
+            }
+        }
+        catch (Exception ex)
+        {
+            int delayMs = TrayLogic.CleanupRetryDelayMs(attempt + 1);
+            _nextCleanupRetryUtc = DateTime.UtcNow.AddMilliseconds(delayMs);
+            AppLog.Warn("PC-8127", $"tunnel monitor: incomplete cleanup retry threw attempt={attempt} error={ex.GetType().Name} next_retry_ms={delayMs}");
+        }
+        finally
+        {
+            _reconnecting = false;
         }
     }
 
