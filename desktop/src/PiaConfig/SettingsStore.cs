@@ -5,6 +5,32 @@ using System.Text.Json;
 
 namespace PiaConfig;
 
+public sealed class FeatureFlags
+{
+    public bool KillSwitch { get; set; }
+    public bool AutoConnectOnLaunch { get; set; }
+    public bool ReconnectPolicy { get; set; }
+    public bool LiveLatency { get; set; }
+    public bool Snooze { get; set; }
+    public bool CustomDns { get; set; }
+    public bool LatencyDetails { get; set; }
+    public bool TrustedNetworks { get; set; }
+    public bool WindowsNotifications { get; set; }
+    public bool SplitTunnelApps { get; set; }
+    public bool BypassRoutes { get; set; }
+    public bool UploadTest { get; set; }
+    public bool PortForwardFilter { get; set; }
+    public bool AwgExport { get; set; }
+    public bool ScheduledRefresh { get; set; }
+    public bool ProtocolSelect { get; set; }
+    public bool Mace { get; set; }
+    public bool PortForwarding { get; set; }
+    public bool DedicatedIp { get; set; }
+    public bool MultiHop { get; set; }
+    public bool PiaProxy { get; set; }
+    public bool PlanInfo { get; set; }
+}
+
 public sealed class UiSettings
 {
     public string LastRegion { get; set; } = "";
@@ -29,6 +55,7 @@ public sealed class UiSettings
     public string SelectedCountryCode { get; set; } = "";
     public bool ShowLogTab { get; set; }
     public long SpeedTestSizeBytes { get; set; } = SpeedTester.DefaultDownloadBytes;
+    public FeatureFlags FeatureFlags { get; set; } = new();
 }
 
 public static class SettingsStore
@@ -91,6 +118,7 @@ public static class SettingsStore
         settings.LastServerCn = (settings.LastServerCn ?? "").Trim();
         settings.SearchText ??= "";
         settings.SelectedCountryCode = (settings.SelectedCountryCode ?? "").Trim().ToUpperInvariant();
+        settings.FeatureFlags ??= new FeatureFlags();
 
         settings.WindowWidth = SanitizeDimension(settings.WindowWidth);
         settings.WindowHeight = SanitizeDimension(settings.WindowHeight);

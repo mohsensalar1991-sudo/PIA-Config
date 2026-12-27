@@ -654,6 +654,42 @@ internal static class Program
             Check(loaded.LastRegion == "us_california", "SettingsStore saves LastRegion");
             Check(loaded.Favorites.Count == 2 && loaded.Favorites[1] == "greenland", "SettingsStore saves Favorites");
 
+            string[] expectedFlags =
+            {
+                "killSwitch", "autoConnectOnLaunch", "reconnectPolicy", "liveLatency",
+                "snooze", "customDns", "latencyDetails", "trustedNetworks", "windowsNotifications",
+                "splitTunnelApps", "bypassRoutes", "uploadTest", "portForwardFilter", "awgExport", "scheduledRefresh",
+                "protocolSelect", "mace", "portForwarding", "dedicatedIp", "multiHop", "piaProxy", "planInfo",
+            };
+            var flagProps = typeof(FeatureFlags).GetProperties().Where(p => p.PropertyType == typeof(bool)).ToList();
+            var options = new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase };
+            var flagNames = flagProps.Select(p => options.PropertyNamingPolicy!.ConvertName(p.Name)).OrderBy(n => n, StringComparer.Ordinal).ToList();
+            Check(flagNames.SequenceEqual(expectedFlags.OrderBy(n => n, StringComparer.Ordinal)),
+                "FeatureFlags exposes exactly the section 7 flags");
+            Check(flagProps.All(p => Equals(p.GetValue(defaults.FeatureFlags), false)),
+                "FeatureFlags defaults all false");
+            SettingsStore.Save(new UiSettings(), path);
+            using (var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path)))
+            {
+                var featureNode = doc.RootElement.GetProperty("featureFlags");
+                var writtenNames = featureNode.EnumerateObject().Select(p => p.Name).OrderBy(n => n, StringComparer.Ordinal).ToList();
+                Check(featureNode.ValueKind == System.Text.Json.JsonValueKind.Object &&
+                      writtenNames.SequenceEqual(expectedFlags.OrderBy(n => n, StringComparer.Ordinal)) &&
+                      featureNode.EnumerateObject().All(p => p.Value.ValueKind == System.Text.Json.JsonValueKind.False),
+                    "settings.json writes all FeatureFlags false under featureFlags");
+            }
+            var enabled = new UiSettings { FeatureFlags = new FeatureFlags { KillSwitch = true } };
+            SettingsStore.Save(enabled, path);
+            var loadedEnabled = SettingsStore.Load(path);
+            Check(loadedEnabled.FeatureFlags.KillSwitch && !loadedEnabled.FeatureFlags.CustomDns &&
+                  !loadedEnabled.FeatureFlags.PlanInfo,
+                "SettingsStore round trips FeatureFlags");
+            File.WriteAllText(path, "{\"lastRegion\":\"tr\"}", new UTF8Encoding(false));
+            var oldSettings = SettingsStore.Load(path);
+            Check(oldSettings.LastRegion == "tr" && oldSettings.FeatureFlags is not null &&
+                  flagProps.All(p => Equals(p.GetValue(oldSettings.FeatureFlags), false)),
+                "SettingsStore old settings without FeatureFlags default all false");
+
             var custom = new UiSettings
             {
                 LastRegion = "tr",
