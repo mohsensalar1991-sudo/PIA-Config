@@ -2248,6 +2248,24 @@ internal static class Program
             "D07 unrelated /32 route is not considered endpoint residue");
     }
 
+    private static string ReadNewLog(long startOffset)
+    {
+        try
+        {
+            var path = AppPaths.LogFile;
+            if (!File.Exists(path)) return "";
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            if (startOffset > fs.Length) startOffset = 0;
+            fs.Position = startOffset;
+            using var reader = new StreamReader(fs);
+            return reader.ReadToEnd();
+        }
+        catch
+        {
+            return "";
+        }
+    }
+
     private static void RunNativeNetworkIntegration()
     {
         Console.WriteLine("NATIVE integration admin=" + AppPaths.IsAdministrator());
@@ -2276,19 +2294,26 @@ internal static class Program
                           " sitePrefixLength=" + originalSite);
         try
         {
-            bool setOk = NativeNetwork.TrySetInterfaceMetric(ifIndex, 1);
+            bool setOk = NativeNetwork.TrySetInterfaceMetric(ifIndex, 1, out uint setError);
             var afterState = NetworkOps.CaptureState();
             int metricAfter = afterState.IpInterfaces.FirstOrDefault(i => i.IfIndex == ifIndex)?.Metric ?? -1;
             bool readAfter = NativeNetwork.TryGetIpInterfaceRow(ifIndex, out var afterRow, out uint readError);
             int rowMetric = afterRow is null ? -1 : BitConverter.ToInt32(afterRow, NativeNetwork.OffsetIpInterfaceMetric);
             bool rowAuto = afterRow is not null && afterRow[NativeNetwork.OffsetIpInterfaceUseAutomaticMetric] != 0;
             byte rowSite = afterRow is null ? (byte)255 : afterRow[NativeNetwork.OffsetIpInterfaceSitePrefixLength];
-            Console.WriteLine("NATIVE set result=" + setOk + " captureMetric=" + metricAfter +
+            Console.WriteLine("NATIVE set result=" + setOk + " error=" + setError + " captureMetric=" + metricAfter +
                               " readRow=" + readAfter + " readError=" + readError +
                               " rowMetric=" + rowMetric + " automatic=" + rowAuto + " sitePrefixLength=" + rowSite);
-            Check(setOk, "Native TrySetInterfaceMetric succeeds on real adapter");
+            Check(setOk && setError == 0, "Native TrySetInterfaceMetric succeeds on real adapter");
             Check(metricAfter == 1 && readAfter && afterRow is not null && rowMetric == 1 && !rowAuto && rowSite == 0,
                 "Native TrySetInterfaceMetric sets real adapter metric 1 and disables automatic metric with SitePrefixLength 0");
+            long logStart = File.Exists(AppPaths.LogFile) ? new FileInfo(AppPaths.LogFile).Length : 0;
+            bool invalidOk = NativeNetwork.TrySetInterfaceMetric(0, 1, out uint invalidError);
+            string logTail = ReadNewLog(logStart);
+            Check(!invalidOk && invalidError != 0 &&
+                  logTail.Contains("SetIpInterfaceEntry failed ifIndex=0") &&
+                  logTail.Contains("error=" + invalidError.ToString(CultureInfo.InvariantCulture)),
+                "Native metric failure logs SetIpInterfaceEntry error code");
         }
         finally
         {

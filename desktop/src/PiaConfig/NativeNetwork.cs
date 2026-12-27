@@ -566,7 +566,12 @@ internal static class NativeNetwork
 
     internal static bool TrySetInterfaceMetric(int ifIndex, uint metric)
     {
-        bool ok = TrySetInterfaceMetricCore(ifIndex, metric, useAutomaticMetric: false, out uint errorCode);
+        return TrySetInterfaceMetric(ifIndex, metric, out _);
+    }
+
+    internal static bool TrySetInterfaceMetric(int ifIndex, uint metric, out uint errorCode)
+    {
+        bool ok = TrySetInterfaceMetricCore(ifIndex, metric, useAutomaticMetric: false, out errorCode);
         if (!ok)
         {
             AppLog.Warn("PC-7000", "SetIpInterfaceEntry failed ifIndex=" + ifIndex.ToString(CultureInfo.InvariantCulture) +
@@ -601,6 +606,9 @@ internal static class NativeNetwork
                 return false;
             }
             // Set-NetIPInterface -InterfaceMetric disables automatic metric automatically.
+            // For IPv4 SetIpInterfaceEntry requires SitePrefixLength to be zero (GetIpInterfaceEntry
+            // can return the raw IPv4 value, e.g. 64, which makes SetIpInterfaceEntry return 87).
+            Marshal.WriteByte(p, OffsetIpInterfaceSitePrefixLength, 0);
             Marshal.WriteByte(p, OffsetIpInterfaceUseAutomaticMetric, useAutomaticMetric ? (byte)1 : (byte)0);
             Marshal.WriteInt32(p, OffsetIpInterfaceMetric, (int)metric);
             uint ret = SetIpInterfaceEntry(p);
