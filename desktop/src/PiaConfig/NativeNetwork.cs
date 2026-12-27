@@ -32,7 +32,43 @@ internal static class NativeNetwork
     private static extern uint GetIpInterfaceEntry(IntPtr row);
 
     [DllImport("iphlpapi.dll", SetLastError = true)]
+    private static extern uint SetIpInterfaceEntry(IntPtr row);
+
+    [DllImport("iphlpapi.dll", SetLastError = true)]
     private static extern uint ConvertInterfaceIndexToLuid(uint interfaceIndex, out NET_LUID interfaceLuid);
+
+    [DllImport("iphlpapi.dll", SetLastError = true)]
+    private static extern uint ConvertInterfaceLuidToGuid(ref NET_LUID interfaceLuid, out Guid interfaceGuid);
+
+    [DllImport("iphlpapi.dll", SetLastError = true)]
+    private static extern uint CreateIpForwardEntry2(ref MIB_IPFORWARD_ROW2 row);
+
+    [DllImport("iphlpapi.dll", SetLastError = true)]
+    private static extern uint DeleteIpForwardEntry2(ref MIB_IPFORWARD_ROW2 row);
+
+    [DllImport("iphlpapi.dll")]
+    private static extern void InitializeIpForwardEntry(out MIB_IPFORWARD_ROW2 row);
+
+    [DllImport("iphlpapi.dll", SetLastError = true)]
+    private static extern uint SetInterfaceDnsSettings(Guid interfaceGuid, ref DNS_INTERFACE_SETTINGS settings);
+
+    [DllImport("dnsapi.dll")]
+    private static extern bool DnsFlushResolverCache();
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct DNS_INTERFACE_SETTINGS
+    {
+        public uint Version;
+        public ulong Flags;
+        public IntPtr Domain;
+        public IntPtr NameServer;
+        public IntPtr SearchList;
+        public uint RegistrationEnabled;
+        public uint RegisterAdapterName;
+        public uint EnableLLMNR;
+        public uint QueryAdapterName;
+        public IntPtr ProfileNameServer;
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     private struct MIB_IPFORWARDROW
@@ -92,6 +128,9 @@ internal static class NativeNetwork
         [FieldOffset(84)] public uint Metric;
         [FieldOffset(88)] public int Protocol;
         [FieldOffset(92)] public byte Loopback;
+        [FieldOffset(93)] public byte AutoconfigureAddress;
+        [FieldOffset(94)] public byte Publish;
+        [FieldOffset(95)] public byte Immortal;
         [FieldOffset(96)] public uint Age;
         [FieldOffset(100)] public uint Origin;
     }
@@ -352,5 +391,330 @@ internal static class NativeNetwork
         Buffer.BlockCopy(BitConverter.GetBytes(addr.v6_2), 0, bytes, 8, 4);
         Buffer.BlockCopy(BitConverter.GetBytes(addr.v6_3), 0, bytes, 12, 4);
         return bytes;
+    }
+
+    public static void ApplyEndpointRoute(EndpointRoutePlan plan)
+    {
+        DeleteMatchingRoutesBestEffort(plan.Delete);
+        CreateRouteRequired(plan.Create);
+    }
+
+    public static void ApplyTunnel(ApplyTunnelPlan plan)
+    {
+        foreach (var pair in plan.Ipv4Routes)
+        {
+            DeleteMatchingRoutesBestEffort(pair.Delete);
+            CreateRouteRequired(pair.Create);
+        }
+        SetDnsServersRequired(plan.DnsIfIndex, plan.DnsServers);
+        TrySetInterfaceMetric(plan.MetricIfIndex, plan.InterfaceMetric);
+        try
+        {
+            foreach (var pair in plan.Ipv6Routes)
+            {
+                DeleteMatchingRoutesBestEffort(pair.Delete);
+                CreateRouteRequired(pair.Create);
+            }
+        }
+        catch
+        {
+            // The legacy apply script wrapped IPv6 leak-protection routes in try/catch and
+            // reported ipv6Blocked=false without failing the connect.
+        }
+        if (plan.FlushDns) FlushDnsCache();
+    }
+
+    public static void CleanupTunnel(CleanupTunnelPlan plan)
+    {
+        if (plan.EndpointRoute is not null) DeleteMatchingRoutesBestEffort(plan.EndpointRoute);
+        foreach (var route in plan.TunnelRoutes) DeleteMatchingRoutesBestEffort(route);
+    }
+
+    private sealed class RouteKey
+    {
+        public bool Ipv6 { get; init; }
+        public IPAddress Address { get; init; } = IPAddress.Any;
+        public int PrefixLength { get; init; }
+        public int IfIndex { get; init; }
+        public IPAddress? NextHop { get; init; }
+    }
+
+    private static void DeleteMatchingRoutesBestEffort(PlannedRouteDelete route)
+    {
+        try
+        {
+            if (route.PrefixLength < 0 || route.PrefixLength > (route.Ipv6 ? 128 : 32)) return;
+            if (route.IfIndex <= 0) return;
+            if (!IPAddress.TryParse(route.Prefix, out var prefix)) return;
+            if (route.Ipv6 != (prefix.AddressFamily == AddressFamily.InterNetworkV6)) return;
+            IPAddress? nextHop = null;
+            if (!string.IsNullOrEmpty(route.NextHop))
+            {
+                if (!IPAddress.TryParse(route.NextHop, out nextHop)) return;
+                if (route.Ipv6 != (nextHop.AddressFamily == AddressFamily.InterNetworkV6)) return;
+            }
+            var key = new RouteKey
+            {
+                Ipv6 = route.Ipv6,
+                Address = prefix,
+                PrefixLength = route.PrefixLength,
+                IfIndex = route.IfIndex,
+                NextHop = nextHop,
+            };
+            foreach (var row in ReadForwardRows(route.Ipv6))
+            {
+                if (!RouteMatches(row, key)) continue;
+                var copy = row;
+                DeleteIpForwardEntry2(ref copy);
+            }
+        }
+        catch
+        {
+            // Legacy script used Remove-NetRoute -ErrorAction SilentlyContinue for all deletes.
+        }
+    }
+
+    private static void CreateRouteRequired(PlannedRouteCreate route)
+    {
+        if (route.IfIndex <= 0)
+        {
+            throw new PiaStepException("PC-7000", "invalid interface index for route: " + route.IfIndex.ToString(CultureInfo.InvariantCulture));
+        }
+        int maxPrefix = route.Ipv6 ? 128 : 32;
+        if (route.PrefixLength < 0 || route.PrefixLength > maxPrefix)
+        {
+            throw new PiaStepException("PC-7000", "invalid route prefix length: " + route.PrefixLength.ToString(CultureInfo.InvariantCulture));
+        }
+        if (!IPAddress.TryParse(route.Prefix, out var destination))
+        {
+            throw new PiaStepException("PC-7000", "invalid route destination: " + route.Prefix);
+        }
+        if (!IPAddress.TryParse(route.NextHop, out var nextHop))
+        {
+            throw new PiaStepException("PC-7000", "invalid route next hop: " + route.NextHop);
+        }
+        bool destinationV6 = destination.AddressFamily == AddressFamily.InterNetworkV6;
+        bool nextHopV6 = nextHop.AddressFamily == AddressFamily.InterNetworkV6;
+        if (destinationV6 != route.Ipv6 || nextHopV6 != route.Ipv6)
+        {
+            throw new PiaStepException("PC-7000", "route address family mismatch for " + route.Prefix);
+        }
+        uint conv = ConvertInterfaceIndexToLuid((uint)route.IfIndex, out NET_LUID luid);
+        if (conv != NO_ERROR)
+        {
+            throw new PiaStepException("PC-7000", "ConvertInterfaceIndexToLuid failed: " + conv.ToString(CultureInfo.InvariantCulture));
+        }
+        InitializeIpForwardEntry(out MIB_IPFORWARD_ROW2 row);
+        row.InterfaceLuid = luid;
+        row.InterfaceIndex = (uint)route.IfIndex;
+        byte[] destBytes = destination.GetAddressBytes();
+        MaskPrefixBytes(destBytes, route.PrefixLength);
+        row.DestinationPrefix.Prefix = BuildSockAddr(destination.AddressFamily, destBytes);
+        row.DestinationPrefix.PrefixLength = (byte)route.PrefixLength;
+        row.NextHop = BuildSockAddr(nextHop.AddressFamily, nextHop.GetAddressBytes());
+        row.SitePrefixLength = 0;
+        row.Metric = route.Metric;
+        row.Protocol = 3; // MIB_IPPROTO_NETMGMT
+        uint ret = CreateIpForwardEntry2(ref row);
+        if (ret != NO_ERROR)
+        {
+            throw new PiaStepException("PC-7000", "CreateIpForwardEntry2 failed: " + ret.ToString(CultureInfo.InvariantCulture));
+        }
+    }
+
+    private static void SetDnsServersRequired(int ifIndex, IReadOnlyList<string> servers)
+    {
+        if (ifIndex <= 0)
+        {
+            throw new PiaStepException("PC-7000", "invalid interface index for DNS: " + ifIndex.ToString(CultureInfo.InvariantCulture));
+        }
+        uint conv = ConvertInterfaceIndexToLuid((uint)ifIndex, out NET_LUID luid);
+        if (conv != NO_ERROR)
+        {
+            throw new PiaStepException("PC-7000", "ConvertInterfaceIndexToLuid failed: " + conv.ToString(CultureInfo.InvariantCulture));
+        }
+        uint guidResult = ConvertInterfaceLuidToGuid(ref luid, out Guid interfaceGuid);
+        if (guidResult != NO_ERROR)
+        {
+            throw new PiaStepException("PC-7000", "ConvertInterfaceLuidToGuid failed: " + guidResult.ToString(CultureInfo.InvariantCulture));
+        }
+        IntPtr nameServer = Marshal.StringToHGlobalUni(string.Join(",", servers));
+        try
+        {
+            var settings = new DNS_INTERFACE_SETTINGS
+            {
+                Version = 1,
+                Flags = 0x2, // DNS_SETTING_NAMESERVER (IPv4)
+                NameServer = nameServer,
+            };
+            uint ret = SetInterfaceDnsSettings(interfaceGuid, ref settings);
+            if (ret != NO_ERROR)
+            {
+                throw new PiaStepException("PC-7000", "SetInterfaceDnsSettings failed: " + ret.ToString(CultureInfo.InvariantCulture));
+            }
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(nameServer);
+        }
+    }
+
+    private static bool TrySetInterfaceMetric(int ifIndex, uint metric)
+    {
+        IntPtr p = Marshal.AllocHGlobal(256);
+        try
+        {
+            for (int i = 0; i < 256; i++) Marshal.WriteByte(p, i, 0);
+            // MIB_IPINTERFACE_ROW: Family at 0, InterfaceLuid at 8, InterfaceIndex at 16,
+            // UseAutomaticMetric at 44, Metric at 148.
+            Marshal.WriteInt16(p, 0, AF_INET);
+            uint conv = ConvertInterfaceIndexToLuid((uint)ifIndex, out NET_LUID luid);
+            if (conv != NO_ERROR) return false;
+            Marshal.WriteInt64(p, 8, (long)luid.Value);
+            Marshal.WriteInt32(p, 16, ifIndex);
+            if (GetIpInterfaceEntry(p) != NO_ERROR) return false;
+            // Set-NetIPInterface -InterfaceMetric disables automatic metric automatically.
+            Marshal.WriteByte(p, 44, 0);
+            Marshal.WriteInt32(p, 148, (int)metric);
+            return SetIpInterfaceEntry(p) == NO_ERROR;
+        }
+        catch
+        {
+            return false;
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(p);
+        }
+    }
+
+    private static void FlushDnsCache()
+    {
+        try
+        {
+            DnsFlushResolverCache();
+        }
+        catch
+        {
+        }
+    }
+
+    private static List<MIB_IPFORWARD_ROW2> ReadForwardRows(bool ipv6)
+    {
+        uint ret = GetIpForwardTable2(ipv6 ? (ushort)AF_INET6 : (ushort)AF_INET, out IntPtr table);
+        if (ret != NO_ERROR)
+        {
+            throw new PiaStepException("PC-7000", "GetIpForwardTable2 failed: " + ret.ToString(CultureInfo.InvariantCulture));
+        }
+        var rows = new List<MIB_IPFORWARD_ROW2>();
+        if (table == IntPtr.Zero) return rows;
+        try
+        {
+            int rowOffset = IntPtr.Size == 8 ? 8 : 4;
+            int rowSize = Marshal.SizeOf<MIB_IPFORWARD_ROW2>();
+            int count = Marshal.ReadInt32(table, 0);
+            for (int i = 0; i < count; i++)
+            {
+                rows.Add(Marshal.PtrToStructure<MIB_IPFORWARD_ROW2>(IntPtr.Add(table, rowOffset + i * rowSize)));
+            }
+        }
+        finally
+        {
+            FreeMibTable(table);
+        }
+        return rows;
+    }
+
+    private static bool RouteMatches(MIB_IPFORWARD_ROW2 row, RouteKey key)
+    {
+        if ((int)row.InterfaceIndex != key.IfIndex) return false;
+        if (row.DestinationPrefix.PrefixLength != key.PrefixLength) return false;
+        ushort expectedFamily = key.Ipv6 ? (ushort)AF_INET6 : (ushort)AF_INET;
+        if (row.DestinationPrefix.Prefix.si_family != expectedFamily) return false;
+        byte[] rowPrefix = SockAddrBytes(row.DestinationPrefix.Prefix, key.Ipv6);
+        byte[] wantPrefix = key.Address.GetAddressBytes();
+        if (!PrefixEquals(rowPrefix, wantPrefix, key.PrefixLength)) return false;
+        if (key.NextHop is not null)
+        {
+            if (row.NextHop.si_family != expectedFamily) return false;
+            byte[] rowNextHop = SockAddrBytes(row.NextHop, key.Ipv6);
+            byte[] wantNextHop = key.NextHop.GetAddressBytes();
+            if (!BytesEqual(rowNextHop, wantNextHop)) return false;
+        }
+        return true;
+    }
+
+    private static bool PrefixEquals(byte[] a, byte[] b, int prefixLength)
+    {
+        int fullBytes = prefixLength / 8;
+        int remainingBits = prefixLength % 8;
+        if (a.Length < fullBytes || b.Length < fullBytes) return false;
+        for (int i = 0; i < fullBytes; i++)
+        {
+            if (a[i] != b[i]) return false;
+        }
+        if (remainingBits > 0)
+        {
+            if (a.Length <= fullBytes || b.Length <= fullBytes) return false;
+            int mask = 0xFF << (8 - remainingBits);
+            if ((a[fullBytes] & mask) != (b[fullBytes] & mask)) return false;
+        }
+        return true;
+    }
+
+    private static bool BytesEqual(byte[] a, byte[] b)
+    {
+        if (a.Length != b.Length) return false;
+        for (int i = 0; i < a.Length; i++)
+        {
+            if (a[i] != b[i]) return false;
+        }
+        return true;
+    }
+
+    private static void MaskPrefixBytes(byte[] bytes, int prefixLength)
+    {
+        int fullBytes = prefixLength / 8;
+        int remainingBits = prefixLength % 8;
+        if (remainingBits > 0 && fullBytes < bytes.Length)
+        {
+            bytes[fullBytes] &= (byte)(0xFF << (8 - remainingBits));
+            fullBytes++;
+        }
+        for (int i = fullBytes; i < bytes.Length; i++) bytes[i] = 0;
+    }
+
+    private static SOCKADDR_INET BuildSockAddr(AddressFamily family, byte[] bytes)
+    {
+        var addr = new SOCKADDR_INET();
+        if (family == AddressFamily.InterNetwork && bytes.Length == 4)
+        {
+            addr.si_family = AF_INET;
+            addr.ipv4_addr = BitConverter.ToUInt32(bytes, 0);
+        }
+        else if (family == AddressFamily.InterNetworkV6 && bytes.Length == 16)
+        {
+            addr.si_family = AF_INET6;
+            addr.v6_0 = BitConverter.ToUInt32(bytes, 0);
+            addr.v6_1 = BitConverter.ToUInt32(bytes, 4);
+            addr.v6_2 = BitConverter.ToUInt32(bytes, 8);
+            addr.v6_3 = BitConverter.ToUInt32(bytes, 12);
+        }
+        else
+        {
+            throw new PiaStepException("PC-7000", "invalid address family/bytes for route address");
+        }
+        return addr;
+    }
+
+    private static byte[] SockAddrBytes(SOCKADDR_INET addr, bool ipv6)
+    {
+        if (!ipv6)
+        {
+            var v4 = new byte[4];
+            Buffer.BlockCopy(BitConverter.GetBytes(addr.ipv4_addr), 0, v4, 0, 4);
+            return v4;
+        }
+        return Ipv6Bytes(addr);
     }
 }

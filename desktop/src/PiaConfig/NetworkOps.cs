@@ -93,19 +93,8 @@ public static class NetworkOps
 
     public static void EnsureEndpointRoute(string endpointIp, int endpointIfIndex, string endpointNextHop)
     {
-        if (!IPAddress.TryParse(endpointIp, out var parsed) || parsed.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork)
-        {
-            throw new PiaStepException("PC-3004", "invalid IPv4 endpoint address: " + endpointIp);
-        }
-        if (endpointIfIndex <= 0)
-        {
-            throw new PiaStepException("PC-3004", "invalid physical interface index for endpoint route");
-        }
-        var body =
-            "Remove-NetRoute -DestinationPrefix " + Ps.Quote(endpointIp + "/32") + " -InterfaceIndex " + endpointIfIndex + " -NextHop " + Ps.Quote(endpointNextHop) + " -Confirm:$false -ErrorAction SilentlyContinue | Out-Null; " +
-            "New-NetRoute -DestinationPrefix " + Ps.Quote(endpointIp + "/32") + " -InterfaceIndex " + endpointIfIndex + " -NextHop " + Ps.Quote(endpointNextHop) + " -RouteMetric 1 -PolicyStore ActiveStore -ErrorAction Stop | Out-Null; " +
-            "@{ ok = $true }";
-        Ps.RunPowerShellJson(body, 15000);
+        var plan = NativeRoutePlan.BuildEndpointRoute(endpointIp, endpointIfIndex, endpointNextHop);
+        NativeNetwork.ApplyEndpointRoute(plan);
     }
 
     public static void ApplyTunnelNetwork(int tunnelIfIndex, string endpointIp, int endpointIfIndex, string endpointNextHop, IReadOnlyList<string> dnsServers)
@@ -114,9 +103,11 @@ public static class NetworkOps
         {
             throw new PiaStepException("PC-3004", "invalid IPv4 endpoint address: " + endpointIp);
         }
-        Ps.RunPowerShellJson(BuildApplyScript(tunnelIfIndex, dnsServers), 30000);
+        var plan = NativeRoutePlan.BuildApplyTunnel(tunnelIfIndex, dnsServers);
+        NativeNetwork.ApplyTunnel(plan);
     }
 
+    /// <summary>Legacy PowerShell form kept as the behavior reference compared by unit tests.</summary>
     public static string BuildApplyScript(int tunnelIfIndex, IReadOnlyList<string> dnsServers)
     {
         var dnsList = string.Join(", ", dnsServers.Select(Ps.Quote));
@@ -137,6 +128,7 @@ public static class NetworkOps
             "@{ ok = $true; metricSet = $metricSet; ipv6Blocked = $v6ok }";
     }
 
+    /// <summary>Legacy PowerShell form kept as the behavior reference compared by unit tests.</summary>
     public static string BuildCleanupScript(string endpointIp, int endpointIfIndex, string endpointNextHop, int tunnelIfIndex)
     {
         var sb = new System.Text.StringBuilder();
@@ -160,7 +152,8 @@ public static class NetworkOps
 
     public static void CleanupTunnelNetwork(string endpointIp, int endpointIfIndex, string endpointNextHop, int tunnelIfIndex)
     {
-        Ps.RunPowerShellJson(BuildCleanupScript(endpointIp, endpointIfIndex, endpointNextHop, tunnelIfIndex), 30000);
+        var plan = NativeRoutePlan.BuildCleanupTunnel(endpointIp, endpointIfIndex, endpointNextHop, tunnelIfIndex);
+        NativeNetwork.CleanupTunnel(plan);
     }
 
     /// <summary>Native adapter lookup (no PowerShell) used by connect/disconnect wait loops.</summary>

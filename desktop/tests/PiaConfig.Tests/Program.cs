@@ -8,6 +8,7 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 
 namespace PiaConfig.Tests;
 
@@ -64,6 +65,7 @@ internal static class Program
         TestWatchdogCoverageGaps();
         TestWatchdogDetachedLiveness();
         TestRouteDnsAndEndpointLogicGaps();
+        TestNativeNetworkOperations();
         TestAuditHardening();
         TestIpv6LeakProtection();
         TestCorruptedStateRecovery();
@@ -2219,6 +2221,174 @@ internal static class Program
         Console.WriteLine("TIMING captureStateMs=" + captureSw.ElapsedMilliseconds + " (" + captureInfo + ")" +
                           " nativeServiceQueryMs=" + serviceSw.ElapsedMilliseconds + " exists=" + nativeService.Exists +
                           " nativeAdapterQueryMs=" + adapterSw.ElapsedMilliseconds);
+    }
+
+    private sealed record ParsedRouteScriptOp(bool Create, bool Ipv6, string Prefix, int PrefixLength, int IfIndex, string? NextHop, int Metric);
+
+    private static List<ParsedRouteScriptOp> ParseRouteScript(string script)
+    {
+        var result = new List<ParsedRouteScriptOp>();
+        var rx = new Regex(@"(?<kind>Remove|New)-NetRoute -DestinationPrefix '(?<prefix>[^']+)' -InterfaceIndex (?<if>\d+)(?: -NextHop '(?<hop>[^']*)')?(?: -RouteMetric (?<metric>\d+))?");
+        foreach (Match m in rx.Matches(script))
+        {
+            string prefix = m.Groups["prefix"].Value;
+            int slash = prefix.LastIndexOf('/');
+            string address = slash >= 0 ? prefix.Substring(0, slash) : prefix;
+            int length = -1;
+            if (slash >= 0 && int.TryParse(prefix.Substring(slash + 1), NumberStyles.None, CultureInfo.InvariantCulture, out var parsedLength))
+            {
+                length = parsedLength;
+            }
+            int metric = 0;
+            if (m.Groups["metric"].Success)
+            {
+                int.TryParse(m.Groups["metric"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out metric);
+            }
+            int.TryParse(m.Groups["if"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int ifIndex);
+            string? hop = m.Groups["hop"].Success ? m.Groups["hop"].Value : null;
+            result.Add(new ParsedRouteScriptOp(
+                m.Groups["kind"].Value == "New",
+                address.IndexOf(':') >= 0,
+                address,
+                length,
+                ifIndex,
+                hop,
+                metric));
+        }
+        return result;
+    }
+
+    private static void TestNativeNetworkOperations()
+    {
+        var endpoint = NativeRoutePlan.BuildEndpointRoute("147.90.21.29", 5, "10.1.0.1");
+        Check(!endpoint.Delete.Ipv6 && endpoint.Delete.Prefix == "147.90.21.29" && endpoint.Delete.PrefixLength == 32 &&
+              endpoint.Delete.IfIndex == 5 && endpoint.Delete.NextHop == "10.1.0.1",
+            "Native endpoint route plan deletes the exact /32 tuple first");
+        Check(!endpoint.Create.Ipv6 && endpoint.Create.Prefix == "147.90.21.29" && endpoint.Create.PrefixLength == 32 &&
+              endpoint.Create.IfIndex == 5 && endpoint.Create.NextHop == "10.1.0.1" && endpoint.Create.Metric == 1,
+            "Native endpoint route plan creates the exact /32 tuple with metric 1");
+
+        bool badIpThrew = false;
+        bool zeroIfThrew = false;
+        try { NativeRoutePlan.BuildEndpointRoute("not-an-ip", 5, "10.1.0.1"); }
+        catch (PiaStepException ex) { badIpThrew = ex.Code == "PC-3004"; }
+        try { NativeRoutePlan.BuildEndpointRoute("147.90.21.29", 0, "10.1.0.1"); }
+        catch (PiaStepException ex) { zeroIfThrew = ex.Code == "PC-3004"; }
+        Check(badIpThrew && zeroIfThrew, "Native endpoint route plan keeps PC-3004 validation for invalid IP/index");
+
+        var dns = new List<string> { "10.0.0.243", "10.0.0.242" };
+        var applyPlan = NativeRoutePlan.BuildApplyTunnel(12, dns);
+        var applyScript = NetworkOps.BuildApplyScript(12, dns);
+        var scriptOps = ParseRouteScript(applyScript);
+        var planOps = new List<ParsedRouteScriptOp>();
+        foreach (var pair in applyPlan.Ipv4Routes.Concat(applyPlan.Ipv6Routes))
+        {
+            planOps.Add(new ParsedRouteScriptOp(false, pair.Delete.Ipv6, pair.Delete.Prefix, pair.Delete.PrefixLength,
+                pair.Delete.IfIndex, null, 0));
+            planOps.Add(new ParsedRouteScriptOp(true, pair.Create.Ipv6, pair.Create.Prefix, pair.Create.PrefixLength,
+                pair.Create.IfIndex, pair.Create.NextHop, (int)pair.Create.Metric));
+        }
+        bool applyRoutesMatch = scriptOps.Count == 8 && scriptOps.Count == planOps.Count;
+        if (applyRoutesMatch)
+        {
+            for (int i = 0; i < planOps.Count; i++)
+            {
+                var s = scriptOps[i];
+                var p = planOps[i];
+                if (s.Create != p.Create || s.Ipv6 != p.Ipv6 || s.Prefix != p.Prefix || s.PrefixLength != p.PrefixLength ||
+                    s.IfIndex != p.IfIndex || s.Metric != p.Metric)
+                {
+                    applyRoutesMatch = false;
+                    break;
+                }
+                if (s.Create)
+                {
+                    string expectedHop = p.Ipv6 ? "::" : "0.0.0.0";
+                    if (s.NextHop is not null || p.NextHop != expectedHop)
+                    {
+                        applyRoutesMatch = false;
+                        break;
+                    }
+                }
+                else if (s.NextHop is not null)
+                {
+                    applyRoutesMatch = false;
+                    break;
+                }
+            }
+        }
+        Check(applyRoutesMatch,
+            "Native apply-network plan matches legacy PowerShell routes in order (split /1 metric 0, IPv6 blackholes)");
+
+        var dnsMatch = Regex.Match(applyScript, @"Set-DnsClientServerAddress -InterfaceIndex (\d+) -ServerAddresses @\(([^)]*)\)");
+        var scriptDns = new List<string>();
+        if (dnsMatch.Success)
+        {
+            foreach (Match q in Regex.Matches(dnsMatch.Groups[2].Value, "'([^']*)'")) scriptDns.Add(q.Groups[1].Value);
+        }
+        Check(dnsMatch.Success && int.TryParse(dnsMatch.Groups[1].Value, out int scriptDnsIf) && scriptDnsIf == applyPlan.DnsIfIndex &&
+              scriptDns.SequenceEqual(applyPlan.DnsServers),
+            "Native apply-network plan sets the same DNS servers on the tunnel interface");
+
+        var metricMatch = Regex.Match(applyScript, @"Set-NetIPInterface -InterfaceIndex (\d+) -AddressFamily IPv4 -InterfaceMetric (\d+)");
+        Check(metricMatch.Success && int.TryParse(metricMatch.Groups[1].Value, out int scriptMetricIf) && scriptMetricIf == applyPlan.MetricIfIndex &&
+              int.TryParse(metricMatch.Groups[2].Value, out int scriptMetric) && (uint)scriptMetric == applyPlan.InterfaceMetric &&
+              applyPlan.InterfaceMetric == 1,
+            "Native apply-network plan sets IPv4 interface metric 1 like the legacy script");
+        Check(applyScript.Contains("ipconfig.exe /flushdns") && applyPlan.FlushDns,
+            "Native apply-network plan flushes the DNS resolver cache like the legacy script");
+        Check(applyScript.Contains("$v6ok = $false; try") && applyScript.Contains("catch { $v6ok = $false }") &&
+              applyPlan.Ipv6Routes.Count == 2,
+            "Native apply-network plan keeps IPv6 blackhole routes best-effort like the legacy script");
+
+        var cleanupCases = new (string Ip, int If, string Hop, int Tunnel)[]
+        {
+            ("147.90.21.29", 5, "10.1.0.1", 12),
+            ("147.90.21.29", 5, "", 12),
+            ("147.90.21.29", 5, "10.1.0.1", 0),
+            ("", 0, "", 0),
+            ("not-an-ip", 5, "10.1.0.1", 0),
+            ("147.90.21.29", 0, "10.1.0.1", 0),
+        };
+        bool cleanupMatch = true;
+        foreach (var c in cleanupCases)
+        {
+            var cleanupScript = NetworkOps.BuildCleanupScript(c.Ip, c.If, c.Hop, c.Tunnel);
+            var cleanupPlan = NativeRoutePlan.BuildCleanupTunnel(c.Ip, c.If, c.Hop, c.Tunnel);
+            var parsed = ParseRouteScript(cleanupScript);
+            var expected = new List<ParsedRouteScriptOp>();
+            if (cleanupPlan.EndpointRoute is not null)
+            {
+                var ep = cleanupPlan.EndpointRoute;
+                expected.Add(new ParsedRouteScriptOp(false, ep.Ipv6, ep.Prefix, 32, ep.IfIndex, ep.NextHop, 0));
+            }
+            foreach (var t in cleanupPlan.TunnelRoutes)
+            {
+                expected.Add(new ParsedRouteScriptOp(false, t.Ipv6, t.Prefix, t.PrefixLength, t.IfIndex, t.NextHop, 0));
+            }
+            if (parsed.Count != expected.Count || parsed.Any(o => o.Create) || expected.Any(o => o.Create))
+            {
+                cleanupMatch = false;
+                break;
+            }
+            for (int i = 0; i < parsed.Count; i++)
+            {
+                var s = parsed[i];
+                var e = expected[i];
+                if (s.Ipv6 != e.Ipv6 || s.Prefix != e.Prefix || s.PrefixLength != e.PrefixLength ||
+                    s.IfIndex != e.IfIndex || s.NextHop != e.NextHop)
+                {
+                    cleanupMatch = false;
+                    break;
+                }
+            }
+            if (!cleanupMatch) break;
+        }
+        Check(cleanupMatch, "Native cleanup plan matches legacy PowerShell cleanup operations for every endpoint/tunnel case");
+        var defaultHopPlan = NativeRoutePlan.BuildCleanupTunnel("147.90.21.29", 5, "", 0);
+        Check(defaultHopPlan.EndpointRoute is not null && defaultHopPlan.EndpointRoute.NextHop == "0.0.0.0" &&
+              defaultHopPlan.TunnelRoutes.Count == 0,
+            "Native cleanup uses the 0.0.0.0 next hop only for valid endpoint metadata");
     }
 
     private static void TestAuditHardening()
