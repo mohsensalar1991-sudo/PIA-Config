@@ -510,6 +510,37 @@
       </Style.Triggers>
     </Style>
 
+    <Style x:Key="ClearFiltersChipStyle" TargetType="Button" BasedOn="{StaticResource PanelChipStyle}">
+      <Setter Property="Foreground" Value="{DynamicResource UiAccentBrush}"/>
+      <Setter Property="Background" Value="{DynamicResource UiAccentSoftBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource UiAccentBrush}"/>
+    </Style>
+
+    <Style x:Key="SearchClearButtonStyle" TargetType="Button">
+      <Setter Property="Width" Value="24"/>
+      <Setter Property="Height" Value="24"/>
+      <Setter Property="Padding" Value="0"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Foreground" Value="{DynamicResource UiMutedBrush}"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border Background="Transparent">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="Foreground" Value="{DynamicResource UiTextBrush}"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
     <Style x:Key="HeaderSortButtonStyle" TargetType="Button">
       <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}"/>
       <Setter Property="FontSize" Value="11.5"/>
@@ -604,9 +635,9 @@
     </Style>
 
     <Style x:Key="ServerTreeRowStyle" TargetType="Border">
-      <Setter Property="Margin" Value="0,0,0,4"/>
-      <Setter Property="Padding" Value="8,6"/>
-      <Setter Property="MinHeight" Value="50"/>
+      <Setter Property="Margin" Value="0,0,5,4"/>
+      <Setter Property="Padding" Value="10,6"/>
+      <Setter Property="MinHeight" Value="52"/>
       <Setter Property="Background" Value="{DynamicResource UiWindowBrush}"/>
       <Setter Property="BorderBrush" Value="{DynamicResource UiLineBrush}"/>
       <Setter Property="BorderThickness" Value="1"/>
@@ -716,7 +747,7 @@
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="ProgressBar">
-            <Grid x:Name="TemplateRoot" ClipToBounds="True">
+            <Grid x:Name="TemplateRoot" ClipToBounds="True" FlowDirection="LeftToRight">
               <Border x:Name="PART_Track" Background="{TemplateBinding Background}" CornerRadius="3"/>
               <Border x:Name="PART_Indicator" HorizontalAlignment="Left"
                       Background="{TemplateBinding Foreground}" CornerRadius="3"/>
@@ -1322,13 +1353,14 @@
                 <Grid Grid.Row="0" Margin="0,0,0,6">
                   <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="126"/>
+                    <ColumnDefinition Width="Auto" MinWidth="126" MaxWidth="184"/>
                     <ColumnDefinition Width="Auto"/>
                   </Grid.ColumnDefinitions>
                   <Grid Grid.Column="0">
                     <TextBox x:Name="ServerSearchBox"
                              Style="{DynamicResource UiInputTextBox}"
                              Height="32"
+                             Padding="30,0,10,0"
                              Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
                              ToolTip="جستجو: کشور، شهر، نام سرور یا IP"
                              AutomationProperties.Name="جستجو در سرورها"/>
@@ -1341,6 +1373,19 @@
                                Margin="10,0"
                                FontSize="11.5"
                                TextTrimming="CharacterEllipsis"/>
+                    <Button x:Name="ServerSearchClearButton"
+                            Style="{StaticResource SearchClearButtonStyle}"
+                            HorizontalAlignment="Left" VerticalAlignment="Center"
+                            Margin="4,0,4,0"
+                            Command="{Binding ClearSearchCommand}"
+                            Visibility="{Binding SearchClearVisible, Converter={StaticResource BoolToVis}}"
+                            ToolTip="پاک کردن جستجو"
+                            AutomationProperties.Name="پاک کردن جستجو">
+                      <Path Width="10" Height="10" Data="M 2,2 L 10,10 M 10,2 L 2,10"
+                            Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                            StrokeThickness="1.7" StrokeStartLineCap="Round" Stretch="Uniform"
+                            SnapsToDevicePixels="True"/>
+                    </Button>
                   </Grid>
                   <Button x:Name="CountryFilterButton"
                           Grid.Column="1"
@@ -1394,49 +1439,63 @@
                           Margin="0,0,5,0"/>
                 </WrapPanel>
 
-                <!-- Country picker panel -->
-                <Border x:Name="CountryPickerPanel"
-                        Grid.Row="2"
-                        Style="{DynamicResource UiCardFlat}"
-                        Padding="6"
-                        Margin="0,0,0,6"
-                        Visibility="{Binding CountryPickerOpen, Converter={StaticResource BoolToVis}}">
-                  <StackPanel>
-                    <Grid Margin="0,0,0,4">
-                      <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                      </Grid.ColumnDefinitions>
-                      <TextBox Grid.Column="0"
-                               Style="{DynamicResource UiInputTextBox}"
-                               Height="28"
-                               Text="{Binding CountrySearchText, UpdateSourceTrigger=PropertyChanged}"
-                               ToolTip="جستجوی کشور"
-                               AutomationProperties.Name="جستجوی کشور"/>
-                      <Button Grid.Column="1"
-                              Margin="5,0,0,0"
-                              Style="{StaticResource PanelChipStyle}"
-                              Content="بستن"
-                              Command="{Binding ToggleCountryPickerCommand}"/>
-                    </Grid>
-                    <ListBox x:Name="CountryListBox"
-                             Style="{DynamicResource UiListBox}"
-                             Height="158"
-                             ItemsSource="{Binding CountryOptions}"
-                             SelectionChanged="CountryList_SelectionChanged"
-                             AutomationProperties.Name="فهرست کشورها">
-                      <ListBox.ItemTemplate>
-                        <DataTemplate>
-                          <TextBlock Text="{Binding DisplayText}"
-                                     FontSize="12"
-                                     Foreground="{DynamicResource UiTextBrush}"
-                                     VerticalAlignment="Center"
-                                     TextTrimming="CharacterEllipsis"/>
-                        </DataTemplate>
-                      </ListBox.ItemTemplate>
-                    </ListBox>
-                  </StackPanel>
-                </Border>
+                <!-- Country picker popup -->
+                <Popup x:Name="CountryPickerPopup"
+                       Grid.Row="0"
+                       PlacementTarget="{Binding ElementName=CountryFilterButton}"
+                       Placement="Bottom"
+                       StaysOpen="False"
+                       AllowsTransparency="True"
+                       PopupAnimation="Fade"
+                       IsOpen="{Binding CountryPickerOpen, Mode=OneWay}"
+                       Closed="CountryPickerPopup_Closed">
+                  <Border x:Name="CountryPickerPanel"
+                          Style="{DynamicResource UiCardFlat}"
+                          Background="{DynamicResource UiWindowAltBrush}"
+                          Padding="6"
+                          Width="270"
+                          MaxHeight="260"
+                          Margin="0,4,0,0">
+                    <Border.Effect>
+                      <DropShadowEffect BlurRadius="18" ShadowDepth="4" Opacity="0.35" Color="Black"/>
+                    </Border.Effect>
+                    <StackPanel>
+                      <Grid Margin="0,0,0,4">
+                        <Grid.ColumnDefinitions>
+                          <ColumnDefinition Width="*"/>
+                          <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBox Grid.Column="0"
+                                 Style="{DynamicResource UiInputTextBox}"
+                                 Height="28"
+                                 Text="{Binding CountrySearchText, UpdateSourceTrigger=PropertyChanged}"
+                                 ToolTip="جستجوی کشور"
+                                 AutomationProperties.Name="جستجوی کشور"/>
+                        <Button Grid.Column="1"
+                                Margin="5,0,0,0"
+                                Style="{StaticResource PanelChipStyle}"
+                                Content="بستن"
+                                Command="{Binding ToggleCountryPickerCommand}"/>
+                      </Grid>
+                      <ListBox x:Name="CountryListBox"
+                               Style="{DynamicResource UiListBox}"
+                               Height="158"
+                               ItemsSource="{Binding CountryOptions}"
+                               SelectionChanged="CountryList_SelectionChanged"
+                               AutomationProperties.Name="فهرست کشورها">
+                        <ListBox.ItemTemplate>
+                          <DataTemplate>
+                            <TextBlock Text="{Binding DisplayText}"
+                                       FontSize="12"
+                                       Foreground="{DynamicResource UiTextBrush}"
+                                       VerticalAlignment="Center"
+                                       TextTrimming="CharacterEllipsis"/>
+                          </DataTemplate>
+                        </ListBox.ItemTemplate>
+                      </ListBox>
+                    </StackPanel>
+                  </Border>
+                </Popup>
 
                 <!-- Collapsible filter menu -->
                 <Border x:Name="FiltersPanel"
@@ -1471,7 +1530,7 @@
                       <Button x:Name="DownloadPresetButton" Style="{StaticResource PanelChipStyle}"
                               Content="دانلود" Command="{Binding PresetDownloadCommand}"
                               ToolTip="مرتب سازی بر اساس بیشترین سرعت" Margin="0,0,5,4"/>
-                      <Button x:Name="ClearFiltersButton" Style="{StaticResource PanelChipStyle}"
+                      <Button x:Name="ClearFiltersButton" Style="{StaticResource ClearFiltersChipStyle}"
                               Content="پاک کردن فیلترها" Command="{Binding ClearFiltersCommand}"
                               Visibility="{Binding HasActiveFilters, Converter={StaticResource BoolToVis}}"
                               Margin="0,0,5,4"/>
@@ -1492,13 +1551,27 @@
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="Auto"/>
                       </Grid.ColumnDefinitions>
-                      <TextBlock x:Name="HealthSummaryText"
-                                 Grid.Column="0"
-                                 Text="{Binding HealthSummaryText}"
-                                 Style="{DynamicResource UiCaptionText}"
-                                 VerticalAlignment="Center"
-                                 TextTrimming="CharacterEllipsis"
-                                 ToolTip="{Binding HealthSummaryText}"/>
+                      <WrapPanel x:Name="HealthSummaryPanel" Grid.Column="0" VerticalAlignment="Center"
+                                 ToolTip="{Binding HealthSummaryText}">
+                        <TextBlock x:Name="HealthTestedText"
+                                   Text="{Binding HealthTestedText}"
+                                   Style="{DynamicResource UiCaptionText}"
+                                   VerticalAlignment="Center"/>
+                        <TextBlock Text=" · " FontSize="11.5" Foreground="{DynamicResource UiMutedBrush}"
+                                   VerticalAlignment="Center"/>
+                        <TextBlock x:Name="HealthHealthyText"
+                                   Text="{Binding HealthHealthyText}"
+                                   FontSize="11.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource UiSuccessBrush}"
+                                   VerticalAlignment="Center"/>
+                        <TextBlock Text=" · " FontSize="11.5" Foreground="{DynamicResource UiMutedBrush}"
+                                   VerticalAlignment="Center"/>
+                        <TextBlock x:Name="HealthFailedText"
+                                   Text="{Binding HealthFailedText}"
+                                   FontSize="11.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource UiErrorBrush}"
+                                   VerticalAlignment="Center"/>
+                      </WrapPanel>
                       <Button x:Name="HealthDefaultButton"
                               Grid.Column="1"
                               Margin="5,0,0,0"
@@ -1556,15 +1629,15 @@
                         <Button x:Name="SpeedSize5Button" Style="{StaticResource PanelChipStyle}" Tag="{Binding IsSpeedSize5}"
                                 Content="{Binding SpeedSize5Label}" CommandParameter="5" Click="SpeedSize_Click"
                                 IsEnabled="{Binding SpeedSizeEnabled}" ToolTip="5 مگابایت" Margin="0,0,4,0"/>
-                        <Button x:Name="SpeedSize20Button" Style="{StaticResource PanelChipStyle}" Tag="{Binding IsSpeedSize20}"
-                                Content="{Binding SpeedSize20Label}" CommandParameter="20" Click="SpeedSize_Click"
-                                IsEnabled="{Binding SpeedSizeEnabled}" ToolTip="20 مگابایت" Margin="0,0,4,0"/>
-                        <Button x:Name="SpeedSize50Button" Style="{StaticResource PanelChipStyle}" Tag="{Binding IsSpeedSize50}"
-                                Content="{Binding SpeedSize50Label}" CommandParameter="50" Click="SpeedSize_Click"
-                                IsEnabled="{Binding SpeedSizeEnabled}" ToolTip="50 مگابایت" Margin="0,0,4,0"/>
-                        <Button x:Name="SpeedSize100Button" Style="{StaticResource PanelChipStyle}" Tag="{Binding IsSpeedSize100}"
-                                Content="{Binding SpeedSize100Label}" CommandParameter="100" Click="SpeedSize_Click"
-                                IsEnabled="{Binding SpeedSizeEnabled}" ToolTip="100 مگابایت" Margin="0,0,4,0"/>
+                        <Button x:Name="SpeedSize10Button" Style="{StaticResource PanelChipStyle}" Tag="{Binding IsSpeedSize10}"
+                                Content="{Binding SpeedSize10Label}" CommandParameter="10" Click="SpeedSize_Click"
+                                IsEnabled="{Binding SpeedSizeEnabled}" ToolTip="10 مگابایت" Margin="0,0,4,0"/>
+                        <Button x:Name="SpeedSize15Button" Style="{StaticResource PanelChipStyle}" Tag="{Binding IsSpeedSize15}"
+                                Content="{Binding SpeedSize15Label}" CommandParameter="15" Click="SpeedSize_Click"
+                                IsEnabled="{Binding SpeedSizeEnabled}" ToolTip="15 مگابایت" Margin="0,0,4,0"/>
+                        <Button x:Name="SpeedSize25Button" Style="{StaticResource PanelChipStyle}" Tag="{Binding IsSpeedSize25}"
+                                Content="{Binding SpeedSize25Label}" CommandParameter="25" Click="SpeedSize_Click"
+                                IsEnabled="{Binding SpeedSizeEnabled}" ToolTip="25 مگابایت" Margin="0,0,4,0"/>
                         <TextBlock Text="{Binding SpeedUnitLabel}" Style="{DynamicResource UiCaptionText}"
                                    VerticalAlignment="Center"/>
                       </StackPanel>
@@ -1597,7 +1670,7 @@
                 <Grid x:Name="ServerListHeader"
                       Grid.Row="5"
                       Height="28"
-                      Margin="7,0,7,2"
+                      Margin="13,0,7,2"
                       Visibility="{Binding ShowFlatHeader, Converter={StaticResource BoolToVis}}">
                   <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
@@ -1635,6 +1708,8 @@
                 <Grid Grid.Row="6" MinHeight="0">
                   <ListBox x:Name="ServerList"
                            Style="{DynamicResource UiListBox}"
+                           Padding="0"
+                           BorderThickness="0"
                            ItemsSource="{Binding Rows}"
                            ItemContainerStyle="{StaticResource ServerListItemStyle}"
                            SelectionMode="Single"
@@ -1749,8 +1824,8 @@
                             <Grid>
                               <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="56"/>
-                                <ColumnDefinition Width="46"/>
+                                <ColumnDefinition Width="62"/>
+                                <ColumnDefinition Width="58"/>
                                 <ColumnDefinition Width="98"/>
                               </Grid.ColumnDefinitions>
                               <StackPanel Grid.Column="0" VerticalAlignment="Center">
@@ -1917,73 +1992,75 @@
                   </Border>
                 </Grid>
 
-                <!-- Footer with counts, refresh and last update -->
-                <StackPanel Grid.Row="7" Margin="0,5,0,0">
+                <!-- Footer card with counts, actions and last update -->
+                <Border x:Name="ServerFooterCard"
+                        Grid.Row="7"
+                        Style="{DynamicResource UiCardFlat}"
+                        Padding="8,6"
+                        Margin="0,5,0,0">
                   <Grid>
-                    <Grid.ColumnDefinitions>
-                      <ColumnDefinition Width="*"/>
-                      <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-                    <TextBlock x:Name="FooterSummaryText"
-                               Grid.Column="0"
-                               Text="{Binding FooterSummaryText}"
-                               Style="{DynamicResource UiCaptionText}"
-                               VerticalAlignment="Center"
-                               TextTrimming="CharacterEllipsis"/>
-                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                      <Button x:Name="GroupSpeedButton"
+                    <Grid.RowDefinitions>
+                      <RowDefinition Height="Auto"/>
+                      <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <Grid Grid.Row="0">
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                      </Grid.ColumnDefinitions>
+                      <TextBlock x:Name="FooterSummaryText"
+                                 Grid.Column="0"
+                                 Text="{Binding FooterSummaryText}"
+                                 Style="{DynamicResource UiCaptionText}"
+                                 VerticalAlignment="Center"
+                                 TextWrapping="Wrap"/>
+                      <WrapPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"
+                                 HorizontalAlignment="Right" Margin="6,0,0,0">
+                        <Button x:Name="GroupSpeedButton"
+                                Style="{StaticResource PanelChipStyle}"
+                                Content="تست گروهی"
+                                Command="{Binding GroupSpeedCommand}"
+                                IsEnabled="{Binding GroupSpeedEnabled}"
+                                Visibility="{Binding GroupSpeedVisible, Converter={StaticResource BoolToVis}}"
+                                ToolTip="تست سرعت سرورهای انتخاب شده (Ctrl+کلیک)"
+                                Margin="4,0,0,0"/>
+                        <Button x:Name="CloseAllCountriesButton"
+                                Style="{StaticResource PanelChipStyle}"
+                                Content="بستن همه کشورها"
+                                Command="{Binding CloseAllCountriesCommand}"
+                                Visibility="{Binding ShowCloseAllCountries, Converter={StaticResource BoolToVis}}"
+                                Margin="4,0,0,0"/>
+                        <Button x:Name="FlatViewButton"
+                                Style="{StaticResource PanelChipStyle}"
+                                Content="فهرست ساده"
+                                Command="{Binding FlatViewCommand}"
+                                Visibility="{Binding ShowTreeActions, Converter={StaticResource BoolToVis}}"
+                                Margin="4,0,0,0"/>
+                      </WrapPanel>
+                    </Grid>
+                    <Grid Grid.Row="1" Margin="0,4,0,0">
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                      </Grid.ColumnDefinitions>
+                      <TextBlock x:Name="LastUpdatedText"
+                                 Grid.Column="0"
+                                 Text="{Binding LastUpdatedText}"
+                                 Style="{DynamicResource UiCaptionText}"
+                                 VerticalAlignment="Center"
+                                 TextWrapping="Wrap"
+                                 ToolTip="{Binding LastUpdatedToolTip}"/>
+                      <Button x:Name="RefreshButton"
+                              Grid.Column="1"
                               Style="{StaticResource PanelChipStyle}"
-                              Content="تست گروهی"
-                              Command="{Binding GroupSpeedCommand}"
-                              IsEnabled="{Binding GroupSpeedEnabled}"
-                              Visibility="{Binding GroupSpeedVisible, Converter={StaticResource BoolToVis}}"
-                              ToolTip="تست سرعت سرورهای انتخاب شده (Ctrl+کلیک)"
-                              Margin="4,0,0,0"/>
-                      <Button x:Name="CloseAllCountriesButton"
-                              Style="{StaticResource PanelChipStyle}"
-                              Content="بستن همه کشورها"
-                              Command="{Binding CloseAllCountriesCommand}"
-                              Visibility="{Binding ShowCloseAllCountries, Converter={StaticResource BoolToVis}}"
-                              Margin="4,0,0,0"/>
-                      <Button x:Name="FlatViewButton"
-                              Style="{StaticResource PanelChipStyle}"
-                              Content="فهرست ساده"
-                              Command="{Binding FlatViewCommand}"
-                              Visibility="{Binding ShowTreeActions, Converter={StaticResource BoolToVis}}"
-                              Margin="4,0,0,0"/>
-                    </StackPanel>
+                              Content="{Binding RefreshButtonText}"
+                              Command="{Binding RefreshCommand}"
+                              IsEnabled="{Binding RefreshEnabled}"
+                              ToolTip="بروزرسانی فهرست سرورها"
+                              Margin="6,0,0,0"/>
+                    </Grid>
                   </Grid>
-                  <Grid Margin="0,4,0,0">
-                    <Grid.ColumnDefinitions>
-                      <ColumnDefinition Width="*"/>
-                      <ColumnDefinition Width="Auto"/>
-                      <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-                    <TextBlock x:Name="ListNoteText"
-                               Grid.Column="0"
-                               Text="{Binding ListNoteText}"
-                               Visibility="{Binding HasListNote, Converter={StaticResource BoolToVis}}"
-                               Style="{DynamicResource UiCaptionText}"
-                               VerticalAlignment="Center"
-                               TextTrimming="CharacterEllipsis"
-                               ToolTip="{Binding ListNoteText}"/>
-                    <TextBlock x:Name="LastUpdatedText"
-                               Grid.Column="1"
-                               Text="{Binding LastUpdatedText}"
-                               Style="{DynamicResource UiCaptionText}"
-                               VerticalAlignment="Center"
-                               Margin="6,0,0,0"
-                               ToolTip="{Binding LastUpdatedToolTip}"/>
-                    <Button x:Name="RefreshButton"
-                            Grid.Column="2"
-                            Style="{StaticResource PanelChipStyle}"
-                            Content="{Binding RefreshButtonText}"
-                            Command="{Binding RefreshCommand}"
-                            IsEnabled="{Binding RefreshEnabled}"
-                            ToolTip="بروزرسانی فهرست سرورها"
-                            Margin="6,0,0,0"/>
-                  </Grid>
-                </StackPanel>
+                </Border>
               </Grid>
             </Grid>
             <Grid Visibility="{Binding IsAccountTab, Converter={StaticResource BoolToVis}}">
@@ -2567,18 +2644,18 @@
                                     Tag="{Binding IsSpeedSize5}" Content="{Binding SpeedSize5Label}"
                                     CommandParameter="5" Click="SettingsSpeedSize_Click"
                                     ToolTip="5 مگابایت" Margin="0,0,4,4"/>
-                            <Button x:Name="SettingsSpeedSize20Button" Style="{StaticResource PanelChipStyle}"
-                                    Tag="{Binding IsSpeedSize20}" Content="{Binding SpeedSize20Label}"
-                                    CommandParameter="20" Click="SettingsSpeedSize_Click"
-                                    ToolTip="20 مگابایت" Margin="0,0,4,4"/>
-                            <Button x:Name="SettingsSpeedSize50Button" Style="{StaticResource PanelChipStyle}"
-                                    Tag="{Binding IsSpeedSize50}" Content="{Binding SpeedSize50Label}"
-                                    CommandParameter="50" Click="SettingsSpeedSize_Click"
-                                    ToolTip="50 مگابایت" Margin="0,0,4,4"/>
-                            <Button x:Name="SettingsSpeedSize100Button" Style="{StaticResource PanelChipStyle}"
-                                    Tag="{Binding IsSpeedSize100}" Content="{Binding SpeedSize100Label}"
-                                    CommandParameter="100" Click="SettingsSpeedSize_Click"
-                                    ToolTip="100 مگابایت" Margin="0,0,4,4"/>
+                            <Button x:Name="SettingsSpeedSize10Button" Style="{StaticResource PanelChipStyle}"
+                                    Tag="{Binding IsSpeedSize10}" Content="{Binding SpeedSize10Label}"
+                                    CommandParameter="10" Click="SettingsSpeedSize_Click"
+                                    ToolTip="10 مگابایت" Margin="0,0,4,4"/>
+                            <Button x:Name="SettingsSpeedSize15Button" Style="{StaticResource PanelChipStyle}"
+                                    Tag="{Binding IsSpeedSize15}" Content="{Binding SpeedSize15Label}"
+                                    CommandParameter="15" Click="SettingsSpeedSize_Click"
+                                    ToolTip="15 مگابایت" Margin="0,0,4,4"/>
+                            <Button x:Name="SettingsSpeedSize25Button" Style="{StaticResource PanelChipStyle}"
+                                    Tag="{Binding IsSpeedSize25}" Content="{Binding SpeedSize25Label}"
+                                    CommandParameter="25" Click="SettingsSpeedSize_Click"
+                                    ToolTip="25 مگابایت" Margin="0,0,4,4"/>
                             <TextBlock Text="{Binding SpeedUnitLabel}" Style="{DynamicResource UiCaptionText}"
                                        VerticalAlignment="Center"/>
                           </WrapPanel>

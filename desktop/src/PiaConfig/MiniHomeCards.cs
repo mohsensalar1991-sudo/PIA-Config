@@ -175,6 +175,9 @@ public static class MiniHomeCardsService
     public const int MaxRecentServers = 5;
     public const int MaxFavoriteTiles = 10;
     public const int TrafficSampleCount = 24;
+    // Realistic route latency boundaries for PIA servers: most healthy servers sit above 350 ms.
+    public const long LatencyGoodMaxMs = 300;
+    public const long LatencyFairMaxMs = 600;
 
     public static (string Text, StatusTone Tone) DescribeLatency(ServerHealthRecord? record, DateTimeOffset nowUtc)
     {
@@ -182,8 +185,8 @@ public static class MiniHomeCardsService
         var status = ServerHealthLogic.GetStatus(record, nowUtc, ServerHealthLogic.FailureCooldown);
         if (status == HealthStatus.Healthy && record.LatencyMs > 0)
         {
-            var tone = record.LatencyMs < 220 ? StatusTone.Success
-                : record.LatencyMs < 350 ? StatusTone.Accent
+            var tone = record.LatencyMs < LatencyGoodMaxMs ? StatusTone.Success
+                : record.LatencyMs < LatencyFairMaxMs ? StatusTone.Accent
                 : StatusTone.Error;
             return (MainLogic.Ltr(record.LatencyMs.ToString(CultureInfo.InvariantCulture) + " ms"), tone);
         }

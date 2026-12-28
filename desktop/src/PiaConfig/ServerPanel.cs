@@ -237,13 +237,7 @@ public static class ServerPanelService
 {
     public const int TopLowLatencyCount = 20;
     public const long FastLatencyThresholdMs = 250;
-    public static readonly long[] SpeedSizePresetsBytes =
-    {
-        5_000_000,
-        20_000_000,
-        50_000_000,
-        100_000_000,
-    };
+    public static readonly long[] SpeedSizePresetsBytes = SpeedTester.PresetDownloadBytes;
 
     public static bool DefaultSortDescending(ServerPanelSortMode mode)
     {
@@ -688,9 +682,7 @@ public sealed class ServerPanelViewModel : INotifyPropertyChanged
                 _sortDescending = settings.SortDescending;
             }
         }
-        _speedDownloadBytes = SpeedTester.ClampBytes(settings.SpeedTestSizeBytes > 0
-            ? settings.SpeedTestSizeBytes
-            : SpeedTester.DefaultDownloadBytes);
+        _speedDownloadBytes = SpeedTester.NormalizePresetBytes(settings.SpeedTestSizeBytes);
 
         _clearSearchCommand = new MiniRelayCommand(() => SearchText = "");
         _toggleFilterMenuCommand = new MiniRelayCommand(ToggleFilterMenu);
@@ -771,12 +763,14 @@ public sealed class ServerPanelViewModel : INotifyPropertyChanged
             string normalized = value ?? "";
             if (!SetField(ref _searchText, normalized)) return;
             OnPropertyChanged(nameof(SearchPlaceholderVisible));
+            OnPropertyChanged(nameof(SearchClearVisible));
             OnPropertyChanged(nameof(HasActiveFilters));
             RebuildRows();
         }
     }
 
     public bool SearchPlaceholderVisible => string.IsNullOrEmpty(_searchText);
+    public bool SearchClearVisible => !string.IsNullOrEmpty(_searchText);
 
     public string CountryCode
     {
@@ -840,9 +834,9 @@ public sealed class ServerPanelViewModel : INotifyPropertyChanged
     public string Top20Label => MainLogic.Ltr("20") + " کم تاخیر";
     public string FastFilterLabel => "تاخیر زیر " + MainLogic.Ltr("250");
     public string SpeedSize5Label => MainLogic.Ltr("5");
-    public string SpeedSize20Label => MainLogic.Ltr("20");
-    public string SpeedSize50Label => MainLogic.Ltr("50");
-    public string SpeedSize100Label => MainLogic.Ltr("100");
+    public string SpeedSize10Label => MainLogic.Ltr("10");
+    public string SpeedSize15Label => MainLogic.Ltr("15");
+    public string SpeedSize25Label => MainLogic.Ltr("25");
     public string SpeedUnitLabel => "مگابایت";
     public string CountryButtonText
     {
@@ -850,7 +844,8 @@ public sealed class ServerPanelViewModel : INotifyPropertyChanged
         {
             var selected = _allCountryOptions.FirstOrDefault(o =>
                 o.Code.Length > 0 && string.Equals(o.Code, _countryCode, StringComparison.OrdinalIgnoreCase));
-            return selected is null ? "همه کشورها" : MainLogic.Ltr(selected.Label);
+            if (selected is null) return "همه کشورها";
+            return selected.PersianName.Length > 0 ? selected.PersianName : selected.EnglishName;
         }
     }
 
@@ -897,6 +892,10 @@ public sealed class ServerPanelViewModel : INotifyPropertyChanged
     public int FailedCount => _healthCounts.Failed;
     public int TestedCount => _healthCounts.Tested;
     public int HealthTotalCount => _healthCounts.Total;
+    public string HealthTestedText => "تست شده " + MainLogic.Ltr(_healthCounts.Tested.ToString(CultureInfo.InvariantCulture)) +
+                                      " از " + MainLogic.Ltr(_healthCounts.Total.ToString(CultureInfo.InvariantCulture));
+    public string HealthHealthyText => MainLogic.Ltr(_healthCounts.Healthy.ToString(CultureInfo.InvariantCulture)) + " سالم";
+    public string HealthFailedText => MainLogic.Ltr(_healthCounts.Failed.ToString(CultureInfo.InvariantCulture)) + " خراب";
     public string HealthSummaryText => ServerPanelService.BuildHealthSummaryText(_healthCounts, _isHealthTesting);
     public bool IsHealthTesting => _isHealthTesting;
     public string HealthStatusText => _healthStatusText;
@@ -913,9 +912,9 @@ public sealed class ServerPanelViewModel : INotifyPropertyChanged
     public bool SpeedProgressVisible => IsSpeedTesting;
     public long SpeedDownloadBytes => _speedDownloadBytes;
     public bool IsSpeedSize5 => _speedDownloadBytes == ServerPanelService.SpeedSizePresetsBytes[0];
-    public bool IsSpeedSize20 => _speedDownloadBytes == ServerPanelService.SpeedSizePresetsBytes[1];
-    public bool IsSpeedSize50 => _speedDownloadBytes == ServerPanelService.SpeedSizePresetsBytes[2];
-    public bool IsSpeedSize100 => _speedDownloadBytes == ServerPanelService.SpeedSizePresetsBytes[3];
+    public bool IsSpeedSize10 => _speedDownloadBytes == ServerPanelService.SpeedSizePresetsBytes[1];
+    public bool IsSpeedSize15 => _speedDownloadBytes == ServerPanelService.SpeedSizePresetsBytes[2];
+    public bool IsSpeedSize25 => _speedDownloadBytes == ServerPanelService.SpeedSizePresetsBytes[3];
     public bool SpeedSizeEnabled => !_isSpeedTesting;
     public bool CanStartSpeedTest => !_busy && !_isHealthTesting && !_isSpeedTesting;
     public bool CanStartHealthTest => !_busy && !_isHealthTesting && !_isSpeedTesting;
@@ -1186,14 +1185,14 @@ public sealed class ServerPanelViewModel : INotifyPropertyChanged
 
     public void SetSpeedDownloadBytes(long bytes)
     {
-        long clamped = SpeedTester.ClampBytes(bytes);
-        if (_speedDownloadBytes == clamped) return;
-        _speedDownloadBytes = clamped;
+        long normalized = SpeedTester.NormalizePresetBytes(bytes);
+        if (_speedDownloadBytes == normalized) return;
+        _speedDownloadBytes = normalized;
         OnPropertyChanged(nameof(SpeedDownloadBytes));
         OnPropertyChanged(nameof(IsSpeedSize5));
-        OnPropertyChanged(nameof(IsSpeedSize20));
-        OnPropertyChanged(nameof(IsSpeedSize50));
-        OnPropertyChanged(nameof(IsSpeedSize100));
+        OnPropertyChanged(nameof(IsSpeedSize10));
+        OnPropertyChanged(nameof(IsSpeedSize15));
+        OnPropertyChanged(nameof(IsSpeedSize25));
     }
 
     public void BeginHealthTest(string label, int targetCount)
@@ -1243,16 +1242,16 @@ public sealed class ServerPanelViewModel : INotifyPropertyChanged
 
     public void BeginSpeedTest(long bytesPerTarget)
     {
-        _speedDownloadBytes = SpeedTester.ClampBytes(bytesPerTarget);
+        _speedDownloadBytes = SpeedTester.NormalizePresetBytes(bytesPerTarget);
         _isSpeedTesting = true;
         _speedProgressPercent = 0;
         _speedStatusText = "در حال آماده سازی تست سرعت…";
         SetSpeedBusyTarget("");
         OnPropertyChanged(nameof(SpeedDownloadBytes));
         OnPropertyChanged(nameof(IsSpeedSize5));
-        OnPropertyChanged(nameof(IsSpeedSize20));
-        OnPropertyChanged(nameof(IsSpeedSize50));
-        OnPropertyChanged(nameof(IsSpeedSize100));
+        OnPropertyChanged(nameof(IsSpeedSize10));
+        OnPropertyChanged(nameof(IsSpeedSize15));
+        OnPropertyChanged(nameof(IsSpeedSize25));
         OnPropertyChanged(nameof(IsSpeedTesting));
         OnPropertyChanged(nameof(SpeedProgressVisible));
         OnPropertyChanged(nameof(SpeedProgressPercent));
@@ -1500,6 +1499,9 @@ public sealed class ServerPanelViewModel : INotifyPropertyChanged
     private ServerPanelRow BuildServerRow(ServerTarget target, bool isTreeServer)
     {
         string displayName = GetDisplayName(target);
+        bool streaming = ServerNaming.IsStreaming(target.Region);
+        string rowName = streaming ? ServerNaming.StripStreamingSuffix(displayName) : displayName;
+        if (rowName.Length == 0) rowName = displayName;
         ServerHealthRecord? record = GetRecord(target.Key);
         var (latencyText, tone) = MiniHomeCardsService.DescribeLatency(record, _now);
         bool favorite = MainLogic.IsFavoriteTarget(_favorites, target);
@@ -1520,12 +1522,12 @@ public sealed class ServerPanelViewModel : INotifyPropertyChanged
             IsTreeServer = isTreeServer,
             TargetKey = target.Key,
             CountryCode = country,
-            DisplayName = MainLogic.Ltr(displayName),
+            DisplayName = MainLogic.Ltr(rowName),
             CountryPersianName = MainLogic.CountryDisplayName(country),
             CityText = city.Length > 0 ? MainLogic.Ltr(city) : "",
             HasCity = city.Length > 0,
             IpText = MainLogic.Ltr(target.Server.Ip ?? ""),
-            IsStreamPlus = ServerNaming.IsStreaming(target.Region),
+            IsStreamPlus = streaming,
             ToolTip = toolTip,
             IsFavorite = favorite,
             IsSelected = selected,
@@ -1622,6 +1624,7 @@ public sealed class ServerPanelViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(IsFilterMenuActive));
         OnPropertyChanged(nameof(HasActiveFilters));
         OnPropertyChanged(nameof(FilterButtonText));
+        OnPropertyChanged(nameof(SearchClearVisible));
         OnPropertyChanged(nameof(IsSortName));
         OnPropertyChanged(nameof(IsSortLatency));
         OnPropertyChanged(nameof(IsSortSpeed));
@@ -1641,6 +1644,9 @@ public sealed class ServerPanelViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(FailedCount));
         OnPropertyChanged(nameof(TestedCount));
         OnPropertyChanged(nameof(HealthTotalCount));
+        OnPropertyChanged(nameof(HealthTestedText));
+        OnPropertyChanged(nameof(HealthHealthyText));
+        OnPropertyChanged(nameof(HealthFailedText));
         OnPropertyChanged(nameof(HealthSummaryText));
         OnPropertyChanged(nameof(HealthProgressPercent));
         OnPropertyChanged(nameof(HealthStatusText));
@@ -1670,6 +1676,9 @@ public sealed class ServerPanelViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(GroupSpeedEnabled));
         OnPropertyChanged(nameof(SpeedSizeEnabled));
         OnPropertyChanged(nameof(HealthSummaryText));
+        OnPropertyChanged(nameof(HealthTestedText));
+        OnPropertyChanged(nameof(HealthHealthyText));
+        OnPropertyChanged(nameof(HealthFailedText));
     }
 
     private void OnPropertyChanged(string propertyName)

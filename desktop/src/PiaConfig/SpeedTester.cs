@@ -32,7 +32,14 @@ public sealed class SpeedTester
 {
     public const long MinDownloadBytes = 1_000_000;
     public const long MaxDownloadBytes = 500_000_000;
-    public const long DefaultDownloadBytes = 20_000_000;
+    public const long DefaultDownloadBytes = 15_000_000;
+    public static readonly long[] PresetDownloadBytes =
+    {
+        5_000_000,
+        10_000_000,
+        15_000_000,
+        25_000_000,
+    };
     private const long LargeFileThresholdBytes = 100_000_000;
 
     private readonly long _downloadBytes;
@@ -47,6 +54,28 @@ public sealed class SpeedTester
     }
 
     public static long ClampBytes(long bytes) => Math.Clamp(bytes, MinDownloadBytes, MaxDownloadBytes);
+
+    /// <summary>
+    /// Maps any stored speed-test size to the nearest preset in 5/10/15/25 MB.
+    /// Legacy 20 MB maps to 15 MB and 50/100 MB map to 25 MB.
+    /// </summary>
+    public static long NormalizePresetBytes(long bytes)
+    {
+        if (bytes <= 0) return DefaultDownloadBytes;
+        long best = PresetDownloadBytes[0];
+        long bestDiff = Math.Abs(bytes - best);
+        for (int i = 1; i < PresetDownloadBytes.Length; i++)
+        {
+            long candidate = PresetDownloadBytes[i];
+            long diff = Math.Abs(bytes - candidate);
+            if (diff < bestDiff)
+            {
+                best = candidate;
+                bestDiff = diff;
+            }
+        }
+        return best;
+    }
 
     public static string FormatSizeMb(long bytes) =>
         (bytes / 1_000_000.0).ToString("0.##", CultureInfo.InvariantCulture);

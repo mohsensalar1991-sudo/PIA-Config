@@ -95,11 +95,12 @@ public sealed class StackedBar : FrameworkElement
         }
         if (failed > 0 && x < width)
         {
-            double segment = Math.Min(width - x, width * failed / total);
+            double gap = healthy > 0 && width - x > 2 ? 2 : 0;
+            double segment = Math.Max(0, Math.Min(width - x - gap, width * failed / total - gap));
             var brush = FailedBrush;
-            if (brush is not null && brush != Brushes.Transparent)
+            if (brush is not null && brush != Brushes.Transparent && segment > 0)
             {
-                dc.DrawRoundedRectangle(brush, null, new System.Windows.Rect(x, 0, segment, height), radius, radius);
+                dc.DrawRoundedRectangle(brush, null, new System.Windows.Rect(x + gap, 0, segment, height), radius, radius);
             }
         }
     }

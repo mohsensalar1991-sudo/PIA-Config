@@ -827,7 +827,7 @@ internal static class Program
                   restored.ColumnOrder.SequenceEqual(custom.ColumnOrder), "SettingsStore round trips columns");
             Check(restored.SortMode == "Latency" && restored.SortDescending && restored.SearchText == "istanbul" &&
                   restored.FavoritesOnly && restored.SelectedCountryCode == "TR" && restored.ShowLogTab &&
-                  restored.SpeedTestSizeBytes == 50_000_000, "SettingsStore round trips filters sort tab and speed size");
+                  restored.SpeedTestSizeBytes == 25_000_000, "SettingsStore round trips filters sort tab and speed size");
 
             File.WriteAllText(path, "{not-valid-json", new UTF8Encoding(false));
             var corrupt = SettingsStore.Load(path);
@@ -844,6 +844,22 @@ internal static class Program
             Check(sanitized.ColumnOrder.SequenceEqual(new[] { 0, 1, 2, 3, 4, 5, 6 }), "SettingsStore sanitizes bad column order");
             Check(sanitized.SortMode == "Default" && !sanitized.SortDescending, "SettingsStore sanitizes bad sort mode");
             Check(sanitized.SpeedTestSizeBytes == SpeedTester.DefaultDownloadBytes, "SettingsStore sanitizes speed size");
+            var legacySpeedSettings = new[]
+            {
+                new UiSettings { SpeedTestSizeBytes = 20_000_000 },
+                new UiSettings { SpeedTestSizeBytes = 50_000_000 },
+                new UiSettings { SpeedTestSizeBytes = 100_000_000 },
+                new UiSettings { SpeedTestSizeBytes = 5_000_000 },
+                new UiSettings { SpeedTestSizeBytes = 10_000_000 },
+            };
+            foreach (var item in legacySpeedSettings) SettingsStore.Sanitize(item);
+            Check(legacySpeedSettings[0].SpeedTestSizeBytes == 15_000_000 &&
+                  legacySpeedSettings[1].SpeedTestSizeBytes == 25_000_000 &&
+                  legacySpeedSettings[2].SpeedTestSizeBytes == 25_000_000 &&
+                  legacySpeedSettings[3].SpeedTestSizeBytes == 5_000_000 &&
+                  legacySpeedSettings[4].SpeedTestSizeBytes == 10_000_000 &&
+                  SettingsStore.Sanitize(new UiSettings { SpeedTestSizeBytes = 15_000_000 }).SpeedTestSizeBytes == 15_000_000,
+                "SettingsStore maps old 20/50/100 MB speed sizes to nearest 5/10/15/25 preset");
             Check(sanitized.WindowWidth is null && sanitized.WindowHeight is null &&
                   sanitized.HomeWindowWidth is null && sanitized.HomeWindowHeight is null,
                 "SettingsStore sanitizes bad window and Home sizes");
@@ -4537,10 +4553,15 @@ internal static class Program
             new ServerHealthRecord { Healthy = true, LatencyMs = 300, TestedAtUtc = now }, now);
         Check(midText == MainLogic.Ltr("300 ms") && midTone == StatusTone.Accent,
             "MiniHomeCardsService orange latency");
-        var (slowText, slowTone) = MiniHomeCardsService.DescribeLatency(
+        var (fairText, fairTone) = MiniHomeCardsService.DescribeLatency(
             new ServerHealthRecord { Healthy = true, LatencyMs = 500, TestedAtUtc = now }, now);
-        Check(slowText == MainLogic.Ltr("500 ms") && slowTone == StatusTone.Error,
-            "MiniHomeCardsService red latency");
+        Check(fairText == MainLogic.Ltr("500 ms") && fairTone == StatusTone.Accent &&
+              MiniHomeCardsService.LatencyGoodMaxMs == 300 && MiniHomeCardsService.LatencyFairMaxMs == 600,
+            "MiniHomeCardsService realistic orange latency range 300-600 ms");
+        var (slowText, slowTone) = MiniHomeCardsService.DescribeLatency(
+            new ServerHealthRecord { Healthy = true, LatencyMs = 650, TestedAtUtc = now }, now);
+        Check(slowText == MainLogic.Ltr("650 ms") && slowTone == StatusTone.Error,
+            "MiniHomeCardsService red latency above 600 ms");
         var failedRecord = new ServerHealthRecord { Healthy = false, LatencyMs = 0, TestedAtUtc = now };
         var (failedText, failedTone) = MiniHomeCardsService.DescribeLatency(failedRecord, now);
         Check(failedText == "ناموفق" && failedTone == StatusTone.Error,
@@ -4964,8 +4985,9 @@ internal static class Program
                   StringComparer.OrdinalIgnoreCase),
             "ServerPanelService country picker starts with all countries and sorts by English name");
         Check(ServerPanelService.FilterCountryOptions(countryOptions, "Nether").Single().Code == "NL" &&
-              ServerPanelService.FilterCountryOptions(countryOptions, MainLogic.CountryDisplayName("TR")).Any(o => o.Code == "TR"),
-            "ServerPanelService country picker search matches English and Persian names");
+              ServerPanelService.FilterCountryOptions(countryOptions, MainLogic.CountryDisplayName("TR")).Any(o => o.Code == "TR") &&
+              countryOptions.Single(o => o.Code == "TR").DisplayText == MainLogic.Ltr("Turkey (ترکیه)"),
+            "ServerPanelService country picker rows show English (Persian) and search both names");
 
         int defaultTests = 0, allTests = 0, cancelTests = 0, groupSpeeds = 0, cancelSpeeds = 0, refreshes = 0;
         var initialSettings = new UiSettings
@@ -4985,8 +5007,8 @@ internal static class Program
         int selectionEvents = 0;
         vm.TargetSelected += _ => selectionEvents++;
         vm.UpdateSource(targets, names, infos, records, now);
-        Check(vm.SortMode == ServerPanelSortMode.Latency && !vm.SortDescending && vm.IsSpeedSize50 &&
-              vm.SpeedDownloadBytes == 50_000_000 && vm.Rows.Count == 5 && vm.Rows[0].TargetKey == us2.Key &&
+        Check(vm.SortMode == ServerPanelSortMode.Latency && !vm.SortDescending && vm.IsSpeedSize25 &&
+              vm.SpeedDownloadBytes == 25_000_000 && vm.Rows.Count == 5 && vm.Rows[0].TargetKey == us2.Key &&
               vm.TotalCount == 5 && vm.HealthTotalCount == 5 && vm.HealthyCount == 3 && vm.FailedCount == 1,
             "ServerPanelViewModel restores settings and starts with latency-sorted rows and health counts");
         Check(vm.FooterSummaryText.Contains("5") && vm.ShowFlatHeader && !vm.IsTreeView &&
@@ -4995,14 +5017,17 @@ internal static class Program
 
         vm.SearchText = "Amsterdam";
         Check(vm.Rows.Count == 1 && vm.Rows[0].TargetKey == nl1.Key && !vm.SearchPlaceholderVisible &&
-              vm.HasActiveFilters,
+              vm.SearchClearVisible && vm.HasActiveFilters,
             "ServerPanelViewModel search filters rows and hides the placeholder");
         vm.ClearSearchCommand.Execute(null);
-        Check(vm.Rows.Count == 5 && vm.SearchPlaceholderVisible, "ServerPanelViewModel clear search restores rows");
+        Check(vm.Rows.Count == 5 && vm.SearchPlaceholderVisible && !vm.SearchClearVisible,
+            "ServerPanelViewModel clear search restores rows");
         vm.SetCountry("NL");
         Check(vm.Rows.Count == 1 && vm.Rows[0].TargetKey == nl1.Key &&
-              vm.CountryButtonText.Contains("Netherlands") && vm.HasActiveFilters,
-            "ServerPanelViewModel country filter updates rows and button text");
+              vm.CountryButtonText == MainLogic.CountryDisplayName("NL") &&
+              vm.CountryButtonText == "هلند" && !vm.CountryButtonText.Contains("Netherlands") &&
+              vm.HasActiveFilters,
+            "ServerPanelViewModel country filter updates rows and shows only the Persian name on the button");
         vm.SetCountry("ZZ");
         Check(vm.CountryCode == "" && vm.Rows.Count == 5 && vm.CountryButtonText == "همه کشورها",
             "ServerPanelViewModel resets an unknown country code to all countries");
@@ -5053,8 +5078,10 @@ internal static class Program
         vm.ClearFiltersCommand.Execute(null);
         vm.ToggleStreamCommand.Execute(null);
         Check(vm.IsStreamOnly && vm.Rows.Count == 1 && vm.Rows[0].TargetKey == trStream.Key &&
-              vm.Rows[0].IsStreamPlus,
-            "ServerPanelViewModel stream filter keeps Stream+ servers");
+              vm.Rows[0].IsStreamPlus &&
+              vm.Rows[0].DisplayName.Contains("Istanbul") &&
+              !vm.Rows[0].DisplayName.Contains("Stream+"),
+            "ServerPanelViewModel stream filter keeps Stream+ servers with the badge shown only once");
         vm.ClearFiltersCommand.Execute(null);
         vm.SetRecent(new[] { MainLogic.FavoriteKey(nl1) });
         vm.ToggleRecentCommand.Execute(null);
@@ -5138,8 +5165,10 @@ internal static class Program
         Check(!vm.IsTreeView && vm.Rows.Count == 5 && vm.ShowFlatHeader, "ServerPanelViewModel switches back to flat list");
 
         Check(vm.HealthSummaryText.Contains("4") && vm.HealthSummaryText.Contains("5") &&
+              vm.HealthTestedText.Contains("4") && vm.HealthTestedText.Contains("5") &&
+              vm.HealthHealthyText.Contains("3") && vm.HealthFailedText.Contains("1") &&
               vm.HealthDefaultCommand.CanExecute(null) && vm.HealthAllButtonText == "تست همه",
-            "ServerPanelViewModel health card summary and button text");
+            "ServerPanelViewModel health card summary, colored counts and button text");
         vm.HealthDefaultCommand.Execute(null);
         vm.HealthAllOrCancelCommand.Execute(null);
         Check(defaultTests == 1 && allTests == 1, "ServerPanelViewModel health commands invoke the window callbacks");
@@ -5187,12 +5216,21 @@ internal static class Program
             "ServerPanelViewModel ends a speed test and restores the busy row");
 
         vm.SetSpeedSizeMb(5);
-        Check(vm.IsSpeedSize5 && !vm.IsSpeedSize20 && !vm.IsSpeedSize50 && !vm.IsSpeedSize100 &&
+        Check(vm.IsSpeedSize5 && !vm.IsSpeedSize10 && !vm.IsSpeedSize15 && !vm.IsSpeedSize25 &&
               vm.SpeedDownloadBytes == 5_000_000,
             "ServerPanelViewModel speed size chip selects 5 MB");
+        vm.SetSpeedSizeMb(10);
+        Check(vm.IsSpeedSize10 && vm.SpeedDownloadBytes == 10_000_000,
+            "ServerPanelViewModel speed size chip selects 10 MB");
+        vm.SetSpeedSizeMb(15);
+        Check(vm.IsSpeedSize15 && vm.SpeedDownloadBytes == 15_000_000,
+            "ServerPanelViewModel speed size chip selects 15 MB");
+        vm.SetSpeedSizeMb(25);
+        Check(vm.IsSpeedSize25 && vm.SpeedDownloadBytes == 25_000_000,
+            "ServerPanelViewModel speed size chip selects 25 MB");
         vm.SetSpeedSizeMb(100);
-        Check(vm.IsSpeedSize100 && vm.SpeedDownloadBytes == 100_000_000,
-            "ServerPanelViewModel speed size chip selects 100 MB");
+        Check(vm.IsSpeedSize25 && vm.SpeedDownloadBytes == 25_000_000,
+            "ServerPanelViewModel maps legacy 100 MB speed size to 25 MB");
         vm.SearchText = "Los Angeles";
         vm.SetCountry("US");
         vm.ToggleFavoritesOnlyCommand.Execute(null);
@@ -5200,12 +5238,12 @@ internal static class Program
         var saved = new UiSettings();
         vm.SaveTo(saved);
         Check(saved.SearchText == "Los Angeles" && saved.SelectedCountryCode == "US" && saved.FavoritesOnly &&
-              saved.SortMode == "Speed" && saved.SortDescending && saved.SpeedTestSizeBytes == 100_000_000,
+              saved.SortMode == "Speed" && saved.SortDescending && saved.SpeedTestSizeBytes == 25_000_000,
             "ServerPanelViewModel saves search, country, favorite filter, sort and speed size");
         var restored = new ServerPanelViewModel(saved);
         Check(restored.SearchText == "Los Angeles" && restored.CountryCode == "US" && restored.IsFavoritesOnly &&
               restored.SortMode == ServerPanelSortMode.Speed && restored.SortDescending &&
-              restored.IsSpeedSize100,
+              restored.IsSpeedSize25,
             "ServerPanelViewModel restores saved panel state");
         vm.ClearFiltersCommand.Execute(null);
         vm.SortLatencyCommand.Execute(null);
@@ -5231,10 +5269,11 @@ internal static class Program
         vm.EndHealthTest("");
         var noTexts = new List<string>
         {
-            vm.HealthSummaryText, vm.HealthStatusText, vm.SpeedStatusText, vm.EmptyStateText,
+            vm.HealthSummaryText, vm.HealthTestedText, vm.HealthHealthyText, vm.HealthFailedText,
+            vm.HealthStatusText, vm.SpeedStatusText, vm.EmptyStateText,
             vm.FooterSummaryText, vm.LastUpdatedText, vm.ListNoteText, vm.CountryButtonText,
             vm.FilterButtonText, vm.RefreshButtonText, vm.Top20Label, vm.FastFilterLabel,
-            vm.SpeedSize5Label, vm.SpeedSize20Label, vm.SpeedSize50Label, vm.SpeedSize100Label,
+            vm.SpeedSize5Label, vm.SpeedSize10Label, vm.SpeedSize15Label, vm.SpeedSize25Label,
             vm.SpeedUnitLabel,
         };
         foreach (var row in vm.Rows)
@@ -5375,24 +5414,24 @@ internal static class Program
             theme => themeValue = theme,
             bytes => speedCallback = bytes);
         Check(settingsVm.IsAppearanceTab && settingsVm.IsThemeLight && !settingsVm.IsThemeAuto &&
-              settingsVm.IsSpeedSize20 && settingsVm.SpeedUsageText.Contains("20"),
-            "SettingsPanelViewModel restores theme and speed test size");
+              settingsVm.IsSpeedSize15 && settingsVm.SpeedUsageText.Contains("15"),
+            "SettingsPanelViewModel restores theme and maps legacy 20 MB speed size to 15 MB");
         settingsVm.SetThemeMode("dark");
         Check(settingsVm.IsThemeDark && !settingsVm.IsThemeLight && themeValue == "dark",
             "SettingsPanelViewModel theme selection notifies the window");
         settingsVm.SetThemeMode("invalid");
         Check(settingsVm.ThemeMode == "auto" && settingsVm.IsThemeAuto && themeValue == "auto",
             "SettingsPanelViewModel normalizes unknown theme modes");
-        settingsVm.SetSpeedSizeMb(50);
-        Check(settingsVm.IsSpeedSize50 && settingsVm.SpeedDownloadBytes == 50_000_000 &&
-              speedCallback == 50_000_000 && settingsVm.SpeedUsageText.Contains("50"),
+        settingsVm.SetSpeedSizeMb(25);
+        Check(settingsVm.IsSpeedSize25 && settingsVm.SpeedDownloadBytes == 25_000_000 &&
+              speedCallback == 25_000_000 && settingsVm.SpeedUsageText.Contains("25"),
             "SettingsPanelViewModel speed test size selection notifies the window");
         settingsVm.SyncSpeedDownloadBytes(5_000_000);
-        Check(settingsVm.IsSpeedSize5 && speedCallback == 50_000_000,
+        Check(settingsVm.IsSpeedSize5 && speedCallback == 25_000_000,
             "SettingsPanelViewModel syncs speed size without firing the callback");
         settingsVm.SetSpeedSizeMb(100);
-        Check(settingsVm.IsSpeedSize100 && speedCallback == 100_000_000,
-            "SettingsPanelViewModel speed size 100 MB callback");
+        Check(settingsVm.IsSpeedSize25 && speedCallback == 25_000_000,
+            "SettingsPanelViewModel speed size legacy 100 MB maps to 25 MB callback");
         foreach (var tab in Enum.GetValues<SettingsPageTab>())
         {
             settingsVm.SelectTab(tab);
@@ -5437,10 +5476,10 @@ internal static class Program
         settingsVm.SetThemeMode("dark");
         var saved = new UiSettings();
         settingsVm.SaveTo(saved);
-        Check(saved.ThemeMode == "dark" && saved.SpeedTestSizeBytes == 100_000_000,
+        Check(saved.ThemeMode == "dark" && saved.SpeedTestSizeBytes == 25_000_000,
             "SettingsPanelViewModel saves theme and speed test size");
         var restoredVm = new SettingsPanelViewModel(saved);
-        Check(restoredVm.IsThemeDark && restoredVm.IsSpeedSize100,
+        Check(restoredVm.IsThemeDark && restoredVm.IsSpeedSize25,
             "SettingsPanelViewModel restores saved theme and speed test size");
         int closeTrayCalls = 0, startInTrayCalls = 0, notifCalls = 0, soundCalls = 0;
         string? trayClickValue = null;
@@ -5652,7 +5691,7 @@ internal static class Program
                   backupParsed.Settings.CardOrder[0] == "usage" &&
                   backupParsed.Settings.HiddenCards.SequenceEqual(new[] { "ip" }) &&
                   backupParsed.Settings.AlwaysOnTop && backupParsed.Settings.ThemeMode == "dark" &&
-                  backupParsed.Settings.SpeedTestSizeBytes == 50_000_000 &&
+                  backupParsed.Settings.SpeedTestSizeBytes == 25_000_000 &&
                   backupParsed.Settings.FeatureFlags.ScheduledRefresh &&
                   !backupJson.Contains("password", StringComparison.OrdinalIgnoreCase) &&
                   !backupJson.Contains("token", StringComparison.OrdinalIgnoreCase) &&
@@ -5721,7 +5760,7 @@ internal static class Program
             Check(settingsLoadTarget.IsThemeAuto && !settingsLoadTarget.AlwaysOnTop &&
                   settingsLoadTarget.CardRows.All(r => r.IsVisible) &&
                   settingsLoadTarget.CardRows.Select(r => r.Key).SequenceEqual(MiniCardLayout.DefaultOrder) &&
-                  settingsLoadTarget.IsSpeedSize20,
+                  settingsLoadTarget.IsSpeedSize15,
                 "SettingsPanelViewModel reloads defaults after restore or reset");
 
             var dataTexts = new List<string>
@@ -6184,36 +6223,83 @@ internal static class Program
             var groupSpeedButton = window.FindName("GroupSpeedButton") as System.Windows.Controls.Button;
             var refreshButton = window.FindName("RefreshButton") as System.Windows.Controls.Button;
             var speedSize5Button = window.FindName("SpeedSize5Button") as System.Windows.Controls.Button;
+            var speedSize10Button = window.FindName("SpeedSize10Button") as System.Windows.Controls.Button;
+            var speedSize15Button = window.FindName("SpeedSize15Button") as System.Windows.Controls.Button;
+            var speedSize25Button = window.FindName("SpeedSize25Button") as System.Windows.Controls.Button;
             var speedCancelButton = window.FindName("SpeedCancelButton") as System.Windows.Controls.Button;
-            var healthSummaryText = window.FindName("HealthSummaryText") as System.Windows.Controls.TextBlock;
+            var searchClearButton = window.FindName("ServerSearchClearButton") as System.Windows.Controls.Button;
+            var healthTestedText = window.FindName("HealthTestedText") as System.Windows.Controls.TextBlock;
+            var healthHealthyText = window.FindName("HealthHealthyText") as System.Windows.Controls.TextBlock;
+            var healthFailedText = window.FindName("HealthFailedText") as System.Windows.Controls.TextBlock;
+            var footerCard = window.FindName("ServerFooterCard") as System.Windows.Controls.Border;
+            var countryPopup = window.FindName("CountryPickerPopup") as System.Windows.Controls.Primitives.Popup;
+            var clearFiltersButton = window.FindName("ClearFiltersButton") as System.Windows.Controls.Button;
             Check(searchBox is not null && countryButton is not null && filterToggle is not null &&
                   top20Button is not null && treeButton is not null && healthDefaultButton is not null &&
                   healthAllButton is not null && groupSpeedButton is not null && refreshButton is not null &&
-                  speedSize5Button is not null && speedCancelButton is not null &&
-                  healthSummaryText is not null &&
+                  speedSize5Button is not null && speedSize10Button is not null &&
+                  speedSize15Button is not null && speedSize25Button is not null &&
+                  speedCancelButton is not null && searchClearButton is not null &&
+                  healthTestedText is not null && healthHealthyText is not null && healthFailedText is not null &&
+                  footerCard is not null && countryPopup is not null && clearFiltersButton is not null &&
                   searchBox.Text == window.ServerPanel.SearchText &&
                   countryButton.Content?.ToString() == window.ServerPanel.CountryButtonText &&
                   healthAllButton.Content?.ToString() == "تست همه" &&
                   refreshButton.Content?.ToString() == "بروزرسانی" &&
-                  healthSummaryText.Text == window.ServerPanel.HealthSummaryText &&
+                  healthTestedText.Text == window.ServerPanel.HealthTestedText &&
+                  healthHealthyText.Text == window.ServerPanel.HealthHealthyText &&
+                  healthFailedText.Text == window.ServerPanel.HealthFailedText &&
                   top20Button.Command is not null && treeButton.Command is not null &&
                   healthDefaultButton.Command is not null && healthAllButton.Command is not null &&
                   groupSpeedButton.Command is not null && refreshButton.Command is not null &&
                   speedSize5Button.CommandParameter?.ToString() == "5" &&
-                  speedCancelButton.Command is not null,
+                  speedSize10Button.CommandParameter?.ToString() == "10" &&
+                  speedSize15Button.CommandParameter?.ToString() == "15" &&
+                  speedSize25Button.CommandParameter?.ToString() == "25" &&
+                  speedCancelButton.Command is not null &&
+                  searchClearButton.Command is not null &&
+                  searchClearButton.HorizontalAlignment == System.Windows.HorizontalAlignment.Left &&
+                  searchClearButton.Visibility == System.Windows.Visibility.Collapsed &&
+                  clearFiltersButton.Style == window.FindResource("ClearFiltersChipStyle") &&
+                  !countryPopup.StaysOpen && countryPopup.AllowsTransparency &&
+                  window.FindName("ListNoteText") is null,
                 "MiniHomeWindow server page controls are named and bound");
+            var healthHealthyBrush = healthHealthyText?.Foreground as System.Windows.Media.SolidColorBrush;
+            var healthFailedBrush = healthFailedText?.Foreground as System.Windows.Media.SolidColorBrush;
+            var successBrush = window.FindResource("UiSuccessBrush") as System.Windows.Media.SolidColorBrush;
+            var errorBrush = window.FindResource("UiErrorBrush") as System.Windows.Media.SolidColorBrush;
+            Check(healthHealthyBrush is not null && successBrush is not null &&
+                  healthFailedBrush is not null && errorBrush is not null &&
+                  healthHealthyBrush.Color == successBrush.Color &&
+                  healthFailedBrush.Color == errorBrush.Color,
+                "MiniHomeWindow health summary shows healthy count green and failed count red");
+            var headerGrid = window.FindName("ServerListHeader") as System.Windows.Controls.Grid;
+            var treeRowStyle = window.FindResource("ServerTreeRowStyle") as System.Windows.Style;
+            var treeMarginSetter = treeRowStyle?.Setters.OfType<System.Windows.Setter>()
+                .FirstOrDefault(s => s.Property == System.Windows.FrameworkElement.MarginProperty);
+            var treeMargin = treeMarginSetter?.Value is System.Windows.Thickness tm ? tm : default;
+            Check(headerGrid is not null && headerGrid.ColumnDefinitions.Count == 4 &&
+                  Math.Abs(headerGrid.ColumnDefinitions[1].Width.Value - 62) < 0.01 &&
+                  Math.Abs(headerGrid.ColumnDefinitions[2].Width.Value - 58) < 0.01 &&
+                  Math.Abs(headerGrid.ColumnDefinitions[3].Width.Value - 98) < 0.01 &&
+                  Math.Abs(headerGrid.Margin.Left - 13) < 0.01 &&
+                  Math.Abs(treeMargin.Right - 5) < 0.01,
+                "MiniHomeWindow server headers align with row columns and tree children indent about 5px");
             var samplePanel = BuildServerPanelSample(now);
             window.ServerPanel.UpdateSource(samplePanel.Targets, samplePanel.Names, samplePanel.Infos, samplePanel.Records, now);
             window.UpdateLayout();
             Check(serverList is not null && serverList.Items.Count == 5 &&
                   window.ServerPanel.Rows.Count == 5 &&
-                  healthSummaryText is not null && healthSummaryText.Text == window.ServerPanel.HealthSummaryText,
+                  healthTestedText is not null && healthTestedText.Text == window.ServerPanel.HealthTestedText &&
+                  healthHealthyText is not null && healthHealthyText.Text == window.ServerPanel.HealthHealthyText &&
+                  healthFailedText is not null && healthFailedText.Text == window.ServerPanel.HealthFailedText,
                 "MiniHomeWindow server list shows loaded servers");
             window.ServerPanel.SearchText = "Amsterdam";
             window.UpdateLayout();
             Check(serverList is not null && serverList.Items.Count == 1 && searchBox is not null &&
-                  searchBox.Text == "Amsterdam",
-                "MiniHomeWindow server search binding updates the list");
+                  searchBox.Text == "Amsterdam" &&
+                  searchClearButton is not null && searchClearButton.Visibility == System.Windows.Visibility.Visible,
+                "MiniHomeWindow server search binding updates the list and shows the clear X button");
             window.ServerPanel.ClearFiltersCommand.Execute(null);
             window.ServerPanel.SyncSelection("");
             window.ViewModel.SelectPanelTab(MiniPanelTab.Settings);
@@ -7836,6 +7922,14 @@ internal static class Program
             "SpeedTester rejects size outside 1..500 MB and non-numeric values");
         Check(SpeedTester.ClampBytes(0) == SpeedTester.MinDownloadBytes && SpeedTester.ClampBytes(999_000_000_000) == SpeedTester.MaxDownloadBytes,
             "SpeedTester clamps download size to supported bounds");
+        Check(SpeedTester.PresetDownloadBytes.SequenceEqual(new[] { 5_000_000L, 10_000_000L, 15_000_000L, 25_000_000L }) &&
+              SpeedTester.DefaultDownloadBytes == 15_000_000 &&
+              SpeedTester.NormalizePresetBytes(20_000_000) == 15_000_000 &&
+              SpeedTester.NormalizePresetBytes(50_000_000) == 25_000_000 &&
+              SpeedTester.NormalizePresetBytes(100_000_000) == 25_000_000 &&
+              SpeedTester.NormalizePresetBytes(10_000_000) == 10_000_000 &&
+              SpeedTester.NormalizePresetBytes(0) == SpeedTester.DefaultDownloadBytes,
+            "SpeedTester speed presets are 5/10/15/25 MB and legacy sizes map to nearest");
         Check(SpeedTester.TimeoutForBytes(1_000_000).TotalSeconds >= 30 &&
               SpeedTester.TimeoutForBytes(100_000_000) > SpeedTester.TimeoutForBytes(20_000_000) &&
               SpeedTester.TimeoutForBytes(500_000_000).TotalSeconds <= 300,

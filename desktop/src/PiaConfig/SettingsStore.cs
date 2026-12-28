@@ -169,14 +169,7 @@ public static class SettingsStore
             settings.SortMode = sortMode.ToString();
         }
 
-        if (settings.SpeedTestSizeBytes <= 0)
-        {
-            settings.SpeedTestSizeBytes = SpeedTester.DefaultDownloadBytes;
-        }
-        else
-        {
-            settings.SpeedTestSizeBytes = SpeedTester.ClampBytes(settings.SpeedTestSizeBytes);
-        }
+        settings.SpeedTestSizeBytes = SpeedTester.NormalizePresetBytes(settings.SpeedTestSizeBytes);
         settings.ThemeMode = UiTheme.NormalizeThemeMode(settings.ThemeMode);
         settings.TrayClickAction = NormalizeTrayClickAction(settings.TrayClickAction);
         settings.WindowSize = NormalizeWindowSize(settings.WindowSize);

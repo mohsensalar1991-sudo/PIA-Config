@@ -933,6 +933,12 @@ public partial class MiniHomeWindow : Window
                     : "بروزرسانی آنلاین ناموفق بود؛ آخرین نسخه ذخیره شده استفاده شد.");
             SyncServerPanelSource(DateTimeOffset.UtcNow);
             RefreshView();
+            if (!string.IsNullOrEmpty(_listNote))
+            {
+                bool fallback = list.FromCache && !list.UsingFreshCache;
+                AppToast.Show("PiaConfig", _listNote,
+                    fallback ? ToastTone.Error : ToastTone.Success, 3500);
+            }
         }
         catch (Exception ex)
         {
@@ -941,6 +947,7 @@ public partial class MiniHomeWindow : Window
                 ? "بروزرسانی فهرست سرورها ناموفق بود؛ فهرست قبلی حفظ شد."
                 : "بروزرسانی فهرست سرورها ناموفق بود.";
             _serverPanel.SetListMeta(_listFetchedAtUtc, _listFromCache, _listNote);
+            AppToast.Show("PiaConfig", _listNote, ToastTone.Warning, 3500);
         }
         finally
         {
@@ -1376,6 +1383,11 @@ public partial class MiniHomeWindow : Window
     {
         if ((sender as FrameworkElement)?.DataContext is not ServerPanelRow row || !row.IsGroup) return;
         _serverPanel.ToggleCountry(row.CountryCode);
+    }
+
+    private void CountryPickerPopup_Closed(object? sender, EventArgs e)
+    {
+        if (_serverPanel.CountryPickerOpen) _serverPanel.CloseCountryPicker();
     }
 
     private void CountryList_SelectionChanged(object sender, SelectionChangedEventArgs e)

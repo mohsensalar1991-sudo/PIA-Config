@@ -138,8 +138,7 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
         _showSnoozeChanged = showSnoozeChanged;
         var settings = initialSettings ?? new UiSettings();
         _themeMode = UiTheme.NormalizeThemeMode(settings.ThemeMode);
-        long bytes = settings.SpeedTestSizeBytes > 0 ? settings.SpeedTestSizeBytes : SpeedTester.DefaultDownloadBytes;
-        _speedDownloadBytes = SpeedTester.ClampBytes(bytes);
+        _speedDownloadBytes = SpeedTester.NormalizePresetBytes(settings.SpeedTestSizeBytes);
         _alwaysOnTop = settings.AlwaysOnTop;
         _hotkey = NormalizeHotkeySetting(settings.Hotkey);
         _startWithWindows = settings.StartWithWindows;
@@ -261,13 +260,13 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
 
     public long SpeedDownloadBytes => _speedDownloadBytes;
     public bool IsSpeedSize5 => _speedDownloadBytes == ServerPanelService.SpeedSizePresetsBytes[0];
-    public bool IsSpeedSize20 => _speedDownloadBytes == ServerPanelService.SpeedSizePresetsBytes[1];
-    public bool IsSpeedSize50 => _speedDownloadBytes == ServerPanelService.SpeedSizePresetsBytes[2];
-    public bool IsSpeedSize100 => _speedDownloadBytes == ServerPanelService.SpeedSizePresetsBytes[3];
+    public bool IsSpeedSize10 => _speedDownloadBytes == ServerPanelService.SpeedSizePresetsBytes[1];
+    public bool IsSpeedSize15 => _speedDownloadBytes == ServerPanelService.SpeedSizePresetsBytes[2];
+    public bool IsSpeedSize25 => _speedDownloadBytes == ServerPanelService.SpeedSizePresetsBytes[3];
     public string SpeedSize5Label => MainLogic.Ltr("5");
-    public string SpeedSize20Label => MainLogic.Ltr("20");
-    public string SpeedSize50Label => MainLogic.Ltr("50");
-    public string SpeedSize100Label => MainLogic.Ltr("100");
+    public string SpeedSize10Label => MainLogic.Ltr("10");
+    public string SpeedSize15Label => MainLogic.Ltr("15");
+    public string SpeedSize25Label => MainLogic.Ltr("25");
     public string SpeedUnitLabel => "مگابایت";
     public string SpeedUsageText => "مصرف تقریبی هر تست: " +
                                     MainLogic.Ltr(SpeedTester.FormatSizeMb(_speedDownloadBytes)) + " مگابایت";
@@ -686,14 +685,14 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
 
     public void SyncSpeedDownloadBytes(long bytes)
     {
-        long clamped = SpeedTester.ClampBytes(bytes);
-        if (_speedDownloadBytes == clamped) return;
-        _speedDownloadBytes = clamped;
+        long normalized = SpeedTester.NormalizePresetBytes(bytes);
+        if (_speedDownloadBytes == normalized) return;
+        _speedDownloadBytes = normalized;
         OnPropertyChanged(nameof(SpeedDownloadBytes));
         OnPropertyChanged(nameof(IsSpeedSize5));
-        OnPropertyChanged(nameof(IsSpeedSize20));
-        OnPropertyChanged(nameof(IsSpeedSize50));
-        OnPropertyChanged(nameof(IsSpeedSize100));
+        OnPropertyChanged(nameof(IsSpeedSize10));
+        OnPropertyChanged(nameof(IsSpeedSize15));
+        OnPropertyChanged(nameof(IsSpeedSize25));
         OnPropertyChanged(nameof(SpeedUsageText));
     }
 
