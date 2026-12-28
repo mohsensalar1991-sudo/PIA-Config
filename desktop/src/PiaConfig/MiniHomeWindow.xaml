@@ -10,13 +10,14 @@
         WindowStyle="None"
         WindowStartupLocation="Manual"
         FlowDirection="RightToLeft"
-        Background="{DynamicResource UiBgBrush}"
+        Background="{DynamicResource UiWindowBrush}"
         Foreground="{DynamicResource UiTextBrush}"
         FontFamily="{DynamicResource UiFontFamily}"
         FontSize="12.5"
         UseLayoutRounding="True"
         SnapsToDevicePixels="True"
-        TextOptions.TextFormattingMode="Display">
+        TextOptions.TextFormattingMode="Display"
+        TextOptions.TextRenderingMode="ClearType">
   <shell:WindowChrome.WindowChrome>
     <shell:WindowChrome CaptionHeight="44"
                         ResizeBorderThickness="6"
@@ -402,6 +403,7 @@
           <TextBlock Text="{Binding LatencyText}"
                      Tag="{Binding LatencyTone}"
                      Style="{StaticResource ToneTagTextStyle}"
+                     FlowDirection="LeftToRight"
                      FontSize="11" FontWeight="SemiBold"
                      HorizontalAlignment="Center"/>
         </StackPanel>
@@ -750,7 +752,7 @@
     </DataTemplate>
   </Window.Resources>
 
-  <Grid x:Name="Root" Background="{DynamicResource UiBgGradientBrush}">
+  <Grid x:Name="Root" Background="{DynamicResource UiWindowBrush}">
     <Grid.RowDefinitions>
       <RowDefinition Height="46"/>
       <RowDefinition Height="*"/>
@@ -974,6 +976,7 @@
                     <TextBlock Grid.Column="2" Text="{Binding SelectedServer.LatencyText}"
                                Tag="{Binding SelectedServer.LatencyTone}"
                                Style="{StaticResource ToneTagTextStyle}"
+                               FlowDirection="LeftToRight"
                                FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center" Margin="6,0,0,0"/>
                   </Grid>
                   <TextBlock Text="سروری برای اتصال موجود نیست." FontSize="11.5"
@@ -1002,7 +1005,8 @@
                             ToolTip="به زودی: جزئیات سرور"
                             ToolTipService.ShowOnDisabled="True"/>
                     <Border Style="{StaticResource StreamPlusBadgeStyle}" Margin="5,0,0,0">
-                      <TextBlock Text="{Binding StreamPlusText}" FontSize="10" Foreground="{DynamicResource UiAccentBrush}"/>
+                      <TextBlock Text="{Binding StreamPlusText}" FontSize="10" Foreground="{DynamicResource UiAccentBrush}"
+                                 FlowDirection="LeftToRight"/>
                     </Border>
                     <Button Style="{DynamicResource UiIconButton}"
                             Width="26" Height="26" Margin="4,0,0,0"
@@ -1702,6 +1706,7 @@
                                              VerticalAlignment="Center"/>
                                   <Border Style="{StaticResource StreamPlusRowBadgeStyle}" Margin="5,0,0,0">
                                     <TextBlock Text="{Binding StreamPlusText}" FontSize="10"
+                                               FlowDirection="LeftToRight"
                                                Foreground="{DynamicResource UiAccentBrush}"/>
                                   </Border>
                                 </StackPanel>

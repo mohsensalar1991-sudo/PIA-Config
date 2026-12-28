@@ -661,6 +661,9 @@ internal static class Program
         Check(MainLogic.ResolveLastConnectedTarget(targets, "", "1.1.1.1", "Server-A") is null,
             "Last connected server null when no region saved");
         var reloadNow = new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero);
+        Check(MainLogic.Ltr("386 ms") == "\u200E386 ms\u200E" && !MainLogic.Ltr("386 ms").Contains('\u2066') &&
+              MainLogic.Ltr("Stream+") == "\u200EStream+\u200E",
+            "MainLogic.Ltr uses LRM marks supported by WPF and keeps Latin runs intact");
         Check(MainLogic.ShouldReloadLocalFiles(fast: true, hasCache: true, reloadNow, reloadNow.AddSeconds(2), TimeSpan.FromSeconds(5)) == false &&
               MainLogic.ShouldReloadLocalFiles(fast: true, hasCache: true, reloadNow, reloadNow.AddSeconds(6), TimeSpan.FromSeconds(5)) &&
               MainLogic.ShouldReloadLocalFiles(fast: true, hasCache: false, reloadNow, reloadNow, TimeSpan.FromSeconds(5)) &&
@@ -3979,6 +3982,33 @@ internal static class Program
               HasKey(baseStyles, typeof(System.Windows.Controls.CheckBox)) &&
               HasKey(baseStyles, typeof(System.Windows.Controls.Primitives.ScrollBar)),
             "UiTheme base dictionary provides implicit input, list, combo, menu, tooltip, checkbox and scrollbar styles");
+        Check(baseStyles.Contains(typeof(System.Windows.Shapes.Path)) &&
+              ((System.Windows.Style)baseStyles[typeof(System.Windows.Shapes.Path)]).Setters.Any(s =>
+                  s is System.Windows.Setter { Property: var prop } setter &&
+                  prop == System.Windows.FrameworkElement.FlowDirectionProperty &&
+                  Equals(setter.Value, System.Windows.FlowDirection.LeftToRight)),
+            "UiTheme keeps non-directional line icons left-to-right in RTL");
+        var designTokensLight = new Dictionary<string, string>
+        {
+            ["UiBgBrush"] = "#FFE6EAF2", ["UiWindowBrush"] = "#FFFFFFFF", ["UiWindowAltBrush"] = "#FFFFFFFF",
+            ["UiCardBrush"] = "#FFF4F6FA", ["UiLineBrush"] = "#FFDFE4EE", ["UiTextBrush"] = "#FF141C2E",
+            ["UiMutedBrush"] = "#FF5F6B85", ["UiAccentBrush"] = "#FF3B5BDB", ["UiOnAccentBrush"] = "#FFFFFFFF",
+            ["UiAccentSoftBrush"] = "#FFE7ECFD", ["UiSuccessBrush"] = "#FF0F9D6E", ["UiWarningBrush"] = "#FFB26B00",
+            ["UiErrorBrush"] = "#FFD6373D", ["UiErrorSoftBrush"] = "#FFFDECEC", ["UiCardHoverBrush"] = "#FFEEF1F8",
+            ["UiSelectionBrush"] = "#FFE7ECFD",
+        };
+        var designTokensDark = new Dictionary<string, string>
+        {
+            ["UiBgBrush"] = "#FF04060C", ["UiWindowBrush"] = "#FF0A1020", ["UiWindowAltBrush"] = "#FF0E1628",
+            ["UiCardBrush"] = "#FF121C31", ["UiLineBrush"] = "#FF263553", ["UiTextBrush"] = "#FFF2F7FF",
+            ["UiMutedBrush"] = "#FF9FADCC", ["UiAccentBrush"] = "#FF7FA2FF", ["UiOnAccentBrush"] = "#FF07122E",
+            ["UiAccentSoftBrush"] = "#FF18294F", ["UiSuccessBrush"] = "#FF3EE0A0", ["UiWarningBrush"] = "#FFFFC857",
+            ["UiErrorBrush"] = "#FFFF7A8A", ["UiErrorSoftBrush"] = "#FF2E1520", ["UiCardHoverBrush"] = "#FF16223A",
+            ["UiSelectionBrush"] = "#FF18294F",
+        };
+        Check(designTokensLight.All(kv => ColorOf(lightColors, kv.Key).ToString() == kv.Value) &&
+              designTokensDark.All(kv => ColorOf(darkColors, kv.Key).ToString() == kv.Value),
+            "UiTheme light and dark tokens match the design CSS colors");
         var primaryStyle = (System.Windows.Style)baseStyles["UiButtonPrimary"];
         Check(primaryStyle.TargetType == typeof(System.Windows.Controls.Button) && primaryStyle.Setters.Count >= 3 &&
               primaryStyle.BasedOn is System.Windows.Style,

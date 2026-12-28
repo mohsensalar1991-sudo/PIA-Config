@@ -3,6 +3,11 @@
   <!-- Shared base styles for the redesigned XAML UI (design v6). Colours come from
        ThemeColorsLight.xaml/ThemeColorsDark.xaml and UiFontFamily is supplied by UiTheme. -->
 
+  <!-- Non-directional line icons stay left-to-right in RTL layouts; only directional arrows mirror. -->
+  <Style TargetType="Path">
+    <Setter Property="FlowDirection" Value="LeftToRight"/>
+  </Style>
+
   <Style x:Key="UiWindowTitle" TargetType="TextBlock">
     <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}"/>
     <Setter Property="FontSize" Value="18"/>

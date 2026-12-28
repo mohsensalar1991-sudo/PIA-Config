@@ -237,7 +237,7 @@ public static class MainLogic
         return 4;
     }
 
-    public static string Ltr(string value) => "\u2066" + value + "\u2069";
+    public static string Ltr(string value) => "\u200E" + value + "\u200E";
 
     /// <summary>
     /// Decides whether periodic UI refreshes should re-read settings and credentials from disk.

@@ -90,6 +90,8 @@ public static class AppDialog
             FlowDirection = FlowDirection.RightToLeft,
         };
         window.Resources.MergedDictionaries.Add(theme);
+        TextOptions.SetTextFormattingMode(window, TextFormattingMode.Display);
+        TextOptions.SetTextRenderingMode(window, TextRenderingMode.ClearType);
         var icon = UiTheme.LoadWindowIcon();
         if (icon is not null) window.Icon = icon;
         if (owner is not null && owner.IsLoaded)

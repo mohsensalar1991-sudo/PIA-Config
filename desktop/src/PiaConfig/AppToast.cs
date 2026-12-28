@@ -92,6 +92,8 @@ public static class AppToast
             FontFamily = theme["UiFontFamily"] as FontFamily ?? UiTheme.LoadAppFont();
             FontSize = 12.5;
             Resources.MergedDictionaries.Add(theme);
+            TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
+            TextOptions.SetTextRenderingMode(this, TextRenderingMode.ClearType);
 
             var symbol = tone switch
             {
