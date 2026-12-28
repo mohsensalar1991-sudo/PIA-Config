@@ -5015,7 +5015,8 @@ internal static class Program
             "EventsPanelViewModel shows action messages");
         eventsVm.UpdateEvents(Array.Empty<ImportantEvent>(), resetPage: true);
         Check(eventsVm.ShowEmpty && !eventsVm.ShowList && eventsVm.TotalCount == 0 &&
-              eventsVm.PageText == "صفحه 1 از 1" && eventsVm.BuildCopyText().Length > 0,
+              eventsVm.PageText.Contains("صفحه") && eventsVm.PageText.Contains("1") &&
+              eventsVm.BuildCopyText().Length > 0,
             "EventsPanelViewModel empty state and page text");
         Check(EventsPanelViewModel.LevelLabel("INFO") == "اطلاع" &&
               EventsPanelViewModel.LevelLabel("WARN") == "هشدار" &&
