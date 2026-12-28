@@ -6941,12 +6941,38 @@ internal static class Program
                 .FirstOrDefault(s => s.Property == System.Windows.FrameworkElement.MarginProperty);
             var treeMargin = treeMarginSetter?.Value is System.Windows.Thickness tm ? tm : default;
             Check(headerGrid is not null && headerGrid.ColumnDefinitions.Count == 4 &&
-                  Math.Abs(headerGrid.ColumnDefinitions[1].Width.Value - 62) < 0.01 &&
-                  Math.Abs(headerGrid.ColumnDefinitions[2].Width.Value - 58) < 0.01 &&
-                  Math.Abs(headerGrid.ColumnDefinitions[3].Width.Value - 98) < 0.01 &&
-                  Math.Abs(headerGrid.Margin.Left - 13) < 0.01 &&
-                  Math.Abs(treeMargin.Right - 5) < 0.01,
-                "MiniHomeWindow server headers align with row columns and tree children indent about 5px");
+                  headerGrid.ColumnDefinitions[0].Width.GridUnitType == System.Windows.GridUnitType.Star &&
+                  Math.Abs(headerGrid.ColumnDefinitions[1].Width.Value - ServerColumns.LatencyWidth) < 0.01 &&
+                  Math.Abs(headerGrid.ColumnDefinitions[2].Width.Value - ServerColumns.SpeedWidth) < 0.01 &&
+                  Math.Abs(headerGrid.ColumnDefinitions[3].Width.Value - ServerColumns.ActionsWidth) < 0.01 &&
+                  Math.Abs(headerGrid.Margin.Left - 7) < 0.01 &&
+                  Math.Abs(headerGrid.Margin.Right - 13) < 0.01 &&
+                  Math.Abs(treeMargin.Left - 5) < 0.01 && Math.Abs(treeMargin.Right) < 0.01,
+                "MiniHomeWindow server headers align with row columns and tree children indent from the right");
+            var columnsProbe = new System.Windows.Controls.Grid();
+            for (int i = 0; i < 4; i++) columnsProbe.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition());
+            ServerColumns.Apply(columnsProbe);
+            Check(columnsProbe.ColumnDefinitions[0].Width.GridUnitType == System.Windows.GridUnitType.Star &&
+                  columnsProbe.ColumnDefinitions.Skip(1).Select(c => c.Width.Value)
+                      .SequenceEqual(new[] { ServerColumns.LatencyWidth, ServerColumns.SpeedWidth, ServerColumns.ActionsWidth }),
+                "Server table columns come from one shared definition");
+            var navColumn = window.FindName("NavColumn") as System.Windows.Controls.ColumnDefinition;
+            var navBorder = window.FindName("NavColumnBorder") as System.Windows.Controls.Border;
+            var navButton = window.FindName("NavServersButton") as System.Windows.Controls.Button;
+            Check(navColumn is not null && Math.Abs(navColumn.Width.Value - 74) < 0.01 &&
+                  navBorder is not null && Math.Abs(navBorder.Margin.Left - 6) < 0.01 &&
+                  Math.Abs(navBorder.Margin.Left - navBorder.Margin.Right) < 0.01 &&
+                  Math.Abs(navBorder.Padding.Left - navBorder.Padding.Right) < 0.01 &&
+                  navButton is not null && navBorder.ActualWidth > 1 &&
+                  navButton.ActualWidth <= navBorder.ActualWidth - navBorder.Padding.Left - navBorder.Padding.Right -
+                      navBorder.BorderThickness.Left - navBorder.BorderThickness.Right + 0.5,
+                "MiniHomeWindow nav column fits its buttons symmetrically without clipping");
+            var serverFooterGrid = window.FindName("ServerFooterGrid") as System.Windows.Controls.Grid;
+            Check(serverFooterGrid is not null && serverFooterGrid.RowDefinitions.Count == 0 &&
+                  serverFooterGrid.ColumnDefinitions.Count == 4 &&
+                  serverFooterGrid.Children.OfType<System.Windows.Controls.TextBlock>().Any(t => t.Name == "LastUpdatedText") &&
+                  serverFooterGrid.Children.OfType<System.Windows.Controls.Button>().Any(b => b.Name == "RefreshButton"),
+                "Server list footer card is a compact single row");
             var samplePanel = BuildServerPanelSample(now);
             window.ServerPanel.UpdateSource(samplePanel.Targets, samplePanel.Names, samplePanel.Infos, samplePanel.Records, now);
             window.UpdateLayout();
@@ -6956,6 +6982,17 @@ internal static class Program
                   healthHealthyText is not null && healthHealthyText.Text == window.ServerPanel.HealthHealthyText &&
                   healthFailedText is not null && healthFailedText.Text == window.ServerPanel.HealthFailedText,
                 "MiniHomeWindow server list shows loaded servers");
+            var rowColumnGrids = serverList is null
+                ? new List<System.Windows.Controls.Grid>()
+                : FindVisualChildren<System.Windows.Controls.Grid>(serverList)
+                    .Where(g => g.ColumnDefinitions.Count == 4)
+                    .ToList();
+            Check(rowColumnGrids.Count > 0 && headerGrid is not null &&
+                  rowColumnGrids.All(g =>
+                      g.ColumnDefinitions[0].Width.GridUnitType == System.Windows.GridUnitType.Star &&
+                      g.ColumnDefinitions.Skip(1).Select(c => c.Width.Value)
+                          .SequenceEqual(headerGrid.ColumnDefinitions.Skip(1).Select(c => c.Width.Value))),
+                "Server rows use the same column definitions as the header");
             window.ServerPanel.SearchText = "Amsterdam";
             window.UpdateLayout();
             Check(serverList is not null && serverList.Items.Count == 1 && searchBox is not null &&

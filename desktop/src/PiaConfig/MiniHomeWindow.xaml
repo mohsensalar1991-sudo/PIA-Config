@@ -312,7 +312,7 @@
     </Style>
 
     <Style x:Key="MiniNavButtonStyle" TargetType="Button">
-      <Setter Property="Width" Value="54"/>
+      <Setter Property="Width" Value="52"/>
       <Setter Property="Height" Value="54"/>
       <Setter Property="Margin" Value="0,0,0,4"/>
       <Setter Property="Padding" Value="0,4"/>
@@ -612,7 +612,7 @@
     </Style>
 
     <Style x:Key="ServerTreeRowStyle" TargetType="Border">
-      <Setter Property="Margin" Value="0,0,5,4"/>
+      <Setter Property="Margin" Value="5,0,0,4"/>
       <Setter Property="Padding" Value="10,6"/>
       <Setter Property="MinHeight" Value="52"/>
       <Setter Property="Background" Value="{DynamicResource UiWindowBrush}"/>
@@ -1221,15 +1221,15 @@
               BorderThickness="0,0,1,0">
         <Grid FlowDirection="RightToLeft">
           <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="64"/>
+            <ColumnDefinition x:Name="NavColumn" Width="74"/>
             <ColumnDefinition Width="*"/>
           </Grid.ColumnDefinitions>
 
-          <Border Grid.Column="0" Background="{DynamicResource UiWindowBrush}"
+          <Border Grid.Column="0" x:Name="NavColumnBorder" Background="{DynamicResource UiWindowBrush}"
                   BorderBrush="{DynamicResource UiLineBrush}" BorderThickness="1"
-                  CornerRadius="12" Margin="6,8,4,8" Padding="4,8">
+                  CornerRadius="12" Margin="6,8" Padding="4,8">
             <StackPanel>
-              <Button Style="{StaticResource MiniNavButtonStyle}"
+              <Button x:Name="NavServersButton" Style="{StaticResource MiniNavButtonStyle}"
                       Tag="{Binding IsServersTab}"
                       Click="PanelServers_Click"
                       AutomationProperties.Name="سرورها">
@@ -1620,13 +1620,13 @@
                 <Grid x:Name="ServerListHeader"
                       Grid.Row="5"
                       Height="28"
-                      Margin="13,0,7,2"
+                      Margin="7,0,13,2"
                       Visibility="{Binding ShowFlatHeader, Converter={StaticResource BoolToVis}}">
                   <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="62"/>
-                    <ColumnDefinition Width="58"/>
-                    <ColumnDefinition Width="98"/>
+                    <ColumnDefinition Width="{x:Static local:ServerColumns.Name}"/>
+                    <ColumnDefinition Width="{x:Static local:ServerColumns.Latency}"/>
+                    <ColumnDefinition Width="{x:Static local:ServerColumns.Speed}"/>
+                    <ColumnDefinition Width="{x:Static local:ServerColumns.Actions}"/>
                   </Grid.ColumnDefinitions>
                   <Button Grid.Column="0"
                           Style="{StaticResource HeaderSortButtonStyle}"
@@ -1681,10 +1681,10 @@
                                   ToolTip="{Binding ToolTip}">
                             <Grid>
                               <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="62"/>
-                                <ColumnDefinition Width="58"/>
-                                <ColumnDefinition Width="98"/>
+                                <ColumnDefinition Width="{x:Static local:ServerColumns.Name}"/>
+                                <ColumnDefinition Width="{x:Static local:ServerColumns.Latency}"/>
+                                <ColumnDefinition Width="{x:Static local:ServerColumns.Speed}"/>
+                                <ColumnDefinition Width="{x:Static local:ServerColumns.Actions}"/>
                               </Grid.ColumnDefinitions>
                               <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
                                 <local:FlagIcon Width="26" Height="18" Margin="0,0,6,0"
@@ -1784,10 +1784,10 @@
                                   ToolTip="{Binding ToolTip}">
                             <Grid>
                               <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="62"/>
-                                <ColumnDefinition Width="58"/>
-                                <ColumnDefinition Width="98"/>
+                                <ColumnDefinition Width="{x:Static local:ServerColumns.Name}"/>
+                                <ColumnDefinition Width="{x:Static local:ServerColumns.Latency}"/>
+                                <ColumnDefinition Width="{x:Static local:ServerColumns.Speed}"/>
+                                <ColumnDefinition Width="{x:Static local:ServerColumns.Actions}"/>
                               </Grid.ColumnDefinitions>
                               <StackPanel Grid.Column="0" VerticalAlignment="Center">
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
@@ -1964,73 +1964,66 @@
                   </Border>
                 </Grid>
 
-                <!-- Footer card with counts, actions and last update -->
+                <!-- Footer card with counts, actions and last update in one compact row -->
                 <Border x:Name="ServerFooterCard"
                         Grid.Row="7"
                         Style="{DynamicResource UiCardFlat}"
-                        Padding="8,6"
+                        Padding="8,5"
                         Margin="0,5,0,0">
-                  <Grid>
-                    <Grid.RowDefinitions>
-                      <RowDefinition Height="Auto"/>
-                      <RowDefinition Height="Auto"/>
-                    </Grid.RowDefinitions>
-                    <Grid Grid.Row="0">
-                      <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                      </Grid.ColumnDefinitions>
-                      <TextBlock x:Name="FooterSummaryText"
-                                 Grid.Column="0"
-                                 Text="{Binding FooterSummaryText}"
-                                 Style="{DynamicResource UiCaptionText}"
-                                 VerticalAlignment="Center"
-                                 TextWrapping="Wrap"/>
-                      <WrapPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"
-                                 HorizontalAlignment="Right" Margin="6,0,0,0">
-                        <Button x:Name="GroupSpeedButton"
-                                Style="{StaticResource PanelChipStyle}"
-                                Content="تست گروهی"
-                                Command="{Binding GroupSpeedCommand}"
-                                IsEnabled="{Binding GroupSpeedEnabled}"
-                                Visibility="{Binding GroupSpeedVisible, Converter={StaticResource BoolToVis}}"
-                                ToolTip="تست سرعت سرورهای انتخاب شده (Ctrl+کلیک)"
-                                Margin="4,0,0,0"/>
-                        <Button x:Name="CloseAllCountriesButton"
-                                Style="{StaticResource PanelChipStyle}"
-                                Content="بستن همه کشورها"
-                                Command="{Binding CloseAllCountriesCommand}"
-                                Visibility="{Binding ShowCloseAllCountries, Converter={StaticResource BoolToVis}}"
-                                Margin="4,0,0,0"/>
-                        <Button x:Name="FlatViewButton"
-                                Style="{StaticResource PanelChipStyle}"
-                                Content="فهرست ساده"
-                                Command="{Binding FlatViewCommand}"
-                                Visibility="{Binding ShowTreeActions, Converter={StaticResource BoolToVis}}"
-                                Margin="4,0,0,0"/>
-                      </WrapPanel>
-                    </Grid>
-                    <Grid Grid.Row="1" Margin="0,4,0,0">
-                      <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                      </Grid.ColumnDefinitions>
-                      <TextBlock x:Name="LastUpdatedText"
-                                 Grid.Column="0"
-                                 Text="{Binding LastUpdatedText}"
-                                 Style="{DynamicResource UiCaptionText}"
-                                 VerticalAlignment="Center"
-                                 TextWrapping="Wrap"
-                                 ToolTip="{Binding LastUpdatedToolTip}"/>
-                      <Button x:Name="RefreshButton"
-                              Grid.Column="1"
+                  <Grid x:Name="ServerFooterGrid" FlowDirection="RightToLeft">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*"/>
+                      <ColumnDefinition Width="Auto"/>
+                      <ColumnDefinition Width="Auto"/>
+                      <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="FooterSummaryText"
+                               Grid.Column="0"
+                               Text="{Binding FooterSummaryText}"
+                               Style="{DynamicResource UiCaptionText}"
+                               VerticalAlignment="Center"
+                               TextWrapping="NoWrap"
+                               TextTrimming="CharacterEllipsis"/>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"
+                                Margin="6,0,0,0">
+                      <Button x:Name="GroupSpeedButton"
                               Style="{StaticResource PanelChipStyle}"
-                              Content="{Binding RefreshButtonText}"
-                              Command="{Binding RefreshCommand}"
-                              IsEnabled="{Binding RefreshEnabled}"
-                              ToolTip="بروزرسانی فهرست سرورها"
-                              Margin="6,0,0,0"/>
-                    </Grid>
+                              Content="تست گروهی"
+                              Command="{Binding GroupSpeedCommand}"
+                              IsEnabled="{Binding GroupSpeedEnabled}"
+                              Visibility="{Binding GroupSpeedVisible, Converter={StaticResource BoolToVis}}"
+                              ToolTip="تست سرعت سرورهای انتخاب شده (Ctrl+کلیک)"
+                              Margin="4,0,0,0"/>
+                      <Button x:Name="CloseAllCountriesButton"
+                              Style="{StaticResource PanelChipStyle}"
+                              Content="بستن همه کشورها"
+                              Command="{Binding CloseAllCountriesCommand}"
+                              Visibility="{Binding ShowCloseAllCountries, Converter={StaticResource BoolToVis}}"
+                              Margin="4,0,0,0"/>
+                      <Button x:Name="FlatViewButton"
+                              Style="{StaticResource PanelChipStyle}"
+                              Content="فهرست ساده"
+                              Command="{Binding FlatViewCommand}"
+                              Visibility="{Binding ShowTreeActions, Converter={StaticResource BoolToVis}}"
+                              Margin="4,0,0,0"/>
+                    </StackPanel>
+                    <TextBlock x:Name="LastUpdatedText"
+                               Grid.Column="2"
+                               Text="{Binding LastUpdatedText}"
+                               Style="{DynamicResource UiCaptionText}"
+                               VerticalAlignment="Center"
+                               TextWrapping="NoWrap"
+                               TextTrimming="CharacterEllipsis"
+                               Margin="8,0,0,0"
+                               ToolTip="{Binding LastUpdatedToolTip}"/>
+                    <Button x:Name="RefreshButton"
+                            Grid.Column="3"
+                            Style="{StaticResource PanelChipStyle}"
+                            Content="{Binding RefreshButtonText}"
+                            Command="{Binding RefreshCommand}"
+                            IsEnabled="{Binding RefreshEnabled}"
+                            ToolTip="بروزرسانی فهرست سرورها"
+                            Margin="6,0,0,0"/>
                   </Grid>
                 </Border>
               </Grid>
