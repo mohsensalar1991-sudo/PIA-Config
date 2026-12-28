@@ -6143,7 +6143,7 @@ internal static class Program
             MiniHomeCardsService.BuildProtectionToolTip());
     }
 
-    private static void SaveWindowContent(Window window, string path)
+    private static void SaveWindowContent(System.Windows.Window window, string path)
     {
         window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Render);
         window.UpdateLayout();

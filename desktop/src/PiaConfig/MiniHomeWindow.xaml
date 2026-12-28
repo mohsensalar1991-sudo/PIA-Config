@@ -1759,7 +1759,18 @@
                                   <Path Width="14" Height="14" Stretch="Uniform" SnapsToDevicePixels="True"
                                         Data="M 12,20.5 C 12,20.5 4.5,15.8 4.5,9.8 A 4.5,4.5 0 0 1 12,7 A 4.5,4.5 0 0 1 19.5,9.8 C 19.5,15.8 12,20.5 12,20.5 Z"
                                         StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
-                                        Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"/>
+                                        Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}">
+                                    <Path.Style>
+                                      <Style TargetType="Path">
+                                        <Setter Property="Fill" Value="Transparent"/>
+                                        <Style.Triggers>
+                                          <DataTrigger Binding="{Binding IsFavorite}" Value="True">
+                                            <Setter Property="Fill" Value="{DynamicResource UiAccentBrush}"/>
+                                          </DataTrigger>
+                                        </Style.Triggers>
+                                      </Style>
+                                    </Path.Style>
+                                  </Path>
                                 </Button>
                                 <Button Style="{StaticResource RowIconButtonStyle}"
                                         IsEnabled="{Binding ActionsEnabled}"
@@ -1869,7 +1880,18 @@
                                   <Path Width="14" Height="14" Stretch="Uniform" SnapsToDevicePixels="True"
                                         Data="M 12,20.5 C 12,20.5 4.5,15.8 4.5,9.8 A 4.5,4.5 0 0 1 12,7 A 4.5,4.5 0 0 1 19.5,9.8 C 19.5,15.8 12,20.5 12,20.5 Z"
                                         StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
-                                        Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"/>
+                                        Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}">
+                                    <Path.Style>
+                                      <Style TargetType="Path">
+                                        <Setter Property="Fill" Value="Transparent"/>
+                                        <Style.Triggers>
+                                          <DataTrigger Binding="{Binding IsFavorite}" Value="True">
+                                            <Setter Property="Fill" Value="{DynamicResource UiAccentBrush}"/>
+                                          </DataTrigger>
+                                        </Style.Triggers>
+                                      </Style>
+                                    </Path.Style>
+                                  </Path>
                                 </Button>
                                 <Button Style="{StaticResource RowIconButtonStyle}"
                                         IsEnabled="{Binding ActionsEnabled}"
