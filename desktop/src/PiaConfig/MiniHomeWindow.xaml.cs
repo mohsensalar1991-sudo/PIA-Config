@@ -863,6 +863,13 @@ public partial class MiniHomeWindow : Window
         _accountPanel.SyncLogin(username ?? "", obtained, now);
     }
 
+    private void RefreshEventsPanel(bool resetPage = false)
+    {
+        var events = ImportantEvents.LoadRecent(null, 150);
+        _eventsPanel.UpdateEvents(events, resetPage);
+        _lastEventsRefreshUtc = DateTimeOffset.UtcNow;
+    }
+
     private async void AccountLogin_Click(object sender, RoutedEventArgs e)
     {
         if (_accountPanel.IsBusy) return;
