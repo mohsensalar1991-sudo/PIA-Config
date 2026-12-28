@@ -1,5 +1,6 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:local="clr-namespace:PiaConfig">
   <!-- Shared base styles for the redesigned XAML UI (design v6). Colours come from
        ThemeColorsLight.xaml/ThemeColorsDark.xaml and UiFontFamily is supplied by UiTheme. -->
 
@@ -274,7 +275,7 @@
                     Background="{DynamicResource UiCardBrush}"
                     BorderBrush="{DynamicResource UiLineBrush}"
                     BorderThickness="1" VerticalAlignment="Center">
-              <Path x:Name="Check" Data="M 2.5 7 L 5.5 10 L 11.5 4"
+              <local:IconPath x:Name="Check" Data="M 2.5 7 L 5.5 10 L 11.5 4"
                     Stroke="{DynamicResource UiOnAccentBrush}"
                     StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                     StrokeLineJoin="Round" Visibility="Collapsed"/>
@@ -505,7 +506,7 @@
                                   VerticalAlignment="Center" Margin="0,0,8,0"/>
                 <ContentPresenter Grid.Column="1" ContentSource="Header"
                                   RecognizesAccessKey="False" VerticalAlignment="Center"/>
-                <Path x:Name="Arrow" Grid.Column="2" Width="10" Height="10" Margin="10,0,0,0"
+                <local:IconPath x:Name="Arrow" Grid.Column="2" Width="10" Height="10" Margin="10,0,0,0"
                       Data="M 15 6 L 9 12 L 15 18" Stroke="{DynamicResource UiMutedBrush}"
                       StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                       StrokeLineJoin="Round" Stretch="Uniform" Visibility="Collapsed"/>
@@ -576,7 +577,7 @@
                 <ControlTemplate TargetType="ToggleButton">
                   <Border x:Name="Bd" Background="{DynamicResource UiCardBrush}"
                           BorderBrush="{DynamicResource UiLineBrush}" BorderThickness="1" CornerRadius="8">
-                    <Path Width="10" Height="10" HorizontalAlignment="Left" VerticalAlignment="Center"
+                    <local:IconPath Width="10" Height="10" HorizontalAlignment="Left" VerticalAlignment="Center"
                           Margin="9,0,0,0" Data="M 2 4 L 6 8 L 10 4"
                           Stroke="{DynamicResource UiMutedBrush}" StrokeThickness="1.6"
                           StrokeStartLineCap="Round" StrokeEndLineCap="Round"

@@ -512,7 +512,7 @@ public static class AppDialog
                     Background = soft,
                     VerticalAlignment = VerticalAlignment.Top,
                     Margin = new Thickness(0, 0, 8, 0),
-                    Child = new Path
+                    Child = new IconPath
                     {
                         Width = 13,
                         Height = 13,

@@ -113,7 +113,7 @@
                        Fill="{TemplateBinding Background}"
                        Stroke="{TemplateBinding BorderBrush}"
                        StrokeThickness="{TemplateBinding BorderThickness}"/>
-              <Path Width="36" Height="36"
+              <local:IconPath Width="36" Height="36"
                     Data="M 12,2 L 12,12 M 18.36,6.64 A 9,9 0 1 1 5.64,6.64"
                     Stroke="{TemplateBinding Foreground}"
                     StrokeThickness="3"
@@ -812,7 +812,7 @@
           <Button x:Name="MinimizeButton" Style="{StaticResource MiniTitleButton}"
                   Click="Minimize_Click" ToolTip="کوچک کردن پنجره"
                   AutomationProperties.Name="کوچک کردن پنجره">
-            <Path Width="12" Height="12" Data="M 2,7 L 12,7"
+            <local:IconPath Width="12" Height="12" Data="M 2,7 L 12,7"
                   Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
                   StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                   Stretch="Uniform" SnapsToDevicePixels="True"/>
@@ -822,7 +822,7 @@
                   ToolTip="بزرگ کردن پنجره"
                   ToolTipService.ShowOnDisabled="True"
                   AutomationProperties.Name="بزرگ کردن پنجره">
-            <Path x:Name="MaximizeGlyph" Width="12" Height="12" Data="M 2,2 L 12,2 L 12,12 L 2,12 Z"
+            <local:IconPath x:Name="MaximizeGlyph" Width="12" Height="12" Data="M 2,2 L 12,2 L 12,12 L 2,12 Z"
                   Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
                   StrokeThickness="1.4" StrokeLineJoin="Round"
                   Stretch="Uniform" SnapsToDevicePixels="True"/>
@@ -830,7 +830,7 @@
           <Button x:Name="CloseButton" Style="{StaticResource MiniCloseButton}"
                   Click="Close_Click" ToolTip="بستن پنجره"
                   AutomationProperties.Name="بستن پنجره">
-            <Path Width="11" Height="11" Data="M 2,2 L 12,12 M 12,2 L 2,12"
+            <local:IconPath Width="11" Height="11" Data="M 2,2 L 12,12 M 12,2 L 2,12"
                   Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
                   StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                   Stretch="Uniform" SnapsToDevicePixels="True"/>
@@ -850,7 +850,7 @@
                   ToolTip="{Binding PanelToolTip}"
                   AutomationProperties.Name="پنل">
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-              <Path Width="14" Height="14" Data="M4 4h16v16H4z M15 4v16"
+              <local:IconPath Width="14" Height="14" Data="M4 4h16v16H4z M15 4v16"
                     Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
                     StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                     StrokeLineJoin="Round" Stretch="Uniform" Margin="0,0,5,0"/>
@@ -861,7 +861,7 @@
           <Button x:Name="CardsLayoutButton" Style="{StaticResource TopBarIconButtonStyle}"
                   Click="CardsLayout_Click" ToolTip="چیدمان کارت ها" Margin="4,0,0,0"
                   AutomationProperties.Name="چیدمان کارت ها">
-            <Path Width="14" Height="14" Data="M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z"
+            <local:IconPath Width="14" Height="14" Data="M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z"
                   Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
                   StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                   StrokeLineJoin="Round" Stretch="Uniform"/>
@@ -869,7 +869,7 @@
           <Button x:Name="ThemeToggleButton" Style="{StaticResource TopBarIconButtonStyle}"
                   Click="ThemeToggle_Click" ToolTip="تم شب" Margin="4,0,0,0"
                   AutomationProperties.Name="تغییر تم روز و شب">
-            <Path x:Name="ThemeGlyph" Width="14" Height="14"
+            <local:IconPath x:Name="ThemeGlyph" Width="14" Height="14"
                   Data="M20 14A8 8 0 1 1 10 4a7 7 0 0 0 10 10z"
                   Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
                   StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
@@ -897,7 +897,7 @@
           <StackPanel Margin="10,2,10,2" HorizontalAlignment="Stretch">
             <StackPanel x:Name="HeroPanel" HorizontalAlignment="Center">
               <Grid Width="98" Height="98" HorizontalAlignment="Center">
-                <Path x:Name="SpinRing" Width="98" Height="98"
+                <local:IconPath x:Name="SpinRing" Width="98" Height="98"
                       Style="{StaticResource SpinRingStyle}"
                       Data="M 49,7 A 42,42 0 1 1 8,49"
                       StrokeThickness="4.2"
@@ -905,10 +905,10 @@
                       Fill="Transparent" IsHitTestVisible="False"
                       Visibility="{Binding IsSpinning, Converter={StaticResource BoolToVis}}"
                       RenderTransformOrigin="0.5,0.5">
-                  <Path.RenderTransform>
+                  <local:IconPath.RenderTransform>
                     <RotateTransform Angle="0"/>
-                  </Path.RenderTransform>
-                </Path>
+                  </local:IconPath.RenderTransform>
+                </local:IconPath>
                 <Button x:Name="PowerButton" Style="{StaticResource MiniPowerStyle}"
                         HorizontalAlignment="Center" VerticalAlignment="Center"
                         Command="{Binding PowerCommand}"
@@ -1059,11 +1059,11 @@
                             Click="SelectedFavorite_Click"
                             ToolTip="{Binding SelectedFavoriteToolTip}"
                             AutomationProperties.Name="علاقه مندی سرور انتخاب شده">
-                      <Path Width="14" Height="14" Stretch="Uniform" SnapsToDevicePixels="True" FlowDirection="LeftToRight"
+                      <local:IconPath Width="14" Height="14" Stretch="Uniform" SnapsToDevicePixels="True" FlowDirection="LeftToRight"
                             Data="M 12,20.5 C 12,20.5 4.5,15.8 4.5,9.8 A 4.5,4.5 0 0 1 12,7 A 4.5,4.5 0 0 1 19.5,9.8 C 19.5,15.8 12,20.5 12,20.5 Z"
                             StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round">
-                        <Path.Style>
-                          <Style TargetType="Path">
+                        <local:IconPath.Style>
+                          <Style TargetType="{x:Type local:IconPath}">
                             <Setter Property="Stroke" Value="{DynamicResource UiMutedBrush}"/>
                             <Setter Property="Fill" Value="Transparent"/>
                             <Style.Triggers>
@@ -1073,8 +1073,8 @@
                               </DataTrigger>
                             </Style.Triggers>
                           </Style>
-                        </Path.Style>
-                      </Path>
+                        </local:IconPath.Style>
+                      </local:IconPath>
                     </Button>
                     <Button Style="{DynamicResource UiIconButton}"
                             Width="26" Height="26" Margin="2,0,0,0"
@@ -1082,7 +1082,7 @@
                             ToolTip="به زودی: تست سرعت"
                             ToolTipService.ShowOnDisabled="True"
                             AutomationProperties.Name="تست سرعت سرور انتخاب شده">
-                      <Path Width="14" Height="14" Data="M 13,2 L 4,14 L 11,14 L 10,22 L 20,10 L 13,10 Z"
+                      <local:IconPath Width="14" Height="14" Data="M 13,2 L 4,14 L 11,14 L 10,22 L 20,10 L 13,10 Z"
                             Stroke="{DynamicResource UiMutedBrush}" StrokeThickness="1.6"
                             StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
                             Stretch="Uniform" SnapsToDevicePixels="True"/>
@@ -1159,13 +1159,13 @@
                                VerticalAlignment="Center"/>
                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"
                                 HorizontalAlignment="Right" FlowDirection="LeftToRight">
-                      <Path Width="10" Height="10" Data="M 6,3 L 6,17 M 3,14 L 6,17 L 9,14"
+                      <local:IconPath Width="10" Height="10" Data="M 6,3 L 6,17 M 3,14 L 6,17 L 9,14"
                             Stroke="{DynamicResource UiSuccessBrush}" StrokeThickness="2"
                             StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
                             Stretch="Uniform" VerticalAlignment="Center"/>
                       <TextBlock Text="{Binding DownloadSpeedText}" Style="{DynamicResource UiLtrText}"
                                  FontSize="11" VerticalAlignment="Center" Margin="3,0,6,0"/>
-                      <Path Width="10" Height="10" Data="M 6,17 L 6,3 M 3,6 L 6,3 L 9,6"
+                      <local:IconPath Width="10" Height="10" Data="M 6,17 L 6,3 M 3,6 L 6,3 L 9,6"
                             Stroke="{DynamicResource UiErrorBrush}" StrokeThickness="2"
                             StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
                             Stretch="Uniform" VerticalAlignment="Center"/>
@@ -1227,15 +1227,15 @@
                     Command="{Binding ToggleCardsCommand}"
                     ToolTip="{Binding ToggleCardsToolTip}"
                     AutomationProperties.Name="نمایش یا بستن کارت ها">
-              <Path x:Name="CardsArrowGlyph" Width="13" Height="13"
+              <local:IconPath x:Name="CardsArrowGlyph" Width="13" Height="13"
                     Data="M 3,5 L 9,11 L 15,5"
                     Stroke="{DynamicResource UiAccentBrush}" StrokeThickness="1.8"
                     StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
                     Stretch="Uniform" SnapsToDevicePixels="True" RenderTransformOrigin="0.5,0.5">
-                <Path.RenderTransform>
+                <local:IconPath.RenderTransform>
                   <RotateTransform Angle="0"/>
-                </Path.RenderTransform>
-              </Path>
+                </local:IconPath.RenderTransform>
+              </local:IconPath>
             </Button>
           </Grid>
         </Border>
@@ -1262,7 +1262,7 @@
                       Click="PanelServers_Click"
                       AutomationProperties.Name="سرورها">
                 <StackPanel HorizontalAlignment="Center">
-                  <Path Width="18" Height="18" Data="M 5,6 L 19,6 M 5,12 L 19,12 M 5,18 L 15,18"
+                  <local:IconPath Width="18" Height="18" Data="M 5,6 L 19,6 M 5,12 L 19,12 M 5,18 L 15,18"
                         Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
                         StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                         Stretch="Uniform" HorizontalAlignment="Center"/>
@@ -1275,7 +1275,7 @@
                       Click="PanelAccount_Click"
                       AutomationProperties.Name="حساب">
                 <StackPanel HorizontalAlignment="Center">
-                  <Path Width="18" Height="18" Data="M 12,12 A 4,4 0 1 0 12,4 A 4,4 0 1 0 12,12 M 4,21 A 8,8 0 0 1 20,21"
+                  <local:IconPath Width="18" Height="18" Data="M 12,12 A 4,4 0 1 0 12,4 A 4,4 0 1 0 12,12 M 4,21 A 8,8 0 0 1 20,21"
                         Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
                         StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                         Stretch="Uniform" HorizontalAlignment="Center"/>
@@ -1288,7 +1288,7 @@
                       Click="PanelSettings_Click"
                       AutomationProperties.Name="تنظیمات">
                 <StackPanel HorizontalAlignment="Center">
-                  <Path Width="18" Height="18" Data="M 4,7 L 12,7 M 16,7 L 20,7 M 4,12 L 16,12 M 4,17 L 8,17 M 12,17 L 20,17 M 14,5 L 14,9 M 18,10 L 18,14 M 10,15 L 10,19"
+                  <local:IconPath Width="18" Height="18" Data="M 4,7 L 12,7 M 16,7 L 20,7 M 4,12 L 16,12 M 4,17 L 8,17 M 12,17 L 20,17 M 14,5 L 14,9 M 18,10 L 18,14 M 10,15 L 10,19"
                         Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
                         StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                         Stretch="Uniform" HorizontalAlignment="Center"/>
@@ -1301,7 +1301,7 @@
                       Click="PanelEvents_Click"
                       AutomationProperties.Name="رویدادها">
                 <StackPanel HorizontalAlignment="Center">
-                  <Path Width="18" Height="18" Data="M 12,3 A 9,9 0 1 0 12,21 A 9,9 0 1 0 12,3 M 12,8 L 12,13 L 15,15"
+                  <local:IconPath Width="18" Height="18" Data="M 12,3 A 9,9 0 1 0 12,21 A 9,9 0 1 0 12,3 M 12,8 L 12,13 L 15,15"
                         Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
                         StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                         StrokeLineJoin="Round" Stretch="Uniform" HorizontalAlignment="Center"/>
@@ -1358,7 +1358,7 @@
                             Visibility="{Binding SearchClearVisible, Converter={StaticResource BoolToVis}}"
                             ToolTip="پاک کردن جستجو"
                             AutomationProperties.Name="پاک کردن جستجو">
-                      <Path Width="10" Height="10" Data="M 2,2 L 10,10 M 10,2 L 2,10"
+                      <local:IconPath Width="10" Height="10" Data="M 2,2 L 10,10 M 10,2 L 2,10"
                             Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
                             StrokeThickness="1.7" StrokeStartLineCap="Round" Stretch="Uniform"
                             SnapsToDevicePixels="True"/>
@@ -1747,7 +1747,7 @@
                                         Click="ServerRowConnect_Click"
                                         ToolTip="اتصال به این سرور"
                                         AutomationProperties.Name="اتصال به سرور">
-                                  <Path Width="12" Height="12" Data="M 8,1 L 8,7 M 12.2,4.2 A 6,6 0 1 1 3.8,4.2"
+                                  <local:IconPath Width="12" Height="12" Data="M 8,1 L 8,7 M 12.2,4.2 A 6,6 0 1 1 3.8,4.2"
                                         Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
                                         StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                                         Stretch="Uniform" SnapsToDevicePixels="True"/>
@@ -1756,12 +1756,12 @@
                                         Click="ServerRowFavorite_Click"
                                         ToolTip="{Binding FavoriteToolTip}"
                                         AutomationProperties.Name="علاقه مندی">
-                                  <Path Width="14" Height="14" Stretch="Uniform" SnapsToDevicePixels="True"
+                                  <local:IconPath Width="14" Height="14" Stretch="Uniform" SnapsToDevicePixels="True"
                                         Data="M 12,20.5 C 12,20.5 4.5,15.8 4.5,9.8 A 4.5,4.5 0 0 1 12,7 A 4.5,4.5 0 0 1 19.5,9.8 C 19.5,15.8 12,20.5 12,20.5 Z"
                                         StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
                                         Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}">
-                                    <Path.Style>
-                                      <Style TargetType="Path">
+                                    <local:IconPath.Style>
+                                      <Style TargetType="{x:Type local:IconPath}">
                                         <Setter Property="Fill" Value="Transparent"/>
                                         <Style.Triggers>
                                           <DataTrigger Binding="{Binding IsFavorite}" Value="True">
@@ -1769,15 +1769,15 @@
                                           </DataTrigger>
                                         </Style.Triggers>
                                       </Style>
-                                    </Path.Style>
-                                  </Path>
+                                    </local:IconPath.Style>
+                                  </local:IconPath>
                                 </Button>
                                 <Button Style="{StaticResource RowIconButtonStyle}"
                                         IsEnabled="{Binding ActionsEnabled}"
                                         Click="ServerRowSpeed_Click"
                                         ToolTip="تست سرعت این سرور"
                                         AutomationProperties.Name="تست سرعت سرور">
-                                  <Path Width="12" Height="12" Data="M 13,2 L 4,14 L 11,14 L 10,22 L 20,10 L 13,10 Z"
+                                  <local:IconPath Width="12" Height="12" Data="M 13,2 L 4,14 L 11,14 L 10,22 L 20,10 L 13,10 Z"
                                         Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
                                         StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                                         StrokeLineJoin="Round" Stretch="Uniform" SnapsToDevicePixels="True"/>
@@ -1787,7 +1787,7 @@
                                         Click="ServerRowPing_Click"
                                         ToolTip="تست سلامت و تاخیر"
                                         AutomationProperties.Name="تست سلامت سرور">
-                                  <Path Width="12" Height="12" Data="M 5,20 L 5,16 M 10,20 L 10,12 M 15,20 L 15,8 M 20,20 L 20,4"
+                                  <local:IconPath Width="12" Height="12" Data="M 5,20 L 5,16 M 10,20 L 10,12 M 15,20 L 15,8 M 20,20 L 20,4"
                                         Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
                                         StrokeThickness="2" StrokeStartLineCap="Round" Stretch="Uniform"
                                         SnapsToDevicePixels="True"/>
@@ -1868,7 +1868,7 @@
                                         Click="ServerRowConnect_Click"
                                         ToolTip="اتصال به این سرور"
                                         AutomationProperties.Name="اتصال به سرور">
-                                  <Path Width="12" Height="12" Data="M 8,1 L 8,7 M 12.2,4.2 A 6,6 0 1 1 3.8,4.2"
+                                  <local:IconPath Width="12" Height="12" Data="M 8,1 L 8,7 M 12.2,4.2 A 6,6 0 1 1 3.8,4.2"
                                         Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
                                         StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                                         Stretch="Uniform" SnapsToDevicePixels="True"/>
@@ -1877,12 +1877,12 @@
                                         Click="ServerRowFavorite_Click"
                                         ToolTip="{Binding FavoriteToolTip}"
                                         AutomationProperties.Name="علاقه مندی">
-                                  <Path Width="14" Height="14" Stretch="Uniform" SnapsToDevicePixels="True"
+                                  <local:IconPath Width="14" Height="14" Stretch="Uniform" SnapsToDevicePixels="True"
                                         Data="M 12,20.5 C 12,20.5 4.5,15.8 4.5,9.8 A 4.5,4.5 0 0 1 12,7 A 4.5,4.5 0 0 1 19.5,9.8 C 19.5,15.8 12,20.5 12,20.5 Z"
                                         StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
                                         Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}">
-                                    <Path.Style>
-                                      <Style TargetType="Path">
+                                    <local:IconPath.Style>
+                                      <Style TargetType="{x:Type local:IconPath}">
                                         <Setter Property="Fill" Value="Transparent"/>
                                         <Style.Triggers>
                                           <DataTrigger Binding="{Binding IsFavorite}" Value="True">
@@ -1890,15 +1890,15 @@
                                           </DataTrigger>
                                         </Style.Triggers>
                                       </Style>
-                                    </Path.Style>
-                                  </Path>
+                                    </local:IconPath.Style>
+                                  </local:IconPath>
                                 </Button>
                                 <Button Style="{StaticResource RowIconButtonStyle}"
                                         IsEnabled="{Binding ActionsEnabled}"
                                         Click="ServerRowSpeed_Click"
                                         ToolTip="تست سرعت این سرور"
                                         AutomationProperties.Name="تست سرعت سرور">
-                                  <Path Width="12" Height="12" Data="M 13,2 L 4,14 L 11,14 L 10,22 L 20,10 L 13,10 Z"
+                                  <local:IconPath Width="12" Height="12" Data="M 13,2 L 4,14 L 11,14 L 10,22 L 20,10 L 13,10 Z"
                                         Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
                                         StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                                         StrokeLineJoin="Round" Stretch="Uniform" SnapsToDevicePixels="True"/>
@@ -1908,7 +1908,7 @@
                                         Click="ServerRowPing_Click"
                                         ToolTip="تست سلامت و تاخیر"
                                         AutomationProperties.Name="تست سلامت سرور">
-                                  <Path Width="12" Height="12" Data="M 5,20 L 5,16 M 10,20 L 10,12 M 15,20 L 15,8 M 20,20 L 20,4"
+                                  <local:IconPath Width="12" Height="12" Data="M 5,20 L 5,16 M 10,20 L 10,12 M 15,20 L 15,8 M 20,20 L 20,4"
                                         Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
                                         StrokeThickness="2" StrokeStartLineCap="Round" Stretch="Uniform"
                                         SnapsToDevicePixels="True"/>
@@ -2125,7 +2125,7 @@
                                   Background="{DynamicResource UiAccentSoftBrush}"
                                   BorderBrush="{DynamicResource UiLineBrush}" BorderThickness="1"
                                   VerticalAlignment="Top">
-                            <Path Width="18" Height="18"
+                            <local:IconPath Width="18" Height="18"
                                   Data="M 12,12 A 4,4 0 1 0 12,4 A 4,4 0 1 0 12,12 M 4,21 A 8,8 0 0 1 20,21"
                                   Stroke="{DynamicResource UiAccentBrush}" StrokeThickness="1.7"
                                   StrokeStartLineCap="Round" StrokeEndLineCap="Round"
@@ -2341,7 +2341,7 @@
                                         IsEnabled="{Binding CanMoveUp}"
                                         ToolTip="انتقال به بالا"
                                         AutomationProperties.Name="انتقال به بالا">
-                                  <Path Width="12" Height="12" Data="M 6,15 L 12,9 L 18,15" Stretch="Uniform"
+                                  <local:IconPath Width="12" Height="12" Data="M 6,15 L 12,9 L 18,15" Stretch="Uniform"
                                         Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
                                         StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                                         StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
@@ -2352,7 +2352,7 @@
                                         IsEnabled="{Binding CanMoveDown}"
                                         ToolTip="انتقال به پایین"
                                         AutomationProperties.Name="انتقال به پایین">
-                                  <Path Width="12" Height="12" Data="M 6,9 L 12,15 L 18,9" Stretch="Uniform"
+                                  <local:IconPath Width="12" Height="12" Data="M 6,9 L 12,15 L 18,9" Stretch="Uniform"
                                         Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
                                         StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                                         StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
@@ -2878,7 +2878,7 @@
                                 <Button Grid.Column="4" Style="{StaticResource RowIconButtonStyle}"
                                         Click="EventDelete_Click" ToolTip="حذف این رویداد"
                                         AutomationProperties.Name="حذف این رویداد" Margin="4,0,0,0">
-                                  <Path Width="10" Height="10" Data="M 2,2 L 10,10 M 10,2 L 2,10"
+                                  <local:IconPath Width="10" Height="10" Data="M 2,2 L 10,10 M 10,2 L 2,10"
                                         Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
                                         StrokeThickness="1.7" StrokeStartLineCap="Round" Stretch="Uniform"
                                         HorizontalAlignment="Center" VerticalAlignment="Center"/>

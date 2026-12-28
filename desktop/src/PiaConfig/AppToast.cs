@@ -119,7 +119,7 @@ public static class AppToast
             TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
             TextOptions.SetTextRenderingMode(this, TextRenderingMode.ClearType);
 
-            var iconPath = new Path
+            var iconPath = new IconPath
             {
                 Width = 14,
                 Height = 14,

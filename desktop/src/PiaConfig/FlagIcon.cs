@@ -35,6 +35,7 @@ public sealed class FlagIcon : FrameworkElement
 
     public FlagIcon()
     {
+        NoMirror.Apply(this);
         RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.HighQuality);
         SnapsToDevicePixels = true;
         UseLayoutRounding = true;

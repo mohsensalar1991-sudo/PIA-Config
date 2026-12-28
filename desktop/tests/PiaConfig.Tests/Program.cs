@@ -81,6 +81,7 @@ internal static class Program
         TestMainLogic();
         TestMainWindowService();
         TestUiThemeBase();
+        TestRtlNonMirroring();
         TestGroup7Components();
         TestFlagIcons();
         TestMainWindowConstruction();
@@ -4130,6 +4131,109 @@ internal static class Program
             "UiTheme list style enables virtualization recycling");
     }
 
+    private static void TestRtlNonMirroring()
+    {
+        static byte[] RenderHosted(System.Windows.FrameworkElement child, System.Windows.FlowDirection flow, int width, int height)
+        {
+            var host = new System.Windows.Controls.Border
+            {
+                Width = width,
+                Height = height,
+                Background = System.Windows.Media.Brushes.White,
+                FlowDirection = flow,
+                Child = child,
+            };
+            host.Measure(new System.Windows.Size(width, height));
+            host.Arrange(new System.Windows.Rect(0, 0, width, height));
+            host.UpdateLayout();
+            var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(width, height, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+            bitmap.Render(host);
+            var pixels = new byte[width * height * 4];
+            bitmap.CopyPixels(pixels, width * 4, 0);
+            bool anyInk = false;
+            for (int i = 0; i < pixels.Length; i += 4)
+            {
+                if (pixels[i] < 250 || pixels[i + 1] < 250 || pixels[i + 2] < 250)
+                {
+                    anyInk = true;
+                    break;
+                }
+            }
+            if (anyInk) return pixels;
+            var window = new System.Windows.Window
+            {
+                WindowStyle = System.Windows.WindowStyle.None,
+                ResizeMode = System.Windows.ResizeMode.NoResize,
+                ShowInTaskbar = false,
+                AllowsTransparency = true,
+                Background = System.Windows.Media.Brushes.Transparent,
+                Width = width,
+                Height = height,
+                Left = -20000,
+                Top = -20000,
+                Content = host,
+            };
+            try
+            {
+                window.Show();
+                window.UpdateLayout();
+                window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Render);
+                bitmap.Render(host);
+                bitmap.CopyPixels(pixels, width * 4, 0);
+                return pixels;
+            }
+            finally
+            {
+                try { window.Close(); } catch { }
+            }
+        }
+
+        var usLtr = RenderHosted(new FlagIcon { Width = 24, Height = 16, CountryCode = "US" }, System.Windows.FlowDirection.LeftToRight, 24, 16);
+        var usRtl = RenderHosted(new FlagIcon { Width = 24, Height = 16, CountryCode = "US" }, System.Windows.FlowDirection.RightToLeft, 24, 16);
+        Check(usLtr.SequenceEqual(usRtl), "US flag bitmap is not mirrored inside an RTL parent");
+        int leftScore = 0, rightScore = 0;
+        for (int y = 0; y < 7; y++)
+        {
+            for (int x = 0; x < 9; x++)
+            {
+                int li = (y * 24 + x) * 4;
+                int ri = (y * 24 + (23 - x)) * 4;
+                leftScore += usLtr[li] - usLtr[li + 2];
+                rightScore += usLtr[ri] - usLtr[ri + 2];
+            }
+        }
+        Check(leftScore > rightScore + 400, "US flag blue canton stays on the left in RTL");
+
+        var iconGeometries = new Dictionary<string, string>
+        {
+            ["check"] = "M 2.5 7 L 5.5 10 L 11.5 4",
+            ["speed"] = "M 13,2 L 4,14 L 11,14 L 10,22 L 20,10 L 13,10 Z",
+            ["health"] = "M 5,20 L 5,16 M 10,20 L 10,12 M 15,20 L 15,8 M 20,20 L 20,4",
+            ["panel"] = "M4 4h16v16H4z M15 4v16",
+        };
+        foreach (var pair in iconGeometries)
+        {
+            System.Windows.FrameworkElement MakeIcon() => new IconPath
+            {
+                Width = 24,
+                Height = 24,
+                Data = System.Windows.Media.Geometry.Parse(pair.Value),
+                Stroke = System.Windows.Media.Brushes.Black,
+                StrokeThickness = 2,
+                Stretch = System.Windows.Media.Stretch.Uniform,
+            };
+            var ltr = RenderHosted(MakeIcon(), System.Windows.FlowDirection.LeftToRight, 24, 24);
+            var rtl = RenderHosted(MakeIcon(), System.Windows.FlowDirection.RightToLeft, 24, 24);
+            Check(ltr.SequenceEqual(rtl), "IconPath " + pair.Key + " is not mirrored inside an RTL parent");
+            Check(ltr.Any(b => b < 128), "IconPath " + pair.Key + " renders visible pixels");
+        }
+        Check(new FlagIcon().FlowDirection == System.Windows.FlowDirection.LeftToRight &&
+              new IconPath().FlowDirection == System.Windows.FlowDirection.LeftToRight &&
+              new Sparkline().FlowDirection == System.Windows.FlowDirection.LeftToRight &&
+              new StackedBar().FlowDirection == System.Windows.FlowDirection.LeftToRight,
+            "Central non-mirroring controls keep LTR orientation");
+    }
+
     private static void TestGroup7Components()
     {
         Check(Enum.GetValues<ToastTone>().Contains(ToastTone.Info) &&
@@ -6188,6 +6292,11 @@ internal static class Program
             window = new MiniHomeWindow();
             window.Show();
             window.UpdateLayout();
+            var windowPaths = FindVisualChildren<System.Windows.Shapes.Path>(window).ToList();
+            var windowFlags = FindVisualChildren<FlagIcon>(window).ToList();
+            Check(windowPaths.Count > 0 && windowPaths.All(p => p is IconPath) &&
+                  windowFlags.Count > 0 && windowFlags.All(f => f.FlowDirection == System.Windows.FlowDirection.LeftToRight),
+                "Every icon and flag in MiniHomeWindow uses the central non-mirroring controls");
             Check(window.Title == "PiaConfig" && window.FlowDirection == System.Windows.FlowDirection.RightToLeft,
                 "MiniHomeWindow title and RTL layout");
             Check(window.Width == MiniHomeWindow.MiniWindowWidth && window.Height == MiniHomeWindow.MiniWindowHeight &&

@@ -6,6 +6,11 @@ namespace PiaConfig;
 /// <summary>Segmented progress bar: healthy servers in green and failed servers in red against the total.</summary>
 public sealed class StackedBar : FrameworkElement
 {
+    public StackedBar()
+    {
+        NoMirror.Apply(this);
+    }
+
     public static readonly DependencyProperty HealthyCountProperty = DependencyProperty.Register(
         nameof(HealthyCount), typeof(int), typeof(StackedBar),
         new FrameworkPropertyMetadata(0, FrameworkPropertyMetadataOptions.AffectsRender));

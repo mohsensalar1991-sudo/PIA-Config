@@ -6,6 +6,11 @@ namespace PiaConfig;
 /// <summary>Small line chart for the live download speed samples in the usage card.</summary>
 public sealed class Sparkline : FrameworkElement
 {
+    public Sparkline()
+    {
+        NoMirror.Apply(this);
+    }
+
     public static readonly DependencyProperty ValuesProperty = DependencyProperty.Register(
         nameof(Values),
         typeof(IReadOnlyList<double>),

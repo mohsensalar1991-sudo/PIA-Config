@@ -69,6 +69,12 @@ making changes.
 - Complete RTL (`FlowDirection=RightToLeft`) in all windows, dialogs and menus. All UI text is
   Persian and contains no ZWNJ, Arabic diacritics or Arabic letter forms (use Persian ی and ک); mixed
   Latin/number values are wrapped with `MainLogic.Ltr`.
+- **RTL never mirrors content:** RTL mirrors only layout. Icons, flags, images, paths, charts,
+  numbers and Latin text must never be horizontally mirrored or flipped. Every icon uses the
+  central `IconPath` control and every flag uses `FlagIcon` (both apply `NoMirror`); charts use
+  `NoMirror` too. Never use a bare `Path` or `Image` for an icon/flag. Button order is fixed by text:
+  the topbar panel button is leftmost, with layout and theme buttons to its right; the title bar
+  keeps minimize, maximize, close with close rightmost.
 - The title bar keeps the standard Windows button order (minimize, maximize, close with close
   rightmost); the app version is read from the app (`AppPaths.Version`), never hard-coded in UI.
 - Text and layout must not clip at Windows display scaling 100%, 125% and 150%.

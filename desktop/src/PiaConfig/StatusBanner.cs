@@ -28,7 +28,7 @@ public sealed class StatusBanner : Border
     private readonly TextBlock _titleText;
     private readonly TextBlock _messageText;
     private readonly Border _iconHost;
-    private readonly Path _iconPath;
+    private readonly IconPath _iconPath;
 
     public StatusBanner()
     {
@@ -66,7 +66,7 @@ public sealed class StatusBanner : Border
             Margin = new Thickness(0, 0, 8, 0),
         };
         _iconHost.SetResourceReference(BackgroundProperty, "UiWindowBrush");
-        _iconPath = new Path
+        _iconPath = new IconPath
         {
             Width = 14,
             Height = 14,
@@ -128,7 +128,7 @@ public sealed class StatusBanner : Border
     }
 
     internal Brush? AccentBrush => _accentBar.Background;
-    internal Path IconPath => _iconPath;
+    internal IconPath IconPath => _iconPath;
 
     private static void OnContentChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
