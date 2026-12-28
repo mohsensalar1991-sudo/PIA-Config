@@ -113,7 +113,7 @@ public partial class MiniHomeWindow : Window
 
         var windowIcon = UiTheme.LoadWindowIcon();
         if (windowIcon is not null) Icon = windowIcon;
-        foreach (var button in new[] { MinimizeButton, MaximizeButton, CloseButton, PanelButton })
+        foreach (var button in new[] { MinimizeButton, MaximizeButton, CloseButton, PanelButton, CardsLayoutButton, ThemeToggleButton })
         {
             System.Windows.Shell.WindowChrome.SetIsHitTestVisibleInChrome(button, true);
         }
@@ -184,7 +184,7 @@ public partial class MiniHomeWindow : Window
         _viewModel.PropertyChanged += ViewModel_PropertyChanged;
         _cardsAnimatedOpen = _viewModel.ShowCards;
         _panelAnimatedOpen = _viewModel.PanelOpen;
-        SetCardsArrowAngle(_viewModel.ShowCards ? 180 : 0);
+        SetCardsArrowAngle(MiniHomeWindow.CardsArrowAngle(_viewModel.ShowCards));
         _taskbarItemInfo = new TaskbarItemInfo { ProgressState = TaskbarItemProgressState.None };
         TaskbarItemInfo = _taskbarItemInfo;
         SourceInitialized += OnWindowSourceInitialized;
@@ -2401,6 +2401,8 @@ public partial class MiniHomeWindow : Window
         Icon = source;
     }
 
+    internal static double CardsArrowAngle(bool showCards) => showCards ? 180 : 0;
+
     private void SetCardsArrowAngle(double angle)
     {
         if (CardsArrowGlyph?.RenderTransform is RotateTransform rotate)
@@ -2412,7 +2414,7 @@ public partial class MiniHomeWindow : Window
     private void AnimateCardsArrow(bool showCards)
     {
         if (CardsArrowGlyph?.RenderTransform is not RotateTransform rotate) return;
-        double target = showCards ? 180 : 0;
+        double target = MiniHomeWindow.CardsArrowAngle(showCards);
         if (Math.Abs(rotate.Angle - target) < 0.5) return;
         var animation = new DoubleAnimation(target, TimeSpan.FromMilliseconds(150))
         {

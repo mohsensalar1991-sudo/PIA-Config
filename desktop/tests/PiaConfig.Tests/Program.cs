@@ -6643,6 +6643,52 @@ internal static class Program
                   layoutButton is not null && themeToggleButton is not null &&
                   window.WindowStyle == System.Windows.WindowStyle.None,
                 "MiniHomeWindow title bar has panel, cards layout and theme buttons without native caption");
+            var minimizeButton = window.FindName("MinimizeButton") as System.Windows.Controls.Button;
+            var closeButton = window.FindName("CloseButton") as System.Windows.Controls.Button;
+            Check(panelButton is not null && layoutButton is not null && themeToggleButton is not null &&
+                  minimizeButton is not null && maximize is not null && closeButton is not null &&
+                  new[] { panelButton, layoutButton, themeToggleButton, minimizeButton, maximize, closeButton }
+                      .All(b => System.Windows.Shell.WindowChrome.GetIsHitTestVisibleInChrome(b)),
+                "MiniHomeWindow title bar buttons are clickable inside the window chrome");
+            var leftStack = panelButton is null ? null : System.Windows.Media.VisualTreeHelper.GetParent(panelButton) as System.Windows.Controls.StackPanel;
+            var rightStack = minimizeButton is null ? null : System.Windows.Media.VisualTreeHelper.GetParent(minimizeButton) as System.Windows.Controls.StackPanel;
+            var rootGrid = window.FindName("Root") as System.Windows.Controls.Grid;
+            Check(leftStack is not null && leftStack.FlowDirection == System.Windows.FlowDirection.LeftToRight &&
+                  panelButton is not null && layoutButton is not null && themeToggleButton is not null &&
+                  leftStack.Children.IndexOf(panelButton) == 0 &&
+                  leftStack.Children.IndexOf(layoutButton) == 1 &&
+                  leftStack.Children.IndexOf(themeToggleButton) == 2,
+                "MiniHomeWindow title bar orders Panel, layout and theme buttons left to right");
+            if (leftStack is not null && rightStack is not null && rootGrid is not null && title is not null)
+            {
+                double titleLeft = (rootGrid.ActualWidth - title.ActualWidth) / 2;
+                double leftEnd = leftStack.Margin.Left + leftStack.ActualWidth;
+                double rightStart = rootGrid.ActualWidth - rightStack.Margin.Right - rightStack.ActualWidth;
+                Check(titleLeft >= leftEnd + 0.5 && titleLeft + title.ActualWidth <= rightStart - 0.5,
+                    "Mini Home centered title stays clear of the title bar buttons");
+            }
+            var arrowGlyph = window.FindName("CardsArrowGlyph") as IconPath;
+            var arrowRotate = arrowGlyph?.RenderTransform as System.Windows.Media.RotateTransform;
+            var arrowGeometry = arrowGlyph?.Data?.GetFlattenedPathGeometry();
+            bool arrowApexAtBottom = arrowGeometry is not null &&
+                arrowGeometry.Figures.SelectMany(f => f.Segments)
+                    .OfType<System.Windows.Media.LineSegment>()
+                    .Any(s => Math.Abs(s.Point.X - 9) < 0.1 && s.Point.Y >= 10);
+            Check(MiniHomeWindow.CardsArrowAngle(false) == 0 && MiniHomeWindow.CardsArrowAngle(true) == 180 &&
+                  arrowGlyph is not null && arrowRotate is not null && Math.Abs(arrowRotate.Angle) < 0.01 &&
+                  arrowApexAtBottom,
+                "Footer cards arrow points down when closed and flips up when open");
+            var originalTheme = window.SettingsPanel.ThemeMode;
+            bool wasDark = UiTheme.ResolveThemeMode(originalTheme) == UiThemeMode.Dark;
+            themeToggleButton?.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            window.UpdateLayout();
+            string toggledTheme = wasDark ? "light" : "dark";
+            Check(window.SettingsPanel.ThemeMode == toggledTheme &&
+                  SettingsStore.Load().ThemeMode == toggledTheme &&
+                  themeToggleButton?.ToolTip?.ToString() == (toggledTheme == "dark" ? "تم روز" : "تم شب"),
+                "Theme toggle button click switches and persists the theme");
+            window.SettingsPanel.SetThemeMode(originalTheme);
+            window.UpdateLayout();
             var cards = window.FindName("CardsArrowButton") as System.Windows.Controls.Button;
             Check(cards is not null && cards.IsEnabled && cards.Command is not null &&
                   cards.ToolTip?.ToString() == "نمایش کارت ها",
@@ -6773,6 +6819,13 @@ internal static class Program
                   cardsPanel.Visibility == System.Windows.Visibility.Visible &&
                   Math.Abs(window.Width - panelSpec.Width) < 0.5 && Math.Abs(window.Height - panelSpec.Height) < 0.5,
                 "MiniHomeWindow opens the panel beside the cards");
+            var footerBar = window.FindName("FooterBar") as System.Windows.Controls.Border;
+            Check(footerBar is not null && rootGrid is not null &&
+                  ReferenceEquals(System.Windows.Media.VisualTreeHelper.GetParent(footerBar), rootGrid) &&
+                  System.Windows.Controls.Grid.GetRow(footerBar) == 2 &&
+                  Math.Abs(footerBar.ActualWidth - rootGrid.ActualWidth) < 0.5 &&
+                  footerBar.ActualHeight >= 37,
+                "MiniHomeWindow footer is one global bar across panel mode");
             var serversContent = window.FindName("ServersContent") as System.Windows.Controls.Grid;
             var serverList = window.FindName("ServerList") as System.Windows.Controls.ListBox;
             Check(serversContent is not null && ReferenceEquals(serversContent.DataContext, window.ServerPanel) &&
@@ -7027,6 +7080,12 @@ internal static class Program
                   cardsPanel.Visibility == System.Windows.Visibility.Collapsed &&
                   panelHost.Visibility == System.Windows.Visibility.Collapsed,
                 "MiniHomeWindow cards arrow closes the panel back to Mini Home");
+            layoutButton?.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            window.UpdateLayout();
+            Check(window.ViewModel.CardsExpanded && window.ViewModel.PanelOpen && window.ViewModel.ShowCards &&
+                  window.ViewModel.IsSettingsTab && window.SettingsPanel.IsAppearanceTab &&
+                  window.SettingsPanel.NoteText.Contains("چیدمان"),
+                "Cards layout button click opens the card layout settings page");
         }
         catch (Exception ex)
         {
