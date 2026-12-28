@@ -77,6 +77,10 @@ public static class ServerNaming
         var text = (raw ?? "").Trim();
         if (text.Length == 0) return "";
         text = StreamingNameRegex.Replace(text, " ");
+        if (text.EndsWith(StreamingSuffix, StringComparison.OrdinalIgnoreCase))
+        {
+            text = text.Substring(0, text.Length - StreamingSuffix.Length);
+        }
         return Regex.Replace(text, @"\s+", " ").Trim().TrimEnd('-', '_').Trim();
     }
 
