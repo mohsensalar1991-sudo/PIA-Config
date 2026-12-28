@@ -4144,8 +4144,8 @@ internal static class Program
         Check(us is not null && us.PixelWidth == 320 && us.PixelHeight > 0,
             "FlagIconProvider trims and resolves known country codes");
         var flagView = new FlagIcon { Width = 24, Height = 16, CountryCode = "GL" };
-        flagView.Measure(new Size(24, 16));
-        flagView.Arrange(new Rect(0, 0, 24, 16));
+        flagView.Measure(new System.Windows.Size(24, 16));
+        flagView.Arrange(new System.Windows.Rect(0, 0, 24, 16));
         Check(Math.Abs(flagView.ActualWidth - 24) < 0.5 && Math.Abs(flagView.ActualHeight - 16) < 0.5 &&
               FlagIcon.CountryCodeProperty is not null && FlagIcon.BorderBrushProperty is not null,
             "FlagIcon lays out a rounded bordered flag view for country codes");
