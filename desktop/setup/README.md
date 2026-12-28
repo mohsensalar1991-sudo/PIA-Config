@@ -65,9 +65,9 @@
   reputation and SmartScreen warnings; the installer uses native Task Scheduler COM, registry
   queries and `pnputil` instead of PowerShell commands.
 - The SHA-256 of the built `Setup.exe` is published in the CI evidence report for the current
-  version (`desktop/setup/results/SETUP-REPORT-0.7.0.md`) and printed in the workflow log.
+  version (`desktop/docs/FINAL-ROADMAP-REPORT.md` for 0.10.0) and printed in the workflow log.
   `desktop/setup/results/SETUP-REPORT.md` and `setup-results.json` are the preserved historical
-  version 0.3.0 report and must not be used as evidence for 0.7.0. Verify with:
+  version 0.3.0 report and must not be used as evidence for later versions. Verify with:
 
   ```powershell
   Get-FileHash .\Setup.exe -Algorithm SHA256
