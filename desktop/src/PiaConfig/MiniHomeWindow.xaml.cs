@@ -15,8 +15,8 @@ using Microsoft.Win32;
 namespace PiaConfig;
 
 /// <summary>
-/// Experimental XAML window (design v6.1) behind the NewUi feature flag. Mini Home, cards view and the
-/// panel live in this single window so only one main window ever exists; TrayController owns it.
+/// Main PiaConfig window (design v6.1). Mini Home, cards view and the panel live in this single
+/// window so only one main window ever exists; TrayController owns it.
 /// </summary>
 public partial class MiniHomeWindow : Window
 {
@@ -133,7 +133,6 @@ public partial class MiniHomeWindow : Window
             cancelConnect: CancelConnectAsync,
             disconnect: DisconnectAsync,
             openLogin: OpenLogin,
-            returnToClassic: ReturnToClassic,
             cardsExpanded: settings.NewUiCardsExpanded);
         DataContext = _viewModel;
         _viewModel.PropertyChanged += ViewModel_PropertyChanged;
@@ -1924,11 +1923,6 @@ public partial class MiniHomeWindow : Window
     {
         _viewModel.SelectPanelTab(MiniPanelTab.Events);
         RefreshEventsPanel();
-    }
-
-    private void ReturnToClassic()
-    {
-        _tray?.OpenClassicPanel(showLogin: false, disableNewUi: true);
     }
 
     private void PanelServers_Click(object sender, RoutedEventArgs e) => _viewModel.SelectPanelTab(MiniPanelTab.Servers);

@@ -29,9 +29,8 @@ public sealed record SpeedUiState(
     string StatusText);
 
 /// <summary>
-/// Extracted, UI-free logic from MainWindow (status, list filters/sort, country selection and
-/// health/speed test bookkeeping). MainWindow delegates to these helpers so the new XAML window
-/// can reuse the same behavior while every path stays unit-testable.
+/// UI-free logic shared by the main window and tests: status display, list filters/sort, country
+/// selection and health/speed test bookkeeping. Every path stays unit-testable.
 /// </summary>
 public static class MainWindowService
 {

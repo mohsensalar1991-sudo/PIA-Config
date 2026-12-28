@@ -50,8 +50,8 @@ exiting). The notification-area icon has a quick menu in Persian RTL:
 - Disconnect (removes the tunnel and restores routes/DNS),
 - **Favorites (per-server entries in `settings.json` keyed by region + server CN; legacy region ids
   are migrated; edited in the main window),
-- Open main window (login, connection status and public IP, country/server list, search,
-  favorites filter and favorite toggles, connect/disconnect buttons),
+- Open main window (Mini Home: connection status, quick connect, server name; cards view; panel
+  with servers, account, settings and events),
 - Exit (asks whether to disconnect the tunnel; if the disconnect is incomplete the app stays open
   and shows what remains).
 
@@ -96,12 +96,10 @@ and Setup smoke tests.
 
 ## Main window
 
-### Experimental new UI (0.9.8)
-
-A new XAML/MVVM window (design reference `desktop/design/PiaConfig-Design-v6_1.html`) lives beside
-the current window behind the `featureFlags.newUi` setting in `settings.json` (all flags are off by
-default). In the current window, the «رابط تازه (آزمایشی)» button on the Home page switches to it;
-the new window has «رابط قبلی» to switch back, and only one main window is open at a time.
+The single XAML/MVVM window (design reference `desktop/design/PiaConfig-Design-v6_1.html`) is the
+only interface since 0.10.0; the old code-built window and its `featureFlags.newUi` switch were
+removed. Only one main window is open at a time, and existing `settings.json` values (favorites,
+last server, theme, card layout and saved positions) keep loading unchanged.
 
 - **Mini Home (312x312):** centered PiaConfig title and status word in the same state colour, power
   button, server name, connection timer, app version bottom-left, and quick connect to the
@@ -131,12 +129,11 @@ the new window has «رابط قبلی» to switch back, and only one main windo
   disconnect hotkey (default `Ctrl+Alt+Q`), taskbar progress for health and speed tests, start with
   Windows as a Task Scheduler task, update checking, opening the bundled Persian guide and opening
   the data folder work, while all unimplemented feature-flagged items are shown as disabled rows
-  with badges and reasons. Dialogs
-  opened from the new window use the selected v6 palette; tray actions open the matching new-window
-  page. The current window remains available as the fallback.
-- Tray click, close to tray, single-instance show and saved window position work for the new window.
-
-The tray menu's «باز کردن پنجرهٔ اصلی» opens the main window (Persian RTL):
+  with badges and reasons. Dialogs and tray notifications use the selected light/dark palette;
+  every window, dialog and menu uses the bundled Vazirmatn font (SIL OFL, see `THIRDPARTY.md`) and
+  the shared `UiTheme` styles (system `MessageBox` is replaced by `AppDialog`). Persian UI strings
+  contain no half-spaces, diacritics or Arabic letter forms.
+- Tray click, close to tray, single-instance show and saved window position work for the window.
 
 - **Login:** username/password form that validates against the PIA token endpoint and stores the
   password with the existing DPAPI store (the password and token are never shown or logged;
@@ -144,38 +141,23 @@ The tray menu's «باز کردن پنجرهٔ اصلی» opens the main window 
   app tries the official PIA fallback endpoints automatically (see “Login endpoints” below). The
   «ورود با نشست PIA» button imports the token from a signed-in PIA desktop client on the same
   machine, so login also works without any network request. «خروج از حساب» clears the stored
-  credentials and cached token. The main window uses a unified dark dashboard theme (`UiTheme`)
-  with a custom title bar (standard Windows button order: minimize, maximize, close at the far
-  right) and the bundled Vazirmatn font (SIL OFL, see `THIRDPARTY.md`); every window, dialog and
-  menu shares these colours and styles (system `MessageBox` is replaced by `AppDialog`). Persian UI
-  strings contain no half-spaces, diacritics or Arabic letter forms. The server list has a compact
-  search box with a clear button, segmented sorting buttons (default, lowest latency, highest
-  speed, country), a searchable country picker that shows the original country name with its
-  Persian name in parentheses (for example `Turkey (ترکیه)`), clickable column headers for
-  sorting, mouse-resizable columns, a virtualized row list (only visible rows are created),
-  a right-click menu per server (connect, disconnect, favorite, health check, speed test, copy IP)
-  and colored latency values; measured download speeds are stored per server. The «رویدادها» tab
-  shows only significant app events (login, connect/disconnect, reconnects, errors) in Persian.
-- **Connect / disconnect:** select a server row and press «اتصال به سرور انتخاب‌شده» (or
-  double-click the row) to connect; the selected server is tried first, then other servers of the
-  region. «قطع اتصال» removes the tunnel. Before login the button is disabled with a hint; failed
-  connections show the specific underlying error (TLS, timeout, route, ...) and the log path.
-- **Status:** connection status, current public IP, tunnel exit IP and a reminder that
-  kill-switch is off. Refreshes in the background; the window never blocks while refreshing.
+  credentials and cached token.
+- **Connect / disconnect:** the power button and quick connect use the selected or last server; the
+  panel's server rows connect to that server. «قطع اتصال» removes the tunnel. Before login the
+  connect controls are disabled with a hint; failed connections show the specific underlying error
+  (TLS, timeout, route, ...) and the log path.
 - **Server list:** every AWG server of every region from serverlist v7 (with the cached copy
-  fallback and a note when the cached list is used), showing region, server IP, health status
-  (untested / healthy / failed with the last test time), in-tunnel latency and a per-server
-  favorite star. The last-test column shows the full local date and time and fits at default and
-  minimum window sizes.
-  The list refreshes in the background at app start and from the «به‌روزرسانی فهرست» button in the
-  window footer; the footer shows the last successful fetch time (local time). While refreshing the
-  window stays usable and keeps the current list; on network error the last good cached copy is
-  used and a clear message is shown. The cache (`serverlist-v7.json` plus `.meta.json` with the
-  fetch time) lives in `%ProgramData%\PiaConfig`.
-- **Search, filter and favorites:** search by region id, name, country, server IP or cn; a
-  «فقط علاقه‌مندی‌ها» filter; the star adds/removes that server (region + server CN, not IP) in
-  `settings.json`, also used by the tray's Favorites submenu. Legacy region favorites are migrated
-  to all current servers of that region.
+  fallback and a note when the cached list is used), showing country flags, server names, health
+  status (untested / healthy / failed), in-tunnel latency, measured speed and favorite stars. The
+  list refreshes in the background at app start and from the refresh button in the servers page;
+  the page shows the last successful fetch time (local time). While refreshing the window stays
+  usable and keeps the current list; on network error the last good cached copy is used and a clear
+  message is shown. The cache (`serverlist-v7.json` plus `.meta.json` with the fetch time) lives in
+  `%ProgramData%\PiaConfig`.
+- **Search, filter and favorites:** search by region id, name, country, server IP or cn; filter
+  chips and a «فقط علاقه‌مندی‌ها» filter; the star adds/removes that server (region + server CN, not
+  IP) in `settings.json`, also used by the tray's Favorites submenu. Legacy region favorites are
+  migrated to all current servers of that region.
 - **Server health tests:** «تست پیش‌فرض» tests favorite servers plus one server per country;
   «تست همه» tests every AWG server after a confirmation. Tests run with a limited
   concurrency (4) through a per-test userspace `wireproxy-awg.exe` SOCKS5 proxy (no system route or
@@ -187,17 +169,27 @@ The tray menu's «باز کردن پنجرهٔ اصلی» opens the main window 
   `%ProgramData%\PiaConfig\health` and are deleted after each test.
 - **Speed test:** choose the download size per server (5, 20, 50 or 100 MB, or a custom value
   from 1 to 500 MB) and select one server (normal click) or several servers (Ctrl+click or the row
-  context menu). The card shows the approximate data usage before the test and asks for
-  confirmation for multi-server runs. The selected connected server is tested through the current
-  tunnel; other servers and multi-server runs are tested sequentially through a temporary
-  userspace `wireproxy-awg.exe` tunnel so the current connection is not disconnected. «لغو تست
-  سرعت» cancels the run. Latency is a real HTTP request through the tunnel (not ICMP). Download
-  sources are Cloudflare's public speed endpoint and the public Hetzner and OVH test files, with
-  fallbacks and a per-source timeout proportional to the selected size; failures report the exact
-  source/HTTP/timeout reason and do not remove the server or mark it permanently failed. Older
-  results remain in `server-health.json`; measured download speed is shown per server. The public
-  test endpoints are used for user-initiated single downloads within their published testing
-  purpose (no Ookla/Speedtest proprietary API or scraping is used).
+  action). The page shows the approximate data usage before the test and asks for confirmation for
+  multi-server runs. The selected connected server is tested through the current tunnel; other
+  servers and multi-server runs are tested sequentially through a temporary userspace
+  `wireproxy-awg.exe` tunnel so the current connection is not disconnected. «لغو تست سرعت» cancels
+  the run. Latency is a real HTTP request through the tunnel (not ICMP). Download sources are
+  Cloudflare's public speed endpoint and the public Hetzner and OVH test files, with fallbacks and a
+  per-source timeout proportional to the selected size; failures report the exact source/HTTP/timeout
+  reason and do not remove the server or mark it permanently failed. Older results remain in
+  `server-health.json`; measured download speed is shown per server. The public test endpoints are
+  used for user-initiated single downloads within their published testing purpose (no Ookla/Speedtest
+  proprietary API or scraping is used).
+- **Status and traffic:** connection status, public IP, tunnel exit IP, live traffic and the
+  reminder that kill-switch is off refresh in the background; the window never blocks while
+  refreshing.
+- **Events:** important app events (login, connect/disconnect, reconnects, errors) are shown in
+  Persian and can be copied, filtered or cleared.
+
+The main window keeps the standard Windows title button order (minimize, maximize, close at the far
+right), a custom title bar and the bundled Vazirmatn font (SIL OFL, see `THIRDPARTY.md`); every
+window, dialog, toast and menu shares the light/dark `UiTheme` styles (system `MessageBox` is
+replaced by `AppDialog`).
 
 ## Login endpoints
 

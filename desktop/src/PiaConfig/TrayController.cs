@@ -310,8 +310,7 @@ public sealed class TrayController : IDisposable
                 return;
             }
             _window = null;
-            bool useNewUi = SettingsStore.Load().FeatureFlags.NewUi;
-            CreateAndShowWindow(useNewUi, showLog, showLogin);
+            CreateAndShowWindow(showLog, showLogin);
         }
         catch (Exception ex)
         {
@@ -323,9 +322,9 @@ public sealed class TrayController : IDisposable
     private void OpenChooseServer()
     {
         OpenMainWindow();
-        if (SettingsStore.Load().FeatureFlags.NewUi && _window is MiniHomeWindow newUi)
+        if (_window is MiniHomeWindow window)
         {
-            newUi.ShowServersPanel();
+            window.ShowServersPanel();
         }
     }
 
@@ -333,21 +332,13 @@ public sealed class TrayController : IDisposable
     {
         var window = _window;
         if (window is null) return;
-        if (showLog && window is MainWindow mainWithLog)
+        if (showLog && window is MiniHomeWindow withLog)
         {
-            mainWithLog.ShowLogTab();
+            withLog.ShowEventsPage();
         }
-        else if (showLog && window is MiniHomeWindow newWithLog)
+        if (showLogin && window is MiniHomeWindow withLogin)
         {
-            newWithLog.ShowEventsPage();
-        }
-        if (showLogin && window is MainWindow mainWithLogin)
-        {
-            mainWithLogin.ShowLoginPage();
-        }
-        else if (showLogin && window is MiniHomeWindow newWithLogin)
-        {
-            newWithLogin.ShowAccountPage();
+            withLogin.ShowAccountPage();
         }
         if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
         window.Show();
@@ -356,95 +347,20 @@ public sealed class TrayController : IDisposable
         if (hwnd != IntPtr.Zero) SetForegroundWindow(hwnd);
     }
 
-    private void CreateAndShowWindow(bool useNewUi, bool showLog, bool showLogin)
+    private void CreateAndShowWindow(bool showLog, bool showLogin)
     {
-        Window created = useNewUi ? new MiniHomeWindow(this) : new MainWindow(this);
+        var created = new MiniHomeWindow(this);
         _window = created;
         created.Closed += (_, _) =>
         {
             if (ReferenceEquals(_window, created)) _window = null;
         };
         created.Show();
-        if (showLog && created is MainWindow mainWithLog) mainWithLog.ShowLogTab();
-        else if (showLog && created is MiniHomeWindow newWithLog) newWithLog.ShowEventsPage();
-        if (showLogin && created is MainWindow mainWithLogin) mainWithLogin.ShowLoginPage();
-        else if (showLogin && created is MiniHomeWindow newWithLogin) newWithLogin.ShowAccountPage();
+        if (showLog) created.ShowEventsPage();
+        if (showLogin) created.ShowAccountPage();
         created.Activate();
         var handle = new WindowInteropHelper(created).Handle;
         if (handle != IntPtr.Zero) SetForegroundWindow(handle);
-    }
-
-    private void ReplaceWindow(bool useNewUi, bool showLog, bool showLogin)
-    {
-        var old = _window;
-        _window = null;
-        try { old?.Close(); } catch { }
-        CreateAndShowWindow(useNewUi, showLog, showLogin);
-    }
-
-    private static void SetNewUiFlag(bool value)
-    {
-        try
-        {
-            var settings = SettingsStore.Load();
-            if (settings.FeatureFlags.NewUi == value) return;
-            settings.FeatureFlags.NewUi = value;
-            SettingsStore.Save(settings);
-        }
-        catch (Exception ex)
-        {
-            AppLog.Warn("PC-8300", "saving new UI flag failed: " + ex.GetType().Name);
-        }
-    }
-
-    public void SwitchToNewUi()
-    {
-        if (_disposed) return;
-        if (!_dispatcher.CheckAccess())
-        {
-            _dispatcher.BeginInvoke(new Action(SwitchToNewUi));
-            return;
-        }
-        try
-        {
-            SetNewUiFlag(true);
-            if (_window is MiniHomeWindow)
-            {
-                ShowWindowCore(false, false);
-                return;
-            }
-            ReplaceWindow(useNewUi: true, showLog: false, showLogin: false);
-        }
-        catch (Exception ex)
-        {
-            AppLog.Error("PC-8303", "switching to new UI failed: " + ex.GetType().Name + ": " + ex.Message);
-            ShowMessage("خطا", "باز کردن رابط تازه ممکن نشد: " + ex.Message, true);
-        }
-    }
-
-    public void OpenClassicPanel(bool showLogin = false, bool disableNewUi = false)
-    {
-        if (_disposed) return;
-        if (!_dispatcher.CheckAccess())
-        {
-            _dispatcher.BeginInvoke(new Action(() => OpenClassicPanel(showLogin, disableNewUi)));
-            return;
-        }
-        try
-        {
-            if (disableNewUi) SetNewUiFlag(false);
-            if (_window is MainWindow)
-            {
-                ShowWindowCore(false, showLogin);
-                return;
-            }
-            ReplaceWindow(useNewUi: false, showLog: false, showLogin: showLogin);
-        }
-        catch (Exception ex)
-        {
-            AppLog.Error("PC-8304", "opening classic window failed: " + ex.GetType().Name + ": " + ex.Message);
-            ShowMessage("خطا", "باز کردن پنجره ممکن نشد: " + ex.Message, true);
-        }
     }
 
     public TrayUiSnapshot GetUiSnapshot()

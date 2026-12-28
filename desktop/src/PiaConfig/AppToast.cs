@@ -48,47 +48,26 @@ public static class AppToast
             SizeToContent = SizeToContent.Height;
             Width = 380;
             FlowDirection = FlowDirection.RightToLeft;
-            bool newTheme = SettingsStore.Load().FeatureFlags.NewUi;
-            ResourceDictionary? newResources = null;
-            Brush panelBrush, lineBrush, textBrush, toneBrush;
-            if (newTheme)
+            var settings = SettingsStore.Load();
+            var theme = UiTheme.LoadThemeResources(UiTheme.ResolveThemeMode(settings.ThemeMode));
+            var panelBrush = ResourceBrush(theme, "UiWindowBrush", Brushes.Black);
+            var lineBrush = ResourceBrush(theme, "UiLineBrush", Brushes.Gray);
+            var textBrush = ResourceBrush(theme, "UiTextBrush", Brushes.White);
+            var toneBrush = ResourceBrush(theme, tone switch
             {
-                var settings = SettingsStore.Load();
-                newResources = UiTheme.LoadThemeResources(UiTheme.ResolveThemeMode(settings.ThemeMode));
-                panelBrush = ResourceBrush(newResources, "UiWindowBrush", Brushes.Black);
-                lineBrush = ResourceBrush(newResources, "UiLineBrush", Brushes.Gray);
-                textBrush = ResourceBrush(newResources, "UiTextBrush", Brushes.White);
-                toneBrush = ResourceBrush(newResources, tone switch
-                {
-                    ToastTone.Success => "UiSuccessBrush",
-                    ToastTone.Error => "UiErrorBrush",
-                    _ => "UiWarningBrush",
-                }, Brushes.Orange);
-                FontFamily = newResources["UiFontFamily"] as FontFamily ?? UiTheme.LoadAppFont();
-                FontSize = 12.5;
-            }
-            else
-            {
-                panelBrush = UiTheme.PanelBrush;
-                lineBrush = UiTheme.LineBrush;
-                textBrush = UiTheme.TextBrush;
-                toneBrush = tone switch
-                {
-                    ToastTone.Success => UiTheme.SuccessBrush,
-                    ToastTone.Error => UiTheme.ErrorBrush,
-                    _ => UiTheme.AccentBrush,
-                };
-                FontFamily = UiTheme.LoadAppFont();
-                FontSize = UiTheme.BaseFontSize;
-            }
-            Resources.MergedDictionaries.Add(newResources ?? UiTheme.LoadResources());
+                ToastTone.Success => "UiSuccessBrush",
+                ToastTone.Error => "UiErrorBrush",
+                _ => "UiWarningBrush",
+            }, Brushes.Orange);
+            FontFamily = theme["UiFontFamily"] as FontFamily ?? UiTheme.LoadAppFont();
+            FontSize = 12.5;
+            Resources.MergedDictionaries.Add(theme);
 
-            var lightBrush = toneBrush;
             var light = new Ellipse
             {
                 Width = 12,
                 Height = 12,
-                Fill = lightBrush,
+                Fill = toneBrush,
                 VerticalAlignment = VerticalAlignment.Top,
                 Margin = new Thickness(0, 4, 10, 0),
             };
@@ -97,13 +76,13 @@ public static class AppToast
                 Text = title,
                 FontWeight = FontWeights.Bold,
                 Foreground = textBrush,
-                FontSize = newTheme ? 12.5 : 14.5,
+                FontSize = 12.5,
             };
             var bodyText = new TextBlock
             {
                 Text = message,
                 Foreground = textBrush,
-                FontSize = newTheme ? 12 : 13.5,
+                FontSize = 12,
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 3, 0, 0),
             };
@@ -122,8 +101,8 @@ public static class AppToast
                 Background = panelBrush,
                 BorderBrush = lineBrush,
                 BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(newTheme ? 10 : 8),
-                Padding = new Thickness(newTheme ? 12 : 14),
+                CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(12),
                 Margin = new Thickness(6),
                 Child = grid,
                 Cursor = Cursors.Hand,

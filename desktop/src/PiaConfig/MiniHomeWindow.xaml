@@ -1039,7 +1039,7 @@
           </StackPanel>
         </ScrollViewer>
 
-        <!-- Bottom bar inside the mini column: version bottom-left, cards arrow centered, way back on the right -->
+        <!-- Bottom bar inside the mini column: version bottom-left, cards arrow centered -->
         <Grid Grid.Row="1" FlowDirection="LeftToRight">
           <TextBlock x:Name="VersionText" Text="{Binding VersionText}"
                      FlowDirection="RightToLeft"
@@ -1069,15 +1069,6 @@
               </Path.Style>
             </Path>
           </Button>
-
-          <Button x:Name="BackButton" Content="رابط قبلی"
-                  FlowDirection="RightToLeft"
-                  HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,8,0"
-                  Style="{DynamicResource UiButtonGhost}"
-                  Height="24" Padding="6,0" FontSize="10.5"
-                  Command="{Binding BackCommand}"
-                  ToolTip="بازگشت به رابط قبلی"
-                  AutomationProperties.Name="بازگشت به رابط قبلی"/>
         </Grid>
       </Grid>
 

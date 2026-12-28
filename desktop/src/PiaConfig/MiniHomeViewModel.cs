@@ -132,7 +132,7 @@ public sealed class MiniRelayCommand : ICommand
 }
 
 /// <summary>
-/// View model for the experimental Mini Home window. It has no WPF or I/O dependencies so every
+/// View model for the Mini Home window. It has no WPF or I/O dependencies so every
 /// state, text, colour tone, button state, timer and command path can be unit tested.
 /// </summary>
 public sealed class MiniHomeViewModel : INotifyPropertyChanged
@@ -141,11 +141,9 @@ public sealed class MiniHomeViewModel : INotifyPropertyChanged
     private readonly Func<Task>? _cancelConnect;
     private readonly Func<Task>? _disconnect;
     private readonly Action? _openLogin;
-    private readonly Action? _returnToClassic;
     private readonly MiniRelayCommand _powerCommand;
     private readonly MiniRelayCommand _primaryActionCommand;
     private readonly MiniRelayCommand _panelCommand;
-    private readonly MiniRelayCommand _backCommand;
     private readonly MiniRelayCommand _toggleCardsCommand;
     private readonly MiniRelayCommand _openServersPanelCommand;
 
@@ -285,7 +283,6 @@ public sealed class MiniHomeViewModel : INotifyPropertyChanged
     public ICommand PowerCommand => _powerCommand;
     public ICommand PrimaryActionCommand => _primaryActionCommand;
     public ICommand PanelCommand => _panelCommand;
-    public ICommand BackCommand => _backCommand;
     public ICommand ToggleCardsCommand => _toggleCardsCommand;
     public ICommand TogglePanelCommand => _panelCommand;
     public ICommand OpenServersPanelCommand => _openServersPanelCommand;
@@ -390,7 +387,6 @@ public sealed class MiniHomeViewModel : INotifyPropertyChanged
         Func<Task>? disconnect = null,
         Action? openPanel = null,
         Action? openLogin = null,
-        Action? returnToClassic = null,
         bool cardsExpanded = false)
     {
         VersionText = "نسخه " + MainLogic.Ltr(version ?? "");
@@ -398,7 +394,6 @@ public sealed class MiniHomeViewModel : INotifyPropertyChanged
         _cancelConnect = cancelConnect;
         _disconnect = disconnect;
         _openLogin = openLogin ?? openPanel;
-        _returnToClassic = returnToClassic;
         _cardsExpanded = cardsExpanded;
         _panelOpen = false;
         _showCards = cardsExpanded;
@@ -407,7 +402,6 @@ public sealed class MiniHomeViewModel : INotifyPropertyChanged
         _powerCommand = new MiniRelayCommand(ExecutePower, () => PowerEnabled);
         _primaryActionCommand = new MiniRelayCommand(ExecutePrimary, () => ShowPrimaryAction && PrimaryActionEnabled);
         _panelCommand = new MiniRelayCommand(TogglePanel);
-        _backCommand = new MiniRelayCommand(() => _returnToClassic?.Invoke());
         _toggleCardsCommand = new MiniRelayCommand(ToggleCards);
         _openServersPanelCommand = new MiniRelayCommand(() => SelectPanelTab(MiniPanelTab.Servers));
     }
@@ -690,7 +684,6 @@ public sealed class MiniHomeViewModel : INotifyPropertyChanged
         _powerCommand.RaiseCanExecuteChanged();
         _primaryActionCommand.RaiseCanExecuteChanged();
         _panelCommand.RaiseCanExecuteChanged();
-        _backCommand.RaiseCanExecuteChanged();
     }
 
     private void ExecutePower()

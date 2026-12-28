@@ -29,7 +29,6 @@ public sealed class FeatureFlags
     public bool MultiHop { get; set; }
     public bool PiaProxy { get; set; }
     public bool PlanInfo { get; set; }
-    public bool NewUi { get; set; }
 }
 
 public sealed class UiSettings

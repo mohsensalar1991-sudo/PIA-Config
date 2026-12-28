@@ -299,7 +299,8 @@ internal static class Program
         Check(MainLogic.RegionDisplayName(new ServerTarget { Region = new RegionInfo { Id = "us_west", Name = "us_west" } }) == "US West", "Region display name title-cases lowercase ids");
         Check(MainLogic.CleanRegionName("de_berlin") == "DE Berlin", "Region display name replaces underscores");
         Check(MainLogic.CleanRegionName("US California") == "US California", "Region display name keeps existing capitalization");
-        Check(UiTheme.BaseFontSize >= 14.5 && UiTheme.LoadResources().Count > 10, "Unified UI theme resources load");
+        Check(UiTheme.LoadThemeResources(UiThemeMode.Light).Count > 10 &&
+              UiTheme.LoadThemeResources(UiThemeMode.Dark).Count > 10, "Unified UI theme resources load");
         Check(UiTheme.NormalizeThemeMode("LIGHT") == "light" && UiTheme.NormalizeThemeMode("bogus") == "auto" &&
               UiTheme.ResolveThemeMode("dark") == UiThemeMode.Dark &&
               UiTheme.ResolveThemeMode("light") == UiThemeMode.Light &&
@@ -684,13 +685,13 @@ internal static class Program
                 "killSwitch", "autoConnectOnLaunch", "reconnectPolicy", "liveLatency",
                 "snooze", "customDns", "latencyDetails", "trustedNetworks", "windowsNotifications",
                 "splitTunnelApps", "bypassRoutes", "uploadTest", "portForwardFilter", "awgExport", "scheduledRefresh",
-                "protocolSelect", "mace", "portForwarding", "dedicatedIp", "multiHop", "piaProxy", "planInfo", "newUi",
+                "protocolSelect", "mace", "portForwarding", "dedicatedIp", "multiHop", "piaProxy", "planInfo",
             };
             var flagProps = typeof(FeatureFlags).GetProperties().Where(p => p.PropertyType == typeof(bool)).ToList();
             var options = new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase };
             var flagNames = flagProps.Select(p => options.PropertyNamingPolicy!.ConvertName(p.Name)).OrderBy(n => n, StringComparer.Ordinal).ToList();
             Check(flagNames.SequenceEqual(expectedFlags.OrderBy(n => n, StringComparer.Ordinal)),
-                "FeatureFlags exposes the section 7 flags and the new UI flag");
+                "FeatureFlags exposes the section 7 flags");
             Check(flagProps.All(p => Equals(p.GetValue(defaults.FeatureFlags), false)),
                 "FeatureFlags defaults all false");
             SettingsStore.Save(new UiSettings(), path);
@@ -703,11 +704,11 @@ internal static class Program
                       featureNode.EnumerateObject().All(p => p.Value.ValueKind == System.Text.Json.JsonValueKind.False),
                     "settings.json writes all FeatureFlags false under featureFlags");
             }
-            var enabled = new UiSettings { FeatureFlags = new FeatureFlags { KillSwitch = true, NewUi = true } };
+            var enabled = new UiSettings { FeatureFlags = new FeatureFlags { KillSwitch = true, ScheduledRefresh = true } };
             SettingsStore.Save(enabled, path);
             var loadedEnabled = SettingsStore.Load(path);
             Check(loadedEnabled.FeatureFlags.KillSwitch && !loadedEnabled.FeatureFlags.CustomDns &&
-                  !loadedEnabled.FeatureFlags.PlanInfo && loadedEnabled.FeatureFlags.NewUi,
+                  !loadedEnabled.FeatureFlags.PlanInfo && loadedEnabled.FeatureFlags.ScheduledRefresh,
                 "SettingsStore round trips FeatureFlags");
             File.WriteAllText(path, "{\"lastRegion\":\"tr\"}", new UTF8Encoding(false));
             var oldSettings = SettingsStore.Load(path);
@@ -3973,20 +3974,26 @@ internal static class Program
 
     private static void TestMainWindowConstruction()
     {
+        MiniHomeWindow? window = null;
         try
         {
-            var window = new MainWindow();
-            Check(window.Title.StartsWith("PiaConfig"), "MainWindow constructs with title");
-            Check(window.FlowDirection == System.Windows.FlowDirection.RightToLeft, "MainWindow is right-to-left");
-            Check(window.IsHomePageActive, "MainWindow opens on the Home page");
-            Check(window.MinWidth == MainLogic.HomeMinWindowWidth && window.MinHeight == MainLogic.HomeMinWindowHeight,
-                "MainWindow opens with compact Home minimum size");
-            Check(window.Width <= MainLogic.HomeDefaultWindowWidth && window.Height <= MainLogic.HomeDefaultWindowHeight,
-                "MainWindow opens at the compact Home size");
+            window = new MiniHomeWindow();
+            Check(window.Title.StartsWith("PiaConfig"), "Main window constructs with title");
+            Check(window.FlowDirection == System.Windows.FlowDirection.RightToLeft, "Main window is right-to-left");
+            Check(window.Width == MiniHomeWindow.MiniWindowWidth && window.Height == MiniHomeWindow.MiniWindowHeight,
+                "Main window opens at the Mini Home size");
+            Check(window.ViewModel is not null && !window.ViewModel.CardsExpanded && !window.ViewModel.PanelOpen,
+                "Main window opens on Mini Home without cards or panel");
+            Check(typeof(MiniHomeWindow).Assembly.GetType("PiaConfig.MainWindow") is null,
+                "Old MainWindow type is removed and MiniHomeWindow is the only main window");
         }
         catch (Exception ex)
         {
-            Check(false, "MainWindow construction threw " + ex.GetType().Name + ": " + ex.Message);
+            Check(false, "Main window construction threw " + ex.GetType().Name + ": " + ex.Message);
+        }
+        finally
+        {
+            try { window?.Close(); } catch { }
         }
     }
 
@@ -4083,15 +4090,14 @@ internal static class Program
         Check(!noList.Available && noList.Explanation.Contains("فهرست سرورها"),
             "MiniHomeService quick target explains when the server list is not ready");
 
-        int connects = 0, cancels = 0, disconnects = 0, panels = 0, logins = 0, backs = 0;
+        int connects = 0, cancels = 0, disconnects = 0, panels = 0, logins = 0;
         var vm = new MiniHomeViewModel(
             "0.9.8",
             connect: () => { connects++; return Task.CompletedTask; },
             cancelConnect: () => { cancels++; return Task.CompletedTask; },
             disconnect: () => { disconnects++; return Task.CompletedTask; },
             openPanel: () => panels++,
-            openLogin: () => logins++,
-            returnToClassic: () => backs++);
+            openLogin: () => logins++);
         Check(vm.VersionText == "نسخه " + MainLogic.Ltr("0.9.8"), "MiniHomeViewModel version text comes from the app and uses Ltr");
 
         var texts = new List<string>();
@@ -4135,8 +4141,6 @@ internal static class Program
             "MiniHomeViewModel not logged in state");
         vm.PrimaryActionCommand.Execute(null);
         Check(logins == 1, "MiniHomeViewModel login action opens the login page");
-        vm.BackCommand.Execute(null);
-        Check(backs == 1, "MiniHomeViewModel back command returns to classic UI");
         Check(!vm.CardsExpanded && !vm.PanelOpen && !vm.ShowCards && !vm.MaximizeEnabled,
             "MiniHomeViewModel starts in Mini mode");
         vm.ToggleCardsCommand.Execute(null);
@@ -5342,7 +5346,7 @@ internal static class Program
                 AlwaysOnTop = true,
                 ThemeMode = "dark",
                 SpeedTestSizeBytes = 50_000_000,
-                FeatureFlags = new FeatureFlags { NewUi = true },
+                FeatureFlags = new FeatureFlags { ScheduledRefresh = true },
             };
             string backupJson = DataMaintenanceService.BuildBackupJson(backupSource);
             var backupParsed = DataMaintenanceService.TryParseBackup(backupJson);
@@ -5353,7 +5357,7 @@ internal static class Program
                   backupParsed.Settings.HiddenCards.SequenceEqual(new[] { "ip" }) &&
                   backupParsed.Settings.AlwaysOnTop && backupParsed.Settings.ThemeMode == "dark" &&
                   backupParsed.Settings.SpeedTestSizeBytes == 50_000_000 &&
-                  backupParsed.Settings.FeatureFlags.NewUi &&
+                  backupParsed.Settings.FeatureFlags.ScheduledRefresh &&
                   !backupJson.Contains("password", StringComparison.OrdinalIgnoreCase) &&
                   !backupJson.Contains("token", StringComparison.OrdinalIgnoreCase) &&
                   !backupJson.Contains("credentials", StringComparison.OrdinalIgnoreCase),
