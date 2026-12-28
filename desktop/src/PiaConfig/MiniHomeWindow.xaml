@@ -2259,7 +2259,7 @@
                                     ToolTip="باز کردن راهنمای فارسی در GitHub" Margin="0,0,5,4"/>
                             <Button x:Name="SettingsIssuesButton" Style="{StaticResource PanelChipStyle}"
                                     Content="{Binding IssuesLabel}" Click="SettingsOpenIssues_Click"
-                                    ToolTip="گزارش خطا در GitHub" Margin="0,0,5,4"/>
+                                    ToolTip="{Binding IssuesToolTip}" Opacity="0.65" Margin="0,0,5,4"/>
                           </WrapPanel>
                         </StackPanel>
                       </Border>

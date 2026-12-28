@@ -122,8 +122,9 @@ the new window has «رابط قبلی» to switch back, and only one main windo
   The events page pages important events, copies them, refreshes, deletes one event, removes events
   older than 24 hours or clears all important events while keeping other log lines. The settings
   page has appearance/cards, connection, bypass, general, usage, data and about tabs: theme
-  selection (auto/light/dark), default speed test size and opening the data folder work, while all
-  unimplemented feature-flagged items are shown as disabled rows with badges and reasons. Dialogs
+  selection (auto/light/dark), default speed test size, opening the bundled Persian guide and
+  opening the data folder work, while all unimplemented feature-flagged items are shown as disabled
+  rows with badges and reasons. Dialogs
   opened from the new window use the selected v6 palette; tray actions open the matching new-window
   page. The current window remains available as the fallback.
 - Tray click, close to tray, single-instance show and saved window position work for the new window.

@@ -1049,28 +1049,27 @@ public partial class MiniHomeWindow : Window
 
     private void SettingsOpenGuide_Click(object sender, RoutedEventArgs e)
     {
-        OpenExternalUrl(
-            "https://github.com/mohsensalar1991-sudo/PIA-Config/blob/dev/desktop-app/desktop/GUIDE.md",
-            "راهنمای فارسی باز شد.");
+        try
+        {
+            string guidePath = Path.Combine(AppPaths.BaseDir, "GUIDE.md");
+            if (!File.Exists(guidePath))
+            {
+                _settingsPanel.SetNote("فایل راهنما پیدا نشد.", StatusTone.Error);
+                return;
+            }
+            Process.Start(new ProcessStartInfo { FileName = guidePath, UseShellExecute = true });
+            _settingsPanel.SetNote("راهنمای فارسی باز شد.", StatusTone.Muted);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("PC-8309", "opening guide failed: " + ex.GetType().Name);
+            _settingsPanel.SetNote("باز کردن راهنما ممکن نشد.", StatusTone.Error);
+        }
     }
 
     private void SettingsOpenIssues_Click(object sender, RoutedEventArgs e)
     {
-        OpenExternalUrl("https://github.com/mohsensalar1991-sudo/PIA-Config/issues", "صفحه گزارش خطا باز شد.");
-    }
-
-    private void OpenExternalUrl(string url, string successMessage)
-    {
-        try
-        {
-            Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true });
-            _settingsPanel.SetNote(successMessage, StatusTone.Muted);
-        }
-        catch (Exception ex)
-        {
-            AppLog.Warn("PC-8309", "opening link failed: " + ex.GetType().Name);
-            _settingsPanel.SetNote("باز کردن پیوند ممکن نشد.", StatusTone.Error);
-        }
+        _settingsPanel.ShowFeatureUnavailable();
     }
 
     private void EventsCopy_Click(object sender, RoutedEventArgs e)

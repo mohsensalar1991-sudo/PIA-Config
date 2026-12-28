@@ -156,6 +156,7 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
     public string VersionLabel => "نسخه";
     public string GuideLabel => "راهنمای فارسی";
     public string IssuesLabel => "گزارش خطا در GitHub";
+    public string IssuesToolTip => "به زودی: پیوند مخزن در نسخه بعد اضافه می شود.";
     public string AboutNote => "PiaConfig یک برنامه غیررسمی است و به Private Internet Access وابسته نیست. Kill-switch در این برنامه عمدا خاموش است و در نوار محافظت نمایش داده می شود.";
     public string ThirdPartyTitle => "مجوز اجزای شخص ثالث";
     public IReadOnlyList<string> ThirdPartyItems { get; } = new[]
