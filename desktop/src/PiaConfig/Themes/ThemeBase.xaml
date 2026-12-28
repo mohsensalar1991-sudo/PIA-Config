@@ -592,7 +592,7 @@
                               ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
                               ContentStringFormat="{TemplateBinding SelectionBoxItemStringFormat}"
                               Margin="{TemplateBinding Padding}" VerticalAlignment="Center"
-                              HorizontalAlignment="Stretch" TextTrimming="CharacterEllipsis"/>
+                              HorizontalAlignment="Stretch"/>
             <Popup x:Name="PART_Popup" Placement="Bottom" AllowsTransparency="True" Focusable="False"
                    PopupAnimation="Fade" IsOpen="{TemplateBinding IsDropDownOpen}">
               <Border Background="{DynamicResource UiWindowBrush}" BorderBrush="{DynamicResource UiLineBrush}"
