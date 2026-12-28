@@ -16,7 +16,7 @@
         FontSize="12.5"
         UseLayoutRounding="True"
         SnapsToDevicePixels="True"
-        TextOptions.TextFormattingMode="Display"
+        TextOptions.TextFormattingMode="Ideal"
         TextOptions.TextRenderingMode="ClearType">
   <shell:WindowChrome.WindowChrome>
     <shell:WindowChrome CaptionHeight="44"
@@ -394,7 +394,7 @@
               Click="ServerTile_Click"
               ToolTip="{Binding ToolTip}">
         <StackPanel Orientation="Vertical" HorizontalAlignment="Center" VerticalAlignment="Center">
-          <local:FlagIcon Width="26" Height="17"
+          <local:FlagIcon Width="28" Height="19"
                           CountryCode="{Binding CountryCode}"
                           BorderBrush="{DynamicResource UiLineBrush}"/>
           <TextBlock Text="{Binding LatencyShortText}"
@@ -428,7 +428,7 @@
           <Grid HorizontalAlignment="Center" VerticalAlignment="Center">
             <StackPanel Orientation="Vertical" HorizontalAlignment="Center" VerticalAlignment="Center"
                         Visibility="{Binding IsFilled, Converter={StaticResource BoolToVis}}">
-              <local:FlagIcon Width="26" Height="17"
+              <local:FlagIcon Width="28" Height="19"
                               CountryCode="{Binding CountryCode}"
                               BorderBrush="{DynamicResource UiLineBrush}"/>
               <TextBlock Text="{Binding LatencyShortText}"
@@ -981,22 +981,22 @@
                     <ColumnDefinition Width="*"/>
                   </Grid.ColumnDefinitions>
                   <StackPanel Grid.Column="0" HorizontalAlignment="Center">
-                    <TextBlock Text="{Binding KillSwitchLabel}" FontSize="10.5" Foreground="{DynamicResource UiMutedBrush}" HorizontalAlignment="Center"/>
+                    <TextBlock Text="{Binding KillSwitchLabel}" FontSize="11.5" Foreground="{DynamicResource UiMutedBrush}" HorizontalAlignment="Center"/>
                     <TextBlock Text="{Binding KillSwitchText}" FontSize="11.5" FontWeight="SemiBold"
                                Foreground="{DynamicResource UiWarningBrush}" HorizontalAlignment="Center"/>
                   </StackPanel>
                   <StackPanel Grid.Column="1" HorizontalAlignment="Center">
-                    <TextBlock Text="{Binding Ipv6Label}" FontSize="10.5" Foreground="{DynamicResource UiMutedBrush}" HorizontalAlignment="Center"/>
+                    <TextBlock Text="{Binding Ipv6Label}" FontSize="11.5" Foreground="{DynamicResource UiMutedBrush}" HorizontalAlignment="Center"/>
                     <TextBlock Text="{Binding Ipv6Text}" Tag="{Binding Ipv6Blocked}"
                                Style="{StaticResource BoolSuccessTagTextStyle}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
                   </StackPanel>
                   <StackPanel Grid.Column="2" HorizontalAlignment="Center">
-                    <TextBlock Text="{Binding DnsLabel}" FontSize="10.5" Foreground="{DynamicResource UiMutedBrush}" HorizontalAlignment="Center"/>
+                    <TextBlock Text="{Binding DnsLabel}" FontSize="11.5" Foreground="{DynamicResource UiMutedBrush}" HorizontalAlignment="Center"/>
                     <TextBlock Text="{Binding DnsText}" Tag="{Binding DnsFromTunnel}"
                                Style="{StaticResource BoolSuccessTagTextStyle}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
                   </StackPanel>
                   <StackPanel Grid.Column="3" HorizontalAlignment="Center">
-                    <TextBlock Text="{Binding BypassLabel}" FontSize="10.5" Foreground="{DynamicResource UiMutedBrush}" HorizontalAlignment="Center"/>
+                    <TextBlock Text="{Binding BypassLabel}" FontSize="11.5" Foreground="{DynamicResource UiMutedBrush}" HorizontalAlignment="Center"/>
                     <TextBlock Text="{Binding BypassText}" FontSize="11.5" FontWeight="SemiBold"
                                Foreground="{DynamicResource UiMutedBrush}" HorizontalAlignment="Center"/>
                   </StackPanel>
@@ -1012,7 +1012,7 @@
                       <ColumnDefinition Width="*"/>
                       <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <local:FlagIcon Grid.Column="0" Width="24" Height="16" VerticalAlignment="Center" Margin="0,0,6,0"
+                    <local:FlagIcon Grid.Column="0" Width="26" Height="18" VerticalAlignment="Center" Margin="0,0,6,0"
                                     CountryCode="{Binding SelectedServer.CountryCode}"
                                     BorderBrush="{DynamicResource UiLineBrush}"/>
                     <TextBlock Grid.Column="1" Text="{Binding SelectedServer.Name}"
@@ -1051,7 +1051,7 @@
                             ToolTip="به زودی: جزئیات سرور"
                             ToolTipService.ShowOnDisabled="True"/>
                     <Border Style="{StaticResource StreamPlusBadgeStyle}" Margin="5,0,0,0">
-                      <TextBlock Text="{Binding StreamPlusText}" FontSize="10" Foreground="{DynamicResource UiAccentBrush}"
+                      <TextBlock Text="{Binding StreamPlusText}" FontSize="11" Foreground="{DynamicResource UiAccentBrush}"
                                  FlowDirection="LeftToRight"/>
                     </Border>
                     <Button Style="{DynamicResource UiIconButton}"
@@ -1139,12 +1139,12 @@
                       <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
                     <StackPanel Grid.Column="0" HorizontalAlignment="Center">
-                      <TextBlock Text="دانلود کل" FontSize="10.5" Foreground="{DynamicResource UiMutedBrush}" HorizontalAlignment="Center"/>
+                      <TextBlock Text="دانلود کل" FontSize="11.5" Foreground="{DynamicResource UiMutedBrush}" HorizontalAlignment="Center"/>
                       <TextBlock Text="{Binding DownloadText}" Style="{DynamicResource UiLtrText}"
                                  FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Center"/>
                     </StackPanel>
                     <StackPanel Grid.Column="1" HorizontalAlignment="Center">
-                      <TextBlock Text="آپلود کل" FontSize="10.5" Foreground="{DynamicResource UiMutedBrush}" HorizontalAlignment="Center"/>
+                      <TextBlock Text="آپلود کل" FontSize="11.5" Foreground="{DynamicResource UiMutedBrush}" HorizontalAlignment="Center"/>
                       <TextBlock Text="{Binding UploadText}" Style="{DynamicResource UiLtrText}"
                                  FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Center"/>
                     </StackPanel>
@@ -1164,13 +1164,13 @@
                             StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
                             Stretch="Uniform" VerticalAlignment="Center"/>
                       <TextBlock Text="{Binding DownloadSpeedText}" Style="{DynamicResource UiLtrText}"
-                                 FontSize="11" VerticalAlignment="Center" Margin="3,0,6,0"/>
+                                 FontSize="12" VerticalAlignment="Center" Margin="3,0,6,0"/>
                       <local:IconPath Width="10" Height="10" Data="M 6,17 L 6,3 M 3,6 L 6,3 L 9,6"
                             Stroke="{DynamicResource UiErrorBrush}" StrokeThickness="2"
                             StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
                             Stretch="Uniform" VerticalAlignment="Center"/>
                       <TextBlock Text="{Binding UploadSpeedText}" Style="{DynamicResource UiLtrText}"
-                                 FontSize="11" VerticalAlignment="Center" Margin="3,0,0,0"/>
+                                 FontSize="12" VerticalAlignment="Center" Margin="3,0,0,0"/>
                       <local:Sparkline Width="86" Height="20" Margin="5,0,0,0"
                                        Stroke="{DynamicResource UiAccentBrush}"
                                        Values="{Binding TrafficSamples}"/>
@@ -1217,7 +1217,7 @@
             <TextBlock x:Name="VersionText" Text="{Binding VersionText}"
                        FlowDirection="RightToLeft"
                        FontFamily="{DynamicResource UiFontFamily}"
-                       FontSize="10.5" Foreground="{DynamicResource UiMutedBrush}" Opacity="0.8"
+                       FontSize="11.5" Foreground="{DynamicResource UiMutedBrush}" Opacity="0.8"
                        HorizontalAlignment="Left" VerticalAlignment="Center" Margin="12,0,0,0"/>
 
             <Button x:Name="CardsArrowButton" Style="{DynamicResource UiButtonGhost}"
@@ -1429,6 +1429,7 @@
                   <Border x:Name="CountryPickerPanel"
                           Style="{DynamicResource UiCardFlat}"
                           Background="{DynamicResource UiWindowAltBrush}"
+                          TextOptions.TextFormattingMode="Ideal"
                           Padding="6"
                           Width="270"
                           MaxHeight="260"
@@ -1714,7 +1715,7 @@
                                 <ColumnDefinition Width="98"/>
                               </Grid.ColumnDefinitions>
                               <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                                <local:FlagIcon Width="24" Height="16" Margin="0,0,6,0"
+                                <local:FlagIcon Width="26" Height="18" Margin="0,0,6,0"
                                                 CountryCode="{Binding CountryCode}"
                                                 BorderBrush="{DynamicResource UiLineBrush}"/>
                                 <TextBlock Text="{Binding DisplayName}"
@@ -1724,7 +1725,7 @@
                                            MaxWidth="190"
                                            VerticalAlignment="Center"/>
                                 <Border Style="{StaticResource StreamPlusRowBadgeStyle}" Margin="5,0,0,0">
-                                  <TextBlock Text="{Binding StreamPlusText}" FontSize="10"
+                                  <TextBlock Text="{Binding StreamPlusText}" FontSize="11"
                                              Foreground="{DynamicResource UiAccentBrush}"/>
                                 </Border>
                               </StackPanel>
@@ -1825,7 +1826,7 @@
                                              MaxWidth="200"
                                              VerticalAlignment="Center"/>
                                   <Border Style="{StaticResource StreamPlusRowBadgeStyle}" Margin="5,0,0,0">
-                                    <TextBlock Text="{Binding StreamPlusText}" FontSize="10"
+                                    <TextBlock Text="{Binding StreamPlusText}" FontSize="11"
                                                FlowDirection="LeftToRight"
                                                Foreground="{DynamicResource UiAccentBrush}"/>
                                   </Border>
@@ -1836,16 +1837,16 @@
                                     <ColumnDefinition Width="Auto"/>
                                   </Grid.ColumnDefinitions>
                                   <StackPanel Grid.Column="0" Orientation="Horizontal">
-                                    <TextBlock Text="{Binding CountryPersianName}" FontSize="11"
+                                    <TextBlock Text="{Binding CountryPersianName}" FontSize="11.5"
                                                Foreground="{DynamicResource UiMutedBrush}"/>
-                                    <TextBlock Text=" · " FontSize="11"
+                                    <TextBlock Text=" · " FontSize="11.5"
                                                Foreground="{DynamicResource UiMutedBrush}"
                                                Visibility="{Binding HasCity, Converter={StaticResource BoolToVis}}"/>
-                                    <TextBlock Text="{Binding CityText}" FontSize="11"
+                                    <TextBlock Text="{Binding CityText}" FontSize="11.5"
                                                Foreground="{DynamicResource UiMutedBrush}"
                                                Visibility="{Binding HasCity, Converter={StaticResource BoolToVis}}"/>
                                   </StackPanel>
-                                  <TextBlock Grid.Column="1" Text="{Binding IpText}" FontSize="11"
+                                  <TextBlock Grid.Column="1" Text="{Binding IpText}" FontSize="11.5"
                                              Foreground="{DynamicResource UiMutedBrush}"/>
                                 </Grid>
                               </StackPanel>
@@ -1944,7 +1945,7 @@
                                          Foreground="{DynamicResource UiMutedBrush}"
                                          VerticalAlignment="Center"
                                          Margin="0,0,6,0"/>
-                              <local:FlagIcon Grid.Column="1" Width="26" Height="19"
+                              <local:FlagIcon Grid.Column="1" Width="28" Height="21"
                                      CountryCode="{Binding CountryCode}" BorderBrush="{DynamicResource UiLineBrush}"/>
                               <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="7,0,0,0">
                                 <TextBlock Text="{Binding GroupEnglishName}"

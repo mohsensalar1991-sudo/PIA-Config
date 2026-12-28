@@ -4355,6 +4355,19 @@ internal static class Program
                   prop == System.Windows.FrameworkElement.FlowDirectionProperty &&
                   Equals(setter.Value, System.Windows.FlowDirection.LeftToRight)),
             "UiTheme keeps non-directional line icons left-to-right in RTL");
+        bool UsesIdealTextFormatting(object styleKey)
+        {
+            if (!baseStyles.Contains(styleKey) || baseStyles[styleKey] is not System.Windows.Style style) return false;
+            return style.Setters.OfType<System.Windows.Setter>().Any(s =>
+                s.Property == System.Windows.Media.TextOptions.TextFormattingModeProperty &&
+                Equals(s.Value, System.Windows.Media.TextFormattingMode.Ideal));
+        }
+        Check(UsesIdealTextFormatting(typeof(System.Windows.Controls.ToolTip)) &&
+              UsesIdealTextFormatting(typeof(System.Windows.Controls.ContextMenu)) &&
+              UsesIdealTextFormatting(typeof(System.Windows.Controls.MenuItem)) &&
+              UsesIdealTextFormatting(typeof(System.Windows.Controls.ComboBox)) &&
+              UsesIdealTextFormatting(typeof(System.Windows.Controls.ComboBoxItem)),
+            "ThemeBase tooltip, context menu and combo styles use Ideal text formatting");
         var designTokensLight = new Dictionary<string, string>
         {
             ["UiBgBrush"] = "#FFE6EAF2", ["UiWindowBrush"] = "#FFFFFFFF", ["UiWindowAltBrush"] = "#FFFFFFFF",
@@ -4627,6 +4640,10 @@ internal static class Program
         var us = FlagIconProvider.GetFlag(" us ") as System.Windows.Media.Imaging.BitmapSource;
         Check(us is not null && us.PixelWidth == 320 && us.PixelHeight > 0,
             "FlagIconProvider trims and resolves known country codes");
+        var decodedUs = FlagIconProvider.GetFlag("US", 52) as System.Windows.Media.Imaging.BitmapSource;
+        Check(decodedUs is not null && decodedUs.PixelWidth == 52 && decodedUs.PixelHeight > 0 &&
+              Math.Abs((double)decodedUs.PixelWidth / decodedUs.PixelHeight - 320.0 / 213.0) < 0.04,
+            "FlagIconProvider decodes flags at the requested physical pixel width for crisp DPI scaling");
         var flagView = new FlagIcon { Width = 24, Height = 16, CountryCode = "GL" };
         flagView.Measure(new System.Windows.Size(24, 16));
         flagView.Arrange(new System.Windows.Rect(0, 0, 24, 16));
@@ -6600,6 +6617,8 @@ internal static class Program
                 "Every icon and flag in MiniHomeWindow uses the central non-mirroring controls");
             Check(window.Title == "PiaConfig" && window.FlowDirection == System.Windows.FlowDirection.RightToLeft,
                 "MiniHomeWindow title and RTL layout");
+            Check(System.Windows.Media.TextOptions.GetTextFormattingMode(window) == System.Windows.Media.TextFormattingMode.Ideal,
+                "MiniHomeWindow uses Ideal text formatting");
             Check(window.Width == MiniHomeWindow.MiniWindowWidth && window.Height == MiniHomeWindow.MiniWindowHeight &&
                   window.MinWidth == MiniHomeWindow.MiniWindowWidth && window.MaxWidth == MiniHomeWindow.MiniWindowWidth &&
                   window.MinHeight == MiniHomeWindow.MiniWindowHeight && window.MaxHeight == MiniHomeWindow.MiniWindowHeight &&
@@ -6709,6 +6728,13 @@ internal static class Program
                   Math.Abs(window.Width - cardsSpec.Width) < 0.5 && Math.Abs(window.Height - cardsSpec.Height) < 0.5 &&
                   double.IsPositiveInfinity(window.MaxWidth) && double.IsPositiveInfinity(window.MaxHeight),
                 "MiniHomeWindow expands to cards view with resizable maximize-enabled window");
+
+            var smallCardTexts = FindVisualChildren<System.Windows.Controls.TextBlock>(window)
+                .Where(t => t.Text is "دانلود کل" or "آپلود کل" or "ترافیک لحظه ای")
+                .ToList();
+            Check(smallCardTexts.Count >= 3 && smallCardTexts.All(t => t.FontSize >= 11.5) &&
+                  version is not null && version.FontSize >= 11.5,
+                "MiniHomeWindow card, traffic and footer small text uses readable sizes without clipping");
 
             window.SettingsPanel.SetCardVisible("usage", false);
             window.UpdateLayout();

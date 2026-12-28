@@ -55,18 +55,33 @@ public sealed class FlagIcon : FrameworkElement
         double height = ActualHeight;
         if (width <= 0 || height <= 0) return;
 
-        var image = FlagIconProvider.GetFlag(CountryCode);
+        DpiScale dpi = VisualTreeHelper.GetDpi(this);
+        double scaleX = dpi.DpiScaleX > 0 ? dpi.DpiScaleX : 1;
+        double scaleY = dpi.DpiScaleY > 0 ? dpi.DpiScaleY : 1;
+        double pixelWidth = Math.Max(1, Math.Round(width * scaleX));
+        double pixelHeight = Math.Max(1, Math.Round(height * scaleY));
+        var image = FlagIconProvider.GetFlag(CountryCode, (int)pixelWidth);
         Rect rect;
         if (image is null || image.Width <= 0 || image.Height <= 0)
         {
-            rect = new Rect(0, 0, width, height);
+            rect = new Rect(0, 0, pixelWidth / scaleX, pixelHeight / scaleY);
         }
         else
         {
-            double scale = Math.Min(width / image.Width, height / image.Height);
-            double drawWidth = image.Width * scale;
-            double drawHeight = image.Height * scale;
-            rect = new Rect((width - drawWidth) / 2, (height - drawHeight) / 2, drawWidth, drawHeight);
+            double aspect = image.Width / image.Height;
+            double drawPixelWidth = pixelWidth;
+            double drawPixelHeight = pixelHeight;
+            if (pixelWidth / pixelHeight > aspect)
+            {
+                drawPixelWidth = Math.Max(1, Math.Round(pixelHeight * aspect));
+            }
+            else
+            {
+                drawPixelHeight = Math.Max(1, Math.Round(pixelWidth / aspect));
+            }
+            double x = Math.Round((pixelWidth - drawPixelWidth) / 2);
+            double y = Math.Round((pixelHeight - drawPixelHeight) / 2);
+            rect = new Rect(x / scaleX, y / scaleY, drawPixelWidth / scaleX, drawPixelHeight / scaleY);
         }
         double radius = Math.Min(3.5, Math.Min(rect.Width, rect.Height) * 0.24);
         if (image is not null)
@@ -78,8 +93,15 @@ public sealed class FlagIcon : FrameworkElement
         var borderBrush = BorderBrush;
         if (borderBrush is not null && rect.Width > 1 && rect.Height > 1)
         {
-            var borderRect = new Rect(rect.X + 0.5, rect.Y + 0.5, Math.Max(0, rect.Width - 1), Math.Max(0, rect.Height - 1));
-            dc.DrawRoundedRectangle(null, new Pen(borderBrush, 1), borderRect, radius, radius);
+            double averageScale = (scaleX + scaleY) / 2;
+            double penWidth = 1 / averageScale;
+            double inset = penWidth / 2;
+            var borderRect = new Rect(
+                rect.X + inset,
+                rect.Y + inset,
+                Math.Max(0, rect.Width - penWidth),
+                Math.Max(0, rect.Height - penWidth));
+            dc.DrawRoundedRectangle(null, new Pen(borderBrush, penWidth), borderRect, radius, radius);
         }
     }
 }

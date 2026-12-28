@@ -442,6 +442,7 @@
   <Style TargetType="ToolTip">
     <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}"/>
     <Setter Property="FontSize" Value="12"/>
+    <Setter Property="TextOptions.TextFormattingMode" Value="Ideal"/>
     <Setter Property="Foreground" Value="{DynamicResource UiTextBrush}"/>
     <Setter Property="Background" Value="{DynamicResource UiWindowBrush}"/>
     <Setter Property="BorderBrush" Value="{DynamicResource UiLineBrush}"/>
@@ -465,6 +466,7 @@
   <Style TargetType="ContextMenu">
     <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}"/>
     <Setter Property="FontSize" Value="12.5"/>
+    <Setter Property="TextOptions.TextFormattingMode" Value="Ideal"/>
     <Setter Property="Foreground" Value="{DynamicResource UiTextBrush}"/>
     <Setter Property="Background" Value="{DynamicResource UiWindowBrush}"/>
     <Setter Property="BorderBrush" Value="{DynamicResource UiLineBrush}"/>
@@ -489,6 +491,7 @@
   <Style TargetType="MenuItem">
     <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}"/>
     <Setter Property="FontSize" Value="12.5"/>
+    <Setter Property="TextOptions.TextFormattingMode" Value="Ideal"/>
     <Setter Property="Foreground" Value="{DynamicResource UiTextBrush}"/>
     <Setter Property="SnapsToDevicePixels" Value="True"/>
     <Setter Property="Template">
@@ -557,6 +560,7 @@
   <Style TargetType="ComboBox">
     <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}"/>
     <Setter Property="FontSize" Value="12.5"/>
+    <Setter Property="TextOptions.TextFormattingMode" Value="Ideal"/>
     <Setter Property="Foreground" Value="{DynamicResource UiTextBrush}"/>
     <Setter Property="Background" Value="{DynamicResource UiCardBrush}"/>
     <Setter Property="BorderBrush" Value="{DynamicResource UiLineBrush}"/>
@@ -631,6 +635,7 @@
   <Style TargetType="ComboBoxItem">
     <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}"/>
     <Setter Property="FontSize" Value="12.5"/>
+    <Setter Property="TextOptions.TextFormattingMode" Value="Ideal"/>
     <Setter Property="Foreground" Value="{DynamicResource UiTextBrush}"/>
     <Setter Property="Padding" Value="9,7"/>
     <Setter Property="SnapsToDevicePixels" Value="True"/>

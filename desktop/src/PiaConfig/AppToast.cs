@@ -116,7 +116,7 @@ public static class AppToast
             FontFamily = theme["UiFontFamily"] as FontFamily ?? UiTheme.LoadAppFont();
             FontSize = 12.5;
             Resources.MergedDictionaries.Add(theme);
-            TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
+            TextOptions.SetTextFormattingMode(this, TextFormattingMode.Ideal);
             TextOptions.SetTextRenderingMode(this, TextRenderingMode.ClearType);
 
             var iconPath = new IconPath

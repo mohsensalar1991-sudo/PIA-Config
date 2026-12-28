@@ -88,7 +88,7 @@ public static class AppDialog
             FlowDirection = FlowDirection.RightToLeft,
         };
         window.Resources.MergedDictionaries.Add(theme);
-        TextOptions.SetTextFormattingMode(window, TextFormattingMode.Display);
+        TextOptions.SetTextFormattingMode(window, TextFormattingMode.Ideal);
         TextOptions.SetTextRenderingMode(window, TextRenderingMode.ClearType);
         var icon = UiTheme.LoadWindowIcon();
         if (icon is not null) window.Icon = icon;
@@ -267,8 +267,8 @@ public static class AppDialog
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 var flag = new FlagIcon
                 {
-                    Width = 24,
-                    Height = 16,
+                    Width = 26,
+                    Height = 18,
                     CountryCode = choice.CountryCode,
                     BorderBrush = lineBrush,
                     VerticalAlignment = VerticalAlignment.Center,
@@ -386,7 +386,7 @@ public static class AppDialog
             FlowDirection = FlowDirection.RightToLeft,
         };
         window.Resources.MergedDictionaries.Add(theme);
-        TextOptions.SetTextFormattingMode(window, TextFormattingMode.Display);
+        TextOptions.SetTextFormattingMode(window, TextFormattingMode.Ideal);
         TextOptions.SetTextRenderingMode(window, TextRenderingMode.ClearType);
         var icon = UiTheme.LoadWindowIcon();
         if (icon is not null) window.Icon = icon;
@@ -635,7 +635,7 @@ public static class AppDialog
             FlowDirection = FlowDirection.RightToLeft,
         };
         window.Resources.MergedDictionaries.Add(theme);
-        TextOptions.SetTextFormattingMode(window, TextFormattingMode.Display);
+        TextOptions.SetTextFormattingMode(window, TextFormattingMode.Ideal);
         TextOptions.SetTextRenderingMode(window, TextRenderingMode.ClearType);
         var icon = UiTheme.LoadWindowIcon();
         if (icon is not null) window.Icon = icon;
