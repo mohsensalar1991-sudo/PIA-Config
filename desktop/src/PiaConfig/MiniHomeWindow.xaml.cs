@@ -775,8 +775,7 @@ public partial class MiniHomeWindow : Window
             .Where(s => s.Tile is not null)
             .Select(s => s.Tile!)
             .ToList();
-        string publicIp = _publicIp;
-        string vpnIp = status.Connected ? (status.ExitIp ?? "") : "";
+        var (publicIp, vpnIp) = MiniHomeCardsService.SelectIpAddresses(StateStore.Load());
         bool connectedNow = status.Connected;
         if (!connectedNow && _trafficActive)
         {

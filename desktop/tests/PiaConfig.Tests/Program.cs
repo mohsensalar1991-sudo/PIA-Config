@@ -88,6 +88,7 @@ internal static class Program
         TestMainWindowConstruction();
         TestMiniHomeViewModel();
         TestMiniHomeCards();
+        TestIpCardValues();
         TestServerPanel();
         TestPanelPages();
         TestMiniHomeWindow();
@@ -5285,6 +5286,50 @@ internal static class Program
             },
         };
         return (targets, names, infos, records);
+    }
+
+    private static void TestIpCardValues()
+    {
+        var distinct = MiniHomeCardsService.SelectIpAddresses(new PiaState
+        {
+            BaselinePublicIp = "172.16.0.10",
+            ExitPublicIp = "147.90.21.111",
+        });
+        Check(distinct.PublicIp == "172.16.0.10" && distinct.VpnIp == "147.90.21.111",
+            "IP card shows baseline public IP and VPN exit IP from state");
+        var same = MiniHomeCardsService.SelectIpAddresses(new PiaState
+        {
+            BaselinePublicIp = "147.90.21.111",
+            ExitPublicIp = "147.90.21.111",
+        });
+        Check(same.PublicIp == "147.90.21.111" && same.VpnIp == "",
+            "IP card never shows the same address for both IP and VPN IP");
+        var baselineOnly = MiniHomeCardsService.SelectIpAddresses(new PiaState
+        {
+            BaselinePublicIp = " 172.16.0.10 ",
+            ExitPublicIp = "",
+        });
+        Check(baselineOnly.PublicIp == "172.16.0.10" && baselineOnly.VpnIp == "",
+            "IP card trims baseline and leaves unknown VPN IP empty");
+        var exitOnly = MiniHomeCardsService.SelectIpAddresses(new PiaState
+        {
+            BaselinePublicIp = "",
+            ExitPublicIp = " 147.90.21.111 ",
+        });
+        Check(exitOnly.PublicIp == "" && exitOnly.VpnIp == "147.90.21.111",
+            "IP card leaves an unknown baseline IP empty");
+        var none = MiniHomeCardsService.SelectIpAddresses(null);
+        Check(none.PublicIp == "" && none.VpnIp == "", "IP card unknown addresses are empty");
+        var vm = new MiniHomeViewModel("0.9.8");
+        var selected = new MiniSelectedServer(false, "", "", "—", StatusTone.Muted, false, false, "");
+        vm.UpdateCards(new MiniCardsUpdate(selected, Array.Empty<MiniServerTile>(), Array.Empty<MiniServerTile>(),
+            "172.16.0.10", false, 0, 0, 0, 0, Array.Empty<double>(), false, false, "", "147.90.21.111"));
+        Check(vm.PublicIpText == MainLogic.Ltr("172.16.0.10") && vm.VpnIpText == MainLogic.Ltr("147.90.21.111"),
+            "IP card view model binds IP and VPN IP separately");
+        vm.UpdateCards(new MiniCardsUpdate(selected, Array.Empty<MiniServerTile>(), Array.Empty<MiniServerTile>(),
+            "", false, 0, 0, 0, 0, Array.Empty<double>(), false, false, "", ""));
+        Check(vm.PublicIpText == "—" && vm.VpnIpText == "—",
+            "IP card view model shows dash when values are unknown");
     }
 
     private static void TestServerPanel()

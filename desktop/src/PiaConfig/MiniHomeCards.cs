@@ -484,6 +484,18 @@ public static class MiniHomeCardsService
         return RecordRecentServer(settings, MainLogic.FavoriteKey(target), max);
     }
 
+    public static (string PublicIp, string VpnIp) SelectIpAddresses(PiaState? state)
+    {
+        string baseline = (state?.BaselinePublicIp ?? "").Trim();
+        string exit = (state?.ExitPublicIp ?? "").Trim();
+        if (baseline.Length > 0 && exit.Length > 0 &&
+            string.Equals(baseline, exit, StringComparison.OrdinalIgnoreCase))
+        {
+            exit = "";
+        }
+        return (baseline, exit);
+    }
+
     public static double ComputeTrafficSpeedMbps(long previousBytes, long currentBytes, TimeSpan elapsed)
     {
         if (previousBytes < 0 || currentBytes < previousBytes || elapsed <= TimeSpan.Zero) return 0;
