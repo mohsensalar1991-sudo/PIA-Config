@@ -96,7 +96,7 @@ public sealed class TrayController : IDisposable
         };
         _notifyIcon.MouseClick += (_, e) =>
         {
-            if (e.Button == WF.MouseButtons.Left) ToggleMainWindow();
+            if (e.Button == WF.MouseButtons.Left) HandleTrayClick();
         };
         _timer = new WF.Timer { Interval = 4000 };
         _timer.Tick += async (_, _) =>
@@ -150,6 +150,45 @@ public sealed class TrayController : IDisposable
             _statusError = true;
             AppLog.Warn("PC-8002", "tray status refresh failed: " + ex.GetType().Name);
         }
+        ApplyRefreshedStatus(wasConnected);
+    }
+
+    private async Task RefreshStatusAsync()
+    {
+        if (_disposed) return;
+        bool wasConnected = _status.Connected;
+        QuickStatus? status = null;
+        bool failed = false;
+        try
+        {
+            status = await Task.Run(() => new ConnectionManager().GetQuickStatus());
+        }
+        catch (Exception ex)
+        {
+            failed = true;
+            AppLog.Warn("PC-8002", "tray status refresh failed: " + ex.GetType().Name);
+        }
+        if (_dispatcher.CheckAccess())
+        {
+            if (_disposed) return;
+            if (status is not null) _status = status;
+            _statusError = failed;
+            ApplyRefreshedStatus(wasConnected);
+        }
+        else
+        {
+            _dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (_disposed) return;
+                if (status is not null) _status = status;
+                _statusError = failed;
+                ApplyRefreshedStatus(wasConnected);
+            }));
+        }
+    }
+
+    private void ApplyRefreshedStatus(bool wasConnected)
+    {
         if (_status.Connected && !_monitorActive && !_busy && !_reconnecting && !wasConnected && !_exiting)
         {
             // Start monitoring a tunnel that was already up when the tray started (or connected via CLI).
@@ -281,6 +320,55 @@ public sealed class TrayController : IDisposable
     private WF.ToolStripMenuItem MenuItem(string text, bool enabled = true)
     {
         return new WF.ToolStripMenuItem(text) { Enabled = enabled, Font = _trayFont };
+    }
+
+    private void HandleTrayClick()
+    {
+        try
+        {
+            var settings = SettingsStore.Load();
+            if (TrayLogic.IsToggleClickAction(settings.TrayClickAction))
+            {
+                _ = ToggleConnectionFromTrayAsync();
+                return;
+            }
+            ToggleMainWindow();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("PC-8003", "tray click failed: " + ex.GetType().Name);
+        }
+    }
+
+    private async Task ToggleConnectionFromTrayAsync()
+    {
+        try
+        {
+            var settings = SettingsStore.Load();
+            if (_busy && _busyConnecting && _connectCts is not null)
+            {
+                await CancelConnectingAsync();
+                return;
+            }
+            if (_busy) return;
+            RefreshStatus();
+            if (_status.Connected || TrayLogic.NeedsDisconnectPrompt(_status))
+            {
+                await DisconnectWithUiAsync();
+                return;
+            }
+            if (!string.IsNullOrWhiteSpace(settings.LastRegion))
+            {
+                await ConnectWithUiAsync(settings.LastRegion);
+                return;
+            }
+            if (_dispatcher.CheckAccess()) OpenChooseServer();
+            else _dispatcher.BeginInvoke(new Action(OpenChooseServer));
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("PC-8008", "tray click connection toggle failed: " + ex.GetType().Name);
+        }
     }
 
     private void ToggleMainWindow()
@@ -755,7 +843,12 @@ public sealed class TrayController : IDisposable
         _monitorActive = false;
         ResetProbeFailureState();
         try { _timer.Stop(); } catch { }
-        try { _window?.Close(); } catch { }
+        try
+        {
+            if (_window is MiniHomeWindow mini) mini.CloseForShutdown();
+            _window?.Close();
+        }
+        catch { }
         try { _notifyIcon.Visible = false; } catch { }
         Dispose();
         var app = System.Windows.Application.Current;
@@ -834,7 +927,7 @@ public sealed class TrayController : IDisposable
     private async Task OnMonitorTickAsync()
     {
         if (_exiting) return;
-        RefreshStatus();
+        await RefreshStatusAsync();
         if (_disposed || _exiting || _busy || _reconnecting) return;
         if (_cleanupRetryPending)
         {

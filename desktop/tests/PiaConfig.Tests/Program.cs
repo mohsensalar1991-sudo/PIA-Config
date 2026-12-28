@@ -88,6 +88,7 @@ internal static class Program
         TestServerPanel();
         TestPanelPages();
         TestMiniHomeWindow();
+        TestMiniHomeWindowBehaviors();
         RunServerListPerformanceBenchmark();
         TestHealthLogic();
         TestSpeedLogic();
@@ -310,6 +311,9 @@ internal static class Program
               UiTheme.ResolveThemeMode("light") == UiThemeMode.Light &&
               UiTheme.ResolveThemeMode("auto") == UiTheme.DetectSystemTheme(),
             "UiTheme resolves explicit and automatic theme modes");
+        Check(AppToast.ShouldShowToast(null) && AppToast.ShouldShowToast(new UiSettings()) &&
+              !AppToast.ShouldShowToast(new UiSettings { NotificationsEnabled = false }),
+            "AppToast respects the notification setting");
 
         // important events filter and Persian descriptions
         var lines = new[]
@@ -656,6 +660,12 @@ internal static class Program
             "Last connected server null when saved region no longer exists");
         Check(MainLogic.ResolveLastConnectedTarget(targets, "", "1.1.1.1", "Server-A") is null,
             "Last connected server null when no region saved");
+        var reloadNow = new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero);
+        Check(MainLogic.ShouldReloadLocalFiles(fast: true, hasCache: true, reloadNow, reloadNow.AddSeconds(2), TimeSpan.FromSeconds(5)) == false &&
+              MainLogic.ShouldReloadLocalFiles(fast: true, hasCache: true, reloadNow, reloadNow.AddSeconds(6), TimeSpan.FromSeconds(5)) &&
+              MainLogic.ShouldReloadLocalFiles(fast: true, hasCache: false, reloadNow, reloadNow, TimeSpan.FromSeconds(5)) &&
+              MainLogic.ShouldReloadLocalFiles(fast: false, hasCache: true, reloadNow, reloadNow.AddSeconds(1), TimeSpan.FromSeconds(5)),
+            "Fast UI refreshes reuse cached local files for five seconds");
     }
 
     private static void TestSettingsStore()
@@ -671,7 +681,9 @@ internal static class Program
                   defaults.CardOrder.SequenceEqual(MiniCardLayout.DefaultOrder) &&
                   defaults.HiddenCards.Count == 0 && !defaults.AlwaysOnTop &&
                   defaults.Hotkey == HotkeyLogic.DefaultText && defaults.TaskbarProgress &&
-                  !defaults.StartWithWindows,
+                  !defaults.StartWithWindows &&
+                  !defaults.CloseToTray && !defaults.StartInTray && defaults.TrayClickAction == "window" &&
+                  defaults.NotificationsEnabled && !defaults.NotificationSound,
                 "SettingsStore defaults for missing file");
             Check(defaults.ColumnWidths.Count == 7 && defaults.ColumnOrder.SequenceEqual(new[] { 0, 1, 2, 3, 4, 5, 6 }) &&
                   defaults.SortMode == "Default" && defaults.SpeedTestSizeBytes == SpeedTester.DefaultDownloadBytes &&
@@ -718,6 +730,7 @@ internal static class Program
             var oldSettings = SettingsStore.Load(path);
             Check(oldSettings.LastRegion == "tr" && oldSettings.FeatureFlags is not null &&
                   oldSettings.RecentServers.Count == 0 && !oldSettings.NewUiCardsExpanded &&
+                  oldSettings.NotificationsEnabled && oldSettings.TrayClickAction == "window" &&
                   flagProps.All(p => Equals(p.GetValue(oldSettings.FeatureFlags), false)),
                 "SettingsStore old settings without FeatureFlags default all false");
 
@@ -752,6 +765,11 @@ internal static class Program
                 Hotkey = "ctrl+shift+f5",
                 TaskbarProgress = false,
                 StartWithWindows = true,
+                CloseToTray = true,
+                StartInTray = true,
+                TrayClickAction = "toggle",
+                NotificationsEnabled = false,
+                NotificationSound = true,
             };
             SettingsStore.Save(custom, path);
             var restored = SettingsStore.Load(path);
@@ -766,6 +784,9 @@ internal static class Program
                   restored.ThemeMode == "dark", "SettingsStore round trips recent servers, new UI display state and theme");
             Check(restored.Hotkey == "Ctrl+Shift+F5" && !restored.TaskbarProgress && restored.StartWithWindows,
                 "SettingsStore round trips hotkey, taskbar progress and start with Windows");
+            Check(restored.CloseToTray && restored.StartInTray && restored.TrayClickAction == "toggle" &&
+                  !restored.NotificationsEnabled && restored.NotificationSound,
+                "SettingsStore round trips tray behavior and notification settings");
             Check(restored.ColumnWidths.SequenceEqual(custom.ColumnWidths) &&
                   restored.ColumnOrder.SequenceEqual(custom.ColumnOrder), "SettingsStore round trips columns");
             Check(restored.SortMode == "Latency" && restored.SortDescending && restored.SearchText == "istanbul" &&
@@ -817,6 +838,12 @@ internal static class Program
             SettingsStore.Sanitize(badHotkey);
             var emptyHotkey = new UiSettings { Hotkey = "   " };
             SettingsStore.Sanitize(emptyHotkey);
+            var badTrayClick = new UiSettings { TrayClickAction = "nonsense" };
+            SettingsStore.Sanitize(badTrayClick);
+            var toggleTrayClick = new UiSettings { TrayClickAction = " TOGGLE " };
+            SettingsStore.Sanitize(toggleTrayClick);
+            Check(badTrayClick.TrayClickAction == "window" && toggleTrayClick.TrayClickAction == "toggle",
+                "SettingsStore normalizes the tray click action");
             Check(hotkeySettings.Hotkey == "Ctrl+Alt+Q" &&
                   badHotkey.Hotkey == HotkeyLogic.DefaultText &&
                   emptyHotkey.Hotkey == "",
@@ -1004,6 +1031,9 @@ internal static class Program
         Check(TrayLogic.VisualState(disconnected, true) == TrayVisualState.Busy, "TrayLogic busy visual");
         Check(TrayLogic.StatusText(connectedNoCn, false) == "متصل - \u2066147.90.21.29\u2069", "TrayLogic connected text falls back to server IP");
         Check(TrayLogic.ConnectMenuLabel(new UiSettings()) == "اتصال", "TrayLogic connect label without last region");
+        Check(TrayLogic.IsToggleClickAction("toggle") && TrayLogic.IsToggleClickAction(" TOGGLE ") &&
+              !TrayLogic.IsToggleClickAction("window") && !TrayLogic.IsToggleClickAction(null),
+            "TrayLogic resolves the tray click action");
         Check(TrayLogic.ConnectMenuLabel(new UiSettings { LastRegion = "greenland" }).Contains("greenland"), "TrayLogic connect label with last region");
         Check(TrayLogic.LastErrorOrDefault(new[] { "first", "last error" }, "fallback") == "last error", "TrayLogic last error picks last line");
         Check(TrayLogic.LastErrorOrDefault(Array.Empty<string>(), "fallback") == "fallback", "TrayLogic last error fallback");
@@ -4107,13 +4137,13 @@ internal static class Program
 
         int connects = 0, cancels = 0, disconnects = 0, panels = 0, logins = 0;
         var vm = new MiniHomeViewModel(
-            "0.9.8",
+            "0.10.0",
             connect: () => { connects++; return Task.CompletedTask; },
             cancelConnect: () => { cancels++; return Task.CompletedTask; },
             disconnect: () => { disconnects++; return Task.CompletedTask; },
             openPanel: () => panels++,
             openLogin: () => logins++);
-        Check(vm.VersionText == "نسخه " + MainLogic.Ltr("0.9.8"), "MiniHomeViewModel version text comes from the app and uses Ltr");
+        Check(vm.VersionText == "نسخه " + MainLogic.Ltr("0.10.0"), "MiniHomeViewModel version text comes from the app and uses Ltr");
 
         var texts = new List<string>();
         void Collect()
@@ -4336,6 +4366,9 @@ internal static class Program
               HotkeyLogic.TryParse("Shift+Win+9", out var winHotkey) &&
               winHotkey.VirtualKey == '9' && winHotkey.NormalizedText == "Shift+Win+9",
             "HotkeyLogic parses modifiers, keys and normalizes the hotkey text");
+        Check(GlobalHotkey.ModNoRepeat == 0x4000 &&
+              GlobalHotkey.EffectiveModifiers(defaultHotkey) == (defaultHotkey.Modifiers | GlobalHotkey.ModNoRepeat),
+            "Global hotkey registration disables key repeat");
         Check(!HotkeyLogic.TryParse("", out _) && !HotkeyLogic.TryParse("Q", out _) &&
               !HotkeyLogic.TryParse("Ctrl", out _) && !HotkeyLogic.TryParse("Ctrl+Alt", out _) &&
               !HotkeyLogic.TryParse("Ctrl+Alt+Q+W", out _) && !HotkeyLogic.TryParse("Ctrl+Alt+!", out _) &&
@@ -5202,6 +5235,44 @@ internal static class Program
         var restoredVm = new SettingsPanelViewModel(saved);
         Check(restoredVm.IsThemeDark && restoredVm.IsSpeedSize100,
             "SettingsPanelViewModel restores saved theme and speed test size");
+        int closeTrayCalls = 0, startInTrayCalls = 0, notifCalls = 0, soundCalls = 0;
+        string? trayClickValue = null;
+        var trayVm = new SettingsPanelViewModel(
+            new UiSettings(),
+            closeToTrayChanged: value => { if (value) closeTrayCalls++; },
+            startInTrayChanged: value => { if (value) startInTrayCalls++; },
+            trayClickChanged: value => trayClickValue = value,
+            notificationsChanged: value => { if (!value) notifCalls++; },
+            notificationSoundChanged: value => { if (value) soundCalls++; });
+        Check(!trayVm.CloseToTray && !trayVm.StartInTray && trayVm.IsTrayClickWindow && !trayVm.IsTrayClickToggle &&
+              trayVm.NotificationsEnabled && !trayVm.NotificationSound,
+            "SettingsPanelViewModel defaults for tray and notifications");
+        trayVm.SetCloseToTray(true);
+        trayVm.SetStartInTray(true);
+        trayVm.SetTrayClickAction("toggle");
+        trayVm.SetNotificationsEnabled(false);
+        trayVm.SetNotificationSound(true);
+        Check(trayVm.CloseToTray && closeTrayCalls == 1 && trayVm.StartInTray && startInTrayCalls == 1 &&
+              trayVm.IsTrayClickToggle && !trayVm.IsTrayClickWindow && trayClickValue == "toggle" &&
+              !trayVm.NotificationsEnabled && notifCalls == 1 && trayVm.NotificationSound && soundCalls == 1,
+            "SettingsPanelViewModel toggles tray behavior and notification settings");
+        var traySaved = new UiSettings();
+        trayVm.SaveTo(traySaved);
+        Check(traySaved.CloseToTray && traySaved.StartInTray && traySaved.TrayClickAction == "toggle" &&
+              !traySaved.NotificationsEnabled && traySaved.NotificationSound,
+            "SettingsPanelViewModel saves tray behavior and notification settings");
+        var trayReloaded = new SettingsPanelViewModel(traySaved);
+        Check(trayReloaded.CloseToTray && trayReloaded.StartInTray && trayReloaded.IsTrayClickToggle &&
+              !trayReloaded.NotificationsEnabled && trayReloaded.NotificationSound,
+            "SettingsPanelViewModel restores tray behavior and notification settings");
+        var trayTexts = new List<string>
+        {
+            trayVm.StartInTrayLabel, trayVm.StartInTrayNote, trayVm.CloseToTrayLabel, trayVm.CloseToTrayNote,
+            trayVm.TrayClickLabel, trayVm.TrayClickWindowLabel, trayVm.TrayClickToggleLabel, trayVm.TrayClickNote,
+            trayVm.NotificationsLabel, trayVm.NotificationsNote, trayVm.NotificationSoundLabel, trayVm.NotificationSoundNote,
+        };
+        Check(trayTexts.All(t => !t.Contains('\u200c') && !t.Contains('\u064a') && !t.Contains('\u0643')),
+            "Tray and notification settings texts contain no ZWNJ or Arabic letter forms");
         bool topCallback = true;
         int cardsCallbackCount = 0;
         var layoutVm = new SettingsPanelViewModel(
@@ -5556,6 +5627,12 @@ internal static class Program
                 _ => Task.FromResult<UpdateReleaseInfo?>(
                     new UpdateReleaseInfo("v0.9.8", "0.9.8", "https://example.test/release")))
                 .GetAwaiter().GetResult();
+            using var canceledUpdateCts = new CancellationTokenSource();
+            canceledUpdateCts.Cancel();
+            var updateCanceled = UpdateChecker.CheckAsync(
+                "0.9.7",
+                ct => Task.FromCanceled<UpdateReleaseInfo?>(canceledUpdateCts.Token),
+                canceledUpdateCts.Token).GetAwaiter().GetResult();
             var updateInvalid = UpdateChecker.Evaluate("0.9.7", "not-a-version", null);
             Check(updateAvailable.Status == UpdateCheckStatus.UpdateAvailable &&
                   updateAvailable.CurrentVersion == "0.9.7" && updateAvailable.LatestVersion == "0.9.8" &&
@@ -5568,6 +5645,8 @@ internal static class Program
                   updateOffline.Status == UpdateCheckStatus.Failed &&
                   updateOffline.Message.Contains("InvalidOperationException") &&
                   updateInjected.Status == UpdateCheckStatus.UpdateAvailable &&
+                  updateCanceled.Status == UpdateCheckStatus.Failed &&
+                  updateCanceled.Message.Contains("لغو") &&
                   updateInvalid.Status == UpdateCheckStatus.Failed,
                 "UpdateChecker evaluates update, up-to-date, no-release and failure results");
             var updateVm = new SettingsPanelViewModel(new UiSettings());
@@ -5724,6 +5803,11 @@ internal static class Program
             baseSettings.Hotkey = HotkeyLogic.DefaultText;
             baseSettings.TaskbarProgress = true;
             baseSettings.StartWithWindows = false;
+            baseSettings.CloseToTray = false;
+            baseSettings.StartInTray = false;
+            baseSettings.TrayClickAction = "window";
+            baseSettings.NotificationsEnabled = true;
+            baseSettings.NotificationSound = false;
             SettingsStore.Save(baseSettings);
             window = new MiniHomeWindow();
             window.Show();
@@ -5945,11 +6029,21 @@ internal static class Program
             var hotkeyBox = window.FindName("SettingsHotkeyBox") as System.Windows.Controls.TextBox;
             var applyHotkeyButton = window.FindName("SettingsApplyHotkeyButton") as System.Windows.Controls.Button;
             var checkUpdateButton = window.FindName("SettingsCheckUpdateButton") as System.Windows.Controls.Button;
+            var closeToTrayBox = window.FindName("SettingsCloseToTrayCheckBox") as System.Windows.Controls.CheckBox;
+            var startInTrayBox = window.FindName("SettingsStartInTrayCheckBox") as System.Windows.Controls.CheckBox;
+            var notificationsBox = window.FindName("SettingsNotificationsCheckBox") as System.Windows.Controls.CheckBox;
+            var soundBox = window.FindName("SettingsNotificationSoundCheckBox") as System.Windows.Controls.CheckBox;
+            var trayClickWindowButton = window.FindName("SettingsTrayClickWindowButton") as System.Windows.Controls.Button;
+            var trayClickToggleButton = window.FindName("SettingsTrayClickToggleButton") as System.Windows.Controls.Button;
             Check(diagnosticButton is not null && backupButton is not null && restoreButton is not null &&
                   resetDataButton is not null &&
                   usageDayButton is not null && usageWeekButton is not null && usageMonthButton is not null &&
                   usageRowsList is not null && resetUsageButton is not null &&
                   startWithWindowsBox is not null && taskbarProgressBox is not null &&
+                  closeToTrayBox is not null && startInTrayBox is not null &&
+                  notificationsBox is not null && soundBox is not null &&
+                  trayClickWindowButton is not null && trayClickToggleButton is not null &&
+                  trayClickWindowButton.CommandParameter is null &&
                   hotkeyBox is not null && hotkeyBox.Text == window.SettingsPanel.Hotkey &&
                   applyHotkeyButton is not null && checkUpdateButton is not null &&
                   window.TaskbarItemInfo is not null,
@@ -6076,6 +6170,76 @@ internal static class Program
         }
     }
 
+    private static void TestMiniHomeWindowBehaviors()
+    {
+        string settingsPath = SettingsStore.DefaultPath;
+        bool existed = File.Exists(settingsPath);
+        string? originalText = existed ? File.ReadAllText(settingsPath) : null;
+        MiniHomeWindow? window = null;
+        try
+        {
+            var settings = SettingsStore.Load();
+            settings.CloseToTray = true;
+            settings.NewUiCardsExpanded = false;
+            SettingsStore.Save(settings);
+            window = new MiniHomeWindow();
+            window.Show();
+            window.UpdateLayout();
+            window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Render);
+            var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+            var timerField = typeof(MiniHomeWindow).GetField("_timer", flags);
+            var ipTimerField = typeof(MiniHomeWindow).GetField("_ipTimer", flags);
+            var timer = timerField?.GetValue(window) as System.Windows.Threading.DispatcherTimer;
+            var ipTimer = ipTimerField?.GetValue(window) as System.Windows.Threading.DispatcherTimer;
+            Check(timer is not null && ipTimer is not null && timer.IsEnabled && ipTimer.IsEnabled,
+                "Window timers run while the window is visible");
+            window.Hide();
+            Check(timer is not null && !timer.IsEnabled && ipTimer is not null && !ipTimer.IsEnabled,
+                "Window timers stop while the window is hidden in the tray");
+            window.Show();
+            window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Render);
+            Check(timer is not null && timer.IsEnabled && ipTimer is not null && ipTimer.IsEnabled,
+                "Window timers resume when the window is shown again");
+            window.Close();
+            Check(window.IsLoaded && !window.IsVisible,
+                "Close to tray hides the window instead of closing it");
+            window.Show();
+            var ctsHealth = new CancellationTokenSource();
+            var ctsSpeed = new CancellationTokenSource();
+            typeof(MiniHomeWindow).GetField("_healthCts", flags)!.SetValue(window, ctsHealth);
+            typeof(MiniHomeWindow).GetField("_speedCts", flags)!.SetValue(window, ctsSpeed);
+            window.CloseForShutdown();
+            Check(ctsHealth.IsCancellationRequested && ctsSpeed.IsCancellationRequested && !window.IsLoaded,
+                "Closing the window cancels running health and speed tests");
+            ctsHealth.Dispose();
+            ctsSpeed.Dispose();
+        }
+        catch (Exception ex)
+        {
+            Check(false, "MiniHomeWindow behavior test threw " + ex.GetType().Name + ": " + ex.Message);
+        }
+        finally
+        {
+            try { window?.CloseForShutdown(); } catch { }
+            try
+            {
+                if (existed && originalText is not null)
+                {
+                    string? dir = Path.GetDirectoryName(settingsPath);
+                    if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                    File.WriteAllText(settingsPath, originalText, new UTF8Encoding(false));
+                }
+                else if (!existed && File.Exists(settingsPath))
+                {
+                    File.Delete(settingsPath);
+                }
+            }
+            catch
+            {
+            }
+        }
+    }
+
     private static void RunMiniHomeScreenshots()
     {
         var dir = Environment.GetEnvironmentVariable("PIACONFIG_MINI_SCREENSHOT_DIR");
@@ -6118,6 +6282,11 @@ internal static class Program
                 baseSettings.CardOrder = new List<string>();
                 baseSettings.HiddenCards = new List<string>();
                 baseSettings.AlwaysOnTop = false;
+                baseSettings.CloseToTray = false;
+                baseSettings.StartInTray = false;
+                baseSettings.TrayClickAction = "window";
+                baseSettings.NotificationsEnabled = true;
+                baseSettings.NotificationSound = false;
                 SettingsStore.Save(baseSettings);
                 string prefix = themeMode + "-";
                 foreach (var item in states)

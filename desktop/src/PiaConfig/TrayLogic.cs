@@ -54,6 +54,11 @@ public static class TrayLogic
         return (int)Math.Min(CleanupRetryMaxDelayMs, delay);
     }
 
+    public static bool IsToggleClickAction(string? action)
+    {
+        return string.Equals((action ?? "").Trim(), "toggle", StringComparison.OrdinalIgnoreCase);
+    }
+
     public static string ConnectMenuLabel(UiSettings settings, string? displayLabel = null)
     {
         if (string.IsNullOrWhiteSpace(settings.LastRegion)) return "اتصال";

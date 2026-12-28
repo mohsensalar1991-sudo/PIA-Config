@@ -127,13 +127,17 @@ last server, theme, card layout and saved positions) keep loading unchanged.
   daily/weekly/monthly traffic usage statistics with reset, backup/restore/reset of settings and
   data (keeping credentials and token), a diagnostic report saved as JSON, a global connect and
   disconnect hotkey (default `Ctrl+Alt+Q`), taskbar progress for health and speed tests, start with
-  Windows as a Task Scheduler task, update checking, opening the bundled Persian guide and opening
-  the data folder work, while all unimplemented feature-flagged items are shown as disabled rows
+  Windows as a Task Scheduler task, start in tray, close to tray, the tray click action
+  (open window or toggle connection), notification and notification sound toggles, update
+  checking, opening the bundled Persian guide and opening the data folder work, while all
+  unimplemented feature-flagged items are shown as disabled rows
   with badges and reasons. Dialogs and tray notifications use the selected light/dark palette;
   every window, dialog and menu uses the bundled Vazirmatn font (SIL OFL, see `THIRDPARTY.md`) and
   the shared `UiTheme` styles (system `MessageBox` is replaced by `AppDialog`). Persian UI strings
   contain no half-spaces, diacritics or Arabic letter forms.
 - Tray click, close to tray, single-instance show and saved window position work for the window.
+  Ctrl+F focuses server search and F5 refreshes the server list; right-clicking a server row offers
+  copy IP, copy name, connect and favorite actions.
 
 - **Login:** username/password form that validates against the PIA token endpoint and stores the
   password with the existing DPAPI store (the password and token are never shown or logged;

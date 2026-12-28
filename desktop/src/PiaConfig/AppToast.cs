@@ -13,6 +13,14 @@ public enum ToastTone { Success, Error, Warning }
 /// <summary>Non-activating themed notification with a colored status light.</summary>
 public static class AppToast
 {
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool MessageBeep(uint type);
+
+    public static bool ShouldShowToast(UiSettings? settings)
+    {
+        return settings is null || settings.NotificationsEnabled;
+    }
+
     public static void Show(string title, string message, ToastTone tone, int durationMs = 4000)
     {
         try
@@ -23,6 +31,23 @@ public static class AppToast
             {
                 app.Dispatcher.BeginInvoke(new Action(() => Show(title, message, tone, durationMs)));
                 return;
+            }
+            var settings = SettingsStore.Load();
+            if (!ShouldShowToast(settings)) return;
+            if (settings.NotificationSound)
+            {
+                try
+                {
+                    MessageBeep(tone switch
+                    {
+                        ToastTone.Success => 0x40,
+                        ToastTone.Error => 0x10,
+                        _ => 0x30,
+                    });
+                }
+                catch
+                {
+                }
             }
             var toast = new ToastWindow(title, message, tone, durationMs);
             toast.Show();

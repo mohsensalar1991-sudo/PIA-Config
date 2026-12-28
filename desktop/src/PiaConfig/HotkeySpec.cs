@@ -102,7 +102,10 @@ public static class HotkeyLogic
 public sealed class GlobalHotkey : IDisposable
 {
     public const int WmHotkey = 0x0312;
+    public const uint ModNoRepeat = 0x4000;
     private const int DefaultId = 0x5043;
+
+    public static uint EffectiveModifiers(HotkeySpec spec) => spec.Modifiers | ModNoRepeat;
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
@@ -129,7 +132,7 @@ public sealed class GlobalHotkey : IDisposable
         }
         _handle = handle;
         _id = id;
-        _registered = RegisterHotKey(handle, id, spec.Modifiers, spec.VirtualKey);
+        _registered = RegisterHotKey(handle, id, EffectiveModifiers(spec), spec.VirtualKey);
         if (!_registered)
         {
             int code = Marshal.GetLastWin32Error();

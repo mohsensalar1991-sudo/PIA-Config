@@ -54,6 +54,11 @@ public sealed class UiSettings
     public bool AlwaysOnTop { get; set; }
     public bool TaskbarProgress { get; set; } = true;
     public bool StartWithWindows { get; set; }
+    public bool CloseToTray { get; set; }
+    public bool StartInTray { get; set; }
+    public string TrayClickAction { get; set; } = "window";
+    public bool NotificationsEnabled { get; set; } = true;
+    public bool NotificationSound { get; set; }
     public string Hotkey { get; set; } = HotkeyLogic.DefaultText;
     public bool WindowMaximized { get; set; }
     public List<double> ColumnWidths { get; set; } = new();
@@ -169,6 +174,7 @@ public static class SettingsStore
             settings.SpeedTestSizeBytes = SpeedTester.ClampBytes(settings.SpeedTestSizeBytes);
         }
         settings.ThemeMode = UiTheme.NormalizeThemeMode(settings.ThemeMode);
+        settings.TrayClickAction = NormalizeTrayClickAction(settings.TrayClickAction);
         settings.CardOrder = MiniCardLayout.NormalizeOrder(settings.CardOrder);
         settings.HiddenCards = MiniCardLayout.NormalizeHidden(settings.HiddenCards);
         if (string.IsNullOrWhiteSpace(settings.Hotkey))
@@ -184,6 +190,13 @@ public static class SettingsStore
             settings.Hotkey = HotkeyLogic.DefaultText;
         }
         return settings;
+    }
+
+    public static string NormalizeTrayClickAction(string? value)
+    {
+        return string.Equals((value ?? "").Trim(), "toggle", StringComparison.OrdinalIgnoreCase)
+            ? "toggle"
+            : "window";
     }
 
     private static double? SanitizeDimension(double? value)

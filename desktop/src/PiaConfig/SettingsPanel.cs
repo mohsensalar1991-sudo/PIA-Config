@@ -48,6 +48,11 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
     private readonly Func<string, string?>? _hotkeyChanged;
     private readonly Func<bool, string?>? _startWithWindowsChanged;
     private readonly Action<bool>? _taskbarProgressChanged;
+    private readonly Action<bool>? _closeToTrayChanged;
+    private readonly Action<bool>? _startInTrayChanged;
+    private readonly Action<string>? _trayClickChanged;
+    private readonly Action<bool>? _notificationsChanged;
+    private readonly Action<bool>? _notificationSoundChanged;
     private readonly MiniRelayCommand _themeAutoCommand;
     private readonly MiniRelayCommand _themeLightCommand;
     private readonly MiniRelayCommand _themeDarkCommand;
@@ -59,6 +64,11 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
     private string _hotkey = HotkeyLogic.DefaultText;
     private bool _startWithWindows;
     private bool _taskbarProgress = true;
+    private bool _closeToTray;
+    private bool _startInTray;
+    private string _trayClickAction = "window";
+    private bool _notificationsEnabled = true;
+    private bool _notificationSound;
     private List<string> _cardOrder = MiniCardLayout.NormalizeOrder(null);
     private List<string> _hiddenCards = new();
     private IReadOnlyList<SettingsCardRow> _cardRows = Array.Empty<SettingsCardRow>();
@@ -98,7 +108,12 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
         string? usagePath = null,
         Func<string, string?>? hotkeyChanged = null,
         Func<bool, string?>? startWithWindowsChanged = null,
-        Action<bool>? taskbarProgressChanged = null)
+        Action<bool>? taskbarProgressChanged = null,
+        Action<bool>? closeToTrayChanged = null,
+        Action<bool>? startInTrayChanged = null,
+        Action<string>? trayClickChanged = null,
+        Action<bool>? notificationsChanged = null,
+        Action<bool>? notificationSoundChanged = null)
     {
         _themeChanged = themeChanged;
         _speedSizeChanged = speedSizeChanged;
@@ -108,6 +123,11 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
         _hotkeyChanged = hotkeyChanged;
         _startWithWindowsChanged = startWithWindowsChanged;
         _taskbarProgressChanged = taskbarProgressChanged;
+        _closeToTrayChanged = closeToTrayChanged;
+        _startInTrayChanged = startInTrayChanged;
+        _trayClickChanged = trayClickChanged;
+        _notificationsChanged = notificationsChanged;
+        _notificationSoundChanged = notificationSoundChanged;
         var settings = initialSettings ?? new UiSettings();
         _themeMode = UiTheme.NormalizeThemeMode(settings.ThemeMode);
         long bytes = settings.SpeedTestSizeBytes > 0 ? settings.SpeedTestSizeBytes : SpeedTester.DefaultDownloadBytes;
@@ -116,6 +136,11 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
         _hotkey = NormalizeHotkeySetting(settings.Hotkey);
         _startWithWindows = settings.StartWithWindows;
         _taskbarProgress = settings.TaskbarProgress;
+        _closeToTray = settings.CloseToTray;
+        _startInTray = settings.StartInTray;
+        _trayClickAction = SettingsStore.NormalizeTrayClickAction(settings.TrayClickAction);
+        _notificationsEnabled = settings.NotificationsEnabled;
+        _notificationSound = settings.NotificationSound;
         _cardOrder = MiniCardLayout.NormalizeOrder(settings.CardOrder);
         _hiddenCards = MiniCardLayout.NormalizeHidden(settings.HiddenCards);
         RebuildCardRows();
@@ -186,9 +211,27 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
     public bool StartWithWindows => _startWithWindows;
     public string StartWithWindowsLabel => "اجرای برنامه هنگام شروع ویندوز";
     public string StartWithWindowsNote => "با Task Scheduler ثبت می شود چون برنامه Administrator است.";
+    public bool StartInTray => _startInTray;
+    public string StartInTrayLabel => "شروع فقط در tray";
+    public string StartInTrayNote => "پنجره در شروع برنامه باز نمی شود و فقط آیکون tray نمایش داده می شود.";
+    public bool CloseToTray => _closeToTray;
+    public string CloseToTrayLabel => "بستن پنجره به tray";
+    public string CloseToTrayNote => "با بستن پنجره، برنامه در tray مخفی می ماند و از منوی tray خارج می شود.";
     public bool TaskbarProgress => _taskbarProgress;
     public string TaskbarProgressLabel => "نمایش پیشرفت تست روی نوار وظیفه";
     public string TaskbarProgressNote => "درصد تست سلامت و سرعت روی آیکون نوار وظیفه نمایش داده می شود.";
+    public string TrayClickLabel => "رفتار کلیک روی آیکون tray";
+    public string TrayClickWindowLabel => "باز کردن پنجره";
+    public string TrayClickToggleLabel => "اتصال و قطع";
+    public string TrayClickNote => "کلیک چپ روی آیکون tray پنجره را باز می کند یا اتصال را قطع و وصل می کند.";
+    public bool IsTrayClickWindow => _trayClickAction == "window";
+    public bool IsTrayClickToggle => _trayClickAction == "toggle";
+    public bool NotificationsEnabled => _notificationsEnabled;
+    public string NotificationsLabel => "نمایش اعلان ها";
+    public string NotificationsNote => "اعلان های Toast برای اتصال، قطع و خطاها نمایش داده می شوند.";
+    public bool NotificationSound => _notificationSound;
+    public string NotificationSoundLabel => "صدای اعلان";
+    public string NotificationSoundNote => "هنگام نمایش اعلان، صدای کوتاه پخش می شود.";
 
     public ICommand ThemeAutoCommand => _themeAutoCommand;
     public ICommand ThemeLightCommand => _themeLightCommand;
@@ -336,6 +379,48 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
         _taskbarProgressChanged?.Invoke(value);
     }
 
+    public void SetCloseToTray(bool value)
+    {
+        if (_closeToTray == value) return;
+        _closeToTray = value;
+        OnPropertyChanged(nameof(CloseToTray));
+        _closeToTrayChanged?.Invoke(value);
+    }
+
+    public void SetStartInTray(bool value)
+    {
+        if (_startInTray == value) return;
+        _startInTray = value;
+        OnPropertyChanged(nameof(StartInTray));
+        _startInTrayChanged?.Invoke(value);
+    }
+
+    public void SetTrayClickAction(string? value)
+    {
+        string next = SettingsStore.NormalizeTrayClickAction(value);
+        if (_trayClickAction == next) return;
+        _trayClickAction = next;
+        OnPropertyChanged(nameof(IsTrayClickWindow));
+        OnPropertyChanged(nameof(IsTrayClickToggle));
+        _trayClickChanged?.Invoke(next);
+    }
+
+    public void SetNotificationsEnabled(bool value)
+    {
+        if (_notificationsEnabled == value) return;
+        _notificationsEnabled = value;
+        OnPropertyChanged(nameof(NotificationsEnabled));
+        _notificationsChanged?.Invoke(value);
+    }
+
+    public void SetNotificationSound(bool value)
+    {
+        if (_notificationSound == value) return;
+        _notificationSound = value;
+        OnPropertyChanged(nameof(NotificationSound));
+        _notificationSoundChanged?.Invoke(value);
+    }
+
     public void SetStartWithWindows(bool value)
     {
         if (_startWithWindows == value) return;
@@ -470,6 +555,17 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(StartWithWindows));
         _taskbarProgress = settings.TaskbarProgress;
         OnPropertyChanged(nameof(TaskbarProgress));
+        _closeToTray = settings.CloseToTray;
+        OnPropertyChanged(nameof(CloseToTray));
+        _startInTray = settings.StartInTray;
+        OnPropertyChanged(nameof(StartInTray));
+        _trayClickAction = SettingsStore.NormalizeTrayClickAction(settings.TrayClickAction);
+        OnPropertyChanged(nameof(IsTrayClickWindow));
+        OnPropertyChanged(nameof(IsTrayClickToggle));
+        _notificationsEnabled = settings.NotificationsEnabled;
+        OnPropertyChanged(nameof(NotificationsEnabled));
+        _notificationSound = settings.NotificationSound;
+        OnPropertyChanged(nameof(NotificationSound));
         _cardOrder = MiniCardLayout.NormalizeOrder(settings.CardOrder);
         _hiddenCards = MiniCardLayout.NormalizeHidden(settings.HiddenCards);
         RebuildCardRows();
@@ -586,6 +682,11 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
         settings.AlwaysOnTop = _alwaysOnTop;
         settings.TaskbarProgress = _taskbarProgress;
         settings.StartWithWindows = _startWithWindows;
+        settings.CloseToTray = _closeToTray;
+        settings.StartInTray = _startInTray;
+        settings.TrayClickAction = _trayClickAction;
+        settings.NotificationsEnabled = _notificationsEnabled;
+        settings.NotificationSound = _notificationSound;
         settings.Hotkey = _hotkey;
         settings.CardOrder = _cardOrder.ToList();
         settings.HiddenCards = _hiddenCards.ToList();
@@ -742,26 +843,6 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
                 "نیازمند هسته",
                 "نیازمند هسته: اعلان ویندوز با دکمه هنوز پیاده سازی نشده است.",
                 "windowsNotifications"),
-            Row("شروع فقط در tray",
-                "باز نشدن پنجره در شروع برنامه",
-                "به زودی",
-                "به زودی: شروع فقط در tray در نسخه بعد فعال می شود."),
-            Row("بستن پنجره به tray",
-                "پنهان شدن پنجره هنگام بستن",
-                "به زودی",
-                "به زودی: بستن به tray در نسخه بعد فعال می شود."),
-            Row("اعلان خطاها و هشدارها",
-                "نمایش اعلان برای خطاها و هشدارهای مهم",
-                "به زودی",
-                "به زودی: تنظیم اعلان ها در نسخه بعد اضافه می شود."),
-            Row("صدای اعلان",
-                "پخش صدا هنگام اعلان",
-                "به زودی",
-                "به زودی: صدای اعلان در نسخه بعد اضافه می شود."),
-            Row("کلیک روی آیکون tray",
-                "باز کردن پنجره یا اتصال و قطع",
-                "به زودی",
-                "به زودی: انتخاب رفتار کلیک روی tray در نسخه بعد اضافه می شود."),
             Row("زبان انگلیسی",
                 "زبان فعلی فارسی است",
                 "به زودی",

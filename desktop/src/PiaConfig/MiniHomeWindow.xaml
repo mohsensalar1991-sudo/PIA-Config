@@ -1510,6 +1510,7 @@
                                   Style="{StaticResource ServerFlatRowStyle}"
                                   Visibility="{Binding IsFlatServer, Converter={StaticResource BoolToVis}}"
                                   MouseLeftButtonDown="ServerRow_MouseLeftButtonDown"
+                                  MouseRightButtonDown="ServerRow_MouseRightButtonDown"
                                   ToolTip="{Binding ToolTip}">
                             <Grid>
                               <Grid.ColumnDefinitions>
@@ -1600,6 +1601,7 @@
                                   Style="{StaticResource ServerTreeRowStyle}"
                                   Visibility="{Binding IsTreeServer, Converter={StaticResource BoolToVis}}"
                                   MouseLeftButtonDown="ServerRow_MouseLeftButtonDown"
+                                  MouseRightButtonDown="ServerRow_MouseRightButtonDown"
                                   ToolTip="{Binding ToolTip}">
                             <Grid>
                               <Grid.ColumnDefinitions>
@@ -2196,6 +2198,22 @@
                           <TextBlock Text="{Binding StartWithWindowsNote}" Style="{DynamicResource UiCaptionText}"
                                      TextWrapping="Wrap" Margin="0,3,0,0"/>
                           <Border Height="1" Background="{DynamicResource UiLineBrush}" Margin="0,7,0,6"/>
+                          <CheckBox x:Name="SettingsStartInTrayCheckBox"
+                                    Content="{Binding StartInTrayLabel}"
+                                    IsChecked="{Binding StartInTray, Mode=OneWay}"
+                                    Click="SettingsStartInTray_Click"
+                                    ToolTip="{Binding StartInTrayNote}"/>
+                          <TextBlock Text="{Binding StartInTrayNote}" Style="{DynamicResource UiCaptionText}"
+                                     TextWrapping="Wrap" Margin="0,3,0,0"/>
+                          <Border Height="1" Background="{DynamicResource UiLineBrush}" Margin="0,7,0,6"/>
+                          <CheckBox x:Name="SettingsCloseToTrayCheckBox"
+                                    Content="{Binding CloseToTrayLabel}"
+                                    IsChecked="{Binding CloseToTray, Mode=OneWay}"
+                                    Click="SettingsCloseToTray_Click"
+                                    ToolTip="{Binding CloseToTrayNote}"/>
+                          <TextBlock Text="{Binding CloseToTrayNote}" Style="{DynamicResource UiCaptionText}"
+                                     TextWrapping="Wrap" Margin="0,3,0,0"/>
+                          <Border Height="1" Background="{DynamicResource UiLineBrush}" Margin="0,7,0,6"/>
                           <CheckBox x:Name="SettingsTaskbarProgressCheckBox"
                                     Content="{Binding TaskbarProgressLabel}"
                                     IsChecked="{Binding TaskbarProgress, Mode=OneWay}"
@@ -2203,6 +2221,18 @@
                                     ToolTip="{Binding TaskbarProgressNote}"/>
                           <TextBlock Text="{Binding TaskbarProgressNote}" Style="{DynamicResource UiCaptionText}"
                                      TextWrapping="Wrap" Margin="0,3,0,0"/>
+                          <Border Height="1" Background="{DynamicResource UiLineBrush}" Margin="0,7,0,6"/>
+                          <TextBlock Text="{Binding TrayClickLabel}" Style="{DynamicResource UiBodyText}"/>
+                          <WrapPanel Margin="0,5,0,0">
+                            <Button x:Name="SettingsTrayClickWindowButton" Style="{StaticResource PanelChipStyle}"
+                                    Tag="{Binding IsTrayClickWindow}" Content="{Binding TrayClickWindowLabel}"
+                                    Click="SettingsTrayClickWindow_Click" Margin="0,0,5,4"/>
+                            <Button x:Name="SettingsTrayClickToggleButton" Style="{StaticResource PanelChipStyle}"
+                                    Tag="{Binding IsTrayClickToggle}" Content="{Binding TrayClickToggleLabel}"
+                                    Click="SettingsTrayClickToggle_Click" Margin="0,0,5,4"/>
+                          </WrapPanel>
+                          <TextBlock Text="{Binding TrayClickNote}" Style="{DynamicResource UiCaptionText}"
+                                     TextWrapping="Wrap" Margin="0,2,0,0"/>
                           <Border Height="1" Background="{DynamicResource UiLineBrush}" Margin="0,7,0,6"/>
                           <TextBlock Text="{Binding HotkeyLabel}" Style="{DynamicResource UiBodyText}"/>
                           <TextBlock Text="{Binding HotkeyNote}" Style="{DynamicResource UiCaptionText}"
@@ -2220,7 +2250,27 @@
                           </WrapPanel>
                         </StackPanel>
                       </Border>
-                      <TextBlock Text="اعلان ها، tray و زبان" Style="{StaticResource SettingsSectionTitle}"/>
+                      <TextBlock Text="اعلان ها" Style="{StaticResource SettingsSectionTitle}"/>
+                      <Border Style="{DynamicResource UiCardFlat}" Padding="10">
+                        <StackPanel>
+                          <CheckBox x:Name="SettingsNotificationsCheckBox"
+                                    Content="{Binding NotificationsLabel}"
+                                    IsChecked="{Binding NotificationsEnabled, Mode=OneWay}"
+                                    Click="SettingsNotifications_Click"
+                                    ToolTip="{Binding NotificationsNote}"/>
+                          <TextBlock Text="{Binding NotificationsNote}" Style="{DynamicResource UiCaptionText}"
+                                     TextWrapping="Wrap" Margin="0,3,0,0"/>
+                          <Border Height="1" Background="{DynamicResource UiLineBrush}" Margin="0,7,0,6"/>
+                          <CheckBox x:Name="SettingsNotificationSoundCheckBox"
+                                    Content="{Binding NotificationSoundLabel}"
+                                    IsChecked="{Binding NotificationSound, Mode=OneWay}"
+                                    Click="SettingsNotificationSound_Click"
+                                    ToolTip="{Binding NotificationSoundNote}"/>
+                          <TextBlock Text="{Binding NotificationSoundNote}" Style="{DynamicResource UiCaptionText}"
+                                     TextWrapping="Wrap" Margin="0,3,0,0"/>
+                        </StackPanel>
+                      </Border>
+                      <TextBlock Text="در انتظار هسته و زبان" Style="{StaticResource SettingsSectionTitle}"/>
                       <Border Style="{DynamicResource UiCardFlat}" Padding="6">
                         <ItemsControl ItemsSource="{Binding GeneralFeatureRows}"
                                       ItemTemplate="{StaticResource FeatureRowTemplate}"/>

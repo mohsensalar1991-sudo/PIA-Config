@@ -239,6 +239,16 @@ public static class MainLogic
 
     public static string Ltr(string value) => "\u2066" + value + "\u2069";
 
+    /// <summary>
+    /// Decides whether periodic UI refreshes should re-read settings and credentials from disk.
+    /// Fast refreshes reuse the cached snapshot until the interval has passed.
+    /// </summary>
+    public static bool ShouldReloadLocalFiles(bool fast, bool hasCache, DateTimeOffset lastReloadUtc, DateTimeOffset nowUtc, TimeSpan interval)
+    {
+        if (!fast || !hasCache) return true;
+        return nowUtc - lastReloadUtc >= interval;
+    }
+
     public readonly record struct WindowBounds(double Left, double Top, double Width, double Height);
 
     /// <summary>

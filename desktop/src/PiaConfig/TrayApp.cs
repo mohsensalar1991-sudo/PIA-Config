@@ -31,7 +31,10 @@ public static class TrayApp
                 try { app.Dispatcher.BeginInvoke(new Action(() => controller?.ShowMainWindow())); } catch { }
             }, null, Timeout.Infinite, executeOnlyOnce: false);
             // Show the window before any startup network work begins; background work never blocks the UI.
-            controller?.ShowMainWindow();
+            bool showWindowOnStart = true;
+            try { showWindowOnStart = !SettingsStore.Load().StartInTray; }
+            catch { }
+            if (showWindowOnStart) controller?.ShowMainWindow();
             _ = Task.Run(() => RunStartupRecoveryAsync());
             // Refresh the server list cache in the background on app start; never blocks the UI.
             _ = Task.Run(async () =>
@@ -51,11 +54,19 @@ public static class TrayApp
                 try
                 {
                     var settings = SettingsStore.Load();
-                    if (!settings.StartWithWindows) return;
-                    if (StartupTaskManager.VerifyInstalled(AppPaths.ExePath, out _)) return;
-                    if (!StartupTaskManager.SetEnabled(true, AppPaths.ExePath, out var error))
+                    if (settings.StartWithWindows)
                     {
-                        AppLog.Warn("PC-8315", "startup task sync failed: " + error);
+                        if (StartupTaskManager.VerifyInstalled(AppPaths.ExePath, out _)) return;
+                        if (!StartupTaskManager.SetEnabled(true, AppPaths.ExePath, out var error))
+                        {
+                            AppLog.Warn("PC-8315", "startup task sync failed: " + error);
+                        }
+                        return;
+                    }
+                    if (StartupTaskManager.IsInstalled(out bool installed, out _) && installed &&
+                        !StartupTaskManager.TryRemove(out var removeError))
+                    {
+                        AppLog.Warn("PC-8315", "stale startup task removal failed: " + removeError);
                     }
                 }
                 catch (Exception ex)

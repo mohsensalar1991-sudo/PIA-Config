@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -70,6 +71,11 @@ public partial class MiniHomeWindow : Window
     private TaskbarItemInfo? _taskbarItemInfo;
     private bool _cardsAnimatedOpen;
     private bool _panelAnimatedOpen;
+    private UiSettings? _refreshSettings;
+    private string? _refreshUsername;
+    private bool _hasRefreshCache;
+    private DateTimeOffset _lastLocalReloadUtc = DateTimeOffset.MinValue;
+    private bool _forceClose;
 
     public MiniHomeViewModel ViewModel => _viewModel;
     public ServerPanelViewModel ServerPanel => _serverPanel;
@@ -124,7 +130,12 @@ public partial class MiniHomeWindow : Window
             OnSettingsCardsChanged,
             hotkeyChanged: OnSettingsHotkeyChanged,
             startWithWindowsChanged: OnSettingsStartWithWindowsChanged,
-            taskbarProgressChanged: OnSettingsTaskbarProgressChanged);
+            taskbarProgressChanged: OnSettingsTaskbarProgressChanged,
+            closeToTrayChanged: _ => PersistUiSettings(),
+            startInTrayChanged: _ => PersistUiSettings(),
+            trayClickChanged: _ => PersistUiSettings(),
+            notificationsChanged: _ => PersistUiSettings(),
+            notificationSoundChanged: _ => PersistUiSettings());
         AccountContent.DataContext = _accountPanel;
         EventsContent.DataContext = _eventsPanel;
         SettingsContent.DataContext = _settingsPanel;
@@ -149,7 +160,7 @@ public partial class MiniHomeWindow : Window
         _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _timer.Tick += (_, _) =>
         {
-            RefreshView();
+            RefreshView(fast: true);
             if (_tray is not null && _viewModel.ShowCards)
             {
                 _ = RefreshTunnelStatsAsync();
@@ -164,8 +175,7 @@ public partial class MiniHomeWindow : Window
         Loaded += async (_, _) =>
         {
             RefreshView();
-            _timer.Start();
-            _ipTimer.Start();
+            UpdateTimersForVisibility();
             if (_tray is not null)
             {
                 await RefreshTargetsAsync();
@@ -183,11 +193,14 @@ public partial class MiniHomeWindow : Window
             if (_viewModel.PanelOpen && _viewModel.IsEventsTab) RefreshEventsPanel();
             RefreshView();
         };
-        Closing += (_, _) => SaveWindowState();
+        IsVisibleChanged += (_, _) => UpdateTimersForVisibility();
+        PreviewKeyDown += MiniHomeWindow_PreviewKeyDown;
+        Closing += OnWindowClosing;
         Closed += (_, _) =>
         {
             _timer.Stop();
             _ipTimer.Stop();
+            CancelActiveTests();
             _viewModel.PropertyChanged -= ViewModel_PropertyChanged;
             _globalHotkey.Pressed -= ToggleConnectionFromHotkey;
             _globalHotkey.Dispose();
@@ -198,6 +211,61 @@ public partial class MiniHomeWindow : Window
         };
 
         RefreshView();
+    }
+
+    /// <summary>Lets TrayController close the window even when CloseToTray is enabled.</summary>
+    public void CloseForShutdown()
+    {
+        _forceClose = true;
+        Close();
+    }
+
+    internal void CancelActiveTests()
+    {
+        try { _healthCts?.Cancel(); } catch { }
+        try { _speedCts?.Cancel(); } catch { }
+    }
+
+    private void OnWindowClosing(object? sender, CancelEventArgs e)
+    {
+        SaveWindowState();
+        if (!_forceClose && SettingsStore.Load().CloseToTray)
+        {
+            e.Cancel = true;
+            Hide();
+            return;
+        }
+        CancelActiveTests();
+    }
+
+    private void UpdateTimersForVisibility()
+    {
+        if (!IsLoaded) return;
+        if (IsVisible)
+        {
+            if (!_timer.IsEnabled) _timer.Start();
+            if (!_ipTimer.IsEnabled) _ipTimer.Start();
+        }
+        else
+        {
+            _timer.Stop();
+            _ipTimer.Stop();
+        }
+    }
+
+    private void MiniHomeWindow_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.F && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
+        {
+            _viewModel.SelectPanelTab(MiniPanelTab.Servers);
+            Dispatcher.BeginInvoke(new Action(() => ServerSearchBox?.Focus()), DispatcherPriority.Input);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.F5)
+        {
+            if (_serverPanel.RefreshCommand.CanExecute(null)) _serverPanel.RefreshCommand.Execute(null);
+            e.Handled = true;
+        }
     }
 
     private void ViewModel_PropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -459,18 +527,32 @@ public partial class MiniHomeWindow : Window
         UpdateMaximizeGlyph();
     }
 
-    private void RefreshView()
+    private void RefreshView(bool fast = false)
     {
         var snapshot = _tray?.GetUiSnapshot() ?? ReadStandaloneSnapshot();
         if (_cancelRequested && !(snapshot.Busy && snapshot.BusyConnecting))
         {
             _cancelRequested = false;
         }
-        var settings = SettingsStore.Load();
-        var quick = MiniHomeService.SelectQuickTarget(_allTargets, _healthStore.Records, settings, _displayNames);
-        string? username = CredentialStore.LoadUsername();
-        bool loggedIn = !string.IsNullOrWhiteSpace(username);
         var now = DateTimeOffset.UtcNow;
+        UiSettings settings;
+        string? username;
+        if (MainLogic.ShouldReloadLocalFiles(fast, _hasRefreshCache, _lastLocalReloadUtc, now, TimeSpan.FromSeconds(5)))
+        {
+            settings = SettingsStore.Load();
+            username = CredentialStore.LoadUsername();
+            _refreshSettings = settings;
+            _refreshUsername = username;
+            _hasRefreshCache = true;
+            _lastLocalReloadUtc = now;
+        }
+        else
+        {
+            settings = _refreshSettings!;
+            username = _refreshUsername;
+        }
+        var quick = MiniHomeService.SelectQuickTarget(_allTargets, _healthStore.Records, settings, _displayNames);
+        bool loggedIn = !string.IsNullOrWhiteSpace(username);
         var update = new MiniHomeUpdate(
             snapshot.Status,
             snapshot.StatusError,
@@ -776,7 +858,7 @@ public partial class MiniHomeWindow : Window
         finally
         {
             _loadingIp = false;
-            if (IsLoaded && IsVisible) RefreshView();
+            if (IsLoaded && IsVisible) RefreshView(fast: true);
         }
     }
 
@@ -824,7 +906,7 @@ public partial class MiniHomeWindow : Window
         finally
         {
             _statsLoading = false;
-            if (IsLoaded && IsVisible) RefreshView();
+            if (IsLoaded && IsVisible) RefreshView(fast: true);
         }
     }
 
@@ -975,6 +1057,11 @@ public partial class MiniHomeWindow : Window
     {
         var target = TargetFromSender(sender);
         if (target is null) return;
+        ToggleFavoriteTarget(target);
+    }
+
+    private void ToggleFavoriteTarget(ServerTarget target)
+    {
         try
         {
             var settings = SettingsStore.Load();
@@ -986,6 +1073,52 @@ public partial class MiniHomeWindow : Window
         catch (Exception ex)
         {
             AppLog.Warn("PC-8307", "mini home favorite toggle failed: " + ex.GetType().Name);
+        }
+    }
+
+    private void ServerRow_MouseRightButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is not FrameworkElement element || element.DataContext is not ServerPanelRow row) return;
+        var target = FindTarget(row.TargetKey);
+        if (target is null) return;
+        var menu = new ContextMenu
+        {
+            FlowDirection = FlowDirection.RightToLeft,
+            PlacementTarget = element,
+            Placement = PlacementMode.MousePoint,
+            Style = FindResource(typeof(ContextMenu)) as Style,
+        };
+        menu.Items.Add(BuildRowMenuItem("کپی IP سرور", () => CopyServerText(target.Server.Ip, "آدرس سرور کپی شد.")));
+        menu.Items.Add(BuildRowMenuItem("کپی نام سرور", () => CopyServerText(DisplayNameFor(target), "نام سرور کپی شد.")));
+        menu.Items.Add(new Separator { Style = FindResource(typeof(Separator)) as Style });
+        menu.Items.Add(BuildRowMenuItem("اتصال به این سرور", () => _ = ConnectToTargetAsync(target)));
+        menu.Items.Add(BuildRowMenuItem(row.IsFavorite ? "حذف از علاقه مندی ها" : "افزودن به علاقه مندی ها", () => ToggleFavoriteTarget(target)));
+        element.ContextMenu = menu;
+        menu.IsOpen = true;
+        e.Handled = true;
+    }
+
+    private MenuItem BuildRowMenuItem(string header, Action action)
+    {
+        var item = new MenuItem
+        {
+            Header = header,
+            Style = FindResource(typeof(MenuItem)) as Style,
+        };
+        item.Click += (_, _) => action();
+        return item;
+    }
+
+    private void CopyServerText(string text, string message)
+    {
+        try
+        {
+            Clipboard.SetText(text);
+            AppToast.Show("PiaConfig", message, ToastTone.Success, 2200);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("PC-8306", "copy server text failed: " + ex.GetType().Name);
         }
     }
 
@@ -1272,6 +1405,40 @@ public partial class MiniHomeWindow : Window
     {
         if (sender is not CheckBox box) return;
         _settingsPanel.SetStartWithWindows(box.IsChecked == true);
+    }
+
+    private void SettingsStartInTray_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not CheckBox box) return;
+        _settingsPanel.SetStartInTray(box.IsChecked == true);
+    }
+
+    private void SettingsCloseToTray_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not CheckBox box) return;
+        _settingsPanel.SetCloseToTray(box.IsChecked == true);
+    }
+
+    private void SettingsTrayClickWindow_Click(object sender, RoutedEventArgs e)
+    {
+        _settingsPanel.SetTrayClickAction("window");
+    }
+
+    private void SettingsTrayClickToggle_Click(object sender, RoutedEventArgs e)
+    {
+        _settingsPanel.SetTrayClickAction("toggle");
+    }
+
+    private void SettingsNotifications_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not CheckBox box) return;
+        _settingsPanel.SetNotificationsEnabled(box.IsChecked == true);
+    }
+
+    private void SettingsNotificationSound_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not CheckBox box) return;
+        _settingsPanel.SetNotificationSound(box.IsChecked == true);
     }
 
     private void SettingsApplyHotkey_Click(object sender, RoutedEventArgs e)
