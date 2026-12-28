@@ -673,8 +673,8 @@ public static class MainLogic
         if (favorite is null) return false;
         string canonical = favorite.Trim();
         if (string.Equals(slots[index], canonical, StringComparison.OrdinalIgnoreCase)) return false;
-        int other = slots.FindIndex(i => i != index &&
-            string.Equals(slots[i], canonical, StringComparison.OrdinalIgnoreCase));
+        int other = slots.FindIndex(pos => pos != index &&
+            string.Equals(slots[pos], canonical, StringComparison.OrdinalIgnoreCase));
         string displaced = other >= 0 ? slots[index] : "";
         slots[index] = canonical;
         if (other >= 0) slots[other] = displaced;

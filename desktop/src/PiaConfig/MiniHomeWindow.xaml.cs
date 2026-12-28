@@ -931,7 +931,7 @@ public partial class MiniHomeWindow : Window
                 : (list.UsingFreshCache
                     ? "فهرست سرورها از نسخه ذخیره شده تازه بارگذاری شد."
                     : "بروزرسانی آنلاین ناموفق بود؛ آخرین نسخه ذخیره شده استفاده شد.");
-            SyncServerPanelSource(DateTimeOffset.UtcNow, settings);
+            SyncServerPanelSource(DateTimeOffset.UtcNow);
             RefreshView();
         }
         catch (Exception ex)
