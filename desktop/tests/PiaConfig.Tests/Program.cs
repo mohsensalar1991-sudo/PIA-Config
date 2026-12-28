@@ -4540,7 +4540,7 @@ internal static class Program
               latencyDesc[3].Key == de1.Key && latencyDesc[4].Key == trStream.Key,
             "ServerPanelService latency sort descending keeps untested and failed at the end");
 
-        var speedRecords = new Dictionary<string, ServerHealthRecord>(StringComparer.OrdinalIgnoreCase)(records);
+        var speedRecords = new Dictionary<string, ServerHealthRecord>(records, StringComparer.OrdinalIgnoreCase);
         speedRecords[us1.Key] = new ServerHealthRecord { ServerKey = us1.Key, Healthy = true, LatencyMs = 180, DownloadMbps = 20, TestedAtUtc = now.AddMinutes(-5) };
         speedRecords[us2.Key] = new ServerHealthRecord { ServerKey = us2.Key, Healthy = true, LatencyMs = 90, DownloadMbps = 50, TestedAtUtc = now.AddMinutes(-5) };
         var speedAsc = ServerPanelService.SortTargets(
