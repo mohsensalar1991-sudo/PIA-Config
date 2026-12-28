@@ -299,8 +299,11 @@ internal static class Program
         Check(MainLogic.RegionDisplayName(new ServerTarget { Region = new RegionInfo { Id = "us_west", Name = "us_west" } }) == "US West", "Region display name title-cases lowercase ids");
         Check(MainLogic.CleanRegionName("de_berlin") == "DE Berlin", "Region display name replaces underscores");
         Check(MainLogic.CleanRegionName("US California") == "US California", "Region display name keeps existing capitalization");
-        Check(UiTheme.LoadThemeResources(UiThemeMode.Light).Count > 10 &&
-              UiTheme.LoadThemeResources(UiThemeMode.Dark).Count > 10, "Unified UI theme resources load");
+        var lightThemeCheck = UiTheme.LoadThemeResources(UiThemeMode.Light);
+        var darkThemeCheck = UiTheme.LoadThemeResources(UiThemeMode.Dark);
+        Check(lightThemeCheck.Contains("UiFontFamily") && lightThemeCheck.MergedDictionaries.Count == 2 &&
+              darkThemeCheck.Contains("UiFontFamily") && darkThemeCheck.MergedDictionaries.Count == 2,
+            "Unified UI theme resources load");
         Check(UiTheme.NormalizeThemeMode("LIGHT") == "light" && UiTheme.NormalizeThemeMode("bogus") == "auto" &&
               UiTheme.ResolveThemeMode("dark") == UiThemeMode.Dark &&
               UiTheme.ResolveThemeMode("light") == UiThemeMode.Light &&
