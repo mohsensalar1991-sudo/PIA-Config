@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Effects;
 
 namespace PiaConfig;
 
@@ -61,16 +62,16 @@ public static class AppDialog
         int chosen = cancelResult;
         var settings = SettingsStore.Load();
         var theme = UiTheme.LoadThemeResources(UiTheme.ResolveThemeMode(settings.ThemeMode));
-        var appBg = ResourceBrush(theme, "UiBgBrush", Brushes.Black);
+        var windowBg = ResourceBrush(theme, "UiWindowBrush", Brushes.Black);
         var panelBg = ResourceBrush(theme, "UiWindowAltBrush", Brushes.Black);
         var lineBrush = ResourceBrush(theme, "UiLineBrush", Brushes.Gray);
         var textBrush = ResourceBrush(theme, "UiTextBrush", Brushes.White);
+        var mutedBrush = ResourceBrush(theme, "UiMutedBrush", Brushes.Gray);
         var accentBrush = ResourceBrush(theme, "UiAccentBrush", Brushes.Orange);
         var successBrush = ResourceBrush(theme, "UiSuccessBrush", Brushes.Green);
         var errorBrush = ResourceBrush(theme, "UiErrorBrush", Brushes.Red);
         var accentSoftBrush = ResourceBrush(theme, "UiAccentSoftBrush", Brushes.Transparent);
         var errorSoftBrush = ResourceBrush(theme, "UiErrorSoftBrush", Brushes.Transparent);
-        var cardBrush = ResourceBrush(theme, "UiCardBrush", Brushes.Transparent);
         var font = theme["UiFontFamily"] as FontFamily ?? UiTheme.LoadAppFont();
 
         var window = new Window
@@ -78,10 +79,11 @@ public static class AppDialog
             WindowStyle = WindowStyle.None,
             ResizeMode = ResizeMode.NoResize,
             ShowInTaskbar = false,
+            AllowsTransparency = true,
+            Background = Brushes.Transparent,
             WindowStartupLocation = owner is not null && owner.IsLoaded ? WindowStartupLocation.CenterOwner : WindowStartupLocation.CenterScreen,
             SizeToContent = SizeToContent.Height,
-            Width = 480,
-            Background = appBg,
+            Width = 436,
             Foreground = textBrush,
             FontFamily = font,
             FontSize = 12.5,
@@ -101,10 +103,19 @@ public static class AppDialog
 
         var outer = new Border
         {
-            Background = appBg,
+            Background = windowBg,
             BorderBrush = lineBrush,
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(12),
+            Margin = new Thickness(18),
+            Effect = new DropShadowEffect
+            {
+                BlurRadius = 50,
+                ShadowDepth = 14,
+                Direction = 270,
+                Opacity = 0.5,
+                Color = Colors.Black,
+            },
         };
         var root = new Grid();
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -131,7 +142,7 @@ public static class AppDialog
             Height = 30,
             Padding = new Thickness(0),
             FontSize = 17,
-            Foreground = textBrush,
+            Foreground = mutedBrush,
             VerticalAlignment = VerticalAlignment.Top,
             Focusable = false,
         };
@@ -148,8 +159,14 @@ public static class AppDialog
             Tone.Error => errorBrush,
             Tone.Warning => accentBrush,
             Tone.Question => accentBrush,
-            _ => successBrush,
+            _ => accentBrush,
         };
+        var toneSoft = tone switch
+        {
+            Tone.Error => errorSoftBrush,
+            _ => accentSoftBrush,
+        };
+        if (tone == Tone.Info) toneColor = successBrush;
         string symbol = tone switch
         {
             Tone.Error => "!",
@@ -159,14 +176,12 @@ public static class AppDialog
         };
         var iconBadge = new Border
         {
-            Width = 26,
-            Height = 26,
-            CornerRadius = new CornerRadius(13),
-            BorderBrush = toneColor,
-            BorderThickness = new Thickness(1),
-            Background = tone == Tone.Error ? errorSoftBrush : (tone == Tone.Info ? cardBrush : accentSoftBrush),
+            Width = 28,
+            Height = 28,
+            CornerRadius = new CornerRadius(14),
+            Background = toneSoft,
             VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 0, 10),
+            Margin = new Thickness(0, 0, 0, 8),
             Child = new TextBlock
             {
                 Text = symbol,
@@ -183,7 +198,7 @@ public static class AppDialog
         var titleText = new TextBlock
         {
             Text = title,
-            FontSize = 13.5,
+            FontSize = 15,
             FontWeight = FontWeights.Bold,
             Foreground = textBrush,
             VerticalAlignment = VerticalAlignment.Center,
@@ -207,10 +222,10 @@ public static class AppDialog
         {
             Text = message,
             Foreground = textBrush,
-            FontSize = 12.5,
+            FontSize = 13,
             TextWrapping = TextWrapping.Wrap,
             LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
-            LineHeight = 22,
+            LineHeight = 23,
         };
         var messageScroll = new ScrollViewer
         {
@@ -233,7 +248,7 @@ public static class AppDialog
             buttonRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             if (i < buttons.Count - 1)
             {
-                buttonRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(10) });
+                buttonRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
             }
             var spec = buttons[i];
             var button = new Button

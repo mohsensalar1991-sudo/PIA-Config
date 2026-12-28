@@ -2,6 +2,12 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <!-- Design v6 dark palette. Keep keys in sync with ThemeColorsLight.xaml. -->
   <SolidColorBrush x:Key="UiBgBrush" Color="#04060C"/>
+  <RadialGradientBrush x:Key="UiBgGradientBrush" MappingMode="RelativeToBoundingBox"
+                       Center="0.5,-0.24" GradientOrigin="0.5,-0.24" RadiusX="2.37" RadiusY="0.56">
+    <GradientStop Color="#14213D" Offset="0"/>
+    <GradientStop Color="#0014213D" Offset="0.62"/>
+    <GradientStop Color="#0004060C" Offset="1"/>
+  </RadialGradientBrush>
   <SolidColorBrush x:Key="UiWindowBrush" Color="#0A1020"/>
   <SolidColorBrush x:Key="UiWindowAltBrush" Color="#0E1628"/>
   <SolidColorBrush x:Key="UiCardBrush" Color="#121C31"/>

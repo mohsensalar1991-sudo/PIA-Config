@@ -3889,7 +3889,7 @@ internal static class Program
         var baseStyles = light.MergedDictionaries[1];
         string[] brushKeys =
         {
-            "UiBgBrush", "UiWindowBrush", "UiWindowAltBrush", "UiCardBrush", "UiLineBrush", "UiTextBrush",
+            "UiBgBrush", "UiBgGradientBrush", "UiWindowBrush", "UiWindowAltBrush", "UiCardBrush", "UiLineBrush", "UiTextBrush",
             "UiMutedBrush", "UiAccentBrush", "UiAccentHoverBrush", "UiOnAccentBrush", "UiAccentSoftBrush",
             "UiSuccessBrush", "UiWarningBrush", "UiErrorBrush", "UiErrorSoftBrush", "UiCardBorderBrush",
             "UiCardHoverBrush", "UiSelectionBrush", "UiScrollThumbBrush",
@@ -3911,6 +3911,10 @@ internal static class Program
               ColorOf(darkColors, "UiBgBrush") == System.Windows.Media.Color.FromRgb(0x04, 0x06, 0x0C) &&
               ColorOf(darkColors, "UiAccentBrush") == System.Windows.Media.Color.FromRgb(0x7F, 0xA2, 0xFF),
             "UiTheme palettes use the design v6 light and dark base colors");
+        Check(darkColors["UiBgGradientBrush"] is System.Windows.Media.RadialGradientBrush darkGradient &&
+              darkGradient.GradientStops.Count == 3 &&
+              lightColors["UiBgGradientBrush"] is System.Windows.Media.SolidColorBrush,
+            "UiTheme dark palette has the top radial background gradient and light stays flat");
 
         string[] styleKeys =
         {
@@ -3928,8 +3932,15 @@ internal static class Program
         Check(HasKey(baseStyles, typeof(System.Windows.Controls.TextBox)) &&
               HasKey(baseStyles, typeof(System.Windows.Controls.PasswordBox)) &&
               HasKey(baseStyles, typeof(System.Windows.Controls.ListBox)) &&
-              HasKey(baseStyles, typeof(System.Windows.Controls.ListBoxItem)),
-            "UiTheme base dictionary provides implicit input and list styles");
+              HasKey(baseStyles, typeof(System.Windows.Controls.ListBoxItem)) &&
+              HasKey(baseStyles, typeof(System.Windows.Controls.ComboBox)) &&
+              HasKey(baseStyles, typeof(System.Windows.Controls.ComboBoxItem)) &&
+              HasKey(baseStyles, typeof(System.Windows.Controls.ToolTip)) &&
+              HasKey(baseStyles, typeof(System.Windows.Controls.ContextMenu)) &&
+              HasKey(baseStyles, typeof(System.Windows.Controls.MenuItem)) &&
+              HasKey(baseStyles, typeof(System.Windows.Controls.CheckBox)) &&
+              HasKey(baseStyles, typeof(System.Windows.Controls.Primitives.ScrollBar)),
+            "UiTheme base dictionary provides implicit input, list, combo, menu, tooltip, checkbox and scrollbar styles");
         var primaryStyle = (System.Windows.Style)baseStyles["UiButtonPrimary"];
         Check(primaryStyle.TargetType == typeof(System.Windows.Controls.Button) && primaryStyle.Setters.Count >= 3 &&
               primaryStyle.BasedOn is System.Windows.Style,
@@ -6070,6 +6081,9 @@ internal static class Program
         var dir = Environment.GetEnvironmentVariable("PIACONFIG_MINI_SCREENSHOT_DIR");
         if (string.IsNullOrWhiteSpace(dir)) return;
         Directory.CreateDirectory(dir);
+        string settingsPath = SettingsStore.DefaultPath;
+        bool existed = File.Exists(settingsPath);
+        string? originalText = existed ? File.ReadAllText(settingsPath) : null;
         var now = new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero);
         var connected = new QuickStatus
         {
@@ -6092,79 +6106,114 @@ internal static class Program
             ("mini-error.png", MiniTestUpdate(lastConnectCode: 1, lastError: "PC-3006: tunnel verification timed out", nowUtc: now)),
             ("mini-incomplete-cleanup.png", MiniTestUpdate(status: leftover, nowUtc: now)),
         };
-        foreach (var item in states)
-        {
-            var window = new MiniHomeWindow();
-            try
-            {
-                window.Show();
-                window.ViewModel.Update(item.Update);
-                SaveWindowContent(window, Path.Combine(dir, item.File));
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine("SCREENSHOT FAIL " + item.File + ": " + ex.GetType().Name + ": " + ex.Message);
-            }
-            finally
-            {
-                try { window.Close(); } catch { }
-            }
-        }
-        var cardsWindow = new MiniHomeWindow();
         try
         {
-            cardsWindow.Show();
-            if (cardsWindow.ViewModel.CardsExpanded || cardsWindow.ViewModel.PanelOpen)
+            foreach (var themeMode in new[] { "light", "dark" })
             {
-                cardsWindow.ViewModel.ToggleCardsCommand.Execute(null);
+                var baseSettings = SettingsStore.Load();
+                baseSettings.ThemeMode = themeMode;
+                baseSettings.NewUiCardsExpanded = false;
+                baseSettings.MiniWindowLeft = null;
+                baseSettings.MiniWindowTop = null;
+                baseSettings.CardOrder = new List<string>();
+                baseSettings.HiddenCards = new List<string>();
+                baseSettings.AlwaysOnTop = false;
+                SettingsStore.Save(baseSettings);
+                string prefix = themeMode + "-";
+                foreach (var item in states)
+                {
+                    var window = new MiniHomeWindow();
+                    try
+                    {
+                        window.Show();
+                        window.ViewModel.Update(item.Update);
+                        SaveWindowContent(window, Path.Combine(dir, prefix + item.File));
+                    }
+                    catch (Exception ex)
+                    {
+                        Console.WriteLine("SCREENSHOT FAIL " + prefix + item.File + ": " + ex.GetType().Name + ": " + ex.Message);
+                    }
+                    finally
+                    {
+                        try { window.Close(); } catch { }
+                    }
+                }
+                var cardsWindow = new MiniHomeWindow();
+                try
+                {
+                    cardsWindow.Show();
+                    if (cardsWindow.ViewModel.CardsExpanded || cardsWindow.ViewModel.PanelOpen)
+                    {
+                        cardsWindow.ViewModel.ToggleCardsCommand.Execute(null);
+                    }
+                    cardsWindow.ViewModel.ToggleCardsCommand.Execute(null);
+                    cardsWindow.UpdateLayout();
+                    cardsWindow.ViewModel.Update(MiniTestUpdate(status: connected,
+                        connectedDisplayName: "United States - Los Angeles 1", nowUtc: now));
+                    cardsWindow.ViewModel.UpdateCards(MiniTestCardsUpdate(now));
+                    SaveWindowContent(cardsWindow, Path.Combine(dir, prefix + "mini-cards.png"));
+                    cardsWindow.ViewModel.PanelCommand.Execute(null);
+                    cardsWindow.UpdateLayout();
+                    cardsWindow.ViewModel.Update(MiniTestUpdate(status: connected,
+                        connectedDisplayName: "United States - Los Angeles 1", nowUtc: now));
+                    cardsWindow.ViewModel.UpdateCards(MiniTestCardsUpdate(now));
+                    SaveWindowContent(cardsWindow, Path.Combine(dir, prefix + "mini-panel.png"));
+                    var sample = BuildServerPanelSample(now);
+                    cardsWindow.ServerPanel.UpdateSource(sample.Targets, sample.Names, sample.Infos, sample.Records, now);
+                    cardsWindow.ServerPanel.SetFavorites(new[] { MainLogic.FavoriteKey(sample.Targets[0]) });
+                    cardsWindow.ServerPanel.SyncLive(sample.Targets[0].Key, busy: false, loggedIn: true);
+                    cardsWindow.ServerPanel.SyncSelection(sample.Targets[0].Key);
+                    cardsWindow.ViewModel.SelectPanelTab(MiniPanelTab.Servers);
+                    cardsWindow.UpdateLayout();
+                    SaveWindowContent(cardsWindow, Path.Combine(dir, prefix + "mini-panel-servers.png"));
+                    cardsWindow.ServerPanel.SetTreeView(true);
+                    cardsWindow.UpdateLayout();
+                    SaveWindowContent(cardsWindow, Path.Combine(dir, prefix + "mini-panel-tree.png"));
+                    cardsWindow.ViewModel.SelectPanelTab(MiniPanelTab.Settings);
+                    cardsWindow.SettingsPanel.SelectTab(SettingsPageTab.Appearance);
+                    cardsWindow.UpdateLayout();
+                    SaveWindowContent(cardsWindow, Path.Combine(dir, prefix + "mini-panel-settings.png"));
+                    cardsWindow.ViewModel.SelectPanelTab(MiniPanelTab.Account);
+                    cardsWindow.AccountPanel.SyncLogin("sample-user", now.AddHours(-2), now);
+                    cardsWindow.UpdateLayout();
+                    SaveWindowContent(cardsWindow, Path.Combine(dir, prefix + "mini-panel-account.png"));
+                    cardsWindow.ViewModel.SelectPanelTab(MiniPanelTab.Events);
+                    cardsWindow.EventsPanel.UpdateEvents(new[]
+                    {
+                        new ImportantEvent(now.AddMinutes(-5), "INFO", "PC-3100", "اتصال برقرار شد — IP خروج: 203.0.113.5"),
+                        new ImportantEvent(now.AddMinutes(-10), "ERR", "PC-3006", "تایید اتصال تونل در زمان مقرر انجام نشد"),
+                    }, resetPage: true);
+                    cardsWindow.UpdateLayout();
+                    SaveWindowContent(cardsWindow, Path.Combine(dir, prefix + "mini-panel-events.png"));
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine("SCREENSHOT FAIL " + prefix + "mini-cards/mini-panel: " + ex.GetType().Name + ": " + ex.Message);
+                }
+                finally
+                {
+                    try { cardsWindow.Close(); } catch { }
+                }
             }
-            cardsWindow.ViewModel.ToggleCardsCommand.Execute(null);
-            cardsWindow.UpdateLayout();
-            cardsWindow.ViewModel.Update(MiniTestUpdate(status: connected,
-                connectedDisplayName: "United States - Los Angeles 1", nowUtc: now));
-            cardsWindow.ViewModel.UpdateCards(MiniTestCardsUpdate(now));
-            SaveWindowContent(cardsWindow, Path.Combine(dir, "mini-cards.png"));
-            cardsWindow.ViewModel.PanelCommand.Execute(null);
-            cardsWindow.UpdateLayout();
-            cardsWindow.ViewModel.Update(MiniTestUpdate(status: connected,
-                connectedDisplayName: "United States - Los Angeles 1", nowUtc: now));
-            cardsWindow.ViewModel.UpdateCards(MiniTestCardsUpdate(now));
-            SaveWindowContent(cardsWindow, Path.Combine(dir, "mini-panel.png"));
-            var sample = BuildServerPanelSample(now);
-            cardsWindow.ServerPanel.UpdateSource(sample.Targets, sample.Names, sample.Infos, sample.Records, now);
-            cardsWindow.ServerPanel.SetFavorites(new[] { MainLogic.FavoriteKey(sample.Targets[0]) });
-            cardsWindow.ServerPanel.SyncLive(sample.Targets[0].Key, busy: false, loggedIn: true);
-            cardsWindow.ServerPanel.SyncSelection(sample.Targets[0].Key);
-            cardsWindow.ViewModel.SelectPanelTab(MiniPanelTab.Servers);
-            cardsWindow.UpdateLayout();
-            SaveWindowContent(cardsWindow, Path.Combine(dir, "mini-panel-servers.png"));
-            cardsWindow.ServerPanel.SetTreeView(true);
-            cardsWindow.UpdateLayout();
-            SaveWindowContent(cardsWindow, Path.Combine(dir, "mini-panel-tree.png"));
-            cardsWindow.ViewModel.SelectPanelTab(MiniPanelTab.Settings);
-            cardsWindow.SettingsPanel.SelectTab(SettingsPageTab.Appearance);
-            cardsWindow.UpdateLayout();
-            SaveWindowContent(cardsWindow, Path.Combine(dir, "mini-panel-settings.png"));
-            cardsWindow.ViewModel.SelectPanelTab(MiniPanelTab.Account);
-            cardsWindow.AccountPanel.SyncLogin("sample-user", now.AddHours(-2), now);
-            cardsWindow.UpdateLayout();
-            SaveWindowContent(cardsWindow, Path.Combine(dir, "mini-panel-account.png"));
-            cardsWindow.ViewModel.SelectPanelTab(MiniPanelTab.Events);
-            cardsWindow.EventsPanel.UpdateEvents(new[]
-            {
-                new ImportantEvent(now.AddMinutes(-5), "INFO", "PC-3100", "اتصال برقرار شد — IP خروج: 203.0.113.5"),
-                new ImportantEvent(now.AddMinutes(-10), "ERR", "PC-3006", "تایید اتصال تونل در زمان مقرر انجام نشد"),
-            }, resetPage: true);
-            cardsWindow.UpdateLayout();
-            SaveWindowContent(cardsWindow, Path.Combine(dir, "mini-panel-events.png"));
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine("SCREENSHOT FAIL mini-cards/mini-panel: " + ex.GetType().Name + ": " + ex.Message);
         }
         finally
         {
-            try { cardsWindow.Close(); } catch { }
+            try
+            {
+                if (existed && originalText is not null)
+                {
+                    string? settingsDir = Path.GetDirectoryName(settingsPath);
+                    if (!string.IsNullOrEmpty(settingsDir)) Directory.CreateDirectory(settingsDir);
+                    File.WriteAllText(settingsPath, originalText, new UTF8Encoding(false));
+                }
+                else if (!existed && File.Exists(settingsPath))
+                {
+                    File.Delete(settingsPath);
+                }
+            }
+            catch
+            {
+            }
         }
         Check(true, "Mini Home state screenshots rendered to " + dir);
     }

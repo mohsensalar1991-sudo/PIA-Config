@@ -68,6 +68,8 @@ public partial class MiniHomeWindow : Window
     private HwndSource? _hotkeySource;
     private string _registeredHotkey = "";
     private TaskbarItemInfo? _taskbarItemInfo;
+    private bool _cardsAnimatedOpen;
+    private bool _panelAnimatedOpen;
 
     public MiniHomeViewModel ViewModel => _viewModel;
     public ServerPanelViewModel ServerPanel => _serverPanel;
@@ -136,6 +138,9 @@ public partial class MiniHomeWindow : Window
             cardsExpanded: settings.NewUiCardsExpanded);
         DataContext = _viewModel;
         _viewModel.PropertyChanged += ViewModel_PropertyChanged;
+        _cardsAnimatedOpen = _viewModel.ShowCards;
+        _panelAnimatedOpen = _viewModel.PanelOpen;
+        SetCardsArrowAngle(_viewModel.ShowCards ? 180 : 0);
         _taskbarItemInfo = new TaskbarItemInfo { ProgressState = TaskbarItemProgressState.None };
         TaskbarItemInfo = _taskbarItemInfo;
         SourceInitialized += OnWindowSourceInitialized;
@@ -202,6 +207,9 @@ public partial class MiniHomeWindow : Window
             ApplyLayout(initial: false, null, null);
             RefreshView();
             if (_viewModel.PanelOpen) OnPanelTabChanged();
+            AnimateCardsArrow(_viewModel.ShowCards);
+            AnimateOpenIfNeeded(CardsPanel, _viewModel.ShowCards, ref _cardsAnimatedOpen);
+            AnimateOpenIfNeeded(PanelHost, _viewModel.PanelOpen, ref _panelAnimatedOpen);
             if (_tray is not null && _viewModel.ShowCards)
             {
                 _ = RefreshPublicIpAsync();
@@ -1947,13 +1955,47 @@ public partial class MiniHomeWindow : Window
         Icon = source;
     }
 
+    private void SetCardsArrowAngle(double angle)
+    {
+        if (CardsArrowGlyph?.RenderTransform is RotateTransform rotate)
+        {
+            rotate.Angle = angle;
+        }
+    }
+
+    private void AnimateCardsArrow(bool showCards)
+    {
+        if (CardsArrowGlyph?.RenderTransform is not RotateTransform rotate) return;
+        double target = showCards ? 180 : 0;
+        if (Math.Abs(rotate.Angle - target) < 0.5) return;
+        var animation = new DoubleAnimation(target, TimeSpan.FromMilliseconds(150))
+        {
+            EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut },
+        };
+        rotate.BeginAnimation(RotateTransform.AngleProperty, animation);
+    }
+
+    private void AnimateOpenIfNeeded(FrameworkElement? element, bool open, ref bool wasOpen)
+    {
+        if (element is null) return;
+        if (open && !wasOpen)
+        {
+            var fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(150))
+            {
+                EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut },
+            };
+            element.BeginAnimation(OpacityProperty, fade);
+        }
+        wasOpen = open;
+    }
+
     private void UpdateSpinner(bool spinning)
     {
         if (spinning == _spinRunning) return;
         if (spinning)
         {
             _spinRunning = true;
-            var animation = new DoubleAnimation(0, 360, TimeSpan.FromSeconds(1.1))
+            var animation = new DoubleAnimation(0, 360, TimeSpan.FromSeconds(1))
             {
                 RepeatBehavior = RepeatBehavior.Forever,
             };

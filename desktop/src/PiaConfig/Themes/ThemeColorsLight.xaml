@@ -2,6 +2,7 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <!-- Design v6 light palette. Keep keys in sync with ThemeColorsDark.xaml. -->
   <SolidColorBrush x:Key="UiBgBrush" Color="#E6EAF2"/>
+  <SolidColorBrush x:Key="UiBgGradientBrush" Color="#E6EAF2"/>
   <SolidColorBrush x:Key="UiWindowBrush" Color="#FFFFFF"/>
   <SolidColorBrush x:Key="UiWindowAltBrush" Color="#FFFFFF"/>
   <SolidColorBrush x:Key="UiCardBrush" Color="#F4F6FA"/>

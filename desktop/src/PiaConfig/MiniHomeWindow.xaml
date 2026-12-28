@@ -17,7 +17,7 @@
         SnapsToDevicePixels="True"
         TextOptions.TextFormattingMode="Display">
   <shell:WindowChrome.WindowChrome>
-    <shell:WindowChrome CaptionHeight="40"
+    <shell:WindowChrome CaptionHeight="44"
                         ResizeBorderThickness="6"
                         CornerRadius="0"
                         GlassFrameThickness="0"
@@ -44,7 +44,7 @@
       </Style.Triggers>
     </Style>
 
-    <Style x:Key="ToneRingStyle" TargetType="Ellipse">
+    <Style x:Key="SpinRingStyle" TargetType="Path">
       <Setter Property="Stroke" Value="{DynamicResource UiMutedBrush}"/>
       <Style.Triggers>
         <DataTrigger Binding="{Binding Tone}" Value="{x:Static local:StatusTone.Accent}">
@@ -92,7 +92,8 @@
       <Setter Property="Width" Value="70"/>
       <Setter Property="Height" Value="70"/>
       <Setter Property="Padding" Value="0"/>
-      <Setter Property="Background" Value="{DynamicResource UiWindowBrush}"/>
+      <Setter Property="Background" Value="{DynamicResource UiCardBrush}"/>
+      <Setter Property="Foreground" Value="{DynamicResource UiMutedBrush}"/>
       <Setter Property="BorderBrush" Value="{DynamicResource UiMutedBrush}"/>
       <Setter Property="BorderThickness" Value="4"/>
       <Setter Property="Cursor" Value="Hand"/>
@@ -101,13 +102,18 @@
         <Setter.Value>
           <ControlTemplate TargetType="Button">
             <Grid>
+              <Ellipse x:Name="Halo"
+                       Margin="-6"
+                       Fill="{TemplateBinding Foreground}"
+                       Opacity="0.13"
+                       IsHitTestVisible="False"/>
               <Ellipse x:Name="Bd"
                        Fill="{TemplateBinding Background}"
                        Stroke="{TemplateBinding BorderBrush}"
                        StrokeThickness="{TemplateBinding BorderThickness}"/>
               <Path Width="30" Height="30"
                     Data="M 12,2 L 12,12 M 18.36,6.64 A 9,9 0 1 1 5.64,6.64"
-                    Stroke="{TemplateBinding BorderBrush}"
+                    Stroke="{TemplateBinding Foreground}"
                     StrokeThickness="2.4"
                     StrokeStartLineCap="Round"
                     StrokeEndLineCap="Round"
@@ -119,12 +125,14 @@
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True">
                 <Setter TargetName="Bd" Property="Fill" Value="{DynamicResource UiCardHoverBrush}"/>
+                <Setter TargetName="Halo" Property="Opacity" Value="0.2"/>
               </Trigger>
               <Trigger Property="IsPressed" Value="True">
                 <Setter TargetName="Bd" Property="Opacity" Value="0.82"/>
               </Trigger>
               <Trigger Property="IsEnabled" Value="False">
                 <Setter TargetName="Bd" Property="Opacity" Value="0.45"/>
+                <Setter TargetName="Halo" Property="Opacity" Value="0.06"/>
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -136,13 +144,19 @@
           <Setter Property="Height" Value="58"/>
         </DataTrigger>
         <DataTrigger Binding="{Binding Tone}" Value="{x:Static local:StatusTone.Accent}">
+          <Setter Property="Foreground" Value="{DynamicResource UiWarningBrush}"/>
           <Setter Property="BorderBrush" Value="{DynamicResource UiWarningBrush}"/>
         </DataTrigger>
         <DataTrigger Binding="{Binding Tone}" Value="{x:Static local:StatusTone.Success}">
+          <Setter Property="Foreground" Value="{DynamicResource UiSuccessBrush}"/>
           <Setter Property="BorderBrush" Value="{DynamicResource UiSuccessBrush}"/>
         </DataTrigger>
         <DataTrigger Binding="{Binding Tone}" Value="{x:Static local:StatusTone.Error}">
+          <Setter Property="Foreground" Value="{DynamicResource UiErrorBrush}"/>
           <Setter Property="BorderBrush" Value="{DynamicResource UiErrorBrush}"/>
+        </DataTrigger>
+        <DataTrigger Binding="{Binding IsSpinning}" Value="True">
+          <Setter Property="BorderBrush" Value="{DynamicResource UiLineBrush}"/>
         </DataTrigger>
       </Style.Triggers>
     </Style>
@@ -251,12 +265,13 @@
 
     <Style x:Key="MiniNavButtonStyle" TargetType="Button">
       <Setter Property="Width" Value="66"/>
-      <Setter Property="Height" Value="64"/>
-      <Setter Property="Margin" Value="0,0,0,6"/>
+      <Setter Property="Height" Value="62"/>
+      <Setter Property="Margin" Value="0,0,0,4"/>
       <Setter Property="Padding" Value="0,5"/>
       <Setter Property="Foreground" Value="{DynamicResource UiMutedBrush}"/>
       <Setter Property="Background" Value="Transparent"/>
       <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="FontSize" Value="12"/>
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="SnapsToDevicePixels" Value="True"/>
       <Setter Property="Template">
@@ -271,6 +286,7 @@
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True">
                 <Setter TargetName="Bd" Property="Background" Value="{DynamicResource UiCardHoverBrush}"/>
+                <Setter Property="Foreground" Value="{DynamicResource UiTextBrush}"/>
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -278,9 +294,9 @@
       </Setter>
       <Style.Triggers>
         <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="True">
-          <Setter Property="Background" Value="{DynamicResource UiSelectionBrush}"/>
+          <Setter Property="Background" Value="{DynamicResource UiCardBrush}"/>
           <Setter Property="Foreground" Value="{DynamicResource UiAccentBrush}"/>
-          <Setter Property="FontWeight" Value="SemiBold"/>
+          <Setter Property="FontWeight" Value="Bold"/>
         </DataTrigger>
       </Style.Triggers>
     </Style>
@@ -340,17 +356,20 @@
 
     <Style TargetType="ToolTip">
       <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}"/>
-      <Setter Property="FontSize" Value="11.5"/>
+      <Setter Property="FontSize" Value="12"/>
       <Setter Property="Foreground" Value="{DynamicResource UiTextBrush}"/>
       <Setter Property="Background" Value="{DynamicResource UiWindowBrush}"/>
       <Setter Property="BorderBrush" Value="{DynamicResource UiLineBrush}"/>
       <Setter Property="BorderThickness" Value="1"/>
-      <Setter Property="Padding" Value="7,4"/>
+      <Setter Property="Padding" Value="9,5"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="ToolTip">
             <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="7" Padding="{TemplateBinding Padding}">
+              <Border.Effect>
+                <DropShadowEffect BlurRadius="18" ShadowDepth="4" Opacity="0.32" Color="Black"/>
+              </Border.Effect>
               <ContentPresenter/>
             </Border>
           </ControlTemplate>
@@ -360,13 +379,13 @@
 
     <Style x:Key="PanelChipStyle" TargetType="Button">
       <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}"/>
-      <Setter Property="FontSize" Value="11.5"/>
+      <Setter Property="FontSize" Value="12"/>
       <Setter Property="Foreground" Value="{DynamicResource UiMutedBrush}"/>
       <Setter Property="Background" Value="{DynamicResource UiWindowBrush}"/>
       <Setter Property="BorderBrush" Value="{DynamicResource UiLineBrush}"/>
       <Setter Property="BorderThickness" Value="1"/>
-      <Setter Property="Height" Value="26"/>
-      <Setter Property="Padding" Value="8,0"/>
+      <Setter Property="Height" Value="28"/>
+      <Setter Property="Padding" Value="10,0"/>
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="SnapsToDevicePixels" Value="True"/>
       <Setter Property="Template">
@@ -600,14 +619,14 @@
       <Setter Property="Background" Value="{DynamicResource UiLineBrush}"/>
       <Setter Property="Foreground" Value="{DynamicResource UiAccentBrush}"/>
       <Setter Property="BorderThickness" Value="0"/>
-      <Setter Property="Height" Value="4"/>
+      <Setter Property="Height" Value="6"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="ProgressBar">
             <Grid x:Name="TemplateRoot" ClipToBounds="True">
-              <Border x:Name="PART_Track" Background="{TemplateBinding Background}" CornerRadius="2"/>
+              <Border x:Name="PART_Track" Background="{TemplateBinding Background}" CornerRadius="3"/>
               <Border x:Name="PART_Indicator" HorizontalAlignment="Left"
-                      Background="{TemplateBinding Foreground}" CornerRadius="2"/>
+                      Background="{TemplateBinding Foreground}" CornerRadius="3"/>
             </Grid>
           </ControlTemplate>
         </Setter.Value>
@@ -677,9 +696,9 @@
     </DataTemplate>
   </Window.Resources>
 
-  <Grid x:Name="Root" Background="{DynamicResource UiBgBrush}">
+  <Grid x:Name="Root" Background="{DynamicResource UiBgGradientBrush}">
     <Grid.RowDefinitions>
-      <RowDefinition Height="40"/>
+      <RowDefinition Height="46"/>
       <RowDefinition Height="*"/>
     </Grid.RowDefinitions>
 
@@ -751,17 +770,18 @@
           <StackPanel Margin="10,2,10,2" HorizontalAlignment="Stretch">
             <StackPanel x:Name="HeroPanel" HorizontalAlignment="Center">
               <Grid Width="82" Height="82" HorizontalAlignment="Center">
-                <Ellipse x:Name="SpinRing" Width="78" Height="78"
-                         Style="{StaticResource ToneRingStyle}"
-                         StrokeThickness="3" StrokeDashArray="1 2.6"
-                         StrokeStartLineCap="Round" StrokeEndLineCap="Round"
-                         Fill="Transparent" IsHitTestVisible="False"
-                         Visibility="{Binding IsSpinning, Converter={StaticResource BoolToVis}}"
-                         RenderTransformOrigin="0.5,0.5">
-                  <Ellipse.RenderTransform>
+                <Path x:Name="SpinRing" Width="82" Height="82"
+                      Style="{StaticResource SpinRingStyle}"
+                      Data="M 41,6 A 35,35 0 1 1 6,41"
+                      StrokeThickness="3.5"
+                      StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                      Fill="Transparent" IsHitTestVisible="False"
+                      Visibility="{Binding IsSpinning, Converter={StaticResource BoolToVis}}"
+                      RenderTransformOrigin="0.5,0.5">
+                  <Path.RenderTransform>
                     <RotateTransform Angle="0"/>
-                  </Ellipse.RenderTransform>
-                </Ellipse>
+                  </Path.RenderTransform>
+                </Path>
                 <Button x:Name="PowerButton" Style="{StaticResource MiniPowerStyle}"
                         HorizontalAlignment="Center" VerticalAlignment="Center"
                         Command="{Binding PowerCommand}"
@@ -824,7 +844,7 @@
                         Visibility="{Binding ShowCards, Converter={StaticResource BoolToVis}}"
                         Margin="0,4,0,2">
 
-              <Border x:Name="ProtectionCard" Style="{DynamicResource UiCardFlat}" Padding="8,7" Margin="0,0,0,5"
+              <Border x:Name="ProtectionCard" Style="{DynamicResource UiCardFlat}" Padding="7,9" Margin="0,0,0,5"
                       ToolTip="{Binding ProtectionToolTip}">
                 <Grid>
                   <Grid.ColumnDefinitions>
@@ -856,7 +876,7 @@
                 </Grid>
               </Border>
 
-              <Border x:Name="SelectedCard" Style="{DynamicResource UiCardFlat}" Padding="8,7" Margin="0,0,0,5">
+              <Border x:Name="SelectedCard" Style="{DynamicResource UiCardFlat}" Padding="7,9" Margin="0,0,0,5">
                 <StackPanel>
                   <TextBlock Text="سرور انتخاب شده" Style="{DynamicResource UiCaptionText}" Margin="0,0,0,4"/>
                   <Grid Visibility="{Binding SelectedServerAvailable, Converter={StaticResource BoolToVis}}">
@@ -909,18 +929,20 @@
                             Click="SelectedFavorite_Click"
                             ToolTip="{Binding SelectedFavoriteToolTip}"
                             AutomationProperties.Name="علاقه مندی سرور انتخاب شده">
-                      <TextBlock Text="★" FontSize="15" HorizontalAlignment="Center" VerticalAlignment="Center">
-                        <TextBlock.Style>
-                          <Style TargetType="TextBlock">
-                            <Setter Property="Foreground" Value="{DynamicResource UiMutedBrush}"/>
+                      <Path Width="14" Height="14" Stretch="Uniform" SnapsToDevicePixels="True"
+                            Data="M 12,3 L 14.8,8.7 L 21,9.6 L 16.5,14 L 17.6,20.2 L 12,17.3 L 6.4,20.2 L 7.5,14 L 3,9.6 L 9.2,8.7 Z"
+                            StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round">
+                        <Path.Style>
+                          <Style TargetType="Path">
+                            <Setter Property="Stroke" Value="{DynamicResource UiMutedBrush}"/>
                             <Style.Triggers>
                               <DataTrigger Binding="{Binding SelectedServer.IsFavorite}" Value="True">
-                                <Setter Property="Foreground" Value="{DynamicResource UiAccentBrush}"/>
+                                <Setter Property="Stroke" Value="{DynamicResource UiAccentBrush}"/>
                               </DataTrigger>
                             </Style.Triggers>
                           </Style>
-                        </TextBlock.Style>
-                      </TextBlock>
+                        </Path.Style>
+                      </Path>
                     </Button>
                     <Button Style="{DynamicResource UiIconButton}"
                             Width="26" Height="26" Margin="2,0,0,0"
@@ -937,7 +959,7 @@
                 </StackPanel>
               </Border>
 
-              <Border x:Name="RecentCard" Style="{DynamicResource UiCardFlat}" Padding="8,7" Margin="0,0,0,5">
+              <Border x:Name="RecentCard" Style="{DynamicResource UiCardFlat}" Padding="7,9" Margin="0,0,0,5">
                 <StackPanel>
                   <TextBlock Text="سرورهای اخیر" Style="{DynamicResource UiCaptionText}" Margin="0,0,0,3"/>
                   <ItemsControl ItemsSource="{Binding RecentServers}"
@@ -954,7 +976,7 @@
                 </StackPanel>
               </Border>
 
-              <Border x:Name="IpCard" Style="{DynamicResource UiCardFlat}" Padding="8,7" Margin="0,0,0,5">
+              <Border x:Name="IpCard" Style="{DynamicResource UiCardFlat}" Padding="7,9" Margin="0,0,0,5">
                 <Grid>
                   <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
@@ -968,7 +990,7 @@
                 </Grid>
               </Border>
 
-              <Border x:Name="TrafficCard" Style="{DynamicResource UiCardFlat}" Padding="8,7" Margin="0,0,0,5">
+              <Border x:Name="TrafficCard" Style="{DynamicResource UiCardFlat}" Padding="7,9" Margin="0,0,0,5">
                 <StackPanel>
                   <TextBlock Text="مصرف این اتصال" Style="{DynamicResource UiCaptionText}" Margin="0,0,0,4"/>
                   <Grid>
@@ -1006,7 +1028,7 @@
                 </StackPanel>
               </Border>
 
-              <Border x:Name="FavoritesCard" Style="{DynamicResource UiCardFlat}" Padding="8,7" Margin="0,0,0,2">
+              <Border x:Name="FavoritesCard" Style="{DynamicResource UiCardFlat}" Padding="7,9" Margin="0,0,0,2">
                 <StackPanel>
                   <Grid Margin="0,0,0,3">
                     <Grid.ColumnDefinitions>
@@ -1044,7 +1066,7 @@
           <TextBlock x:Name="VersionText" Text="{Binding VersionText}"
                      FlowDirection="RightToLeft"
                      FontFamily="{DynamicResource UiFontFamily}"
-                     FontSize="10.5" Foreground="{DynamicResource UiMutedBrush}" Opacity="0.75"
+                     FontSize="10.5" Foreground="{DynamicResource UiMutedBrush}" Opacity="0.65"
                      HorizontalAlignment="Left" VerticalAlignment="Center" Margin="12,0,0,0"/>
 
           <Button x:Name="CardsArrowButton" Style="{DynamicResource UiButtonGhost}"
@@ -1053,20 +1075,14 @@
                   Command="{Binding ToggleCardsCommand}"
                   ToolTip="{Binding ToggleCardsToolTip}"
                   AutomationProperties.Name="نمایش یا بستن کارت ها">
-            <Path Width="12" Height="12"
+            <Path x:Name="CardsArrowGlyph" Width="12" Height="12"
+                  Data="M 3,5 L 9,11 L 15,5"
                   Stroke="{DynamicResource UiMutedBrush}" StrokeThickness="1.6"
                   StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
-                  Stretch="Uniform" SnapsToDevicePixels="True">
-              <Path.Style>
-                <Style TargetType="Path">
-                  <Setter Property="Data" Value="M 3,5 L 9,11 L 15,5"/>
-                  <Style.Triggers>
-                    <DataTrigger Binding="{Binding ShowCards}" Value="True">
-                      <Setter Property="Data" Value="M 3,11 L 9,5 L 15,11"/>
-                    </DataTrigger>
-                  </Style.Triggers>
-                </Style>
-              </Path.Style>
+                  Stretch="Uniform" SnapsToDevicePixels="True" RenderTransformOrigin="0.5,0.5">
+              <Path.RenderTransform>
+                <RotateTransform Angle="0"/>
+              </Path.RenderTransform>
             </Path>
           </Button>
         </Grid>
@@ -1369,7 +1385,7 @@
                                       HealthyBrush="{DynamicResource UiSuccessBrush}"
                                       FailedBrush="{DynamicResource UiErrorBrush}"/>
                     <ProgressBar x:Name="HealthProgressBar"
-                                 Height="4"
+                                 Height="6"
                                  Margin="0,4,0,0"
                                  Minimum="0"
                                  Maximum="100"
@@ -1419,7 +1435,7 @@
                               Visibility="{Binding IsSpeedTesting, Converter={StaticResource BoolToVis}}"/>
                     </Grid>
                     <ProgressBar x:Name="SpeedProgressBar"
-                                 Height="4"
+                                 Height="6"
                                  Margin="0,5,0,0"
                                  Minimum="0"
                                  Maximum="100"
@@ -1438,7 +1454,7 @@
                 <!-- Flat list column headers -->
                 <Grid x:Name="ServerListHeader"
                       Grid.Row="5"
-                      Height="26"
+                      Height="28"
                       Margin="7,0,7,2"
                       Visibility="{Binding ShowFlatHeader, Converter={StaticResource BoolToVis}}">
                   <Grid.ColumnDefinitions>
@@ -1544,9 +1560,10 @@
                                         Click="ServerRowFavorite_Click"
                                         ToolTip="{Binding FavoriteToolTip}"
                                         AutomationProperties.Name="علاقه مندی">
-                                  <TextBlock Text="{Binding FavoriteGlyph}" FontSize="15"
-                                             Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
-                                             HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                  <Path Width="14" Height="14" Stretch="Uniform" SnapsToDevicePixels="True"
+                                        Data="M 12,3 L 14.8,8.7 L 21,9.6 L 16.5,14 L 17.6,20.2 L 12,17.3 L 6.4,20.2 L 7.5,14 L 3,9.6 L 9.2,8.7 Z"
+                                        StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                        Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"/>
                                 </Button>
                                 <Button Style="{StaticResource RowIconButtonStyle}"
                                         IsEnabled="{Binding ActionsEnabled}"
@@ -1569,6 +1586,12 @@
                                         SnapsToDevicePixels="True"/>
                                 </Button>
                               </StackPanel>
+                              <Border Grid.ColumnSpan="4" Width="3" HorizontalAlignment="Right" CornerRadius="2,0,0,2"
+                                      Background="{DynamicResource UiAccentBrush}"
+                                      Visibility="{Binding IsSelected, Converter={StaticResource BoolToVis}}"/>
+                              <Border Grid.ColumnSpan="4" Width="3" HorizontalAlignment="Right" CornerRadius="2,0,0,2"
+                                      Background="{DynamicResource UiSuccessBrush}"
+                                      Visibility="{Binding IsConnected, Converter={StaticResource BoolToVis}}"/>
                             </Grid>
                           </Border>
 
@@ -1645,9 +1668,10 @@
                                         Click="ServerRowFavorite_Click"
                                         ToolTip="{Binding FavoriteToolTip}"
                                         AutomationProperties.Name="علاقه مندی">
-                                  <TextBlock Text="{Binding FavoriteGlyph}" FontSize="15"
-                                             Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
-                                             HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                  <Path Width="14" Height="14" Stretch="Uniform" SnapsToDevicePixels="True"
+                                        Data="M 12,3 L 14.8,8.7 L 21,9.6 L 16.5,14 L 17.6,20.2 L 12,17.3 L 6.4,20.2 L 7.5,14 L 3,9.6 L 9.2,8.7 Z"
+                                        StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                        Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"/>
                                 </Button>
                                 <Button Style="{StaticResource RowIconButtonStyle}"
                                         IsEnabled="{Binding ActionsEnabled}"
@@ -1670,6 +1694,12 @@
                                         SnapsToDevicePixels="True"/>
                                 </Button>
                               </StackPanel>
+                              <Border Grid.ColumnSpan="4" Width="3" HorizontalAlignment="Right" CornerRadius="2,0,0,2"
+                                      Background="{DynamicResource UiAccentBrush}"
+                                      Visibility="{Binding IsSelected, Converter={StaticResource BoolToVis}}"/>
+                              <Border Grid.ColumnSpan="4" Width="3" HorizontalAlignment="Right" CornerRadius="2,0,0,2"
+                                      Background="{DynamicResource UiSuccessBrush}"
+                                      Visibility="{Binding IsConnected, Converter={StaticResource BoolToVis}}"/>
                             </Grid>
                           </Border>
 
@@ -2076,9 +2106,10 @@
                                         IsEnabled="{Binding CanMoveUp}"
                                         ToolTip="انتقال به بالا"
                                         AutomationProperties.Name="انتقال به بالا">
-                                  <TextBlock Text="↑" FontSize="13" HorizontalAlignment="Center"
-                                             VerticalAlignment="Center"
-                                             Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"/>
+                                  <Path Width="12" Height="12" Data="M 6,15 L 12,9 L 18,15" Stretch="Uniform"
+                                        Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                        StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                        StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                 </Button>
                                 <Button Grid.Column="1" Style="{DynamicResource UiIconButton}"
                                         Width="26" Height="26" Margin="2,0,0,0"
@@ -2086,9 +2117,10 @@
                                         IsEnabled="{Binding CanMoveDown}"
                                         ToolTip="انتقال به پایین"
                                         AutomationProperties.Name="انتقال به پایین">
-                                  <TextBlock Text="↓" FontSize="13" HorizontalAlignment="Center"
-                                             VerticalAlignment="Center"
-                                             Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"/>
+                                  <Path Width="12" Height="12" Data="M 6,9 L 12,15 L 18,9" Stretch="Uniform"
+                                        Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                        StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                        StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                 </Button>
                                 <TextBlock Grid.Column="2" Text="{Binding Title}" Style="{DynamicResource UiBodyText}"
                                            VerticalAlignment="Center" Margin="6,0,6,0"/>
@@ -2525,7 +2557,8 @@
                       <ItemsControl x:Name="EventsList" ItemsSource="{Binding Rows}">
                         <ItemsControl.ItemTemplate>
                           <DataTemplate>
-                            <Border BorderBrush="{DynamicResource UiLineBrush}" BorderThickness="0,0,0,1" Padding="8,6">
+                            <Border BorderBrush="{DynamicResource UiLineBrush}" BorderThickness="0,0,0,1"
+                                    MinHeight="34" Padding="10,7">
                               <Grid>
                                 <Grid.ColumnDefinitions>
                                   <ColumnDefinition Width="Auto"/>

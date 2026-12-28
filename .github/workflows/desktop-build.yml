@@ -40,6 +40,58 @@ jobs:
         run: |
           dotnet run --project desktop/tests/PiaConfig.Tests/PiaConfig.Tests.csproj -c Release
           if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Render design reference screenshots
+        shell: pwsh
+        env:
+          PIACONFIG_MINI_SCREENSHOT_DIR: ${{ runner.temp }}\mini-screenshots
+        run: |
+          $outDir = Join-Path $env:RUNNER_TEMP 'mini-screenshots'
+          $designDir = Join-Path $env:RUNNER_TEMP 'design-render'
+          New-Item -ItemType Directory -Force -Path $outDir, $designDir | Out-Null
+          $browser = @(
+            "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe",
+            "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe",
+            "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"
+          ) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+          if (-not $browser) { throw 'No headless browser found for design screenshots' }
+          $baseHtml = Get-Content 'desktop/design/PiaConfig-Design-v6_1.html' -Raw
+          $items = @(
+            @{ Name = 'mini-disconnected'; State = 'off'; Logged = $true; Mode = 'mini'; Tab = 0; Tree = $false; W = 312; H = 312 },
+            @{ Name = 'mini-not-logged-in'; State = 'off'; Logged = $false; Mode = 'mini'; Tab = 0; Tree = $false; W = 312; H = 312 },
+            @{ Name = 'mini-connecting'; State = 'wait'; Logged = $true; Mode = 'mini'; Tab = 0; Tree = $false; W = 312; H = 312 },
+            @{ Name = 'mini-connected'; State = 'on'; Logged = $true; Mode = 'mini'; Tab = 0; Tree = $false; W = 312; H = 312 },
+            @{ Name = 'mini-reconnecting'; State = 're'; Logged = $true; Mode = 'mini'; Tab = 0; Tree = $false; W = 312; H = 312 },
+            @{ Name = 'mini-error'; State = 'err'; Logged = $true; Mode = 'mini'; Tab = 0; Tree = $false; W = 312; H = 312 },
+            @{ Name = 'mini-incomplete-cleanup'; State = 'res'; Logged = $true; Mode = 'mini'; Tab = 0; Tree = $false; W = 312; H = 312 },
+            @{ Name = 'mini-cards'; State = 'on'; Logged = $true; Mode = 'cards'; Tab = 0; Tree = $false; W = 380; H = 744 },
+            @{ Name = 'mini-panel'; State = 'on'; Logged = $true; Mode = 'panel'; Tab = 0; Tree = $false; W = 1020; H = 744 },
+            @{ Name = 'mini-panel-servers'; State = 'on'; Logged = $true; Mode = 'panel'; Tab = 0; Tree = $false; W = 1020; H = 744 },
+            @{ Name = 'mini-panel-tree'; State = 'on'; Logged = $true; Mode = 'panel'; Tab = 0; Tree = $true; W = 1020; H = 744 },
+            @{ Name = 'mini-panel-settings'; State = 'on'; Logged = $true; Mode = 'panel'; Tab = 3; Tree = $false; W = 1020; H = 744 },
+            @{ Name = 'mini-panel-account'; State = 'on'; Logged = $true; Mode = 'panel'; Tab = 2; Tree = $false; W = 1020; H = 744 },
+            @{ Name = 'mini-panel-events'; State = 'on'; Logged = $true; Mode = 'panel'; Tab = 1; Tree = $false; W = 1020; H = 744 }
+          )
+          foreach ($theme in @('light', 'dark')) {
+            foreach ($item in $items) {
+              $loggedJs = if ($item.Logged) { 'true' } else { 'false' }
+              $treeJs = if ($item.Tree) { 'true' } else { 'false' }
+              $cardsJs = if ($item.Mode -ne 'mini') { 'true' } else { 'false' }
+              $openJs = if ($item.Mode -eq 'panel') { 'true' } else { 'false' }
+              $script = "setTheme('$theme'); logged=$loggedJs; demoSet('$($item.State)'); viewMode='$($item.Mode)'; cardsExpanded=$cardsJs; openP=$openJs; panelFrom='mini'; tab=$($item.Tab); treeView=$treeJs; setTab=0; draw();"
+              $injected = "<style>body{padding:16px !important;gap:0 !important}.demo,.note,.dnote,.showcase{display:none !important}</style><script>localStorage.clear();$script</script></body>"
+              $src = Join-Path $designDir ("design-{0}-{1}.html" -f $theme, $item.Name)
+              $out = Join-Path $outDir ("design-{0}-{1}.png" -f $theme, $item.Name)
+              Set-Content -Path $src -Value $baseHtml.Replace('</body>', $injected) -Encoding UTF8
+              $size = '{0},{1}' -f ($item.W + 32), ($item.H + 32)
+              $profile = Join-Path $designDir ("profile-" + [guid]::NewGuid().ToString('N'))
+              $fileUrl = 'file:///' + ($src -replace '\\', '/')
+              & $browser --headless=new --disable-gpu --hide-scrollbars --no-first-run --user-data-dir=$profile --virtual-time-budget=5000 --window-size=$size --screenshot=$out $fileUrl | Out-Null
+              if (-not (Test-Path $out)) { Write-Host "WARN design screenshot missing: $out" }
+            }
+          }
+          $rendered = @(Get-ChildItem $outDir -Filter 'design-*.png').Count
+          Write-Host "rendered $rendered design reference screenshots"
+          if ($rendered -lt 1) { throw 'No design reference screenshots were rendered' }
       - name: Upload Mini Home screenshots
         if: always()
         uses: actions/upload-artifact@v4
