@@ -1188,7 +1188,7 @@ internal static class Program
             var stableSettings = new UiSettings
             {
                 Favorites = new List<string> { keyOne, keyTwo },
-                HomeFavoriteSlots = new List<string> { keyOne, keyTwo },
+                HomeFavoriteSlots = new List<string> { keyOne, keyTwo, "", "", "", "", "", "", "", "" },
             };
             var newRegion = new RegionInfo
             {
