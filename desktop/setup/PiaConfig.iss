@@ -18,6 +18,7 @@ AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
 AppPublisher=PiaConfig
+AppCopyright=PiaConfig
 DefaultDirName={autopf}\PiaConfig
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
@@ -86,6 +87,12 @@ Name: "{autodesktop}\PiaConfig"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{
 Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"; Description: "{cm:PiaLaunchApp}"; Flags: nowait postinstall skipifsilent shellexec
 
 [Code]
+const
+  NetAdaptersKey = 'SYSTEM\CurrentControlSet\Control\Network\{4D36E972-E325-11CE-BFC1-08002BE10318}';
+  WintunRootKey = 'SYSTEM\CurrentControlSet\Enum\SWD\Wintun';
+  TunnelServiceKey = 'SYSTEM\CurrentControlSet\Services\PIAConfigTunnel';
+  TunnelAdapterName = 'PIAConfigTunnel';
+
 var
   DeleteUserData: Boolean;
   CleanupComplete: Boolean;
@@ -142,113 +149,148 @@ begin
   ExecHiddenAndWait(FileName, Params);
 end;
 
-function WatchdogTaskExists(): Boolean;
-begin
-  Result := ExecHiddenAndWait(ExpandConstant('{sys}\schtasks.exe'), '/query /tn PIAConfigTunnelWatchdog') = 0;
-end;
-
-function RemoveWatchdogTask(): Boolean;
+function TryDeleteScheduledTask(const TaskName: String): Boolean;
 var
+  Service, Folder, Task: Variant;
   I: Integer;
 begin
   Result := False;
+  try
+    Service := CreateOleObject('Schedule.Service');
+    Service.Connect;
+    Folder := Service.GetFolder('\');
+  except
+    Log('Task Scheduler COM connection failed for ' + TaskName + ': ' + GetExceptionMessage);
+    Exit;
+  end;
   for I := 0 to 1 do
   begin
-    RunHiddenAndWait(ExpandConstant('{sys}\schtasks.exe'), '/delete /tn PIAConfigTunnelWatchdog /f');
-    if not WatchdogTaskExists() then
-    begin
+    try
+      Folder.DeleteTask(TaskName, 0);
+    except
+      // DeleteTask raises if the task is already absent.
+    end;
+    try
+      Task := Folder.GetTask(TaskName);
+      // GetTask succeeded, so the task still exists.
+    except
       Result := True;
       Break;
     end;
     Sleep(500);
   end;
+  if not Result then
+    Log('could not remove scheduled task ' + TaskName);
+end;
+
+function RemoveWatchdogTask(): Boolean;
+begin
+  Result := TryDeleteScheduledTask('PIAConfigTunnelWatchdog');
   if not Result then
     Log('could not remove PIAConfigTunnelWatchdog scheduled task');
 end;
 
-function StartupTaskExists(): Boolean;
-begin
-  Result := ExecHiddenAndWait(ExpandConstant('{sys}\schtasks.exe'), '/query /tn PIAConfigStartup') = 0;
-end;
-
 function RemoveStartupTask(): Boolean;
-var
-  I: Integer;
 begin
-  Result := False;
-  for I := 0 to 1 do
-  begin
-    RunHiddenAndWait(ExpandConstant('{sys}\schtasks.exe'), '/delete /tn PIAConfigStartup /f');
-    if not StartupTaskExists() then
-    begin
-      Result := True;
-      Break;
-    end;
-    Sleep(500);
-  end;
+  Result := TryDeleteScheduledTask('PIAConfigStartup');
   if not Result then
     Log('could not remove PIAConfigStartup scheduled task');
 end;
 
+function ConnectionNameMatches(const GuidValue: String): Boolean;
+var
+  GuidKey, ConnectionName: String;
+begin
+  Result := False;
+  GuidKey := Trim(GuidValue);
+  if GuidKey = '' then Exit;
+  if Copy(GuidKey, 1, 1) <> '{' then
+    GuidKey := '{' + GuidKey + '}';
+  if RegQueryStringValue(HKLM64, NetAdaptersKey + '\' + GuidKey + '\Connection', 'Name', ConnectionName) then
+    Result := LowerCase(ConnectionName) = LowerCase(TunnelAdapterName);
+end;
+
 function TunnelAdapterExists(): Boolean;
 var
-  Code: Integer;
+  Subkeys: TArrayOfString;
+  I: Integer;
+  GuidKey: String;
 begin
-  Code := ExecHiddenAndWait(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
-    '-NoProfile -Command "if (Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq ''PIAConfigTunnel'' }) { exit 0 } else { exit 1 }"');
-  Result := (Code = 0);
+  Result := False;
+  if not RegGetSubkeyNames(HKLM64, NetAdaptersKey, Subkeys) then Exit;
+  for I := 0 to GetArrayLength(Subkeys) - 1 do
+  begin
+    GuidKey := Subkeys[I];
+    if Copy(GuidKey, 1, 1) <> '{' then Continue;
+    if ConnectionNameMatches(GuidKey) then
+    begin
+      Result := True;
+      Exit;
+    end;
+  end;
+end;
+
+function IsPiaWintunDevice(const InstanceName: String): Boolean;
+var
+  Candidate: String;
+begin
+  Result := False;
+  if ConnectionNameMatches(InstanceName) then
+  begin
+    Result := True;
+    Exit;
+  end;
+  if RegQueryStringValue(HKLM64, WintunRootKey + '\' + InstanceName, 'NetCfgInstanceId', Candidate) and
+     ConnectionNameMatches(Candidate) then
+  begin
+    Result := True;
+    Exit;
+  end;
+  if RegQueryStringValue(HKLM64, WintunRootKey + '\' + InstanceName + '\Device Parameters', 'NetCfgInstanceId', Candidate) and
+     ConnectionNameMatches(Candidate) then
+    Result := True;
 end;
 
 function TunnelWintunDeviceExists(): Boolean;
 var
-  Code: Integer;
-  Script: String;
+  Subkeys: TArrayOfString;
+  I: Integer;
 begin
-  Script :=
-    '$net = ''HKLM:\SYSTEM\CurrentControlSet\Control\Network\{4D36E972-E325-11CE-BFC1-08002BE10318}''; ' +
-    '$root = ''HKLM:\SYSTEM\CurrentControlSet\Enum\SWD\Wintun''; ' +
-    '$found = $false; ' +
-    'if (Test-Path -Path $root) { ' +
-    'Get-ChildItem -Path $root -ErrorAction SilentlyContinue | ForEach-Object { ' +
-    '$ids = @($_.PSChildName); ' +
-    '$v = (Get-ItemProperty -Path $_.PSPath -ErrorAction SilentlyContinue).NetCfgInstanceId; if ($v) { $ids += [string]$v }; ' +
-    '$v = (Get-ItemProperty -Path ($_.PSPath + ''\Device Parameters'') -ErrorAction SilentlyContinue).NetCfgInstanceId; if ($v) { $ids += [string]$v }; ' +
-    'foreach ($id in $ids) { $g = [string]$id; if (-not $g.StartsWith(''{'')) { $g = ''{'' + $g + ''}'' }; ' +
-    '$n = (Get-ItemProperty -Path ($net + ''\'' + $g + ''\Connection'') -ErrorAction SilentlyContinue).Name; ' +
-    'if ($n -ieq ''PIAConfigTunnel'') { $found = $true } } } }; ' +
-    'if ($found) { exit 0 } else { exit 1 }';
-  Code := ExecHiddenAndWait(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
-    '-NoProfile -Command "' + Script + '"');
-  Result := (Code = 0);
+  Result := False;
+  if not RegGetSubkeyNames(HKLM64, WintunRootKey, Subkeys) then Exit;
+  for I := 0 to GetArrayLength(Subkeys) - 1 do
+  begin
+    if IsPiaWintunDevice(Subkeys[I]) then
+    begin
+      Result := True;
+      Exit;
+    end;
+  end;
 end;
 
 function RemoveTunnelWintunDevice(): Boolean;
 var
-  Code: Integer;
-  Script: String;
+  Subkeys: TArrayOfString;
+  I, Code: Integer;
+  Failed: Boolean;
 begin
-  Script :=
-    'if (Get-Service -Name ''PIAConfigTunnel'' -ErrorAction SilentlyContinue) { exit 2 }; ' +
-    'if (Test-Path -Path ''HKLM:\SYSTEM\CurrentControlSet\Services\PIAConfigTunnel'') { exit 2 }; ' +
-    '$net = ''HKLM:\SYSTEM\CurrentControlSet\Control\Network\{4D36E972-E325-11CE-BFC1-08002BE10318}''; ' +
-    '$root = ''HKLM:\SYSTEM\CurrentControlSet\Enum\SWD\Wintun''; ' +
-    '$pnputil = Join-Path $env:SystemRoot ''System32\pnputil.exe''; ' +
-    '$failed = $false; ' +
-    'if (Test-Path -Path $root) { ' +
-    'Get-ChildItem -Path $root -ErrorAction SilentlyContinue | ForEach-Object { ' +
-    '$inst = [string]$_.PSChildName; $ids = @($inst); ' +
-    '$v = (Get-ItemProperty -Path $_.PSPath -ErrorAction SilentlyContinue).NetCfgInstanceId; if ($v) { $ids += [string]$v }; ' +
-    '$v = (Get-ItemProperty -Path ($_.PSPath + ''\Device Parameters'') -ErrorAction SilentlyContinue).NetCfgInstanceId; if ($v) { $ids += [string]$v }; ' +
-    '$exact = $false; ' +
-    'foreach ($id in $ids) { $g = [string]$id; if (-not $g.StartsWith(''{'')) { $g = ''{'' + $g + ''}'' }; ' +
-    '$n = (Get-ItemProperty -Path ($net + ''\'' + $g + ''\Connection'') -ErrorAction SilentlyContinue).Name; ' +
-    'if ($n -ieq ''PIAConfigTunnel'') { $exact = $true } }; ' +
-    'if ($exact) { & $pnputil /remove-device (''SWD\Wintun\'' + $inst) *> $null; ' +
-    'if (($LASTEXITCODE -eq 0) -or ($LASTEXITCODE -eq 3010)) { } else { $failed = $true } } } }; ' +
-    'if ($failed) { exit 1 } else { exit 0 }';
-  Code := ExecHiddenAndWait(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
-    '-NoProfile -Command "' + Script + '"');
-  Result := (Code = 0);
+  Result := False;
+  if RegKeyExists(HKLM64, TunnelServiceKey) then Exit;
+  if not RegGetSubkeyNames(HKLM64, WintunRootKey, Subkeys) then
+  begin
+    Result := True;
+    Exit;
+  end;
+  Failed := False;
+  for I := 0 to GetArrayLength(Subkeys) - 1 do
+  begin
+    if not IsPiaWintunDevice(Subkeys[I]) then Continue;
+    Code := ExecHiddenAndWait(ExpandConstant('{sys}\pnputil.exe'),
+      '/remove-device "SWD\Wintun\' + Subkeys[I] + '"');
+    if (Code <> 0) and (Code <> 3010) then
+      Failed := True;
+  end;
+  Result := not Failed;
 end;
 
 procedure NotifyCleanupWarning(const Message: String);
@@ -276,7 +318,7 @@ begin
   // Run it even when only watchdog-state.json remains so the app can clear that recovery state.
   if FileExists(Exe) and (FileExists(DataDir + '\state.json') or FileExists(DataDir + '\tunnel-lease.json') or
       FileExists(DataDir + '\session.conf') or FileExists(DataDir + '\watchdog-state.json') or
-      RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\PIAConfigTunnel') or TunnelWintunDeviceExists()) then
+      RegKeyExists(HKLM64, TunnelServiceKey) or TunnelWintunDeviceExists()) then
     DisconnectCode := ExecHiddenAndWait(Exe, 'disconnect');
   // Fallback: remove only our own PIAConfigTunnel service if anything remains.
   for I := 0 to 1 do
@@ -284,16 +326,13 @@ begin
     RunHiddenAndWait(ExpandConstant('{sys}\sc.exe'), 'stop PIAConfigTunnel');
     RunHiddenAndWait(ExpandConstant('{sys}\sc.exe'), 'delete PIAConfigTunnel');
     Sleep(1000);
-    if not RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\PIAConfigTunnel') then
+    if not RegKeyExists(HKLM64, TunnelServiceKey) then
       Break;
   end;
-  // Fallback: remove only our own PIAConfigTunnel adapter if anything remains.
-  RunHiddenAndWait(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
-    '-NoProfile -Command "Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq ''PIAConfigTunnel'' } | ForEach-Object { Disable-NetAdapter -Name $_.Name -Confirm:$false -ErrorAction SilentlyContinue; Remove-NetAdapter -Name $_.Name -Confirm:$false -ErrorAction SilentlyContinue }"');
   // Fallback: remove only our exact leftover Wintun SWD PnP device when the service is gone.
   if not RemoveTunnelWintunDevice() then
     Log('Wintun PnP device removal returned non-zero or PIAConfigTunnel service still present');
-  ServicePresent := RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\PIAConfigTunnel');
+  ServicePresent := RegKeyExists(HKLM64, TunnelServiceKey);
   AdapterPresent := TunnelAdapterExists() or TunnelWintunDeviceExists();
   StatePresent := FileExists(DataDir + '\state.json');
   LeasePresent := FileExists(DataDir + '\tunnel-lease.json');
@@ -338,7 +377,7 @@ begin
   Result := '';
   NeedsRestart := False;
   if FileExists(ExpandConstant('{app}\{#AppExeName}')) or
-     RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\PIAConfigTunnel') or
+     RegKeyExists(HKLM64, TunnelServiceKey) or
      TunnelWintunDeviceExists() then
   begin
     if not StopTunnelAndApp() then

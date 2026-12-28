@@ -62,8 +62,8 @@
   Protection history (or add a temporary exclusion), verify its SHA-256, and submit the file to
   Microsoft's false-positive portal at https://www.microsoft.com/en-us/wdsi/filesubmission.
   Authenticode code signing of `Setup.exe` and `PiaConfig.exe` is the permanent way to avoid
-  reputation and SmartScreen warnings; the installer PowerShell calls intentionally do not use
-  `-ExecutionPolicy Bypass`.
+  reputation and SmartScreen warnings; the installer uses native Task Scheduler COM, registry
+  queries and `pnputil` instead of PowerShell commands.
 - The SHA-256 of the built `Setup.exe` is published in the CI evidence report for the current
   version (`desktop/setup/results/SETUP-REPORT-0.7.0.md`) and printed in the workflow log.
   `desktop/setup/results/SETUP-REPORT.md` and `setup-results.json` are the preserved historical
