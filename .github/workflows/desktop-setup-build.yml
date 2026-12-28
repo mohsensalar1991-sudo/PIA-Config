@@ -60,6 +60,26 @@ jobs:
           if ($code -ne 0) { exit 1 }
           $setup = Join-Path $work 'out\Setup.exe'
           Write-Host ("setup_build_seconds=" + [math]::Round($sw.Elapsed.TotalSeconds, 1) + " setup_bytes=" + (Get-Item -LiteralPath $setup).Length)
+      - name: Scan Setup.exe with Windows Defender
+        shell: pwsh
+        run: |
+          $setup = Join-Path $env:RUNNER_TEMP 'setup\out\Setup.exe'
+          $mp = Join-Path $env:ProgramFiles 'Windows Defender\MpCmdRun.exe'
+          Write-Host ("defender_present=" + (Test-Path -LiteralPath $mp))
+          if (-not (Test-Path -LiteralPath $mp)) { exit 0 }
+          try {
+            Get-MpComputerStatus | Select-Object AMServiceEnabled, RealTimeProtectionEnabled, AntivirusSignatureVersion, AntivirusSignatureLastUpdated | Format-List | Out-String | Write-Host
+            & $mp -SignatureUpdate -MMPC | Out-Host
+            & $mp -Scan -ScanType 3 -File $setup -DisableRemediation | Out-Host
+            Write-Host ("defender_scan_exit=" + $LASTEXITCODE)
+            try {
+              Get-MpThreatDetection | Sort-Object InitialDetectionTime -Descending | Select-Object -First 5 | Format-List | Out-String | Write-Host
+            } catch {
+              Write-Host ("threat_history_error=" + $_.Exception.Message)
+            }
+          } catch {
+            Write-Host ("defender_scan_error=" + $_.Exception.Message)
+          }
       - name: Upload Setup artifact
         uses: actions/upload-artifact@v4
         with:
