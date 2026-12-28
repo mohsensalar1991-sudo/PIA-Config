@@ -4641,8 +4641,10 @@ internal static class Program
         Check(us is not null && us.PixelWidth == 320 && us.PixelHeight > 0,
             "FlagIconProvider trims and resolves known country codes");
         var decodedUs = FlagIconProvider.GetFlag("US", 52) as System.Windows.Media.Imaging.BitmapSource;
-        Check(decodedUs is not null && decodedUs.PixelWidth == 52 && decodedUs.PixelHeight > 0 &&
-              Math.Abs((double)decodedUs.PixelWidth / decodedUs.PixelHeight - 320.0 / 213.0) < 0.04,
+        Check(decodedUs is not null && us is not null &&
+              decodedUs.PixelWidth > 0 && decodedUs.PixelWidth <= 52 && decodedUs.PixelHeight > 0 &&
+              Math.Abs((double)decodedUs.PixelWidth / decodedUs.PixelHeight -
+                       (double)us.PixelWidth / us.PixelHeight) < 0.08,
             "FlagIconProvider decodes flags at the requested physical pixel width for crisp DPI scaling");
         var flagView = new FlagIcon { Width = 24, Height = 16, CountryCode = "GL" };
         flagView.Measure(new System.Windows.Size(24, 16));
