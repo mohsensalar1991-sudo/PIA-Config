@@ -4782,13 +4782,13 @@ internal static class Program
 
         int connects = 0, cancels = 0, disconnects = 0, panels = 0, logins = 0;
         var vm = new MiniHomeViewModel(
-            "0.11.0",
+            "0.11.1",
             connect: () => { connects++; return Task.CompletedTask; },
             cancelConnect: () => { cancels++; return Task.CompletedTask; },
             disconnect: () => { disconnects++; return Task.CompletedTask; },
             openPanel: () => panels++,
             openLogin: () => logins++);
-        Check(vm.VersionText == "نسخه " + MainLogic.Ltr("0.11.0"), "MiniHomeViewModel version text comes from the app and uses Ltr");
+        Check(vm.VersionText == "نسخه " + MainLogic.Ltr("0.11.1"), "MiniHomeViewModel version text comes from the app and uses Ltr");
 
         var texts = new List<string>();
         void Collect()
@@ -7291,6 +7291,18 @@ internal static class Program
             ("mini-error.png", MiniTestUpdate(lastConnectCode: 1, lastError: "PC-3006: tunnel verification timed out", nowUtc: now)),
             ("mini-incomplete-cleanup.png", MiniTestUpdate(status: leftover, nowUtc: now)),
         };
+        var expectedScreenshots = states.Select(s => s.File).Concat(new[]
+        {
+            "mini-cards.png", "mini-cards-10-favorites.png", "mini-cards-high-ping.png",
+            "mini-panel.png", "mini-panel-servers.png", "mini-panel-tree.png",
+            "mini-panel-servers-high-ping.png", "mini-panel-favorites-40.png",
+            "mini-panel-settings.png", "mini-panel-settings-connection.png",
+            "mini-panel-settings-bypass.png", "mini-panel-settings-general.png",
+            "mini-panel-settings-usage.png", "mini-panel-settings-data.png",
+            "mini-panel-settings-about.png", "mini-panel-account.png",
+            "mini-panel-events.png", "message-center-dialog.png",
+        }).ToArray();
+        int screenshotErrors = 0;
         try
         {
             foreach (var themeMode in new[] { "light", "dark" })
@@ -7322,6 +7334,7 @@ internal static class Program
                     }
                     catch (Exception ex)
                     {
+                        screenshotErrors++;
                         Console.WriteLine("SCREENSHOT FAIL " + prefix + item.File + ": " + ex.GetType().Name + ": " + ex.Message);
                     }
                     finally
@@ -7462,11 +7475,13 @@ internal static class Program
                     }
                     catch (Exception ex)
                     {
+                        screenshotErrors++;
                         Console.WriteLine("SCREENSHOT FAIL " + prefix + "message-center-dialog: " + ex.GetType().Name + ": " + ex.Message);
                     }
                 }
                 catch (Exception ex)
                 {
+                    screenshotErrors++;
                     Console.WriteLine("SCREENSHOT FAIL " + prefix + "mini-cards/mini-panel: " + ex.GetType().Name + ": " + ex.Message);
                 }
                 finally
@@ -7494,7 +7509,17 @@ internal static class Program
             {
             }
         }
-        Check(true, "Mini Home state screenshots rendered to " + dir);
+        int missingScreenshots = 0;
+        foreach (var themeMode in new[] { "light", "dark" })
+        {
+            foreach (var file in expectedScreenshots)
+            {
+                if (!File.Exists(Path.Combine(dir, themeMode + "-" + file))) missingScreenshots++;
+            }
+        }
+        Check(screenshotErrors == 0 && missingScreenshots == 0,
+            "Mini Home state screenshots rendered for light and dark themes (" +
+            (expectedScreenshots.Length * 2) + " files) to " + dir);
     }
 
     private static void RunServerListPerformanceBenchmark()
