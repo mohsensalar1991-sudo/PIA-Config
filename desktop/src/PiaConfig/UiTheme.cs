@@ -666,6 +666,20 @@ public static class UiTheme
         return UiThemeMode.Light;
     }
 
+    public static string NormalizeThemeMode(string? mode)
+    {
+        string value = (mode ?? "").Trim().ToLowerInvariant();
+        return value is "auto" or "light" or "dark" ? value : "auto";
+    }
+
+    public static UiThemeMode ResolveThemeMode(string? mode)
+    {
+        string value = NormalizeThemeMode(mode);
+        if (value == "dark") return UiThemeMode.Dark;
+        if (value == "light") return UiThemeMode.Light;
+        return DetectSystemTheme();
+    }
+
     public static ImageSource? LoadWindowIcon()
     {
         try

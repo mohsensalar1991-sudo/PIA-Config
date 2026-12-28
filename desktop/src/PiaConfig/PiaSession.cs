@@ -45,20 +45,48 @@ public static class TokenStore
         }
     }
 
+    private static bool TryReadStored(string? path, out StoredToken? stored)
+    {
+        stored = null;
+        try
+        {
+            var p = path ?? DefaultPath;
+            if (!File.Exists(p)) return false;
+            var blob = Convert.FromBase64String(File.ReadAllText(p).Trim());
+            var json = Encoding.UTF8.GetString(Dpapi.Unprotect(blob));
+            stored = JsonSerializer.Deserialize<StoredToken>(json);
+            return stored is not null;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     public static string? TryLoad(string username, TimeSpan maxAge, string? path = null)
     {
         try
         {
-            var p = path ?? DefaultPath;
-            if (!File.Exists(p)) return null;
-            var blob = Convert.FromBase64String(File.ReadAllText(p).Trim());
-            var json = Encoding.UTF8.GetString(Dpapi.Unprotect(blob));
-            var stored = JsonSerializer.Deserialize<StoredToken>(json);
-            if (stored?.token is null || stored.username is null) return null;
+            if (!TryReadStored(path, out var stored) || stored?.token is null || stored.username is null) return null;
             if (!string.Equals(stored.username, username, StringComparison.OrdinalIgnoreCase)) return null;
             var age = DateTimeOffset.UtcNow - stored.obtainedAtUtc;
             if (age < TimeSpan.FromMinutes(-5) || age > maxAge) return null;
             return stored.token;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public static DateTimeOffset? TryGetObtainedAtUtc(string? username, string? path = null)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(username)) return null;
+            if (!TryReadStored(path, out var stored) || stored?.username is null) return null;
+            if (!string.Equals(stored.username.Trim(), username.Trim(), StringComparison.OrdinalIgnoreCase)) return null;
+            return stored.obtainedAtUtc;
         }
         catch
         {

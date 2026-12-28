@@ -48,16 +48,42 @@ public static class AppToast
             SizeToContent = SizeToContent.Height;
             Width = 380;
             FlowDirection = FlowDirection.RightToLeft;
-            FontFamily = UiTheme.LoadAppFont();
-            FontSize = UiTheme.BaseFontSize;
-            Resources.MergedDictionaries.Add(UiTheme.LoadResources());
-
-            var lightBrush = tone switch
+            bool newTheme = SettingsStore.Load().FeatureFlags.NewUi;
+            ResourceDictionary? newResources = null;
+            Brush panelBrush, lineBrush, textBrush, toneBrush;
+            if (newTheme)
             {
-                ToastTone.Success => UiTheme.SuccessBrush,
-                ToastTone.Error => UiTheme.ErrorBrush,
-                _ => UiTheme.AccentBrush,
-            };
+                var settings = SettingsStore.Load();
+                newResources = UiTheme.LoadThemeResources(UiTheme.ResolveThemeMode(settings.ThemeMode));
+                panelBrush = ResourceBrush(newResources, "UiWindowBrush", Brushes.Black);
+                lineBrush = ResourceBrush(newResources, "UiLineBrush", Brushes.Gray);
+                textBrush = ResourceBrush(newResources, "UiTextBrush", Brushes.White);
+                toneBrush = ResourceBrush(newResources, tone switch
+                {
+                    ToastTone.Success => "UiSuccessBrush",
+                    ToastTone.Error => "UiErrorBrush",
+                    _ => "UiWarningBrush",
+                }, Brushes.Orange);
+                FontFamily = newResources["UiFontFamily"] as FontFamily ?? UiTheme.LoadAppFont();
+                FontSize = 12.5;
+            }
+            else
+            {
+                panelBrush = UiTheme.PanelBrush;
+                lineBrush = UiTheme.LineBrush;
+                textBrush = UiTheme.TextBrush;
+                toneBrush = tone switch
+                {
+                    ToastTone.Success => UiTheme.SuccessBrush,
+                    ToastTone.Error => UiTheme.ErrorBrush,
+                    _ => UiTheme.AccentBrush,
+                };
+                FontFamily = UiTheme.LoadAppFont();
+                FontSize = UiTheme.BaseFontSize;
+            }
+            Resources.MergedDictionaries.Add(newResources ?? UiTheme.LoadResources());
+
+            var lightBrush = toneBrush;
             var light = new Ellipse
             {
                 Width = 12,
@@ -70,14 +96,14 @@ public static class AppToast
             {
                 Text = title,
                 FontWeight = FontWeights.Bold,
-                Foreground = UiTheme.TextBrush,
-                FontSize = 14.5,
+                Foreground = textBrush,
+                FontSize = newTheme ? 12.5 : 14.5,
             };
             var bodyText = new TextBlock
             {
                 Text = message,
-                Foreground = UiTheme.TextBrush,
-                FontSize = 13.5,
+                Foreground = textBrush,
+                FontSize = newTheme ? 12 : 13.5,
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 3, 0, 0),
             };
@@ -93,11 +119,11 @@ public static class AppToast
             grid.Children.Add(textStack);
             var card = new Border
             {
-                Background = UiTheme.PanelBrush,
-                BorderBrush = UiTheme.LineBrush,
+                Background = panelBrush,
+                BorderBrush = lineBrush,
                 BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(8),
-                Padding = new Thickness(14),
+                CornerRadius = new CornerRadius(newTheme ? 10 : 8),
+                Padding = new Thickness(newTheme ? 12 : 14),
                 Margin = new Thickness(6),
                 Child = grid,
                 Cursor = Cursors.Hand,
@@ -120,5 +146,16 @@ public static class AppToast
             };
             Closed += (_, _) => _timer.Stop();
         }
+    }
+
+    private static Brush ResourceBrush(ResourceDictionary dictionary, string key, Brush fallback)
+    {
+        if (dictionary.Contains(key) && dictionary[key] is Brush direct) return direct;
+        foreach (var merged in dictionary.MergedDictionaries)
+        {
+            var value = ResourceBrush(merged, key, null!);
+            if (value is not null) return value;
+        }
+        return fallback;
     }
 }

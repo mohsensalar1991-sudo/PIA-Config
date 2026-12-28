@@ -1,0 +1,529 @@
+using System.ComponentModel;
+using System.Globalization;
+using System.Runtime.CompilerServices;
+using System.Windows.Input;
+
+namespace PiaConfig;
+
+public enum SettingsPageTab
+{
+    Appearance = 0,
+    Connection = 1,
+    Bypass = 2,
+    General = 3,
+    Usage = 4,
+    Data = 5,
+    About = 6,
+}
+
+public sealed class SettingsFeatureRow
+{
+    public string Title { get; init; } = "";
+    public string Description { get; init; } = "";
+    public bool HasDescription => !string.IsNullOrWhiteSpace(Description);
+    public string Badge { get; init; } = "به زودی";
+    public string ToolTip { get; init; } = "";
+    public string TrailingText { get; init; } = "";
+    public bool HasTrailingText => !string.IsNullOrWhiteSpace(TrailingText);
+    public string FlagKey { get; init; } = "";
+}
+
+/// <summary>Pure state and wording for the Settings page in the new panel.</summary>
+public sealed class SettingsPanelViewModel : INotifyPropertyChanged
+{
+    private readonly Action<string>? _themeChanged;
+    private readonly Action<long>? _speedSizeChanged;
+    private readonly MiniRelayCommand _themeAutoCommand;
+    private readonly MiniRelayCommand _themeLightCommand;
+    private readonly MiniRelayCommand _themeDarkCommand;
+    private readonly IReadOnlyList<SettingsFeatureRow> _allFeatureRows;
+    private string _themeMode = "auto";
+    private SettingsPageTab _activeTab = SettingsPageTab.Appearance;
+    private long _speedDownloadBytes = SpeedTester.DefaultDownloadBytes;
+    private string _noteText = "";
+    private StatusTone _noteTone = StatusTone.Muted;
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    public SettingsPanelViewModel(
+        UiSettings? initialSettings = null,
+        Action<string>? themeChanged = null,
+        Action<long>? speedSizeChanged = null)
+    {
+        _themeChanged = themeChanged;
+        _speedSizeChanged = speedSizeChanged;
+        var settings = initialSettings ?? new UiSettings();
+        _themeMode = UiTheme.NormalizeThemeMode(settings.ThemeMode);
+        long bytes = settings.SpeedTestSizeBytes > 0 ? settings.SpeedTestSizeBytes : SpeedTester.DefaultDownloadBytes;
+        _speedDownloadBytes = SpeedTester.ClampBytes(bytes);
+
+        _themeAutoCommand = new MiniRelayCommand(() => SetThemeMode("auto"));
+        _themeLightCommand = new MiniRelayCommand(() => SetThemeMode("light"));
+        _themeDarkCommand = new MiniRelayCommand(() => SetThemeMode("dark"));
+
+        AppearanceFeatureRows = BuildAppearanceRows();
+        ConnectionAutoRows = BuildConnectionAutoRows();
+        ConnectionTestRows = BuildConnectionTestRows();
+        ConnectionDnsRows = BuildConnectionDnsRows();
+        ConnectionResearchRows = BuildConnectionResearchRows();
+        BypassFeatureRows = BuildBypassRows();
+        GeneralFeatureRows = BuildGeneralRows();
+        UsageFeatureRows = BuildUsageRows();
+        DataFeatureRows = BuildDataRows();
+        AboutFeatureRows = BuildAboutRows();
+        _allFeatureRows = AppearanceFeatureRows
+            .Concat(ConnectionAutoRows)
+            .Concat(ConnectionTestRows)
+            .Concat(ConnectionDnsRows)
+            .Concat(ConnectionResearchRows)
+            .Concat(BypassFeatureRows)
+            .Concat(GeneralFeatureRows)
+            .Concat(UsageFeatureRows)
+            .Concat(DataFeatureRows)
+            .Concat(AboutFeatureRows)
+            .ToList();
+    }
+
+    public IReadOnlyList<SettingsFeatureRow> AppearanceFeatureRows { get; }
+    public IReadOnlyList<SettingsFeatureRow> ConnectionAutoRows { get; }
+    public IReadOnlyList<SettingsFeatureRow> ConnectionTestRows { get; }
+    public IReadOnlyList<SettingsFeatureRow> ConnectionDnsRows { get; }
+    public IReadOnlyList<SettingsFeatureRow> ConnectionResearchRows { get; }
+    public IReadOnlyList<SettingsFeatureRow> BypassFeatureRows { get; }
+    public IReadOnlyList<SettingsFeatureRow> GeneralFeatureRows { get; }
+    public IReadOnlyList<SettingsFeatureRow> UsageFeatureRows { get; }
+    public IReadOnlyList<SettingsFeatureRow> DataFeatureRows { get; }
+    public IReadOnlyList<SettingsFeatureRow> AboutFeatureRows { get; }
+    public IReadOnlyList<SettingsFeatureRow> AllFeatureRows => _allFeatureRows;
+
+    public SettingsPageTab ActiveTab => _activeTab;
+    public bool IsAppearanceTab => _activeTab == SettingsPageTab.Appearance;
+    public bool IsConnectionTab => _activeTab == SettingsPageTab.Connection;
+    public bool IsBypassTab => _activeTab == SettingsPageTab.Bypass;
+    public bool IsGeneralTab => _activeTab == SettingsPageTab.General;
+    public bool IsUsageTab => _activeTab == SettingsPageTab.Usage;
+    public bool IsDataTab => _activeTab == SettingsPageTab.Data;
+    public bool IsAboutTab => _activeTab == SettingsPageTab.About;
+
+    public string ThemeMode => _themeMode;
+    public bool IsThemeAuto => _themeMode == "auto";
+    public bool IsThemeLight => _themeMode == "light";
+    public bool IsThemeDark => _themeMode == "dark";
+    public string ThemeAutoLabel => "پیروی از ویندوز";
+    public string ThemeLightLabel => "روشن";
+    public string ThemeDarkLabel => "تیره";
+    public string ThemeNote => "تم روشن و تیره روی همه صفحه های رابط تازه اعمال می شود.";
+    public string ScaleLabel => "مقیاس رابط";
+    public string ScaleValue => "خودکار";
+    public string ScaleNote => "برنامه از مقیاس نمایش ویندوز پیروی می کند.";
+    public string CardsNote => "ترتیب و نمایش کارت ها در نسخه بعد فعال می شود.";
+
+    public ICommand ThemeAutoCommand => _themeAutoCommand;
+    public ICommand ThemeLightCommand => _themeLightCommand;
+    public ICommand ThemeDarkCommand => _themeDarkCommand;
+
+    public long SpeedDownloadBytes => _speedDownloadBytes;
+    public bool IsSpeedSize5 => _speedDownloadBytes == ServerPanelService.SpeedSizePresetsBytes[0];
+    public bool IsSpeedSize20 => _speedDownloadBytes == ServerPanelService.SpeedSizePresetsBytes[1];
+    public bool IsSpeedSize50 => _speedDownloadBytes == ServerPanelService.SpeedSizePresetsBytes[2];
+    public bool IsSpeedSize100 => _speedDownloadBytes == ServerPanelService.SpeedSizePresetsBytes[3];
+    public string SpeedSize5Label => MainLogic.Ltr("5");
+    public string SpeedSize20Label => MainLogic.Ltr("20");
+    public string SpeedSize50Label => MainLogic.Ltr("50");
+    public string SpeedSize100Label => MainLogic.Ltr("100");
+    public string SpeedUnitLabel => "مگابایت";
+    public string SpeedUsageText => "مصرف تقریبی هر تست: " +
+                                    MainLogic.Ltr(SpeedTester.FormatSizeMb(_speedDownloadBytes)) + " مگابایت";
+    public string SpeedNote => "تست سرور غیرمتصل از طریق wireproxy انجام می شود و اتصال فعلی قطع نمی شود.";
+
+    public string DataFolderPath => AppPaths.DataDir;
+    public string LogFilePath => AppPaths.LogFile;
+    public string DataFolderText => MainLogic.Ltr(DataFolderPath);
+    public string LogFileText => MainLogic.Ltr(LogFilePath);
+    public string AccessText => "فقط مدیران و SYSTEM";
+    public string OpenDataFolderLabel => "باز کردن پوشه داده";
+    public string DataNote => "پوشه داده و لاگ فقط برای مدیران و SYSTEM قابل دسترسی است.";
+    public string BackupNote => "پشتیبان شامل تنظیمات، علاقه مندی ها، سرورهای اخیر و چیدمان ستون ها است؛ رمز و توکن در آن نیست.";
+
+    public string UsageNoteText => "آمار مصرف از ترافیک تونل محاسبه و روزانه جمع می شود و در نسخه بعد فعال می شود.";
+    public string UsageTimeRangeNote => "گزارش روزانه، هفتگی و ماهانه در نسخه بعد اضافه می شود.";
+    public string UsageTodayLabel => "مصرف امروز";
+    public string UsageWeekLabel => "این هفته";
+    public string UsageMonthLabel => "این ماه";
+    public string UsageValuePlaceholder => "—";
+
+    public string VersionText => MainLogic.Ltr("v" + AppPaths.Version);
+    public string VersionLabel => "نسخه";
+    public string GuideLabel => "راهنمای فارسی";
+    public string IssuesLabel => "گزارش خطا در GitHub";
+    public string AboutNote => "PiaConfig یک برنامه غیررسمی است و به Private Internet Access وابسته نیست. Kill-switch در این برنامه عمدا خاموش است و در نوار محافظت نمایش داده می شود.";
+    public string ThirdPartyTitle => "مجوز اجزای شخص ثالث";
+    public IReadOnlyList<string> ThirdPartyItems { get; } = new[]
+    {
+        MainLogic.Ltr("tunnel.dll") + " — AmneziaWG Windows",
+        MainLogic.Ltr("wintun.dll") + " — WireGuard (GPL-2.0)",
+        MainLogic.Ltr("wireproxy-awg.exe") + " — تست سلامت و سرعت",
+        MainLogic.Ltr("Vazirmatn") + " — فونت فارسی (SIL OFL)",
+        MainLogic.Ltr("flag-icons") + " — پرچم کشورها (MIT)",
+    };
+
+    public string BypassNoteText => "موتور Bypass هنوز انتخاب نشده است؛ این بخش بر اساس سند امکان سنجی طراحی شده است.";
+    public string BypassBannerTitle => "تداخل با VPN دیگر";
+    public string BypassBannerText => "اگر Hiddify یا VPN دیگری فعال باشد، هم زمان بودن دو مدیر مسیر و DNS می تواند مشکل بسازد.";
+
+    public string NoteText => _noteText;
+    public bool HasNote => !string.IsNullOrEmpty(_noteText);
+    public StatusTone NoteTone => _noteTone;
+
+    public void SelectTab(SettingsPageTab tab)
+    {
+        if (_activeTab == tab) return;
+        _activeTab = tab;
+        OnPropertyChanged(nameof(ActiveTab));
+        OnPropertyChanged(nameof(IsAppearanceTab));
+        OnPropertyChanged(nameof(IsConnectionTab));
+        OnPropertyChanged(nameof(IsBypassTab));
+        OnPropertyChanged(nameof(IsGeneralTab));
+        OnPropertyChanged(nameof(IsUsageTab));
+        OnPropertyChanged(nameof(IsDataTab));
+        OnPropertyChanged(nameof(IsAboutTab));
+    }
+
+    public void SetThemeMode(string? mode)
+    {
+        string normalized = UiTheme.NormalizeThemeMode(mode);
+        if (_themeMode == normalized) return;
+        _themeMode = normalized;
+        OnPropertyChanged(nameof(ThemeMode));
+        OnPropertyChanged(nameof(IsThemeAuto));
+        OnPropertyChanged(nameof(IsThemeLight));
+        OnPropertyChanged(nameof(IsThemeDark));
+        _themeChanged?.Invoke(_themeMode);
+    }
+
+    public void SetSpeedSizeMb(long mb)
+    {
+        SyncSpeedDownloadBytes(mb * 1_000_000L);
+        _speedSizeChanged?.Invoke(_speedDownloadBytes);
+    }
+
+    public void SyncSpeedDownloadBytes(long bytes)
+    {
+        long clamped = SpeedTester.ClampBytes(bytes);
+        if (_speedDownloadBytes == clamped) return;
+        _speedDownloadBytes = clamped;
+        OnPropertyChanged(nameof(SpeedDownloadBytes));
+        OnPropertyChanged(nameof(IsSpeedSize5));
+        OnPropertyChanged(nameof(IsSpeedSize20));
+        OnPropertyChanged(nameof(IsSpeedSize50));
+        OnPropertyChanged(nameof(IsSpeedSize100));
+        OnPropertyChanged(nameof(SpeedUsageText));
+    }
+
+    public void ShowFeatureUnavailable(SettingsFeatureRow? row = null)
+    {
+        SetNote(PanelFeatureText.NotImplemented, StatusTone.Accent);
+    }
+
+    public void SetNote(string? text, StatusTone tone = StatusTone.Muted)
+    {
+        string normalized = text ?? "";
+        if (!string.Equals(_noteText, normalized, StringComparison.Ordinal))
+        {
+            _noteText = normalized;
+            OnPropertyChanged(nameof(NoteText));
+            OnPropertyChanged(nameof(HasNote));
+        }
+        if (_noteTone != tone)
+        {
+            _noteTone = tone;
+            OnPropertyChanged(nameof(NoteTone));
+        }
+    }
+
+    public void ClearNote()
+    {
+        SetNote("", StatusTone.Muted);
+    }
+
+    public void SaveTo(UiSettings settings)
+    {
+        if (settings is null) return;
+        settings.ThemeMode = _themeMode;
+        settings.SpeedTestSizeBytes = _speedDownloadBytes;
+    }
+
+    private static IReadOnlyList<SettingsFeatureRow> BuildAppearanceRows()
+    {
+        string tip = "به زودی: ترتیب و نمایش کارت ها در نسخه بعد فعال می شود.";
+        string[] cards = { "محافظت و نشت", "سرور انتخاب شده", "سرورهای اخیر", "آدرس IP", "مصرف", "علاقه مندی ها" };
+        var rows = cards.Select(card => new SettingsFeatureRow
+        {
+            Title = card,
+            Badge = "به زودی",
+            ToolTip = tip,
+            TrailingText = "فعال",
+        }).ToList();
+        rows.Add(new SettingsFeatureRow
+        {
+            Title = "بازنشانی ترتیب پیش فرض",
+            Badge = "به زودی",
+            ToolTip = tip,
+        });
+        return rows;
+    }
+
+    private static IReadOnlyList<SettingsFeatureRow> BuildConnectionAutoRows()
+    {
+        return new[]
+        {
+            Row("اتصال خودکار هنگام اجرای برنامه",
+                "اجرای خودکار در Task Scheduler و اتصال در شروع برنامه",
+                "نیازمند هسته",
+                "نیازمند هسته: اتصال خودکار هنگام اجرای برنامه هنوز پیاده سازی نشده است.",
+                "autoConnectOnLaunch"),
+            Row("شبکه های مورداعتماد",
+                "قطع اتصال خودکار روی شبکه ناشناس",
+                "نیازمند هسته",
+                "نیازمند هسته: شناسایی شبکه و فهرست شبکه های مورداعتماد هنوز پیاده سازی نشده است.",
+                "trustedNetworks"),
+            Row("سیاست اتصال مجدد",
+                "همان منطقه، منطقه بعدی یا توقف",
+                "نیازمند هسته",
+                "نیازمند هسته: انتخاب رفتار اتصال مجدد هنوز پیاده سازی نشده است.",
+                "reconnectPolicy"),
+        };
+    }
+
+    private static IReadOnlyList<SettingsFeatureRow> BuildConnectionTestRows()
+    {
+        return new[]
+        {
+            Row("بروزرسانی و تست خودکار",
+                "بروزرسانی فهرست و تست سلامت در پس زمینه",
+                "به زودی",
+                "به زودی: زمان بندی بروزرسانی فهرست و تست خودکار در نسخه بعد اضافه می شود.",
+                "scheduledRefresh"),
+            Row("تست آپلود",
+                "اندازه گیری سرعت آپلود در تست سرعت",
+                "نیازمند هسته",
+                "نیازمند هسته: تست آپلود هنوز در هسته پیاده سازی نشده است.",
+                "uploadTest"),
+            Row("تاخیر زنده",
+                "نمایش تاخیر جاری اتصال",
+                "نیازمند هسته",
+                "نیازمند هسته: اندازه گیری تاخیر زنده هنوز پیاده سازی نشده است.",
+                "liveLatency"),
+            Row("جزئیات تاخیر",
+                "نمایش جداگانه دست دادن و نوسان",
+                "نیازمند هسته",
+                "نیازمند هسته: دست دادن و نوسان جدا از تاخیر هنوز اندازه گیری نمی شود.",
+                "latencyDetails"),
+            Row("توقف موقت",
+                "قطع موقت اتصال و وصل خودکار بعد از مدت مشخص",
+                "نیازمند هسته",
+                "نیازمند هسته: توقف موقت اتصال هنوز پیاده سازی نشده است.",
+                "snooze"),
+        };
+    }
+
+    private static IReadOnlyList<SettingsFeatureRow> BuildConnectionDnsRows()
+    {
+        return new[]
+        {
+            Row("DNS دلخواه",
+                "تنظیم DNS روی آداپتور تونل",
+                "نیازمند هسته",
+                "نیازمند هسته: تنظیم DNS دلخواه هنوز پیاده سازی نشده است.",
+                "customDns"),
+            Row(MainLogic.Ltr("Kill-switch"),
+                "متوقف کردن ترافیک هنگام قطع تونل",
+                "نیازمند هسته",
+                "نیازمند هسته: Kill-switch هنوز در هسته پیاده سازی نشده است.",
+                "killSwitch"),
+        };
+    }
+
+    private static IReadOnlyList<SettingsFeatureRow> BuildConnectionResearchRows()
+    {
+        return new[]
+        {
+            Row("فیلتر پورت فوروارد",
+                "فیلتر سرورهای دارای پورت فوروارد",
+                "نیازمند هسته",
+                "نیازمند هسته: فیلد پورت فوروارد در فهرست سرورها خوانده نمی شود.",
+                "portForwardFilter"),
+            Row("انتخاب پروتکل",
+                "AWG یا WireGuard ساده یا پروکسی",
+                "نیازمند هسته",
+                "نیازمند هسته: انتخاب پروتکل هنوز پیاده سازی نشده است.",
+                "protocolSelect"),
+            Row("اطلاعات پلن حساب",
+                "نمایش وضعیت اشتراک حساب PIA",
+                "در حال تحقیق",
+                "در حال تحقیق: نیاز به بررسی API حساب PIA.",
+                "planInfo"),
+            Row("پورت فورواردینگ",
+                "دریافت پورت عمومی برای بازی یا آپلود",
+                "در حال تحقیق",
+                "در حال تحقیق: پورت فورواردینگ نیاز به بررسی API و هسته دارد.",
+                "portForwarding"),
+            Row(MainLogic.Ltr("Dedicated IP"),
+                "نمایش سرور IP اختصاصی حساب",
+                "در حال تحقیق",
+                "در حال تحقیق: Dedicated IP نیاز به بررسی API حساب دارد.",
+                "dedicatedIp"),
+            Row(MainLogic.Ltr("Multi-hop"),
+                "اتصال از دو سرور پشت سر هم",
+                "در حال تحقیق",
+                "در حال تحقیق: اتصال Multi-hop نیاز به تغییر هسته دارد.",
+                "multiHop"),
+            Row(MainLogic.Ltr("MACE"),
+                "فیلتر DNS تبلیغات و بدافزار PIA",
+                "در حال تحقیق",
+                "در حال تحقیق: MACE نیاز به بررسی DNS تونل دارد.",
+                "mace"),
+            Row("پروکسی PIA",
+                "مسیر جایگزین Shadowsocks یا SOCKS5",
+                "در حال تحقیق",
+                "در حال تحقیق: پروکسی PIA نیاز به بررسی هسته دارد.",
+                "piaProxy"),
+        };
+    }
+
+    private static IReadOnlyList<SettingsFeatureRow> BuildBypassRows()
+    {
+        return new[]
+        {
+            Row("برنامه های عبوری",
+                "خارج کردن برنامه ها از تونل یا عبور فقط آن ها از تونل",
+                "نیازمند هسته",
+                "نیازمند هسته: موتور Bypass هنوز انتخاب نشده است. سند امکان سنجی موجود است.",
+                "splitTunnelApps"),
+            Row("قواعد مسیر و Split tunneling",
+                "عبور مستقیم دامنه ها و آدرس های ایران یا سفارشی",
+                "در حال تحقیق",
+                "در حال تحقیق: قواعد مسیر نیاز به موتور Bypass دارند.",
+                "bypassRoutes"),
+        };
+    }
+
+    private static IReadOnlyList<SettingsFeatureRow> BuildGeneralRows()
+    {
+        return new[]
+        {
+            Row("اعلان ویندوز با دکمه",
+                "اعلان اتصال و قطع با دکمه های عملیات",
+                "نیازمند هسته",
+                "نیازمند هسته: اعلان ویندوز با دکمه هنوز پیاده سازی نشده است.",
+                "windowsNotifications"),
+            Row("اجرای برنامه هنگام شروع ویندوز",
+                "با Task Scheduler چون برنامه Administrator است",
+                "به زودی",
+                "به زودی: راه اندازی خودکار برنامه نیاز به Task Scheduler دارد."),
+            Row("شروع فقط در tray",
+                "باز نشدن پنجره در شروع برنامه",
+                "به زودی",
+                "به زودی: شروع فقط در tray در نسخه بعد فعال می شود."),
+            Row("بستن پنجره به tray",
+                "پنهان شدن پنجره هنگام بستن",
+                "به زودی",
+                "به زودی: بستن به tray در نسخه بعد فعال می شود."),
+            Row("نمایش پیشرفت تست روی نوار وظیفه",
+                "نمایش درصد تست سلامت و سرعت روی نوار وظیفه",
+                "به زودی",
+                "به زودی: پیشرفت تست روی نوار وظیفه در نسخه بعد اضافه می شود."),
+            Row("اعلان خطاها و هشدارها",
+                "نمایش اعلان برای خطاها و هشدارهای مهم",
+                "به زودی",
+                "به زودی: تنظیم اعلان ها در نسخه بعد اضافه می شود."),
+            Row("صدای اعلان",
+                "پخش صدا هنگام اعلان",
+                "به زودی",
+                "به زودی: صدای اعلان در نسخه بعد اضافه می شود."),
+            Row("کلیک روی آیکون tray",
+                "باز کردن پنجره یا اتصال و قطع",
+                "به زودی",
+                "به زودی: انتخاب رفتار کلیک روی tray در نسخه بعد اضافه می شود."),
+            Row("میانبر سراسری اتصال و قطع",
+                "تعریف کلید میانبر برای اتصال و قطع",
+                "به زودی",
+                "به زودی: میانبر سراسری در نسخه بعد اضافه می شود."),
+            Row("زبان انگلیسی",
+                "زبان فعلی فارسی است",
+                "به زودی",
+                "به زودی: زبان انگلیسی در نسخه بعد اضافه می شود."),
+        };
+    }
+
+    private static IReadOnlyList<SettingsFeatureRow> BuildUsageRows()
+    {
+        return new[]
+        {
+            Row("گزارش مصرف روزانه تا ماهانه",
+                "ذخیره آمار ترافیک و نمایش گزارش در بازه های مختلف",
+                "به زودی",
+                "به زودی: ذخیره و گزارش آمار مصرف در نسخه بعد اضافه می شود."),
+            Row("بازنشانی آمار",
+                "پاک کردن آمار ذخیره شده مصرف",
+                "به زودی",
+                "به زودی: بازنشانی آمار مصرف در نسخه بعد فعال می شود."),
+        };
+    }
+
+    private static IReadOnlyList<SettingsFeatureRow> BuildDataRows()
+    {
+        return new[]
+        {
+            Row("خروجی کانفیگ AWG",
+                "ساخت فایل conf برای AmneziaWG",
+                "نیازمند هسته",
+                "نیازمند هسته: خروجی امن کانفیگ با کلید خصوصی هنوز پیاده سازی نشده است.",
+                "awgExport"),
+            Row("گزارش تشخیصی",
+                "ذخیره گزارش بدون رمز و توکن",
+                "به زودی",
+                "به زودی: دریافت گزارش تشخیصی در نسخه بعد به دکمه متصل می شود."),
+            Row("پشتیبان گیری JSON",
+                "ذخیره تنظیمات و علاقه مندی ها در فایل",
+                "به زودی",
+                "به زودی: پشتیبان گیری در نسخه بعد فعال می شود."),
+            Row("بازیابی از فایل",
+                "جایگزینی تنظیمات از فایل پشتیبان",
+                "به زودی",
+                "به زودی: بازیابی از فایل در نسخه بعد فعال می شود."),
+            Row("بازنشانی تنظیمات و داده ها",
+                "پاک کردن تنظیمات، علاقه مندی ها، نتایج تست و کش",
+                "به زودی",
+                "به زودی: بازنشانی تنظیمات و داده ها در نسخه بعد فعال می شود."),
+        };
+    }
+
+    private static IReadOnlyList<SettingsFeatureRow> BuildAboutRows()
+    {
+        return new[]
+        {
+            Row("بررسی بروزرسانی",
+                "بررسی نسخه تازه تر برنامه",
+                "به زودی",
+                "به زودی: بررسی بروزرسانی در نسخه بعد اضافه می شود."),
+        };
+    }
+
+    private static SettingsFeatureRow Row(string title, string description, string badge, string tooltip, string flagKey = "")
+    {
+        return new SettingsFeatureRow
+        {
+            Title = title,
+            Description = description,
+            Badge = badge,
+            ToolTip = tooltip,
+            FlagKey = flagKey,
+        };
+    }
+
+    private void OnPropertyChanged(string propertyName)
+    {
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+    }
+}

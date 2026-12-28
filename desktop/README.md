@@ -96,7 +96,7 @@ and Setup smoke tests.
 
 ## Main window
 
-### Experimental new UI (0.9.6)
+### Experimental new UI (0.9.7)
 
 A new XAML/MVVM window (design reference `desktop/design/PiaConfig-Design-v6_1.html`) lives beside
 the current window behind the `featureFlags.newUi` setting in `settings.json` (all flags are off by
@@ -117,8 +117,15 @@ the new window has «رابط قبلی» to switch back, and only one main windo
   filters, name/latency/speed sorting, connect/favorite/ping/speed row actions, background health
   tests (default and all) with progress and cancel, single and group speed tests with 5/20/50/100 MB
   size options and cancel, server list refresh with last-updated text, and favorite/recent
-  persistence. The account, settings and events pages are filled in the following planned milestones
-  while the current window remains available as the fallback.
+  persistence. The account page signs in with a username/password or the PIA client session, shows
+  token expiry, renews the session and logs out with the existing DPAPI credential and token store.
+  The events page pages important events, copies them, refreshes, deletes one event, removes events
+  older than 24 hours or clears all important events while keeping other log lines. The settings
+  page has appearance/cards, connection, bypass, general, usage, data and about tabs: theme
+  selection (auto/light/dark), default speed test size and opening the data folder work, while all
+  unimplemented feature-flagged items are shown as disabled rows with badges and reasons. Dialogs
+  opened from the new window use the selected v6 palette; tray actions open the matching new-window
+  page. The current window remains available as the fallback.
 - Tray click, close to tray, single-instance show and saved window position work for the new window.
 
 The tray menu's «باز کردن پنجرهٔ اصلی» opens the main window (Persian RTL):

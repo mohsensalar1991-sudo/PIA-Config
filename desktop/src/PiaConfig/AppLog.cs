@@ -1,6 +1,7 @@
 using System.IO;
 
 using System.Globalization;
+using System.Text;
 
 namespace PiaConfig;
 
@@ -73,5 +74,38 @@ public static class AppLog
         {
         }
         return res;
+    }
+
+    /// <summary>Rewrites the log atomically under the logging lock; non-important lines can be preserved.</summary>
+    public static bool Rewrite(Func<IReadOnlyList<string>, IReadOnlyList<string>> transform, string? path = null)
+    {
+        try
+        {
+            lock (Gate)
+            {
+                string target = string.IsNullOrWhiteSpace(path) ? AppPaths.LogFile : path!;
+                if (string.IsNullOrWhiteSpace(path))
+                {
+                    AppPaths.EnsureDataDir();
+                }
+                else
+                {
+                    string? dir = Path.GetDirectoryName(target);
+                    if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                }
+                if (!File.Exists(target)) return true;
+                var lines = File.ReadAllLines(target);
+                var replacement = transform(lines) ?? Array.Empty<string>();
+                var tmp = target + ".tmp";
+                File.WriteAllLines(tmp, replacement, new UTF8Encoding(false));
+                if (string.IsNullOrWhiteSpace(path)) AppPaths.RestrictAcl(tmp, directory: false);
+                File.Move(tmp, target, true);
+                return true;
+            }
+        }
+        catch
+        {
+            return false;
+        }
     }
 }

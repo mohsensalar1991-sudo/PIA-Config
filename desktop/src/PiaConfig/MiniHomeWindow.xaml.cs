@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Windows;
@@ -21,6 +22,9 @@ public partial class MiniHomeWindow : Window
 
     private readonly TrayController? _tray;
     private readonly ServerPanelViewModel _serverPanel;
+    private readonly AccountPanelViewModel _accountPanel;
+    private readonly EventsPanelViewModel _eventsPanel;
+    private readonly SettingsPanelViewModel _settingsPanel;
     private readonly MiniHomeViewModel _viewModel;
     private readonly DispatcherTimer _timer;
     private readonly DispatcherTimer _ipTimer;
@@ -30,6 +34,8 @@ public partial class MiniHomeWindow : Window
     private Dictionary<string, ServerNaming.NameInfo> _nameInfos = new(StringComparer.OrdinalIgnoreCase);
     private ServerTarget? _selectedTarget;
     private string _lastConnectedTargetKey = "";
+    private string _lastAccountUsername = "";
+    private DateTimeOffset _lastEventsRefreshUtc = DateTimeOffset.MinValue;
     private DateTimeOffset? _listFetchedAtUtc;
     private bool _listFromCache;
     private string _listNote = "";
@@ -57,12 +63,16 @@ public partial class MiniHomeWindow : Window
 
     public MiniHomeViewModel ViewModel => _viewModel;
     public ServerPanelViewModel ServerPanel => _serverPanel;
+    public AccountPanelViewModel AccountPanel => _accountPanel;
+    public EventsPanelViewModel EventsPanel => _eventsPanel;
+    public SettingsPanelViewModel SettingsPanel => _settingsPanel;
 
     public MiniHomeWindow(TrayController? tray = null)
     {
         _tray = tray;
         InitializeComponent();
-        Resources.MergedDictionaries.Add(UiTheme.LoadThemeResources(UiTheme.DetectSystemTheme()));
+        var settings = SettingsStore.Load();
+        ApplyThemeResources(settings.ThemeMode);
         Title = "PiaConfig";
         FlowDirection = FlowDirection.RightToLeft;
         WindowStartupLocation = WindowStartupLocation.Manual;
@@ -77,7 +87,6 @@ public partial class MiniHomeWindow : Window
 
         _healthStore = ServerHealthStore.Load();
         LoadTargetsFromCache();
-        var settings = SettingsStore.Load();
         _serverPanel = new ServerPanelViewModel(
             settings,
             refreshList: RefreshTargetsAsync,
@@ -93,6 +102,13 @@ public partial class MiniHomeWindow : Window
         };
         ServersContent.DataContext = _serverPanel;
         SyncServerPanelSource(DateTimeOffset.UtcNow, settings);
+        _accountPanel = new AccountPanelViewModel();
+        _eventsPanel = new EventsPanelViewModel();
+        _settingsPanel = new SettingsPanelViewModel(settings, OnSettingsThemeChanged, OnSettingsSpeedSizeChanged);
+        AccountContent.DataContext = _accountPanel;
+        EventsContent.DataContext = _eventsPanel;
+        SettingsContent.DataContext = _settingsPanel;
+        SyncAccountPanel(DateTimeOffset.UtcNow);
         _viewModel = new MiniHomeViewModel(
             AppPaths.Version,
             connect: ConnectQuickAsync,
@@ -138,6 +154,8 @@ public partial class MiniHomeWindow : Window
         Activated += (_, _) =>
         {
             ReloadLocalState();
+            SyncAccountPanel(DateTimeOffset.UtcNow);
+            if (_viewModel.PanelOpen && _viewModel.IsEventsTab) RefreshEventsPanel();
             RefreshView();
         };
         Closing += (_, _) => SaveWindowState();
@@ -158,12 +176,54 @@ public partial class MiniHomeWindow : Window
         {
             ApplyLayout(initial: false, null, null);
             RefreshView();
+            if (_viewModel.PanelOpen) OnPanelTabChanged();
             if (_tray is not null && _viewModel.ShowCards)
             {
                 _ = RefreshPublicIpAsync();
                 _ = RefreshTunnelStatsAsync();
             }
         }
+        else if (e.PropertyName == nameof(MiniHomeViewModel.ActivePanelTab))
+        {
+            OnPanelTabChanged();
+        }
+    }
+
+    private void OnPanelTabChanged()
+    {
+        if (_viewModel.IsAccountTab)
+        {
+            SyncAccountPanel(DateTimeOffset.UtcNow);
+        }
+        else if (_viewModel.IsEventsTab)
+        {
+            RefreshEventsPanel();
+        }
+    }
+
+    private void ApplyThemeResources(string? themeMode)
+    {
+        var theme = UiTheme.LoadThemeResources(UiTheme.ResolveThemeMode(themeMode));
+        if (Resources.MergedDictionaries.Count == 0)
+        {
+            Resources.MergedDictionaries.Add(theme);
+        }
+        else
+        {
+            Resources.MergedDictionaries[0] = theme;
+        }
+    }
+
+    private void OnSettingsThemeChanged(string mode)
+    {
+        ApplyThemeResources(mode);
+        PersistUiSettings();
+    }
+
+    private void OnSettingsSpeedSizeChanged(long bytes)
+    {
+        _serverPanel.SetSpeedDownloadBytes(bytes);
+        PersistUiSettings();
     }
 
     private void ApplyLayout(bool initial, double? savedLeft, double? savedTop)
@@ -212,7 +272,8 @@ public partial class MiniHomeWindow : Window
         }
         var settings = SettingsStore.Load();
         var quick = MiniHomeService.SelectQuickTarget(_allTargets, _healthStore.Records, settings, _displayNames);
-        bool loggedIn = !string.IsNullOrEmpty(CredentialStore.LoadUsername());
+        string? username = CredentialStore.LoadUsername();
+        bool loggedIn = !string.IsNullOrWhiteSpace(username);
         var now = DateTimeOffset.UtcNow;
         var update = new MiniHomeUpdate(
             snapshot.Status,
@@ -240,6 +301,19 @@ public partial class MiniHomeWindow : Window
         if (_viewModel.PanelOpen && _viewModel.IsServersTab)
         {
             _serverPanel.RefreshTime(now);
+        }
+        if (!string.Equals(username ?? "", _lastAccountUsername, StringComparison.OrdinalIgnoreCase))
+        {
+            SyncAccountPanel(now);
+        }
+        else
+        {
+            _accountPanel.RefreshExpiry(now);
+        }
+        if (_viewModel.PanelOpen && _viewModel.IsEventsTab &&
+            now - _lastEventsRefreshUtc >= TimeSpan.FromSeconds(3))
+        {
+            RefreshEventsPanel();
         }
     }
 
@@ -762,21 +836,303 @@ public partial class MiniHomeWindow : Window
         if (sender is not Button button) return;
         if (!long.TryParse(button.CommandParameter?.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var mb) || mb <= 0) return;
         _serverPanel.SetSpeedSizeMb(mb);
-        PersistServerPanelSettings();
+        _settingsPanel.SyncSpeedDownloadBytes(_serverPanel.SpeedDownloadBytes);
+        PersistUiSettings();
     }
 
-    private void PersistServerPanelSettings()
+    private void PersistUiSettings()
     {
         try
         {
             var settings = SettingsStore.Load();
             _serverPanel.SaveTo(settings);
+            _settingsPanel.SaveTo(settings);
             SettingsStore.Save(settings);
         }
         catch
         {
             // settings persistence is best effort
         }
+    }
+
+    private void SyncAccountPanel(DateTimeOffset now)
+    {
+        string? username = CredentialStore.LoadUsername();
+        _lastAccountUsername = username ?? "";
+        DateTimeOffset? obtained = string.IsNullOrWhiteSpace(username) ? null : TokenStore.TryGetObtainedAtUtc(username);
+        _accountPanel.SyncLogin(username ?? "", obtained, now);
+    }
+
+    private async void AccountLogin_Click(object sender, RoutedEventArgs e)
+    {
+        if (_accountPanel.IsBusy) return;
+        string user = _accountPanel.UsernameInput.Trim();
+        string pass = AccountPasswordBox.Password;
+        if (!AccountPanelService.HasCredentials(user, pass))
+        {
+            _accountPanel.SetMessage(AccountPanelService.MissingCredentialsMessage, StatusTone.Error);
+            return;
+        }
+        _accountPanel.SetBusy(true);
+        _accountPanel.SetMessage(AccountPanelService.LoggingInMessage, StatusTone.Muted);
+        try
+        {
+            await PiaSession.GetTokenAsync(user, pass, forceRefresh: true);
+            CredentialStore.Save(user, pass);
+            AccountPasswordBox.Clear();
+            AppLog.Info("PC-1000", "login succeeded");
+            _accountPanel.SetMessage(AccountPanelService.LoginSuccessMessage, StatusTone.Success);
+        }
+        catch (PiaStepException ex)
+        {
+            AppLog.Error("PC-2003", "login failed: " + ex.Message);
+            _accountPanel.SetMessage(UserMessages.LoginFailure(ex), StatusTone.Error);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("PC-8100", "login failed: " + ex.GetType().Name + ": " + ex.Message);
+            _accountPanel.SetMessage(AccountPanelService.LoginGenericFailureMessage, StatusTone.Error);
+        }
+        finally
+        {
+            _accountPanel.SetBusy(false);
+            SyncAccountPanel(DateTimeOffset.UtcNow);
+            RefreshView();
+        }
+    }
+
+    private void AccountSession_Click(object sender, RoutedEventArgs e)
+    {
+        if (_accountPanel.IsBusy) return;
+        var session = PiaClientSession.TryRead(null, out var error);
+        if (session is null)
+        {
+            AppLog.Warn("PC-1002", "PIA client session import failed: " + error);
+            _accountPanel.SetMessage("ورود با نشست PIA ناموفق بود: " + UserMessages.SessionImportError(error), StatusTone.Error);
+            return;
+        }
+        try
+        {
+            TokenStore.Save(session.Username, session.Token);
+            CredentialStore.SaveSession(session.Username);
+            AccountPasswordBox.Clear();
+            _accountPanel.UsernameInput = session.Username;
+            AppLog.Info("PC-1000", "PIA client session imported");
+            SyncAccountPanel(DateTimeOffset.UtcNow);
+            _accountPanel.SetMessage(AccountPanelService.SessionSuccessMessage, StatusTone.Success);
+            RefreshView();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("PC-8101", "saving PIA client session failed: " + ex.GetType().Name + ": " + ex.Message);
+            _accountPanel.SetMessage("ذخیره نشست PIA ناموفق بود.", StatusTone.Error);
+        }
+    }
+
+    private async void AccountRenew_Click(object sender, RoutedEventArgs e)
+    {
+        if (_accountPanel.IsBusy || !_accountPanel.IsLoggedIn) return;
+        var credentials = CredentialStore.Load();
+        if (credentials is null)
+        {
+            SyncAccountPanel(DateTimeOffset.UtcNow);
+            return;
+        }
+        if (string.IsNullOrEmpty(credentials.Password))
+        {
+            _accountPanel.SetMessage(AccountPanelService.RenewNoPasswordMessage, StatusTone.Accent);
+            return;
+        }
+        _accountPanel.SetBusy(true);
+        _accountPanel.SetMessage(AccountPanelService.RenewBusyMessage, StatusTone.Muted);
+        try
+        {
+            await PiaSession.GetTokenAsync(credentials.Username, credentials.Password, forceRefresh: true);
+            AppLog.Info("PC-2010", "token refreshed");
+            _accountPanel.SetMessage(AccountPanelService.RenewSuccessMessage, StatusTone.Success);
+        }
+        catch (PiaStepException ex)
+        {
+            AppLog.Error("PC-2003", "session renew failed: " + ex.Message);
+            _accountPanel.SetMessage(AccountPanelService.RenewFailureMessage + " " + UserMessages.LoginFailure(ex), StatusTone.Error);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("PC-8100", "session renew failed: " + ex.GetType().Name + ": " + ex.Message);
+            _accountPanel.SetMessage(AccountPanelService.RenewFailureMessage, StatusTone.Error);
+        }
+        finally
+        {
+            _accountPanel.SetBusy(false);
+            SyncAccountPanel(DateTimeOffset.UtcNow);
+            RefreshView();
+        }
+    }
+
+    private void AccountLogout_Click(object sender, RoutedEventArgs e)
+    {
+        if (_accountPanel.IsBusy) return;
+        bool confirmed = AppDialog.Confirm(
+            this,
+            "خروج از حساب",
+            "از حساب کاربری خارج می شوید؟ برای اتصال دوباره باید نام کاربری و رمز عبور را وارد کنید.",
+            defaultYes: false,
+            yesText: "خروج از حساب",
+            noText: "انصراف",
+            danger: true);
+        if (!confirmed) return;
+        try
+        {
+            CredentialStore.Clear();
+            TokenStore.Delete();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("PC-1004", "logout failed: " + ex.GetType().Name + ": " + ex.Message);
+        }
+        AccountPasswordBox.Clear();
+        AppLog.Info("PC-1000", "logged out");
+        SyncAccountPanel(DateTimeOffset.UtcNow);
+        _accountPanel.SetMessage(AccountPanelService.LogoutSuccessMessage, StatusTone.Muted);
+        RefreshView();
+    }
+
+    private void AccountSubscription_Click(object sender, RoutedEventArgs e)
+    {
+        _accountPanel.ShowSubscriptionUnavailable();
+    }
+
+    private void FeatureRow_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is SettingsFeatureRow row)
+        {
+            _settingsPanel.ShowFeatureUnavailable(row);
+        }
+    }
+
+    private void SettingsTab_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button button) return;
+        if (!int.TryParse(button.CommandParameter?.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var index)) return;
+        if (!Enum.IsDefined(typeof(SettingsPageTab), index)) return;
+        _settingsPanel.SelectTab((SettingsPageTab)index);
+    }
+
+    private void SettingsSpeedSize_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button button) return;
+        if (!long.TryParse(button.CommandParameter?.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var mb) || mb <= 0) return;
+        _settingsPanel.SetSpeedSizeMb(mb);
+    }
+
+    private void SettingsOpenDataFolder_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Directory.CreateDirectory(AppPaths.DataDir);
+            Process.Start(new ProcessStartInfo { FileName = AppPaths.DataDir, UseShellExecute = true });
+            _settingsPanel.SetNote("پوشه داده باز شد.", StatusTone.Muted);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("PC-8308", "opening data folder failed: " + ex.GetType().Name);
+            _settingsPanel.SetNote("باز کردن پوشه داده ممکن نشد.", StatusTone.Error);
+        }
+    }
+
+    private void SettingsOpenGuide_Click(object sender, RoutedEventArgs e)
+    {
+        OpenExternalUrl(
+            "https://github.com/mohsensalar1991-sudo/PIA-Config/blob/dev/desktop-app/desktop/GUIDE.md",
+            "راهنمای فارسی باز شد.");
+    }
+
+    private void SettingsOpenIssues_Click(object sender, RoutedEventArgs e)
+    {
+        OpenExternalUrl("https://github.com/mohsensalar1991-sudo/PIA-Config/issues", "صفحه گزارش خطا باز شد.");
+    }
+
+    private void OpenExternalUrl(string url, string successMessage)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true });
+            _settingsPanel.SetNote(successMessage, StatusTone.Muted);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("PC-8309", "opening link failed: " + ex.GetType().Name);
+            _settingsPanel.SetNote("باز کردن پیوند ممکن نشد.", StatusTone.Error);
+        }
+    }
+
+    private void EventsCopy_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Clipboard.SetText(_eventsPanel.BuildCopyText());
+            _eventsPanel.SetNote(EventsPanelViewModel.CopiedMessage, StatusTone.Muted);
+        }
+        catch
+        {
+            _eventsPanel.SetNote(EventsPanelViewModel.CopyFailedMessage, StatusTone.Error);
+        }
+    }
+
+    private void EventsRefresh_Click(object sender, RoutedEventArgs e)
+    {
+        RefreshEventsPanel(resetPage: true);
+        _eventsPanel.SetNote(EventsPanelViewModel.RefreshMessage, StatusTone.Muted);
+    }
+
+    private void EventsClean_Click(object sender, RoutedEventArgs e)
+    {
+        int removed = ImportantEvents.CleanOlderThan(null, DateTimeOffset.UtcNow.AddHours(-24));
+        RefreshEventsPanel(resetPage: true);
+        if (removed > 0)
+        {
+            _eventsPanel.SetNote(
+                "رویدادهای قدیمی حذف شد: " + MainLogic.Ltr(removed.ToString(CultureInfo.InvariantCulture)),
+                StatusTone.Muted);
+        }
+        else
+        {
+            _eventsPanel.SetNote(EventsPanelViewModel.NothingOldMessage, StatusTone.Muted);
+        }
+    }
+
+    private void EventsClear_Click(object sender, RoutedEventArgs e)
+    {
+        RefreshEventsPanel();
+        if (_eventsPanel.TotalCount == 0)
+        {
+            _eventsPanel.SetNote(EventsPanelViewModel.NothingToDeleteMessage, StatusTone.Muted);
+            return;
+        }
+        bool confirmed = AppDialog.Confirm(
+            this,
+            "حذف همه رویدادها",
+            EventsPanelViewModel.ClearConfirmMessage,
+            defaultYes: false,
+            yesText: "حذف همه",
+            noText: "انصراف",
+            danger: true);
+        if (!confirmed) return;
+        int removed = ImportantEvents.Clear(null);
+        RefreshEventsPanel(resetPage: true);
+        _eventsPanel.SetNote(
+            removed > 0 ? EventsPanelViewModel.AllDeletedMessage : EventsPanelViewModel.NothingToDeleteMessage,
+            StatusTone.Muted);
+    }
+
+    private void EventDelete_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not EventPanelRow row) return;
+        int removed = ImportantEvents.Delete(null, new[] { row.Event });
+        RefreshEventsPanel();
+        _eventsPanel.SetNote(
+            removed > 0 ? EventsPanelViewModel.DeleteOneMessage : EventsPanelViewModel.NothingToDeleteMessage,
+            StatusTone.Muted);
     }
 
     private async Task RunHealthDefaultAsync()
@@ -1051,7 +1407,24 @@ public partial class MiniHomeWindow : Window
 
     private void OpenLogin()
     {
-        if (_tray is not null) _tray.OpenClassicPanel(showLogin: true, disableNewUi: false);
+        ShowAccountPage();
+    }
+
+    public void ShowAccountPage()
+    {
+        _viewModel.SelectPanelTab(MiniPanelTab.Account);
+        SyncAccountPanel(DateTimeOffset.UtcNow);
+    }
+
+    public void ShowServersPanel()
+    {
+        _viewModel.SelectPanelTab(MiniPanelTab.Servers);
+    }
+
+    public void ShowEventsPage()
+    {
+        _viewModel.SelectPanelTab(MiniPanelTab.Events);
+        RefreshEventsPanel();
     }
 
     private void ReturnToClassic()
@@ -1137,6 +1510,7 @@ public partial class MiniHomeWindow : Window
             }
             settings.NewUiCardsExpanded = _viewModel.CardsExpanded || _viewModel.PanelOpen;
             _serverPanel.SaveTo(settings);
+            _settingsPanel.SaveTo(settings);
             SettingsStore.Save(settings);
         }
         catch

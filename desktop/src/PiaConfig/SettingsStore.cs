@@ -60,6 +60,7 @@ public sealed class UiSettings
     public string SelectedCountryCode { get; set; } = "";
     public bool ShowLogTab { get; set; }
     public long SpeedTestSizeBytes { get; set; } = SpeedTester.DefaultDownloadBytes;
+    public string ThemeMode { get; set; } = "auto";
     public FeatureFlags FeatureFlags { get; set; } = new();
 }
 
@@ -162,6 +163,7 @@ public static class SettingsStore
         {
             settings.SpeedTestSizeBytes = SpeedTester.ClampBytes(settings.SpeedTestSizeBytes);
         }
+        settings.ThemeMode = UiTheme.NormalizeThemeMode(settings.ThemeMode);
         return settings;
     }
 

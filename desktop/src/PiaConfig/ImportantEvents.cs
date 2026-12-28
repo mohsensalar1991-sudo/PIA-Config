@@ -36,6 +36,86 @@ public static class ImportantEvents
         }
     }
 
+    /// <summary>Deletes the given important events from the log, leaving other important and diagnostic lines intact.</summary>
+    public static int Delete(string? path, IEnumerable<ImportantEvent>? events)
+    {
+        var remaining = events?.ToList() ?? new List<ImportantEvent>();
+        if (remaining.Count == 0) return 0;
+        int removed = 0;
+        bool ok = AppLog.Rewrite(lines =>
+        {
+            var keep = new List<string>(lines.Count);
+            foreach (var line in lines)
+            {
+                var item = ParseLine(line);
+                if (item is not null)
+                {
+                    int index = remaining.FindIndex(candidate => SameEvent(candidate, item));
+                    if (index >= 0)
+                    {
+                        remaining.RemoveAt(index);
+                        removed++;
+                        continue;
+                    }
+                }
+                keep.Add(line);
+            }
+            return keep;
+        }, path);
+        return ok ? removed : 0;
+    }
+
+    /// <summary>Deletes important events older than the cutoff, preserving every other log line.</summary>
+    public static int CleanOlderThan(string? path, DateTimeOffset cutoffUtc)
+    {
+        int removed = 0;
+        bool ok = AppLog.Rewrite(lines =>
+        {
+            var keep = new List<string>(lines.Count);
+            foreach (var line in lines)
+            {
+                var item = ParseLine(line);
+                if (item is not null && item.TimeUtc < cutoffUtc)
+                {
+                    removed++;
+                    continue;
+                }
+                keep.Add(line);
+            }
+            return keep;
+        }, path);
+        return ok ? removed : 0;
+    }
+
+    /// <summary>Deletes all important events from the log, preserving diagnostic and other log lines.</summary>
+    public static int Clear(string? path)
+    {
+        int removed = 0;
+        bool ok = AppLog.Rewrite(lines =>
+        {
+            var keep = new List<string>(lines.Count);
+            foreach (var line in lines)
+            {
+                if (ParseLine(line) is not null)
+                {
+                    removed++;
+                    continue;
+                }
+                keep.Add(line);
+            }
+            return keep;
+        }, path);
+        return ok ? removed : 0;
+    }
+
+    private static bool SameEvent(ImportantEvent a, ImportantEvent b)
+    {
+        return a.TimeUtc == b.TimeUtc &&
+               string.Equals(a.Level, b.Level, StringComparison.OrdinalIgnoreCase) &&
+               string.Equals(a.Code, b.Code, StringComparison.OrdinalIgnoreCase) &&
+               string.Equals(a.Text, b.Text, StringComparison.Ordinal);
+    }
+
     public static List<ImportantEvent> SelectImportant(IEnumerable<string> lines, int max = 120)
     {
         var result = new List<ImportantEvent>();

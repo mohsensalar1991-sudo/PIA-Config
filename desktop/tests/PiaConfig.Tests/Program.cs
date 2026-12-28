@@ -86,6 +86,7 @@ internal static class Program
         TestMiniHomeViewModel();
         TestMiniHomeCards();
         TestServerPanel();
+        TestPanelPages();
         TestMiniHomeWindow();
         TestHealthLogic();
         TestSpeedLogic();
@@ -299,6 +300,11 @@ internal static class Program
         Check(MainLogic.CleanRegionName("de_berlin") == "DE Berlin", "Region display name replaces underscores");
         Check(MainLogic.CleanRegionName("US California") == "US California", "Region display name keeps existing capitalization");
         Check(UiTheme.BaseFontSize >= 14.5 && UiTheme.LoadResources().Count > 10, "Unified UI theme resources load");
+        Check(UiTheme.NormalizeThemeMode("LIGHT") == "light" && UiTheme.NormalizeThemeMode("bogus") == "auto" &&
+              UiTheme.ResolveThemeMode("dark") == UiThemeMode.Dark &&
+              UiTheme.ResolveThemeMode("light") == UiThemeMode.Light &&
+              UiTheme.ResolveThemeMode("auto") == UiTheme.DetectSystemTheme(),
+            "UiTheme resolves explicit and automatic theme modes");
 
         // important events filter and Persian descriptions
         var lines = new[]
@@ -656,7 +662,7 @@ internal static class Program
         {
             var defaults = SettingsStore.Load(path);
             Check(defaults.LastRegion == "" && defaults.Favorites.Count == 0 && defaults.RecentServers.Count == 0 &&
-                  !defaults.NewUiCardsExpanded,
+                  !defaults.NewUiCardsExpanded && defaults.ThemeMode == "auto",
                 "SettingsStore defaults for missing file");
             Check(defaults.ColumnWidths.Count == 7 && defaults.ColumnOrder.SequenceEqual(new[] { 0, 1, 2, 3, 4, 5, 6 }) &&
                   defaults.SortMode == "Default" && defaults.SpeedTestSizeBytes == SpeedTester.DefaultDownloadBytes &&
@@ -733,6 +739,7 @@ internal static class Program
                 SelectedCountryCode = "tr",
                 ShowLogTab = true,
                 SpeedTestSizeBytes = 50_000_000,
+                ThemeMode = "dark",
             };
             SettingsStore.Save(custom, path);
             var restored = SettingsStore.Load(path);
@@ -743,8 +750,9 @@ internal static class Program
                 "SettingsStore round trips window state, Home size and Mini Home position");
             Check(restored.LastServerRegion == "tr" && restored.LastServerIp == "1.1.1.1" && restored.LastServerCn == "Server-A",
                 "SettingsStore round trips last connected server identity");
-            Check(restored.RecentServers.SequenceEqual(custom.RecentServers) && restored.NewUiCardsExpanded,
-                "SettingsStore round trips recent servers and new UI display state");
+            Check(restored.RecentServers.SequenceEqual(custom.RecentServers) && restored.NewUiCardsExpanded &&
+                  restored.ThemeMode == "dark",
+                "SettingsStore round trips recent servers, new UI display state and theme");
             Check(restored.ColumnWidths.SequenceEqual(custom.ColumnWidths) &&
                   restored.ColumnOrder.SequenceEqual(custom.ColumnOrder), "SettingsStore round trips columns");
             Check(restored.SortMode == "Latency" && restored.SortDescending && restored.SearchText == "istanbul" &&
@@ -776,6 +784,7 @@ internal static class Program
             Check(badCoords.MiniWindowLeft is null && badCoords.MiniWindowTop is null,
                 "SettingsStore sanitizes bad Mini Home coordinates");
             Check(sanitized.FavoritesOnly, "SettingsStore keeps valid filter state after sanitize");
+            Check(sanitized.ThemeMode == "auto", "SettingsStore sanitizes invalid theme mode to auto");
         }
         finally
         {
@@ -4045,14 +4054,14 @@ internal static class Program
 
         int connects = 0, cancels = 0, disconnects = 0, panels = 0, logins = 0, backs = 0;
         var vm = new MiniHomeViewModel(
-            "0.9.6",
+            "0.9.7",
             connect: () => { connects++; return Task.CompletedTask; },
             cancelConnect: () => { cancels++; return Task.CompletedTask; },
             disconnect: () => { disconnects++; return Task.CompletedTask; },
             openPanel: () => panels++,
             openLogin: () => logins++,
             returnToClassic: () => backs++);
-        Check(vm.VersionText == "نسخه " + MainLogic.Ltr("0.9.6"), "MiniHomeViewModel version text comes from the app and uses Ltr");
+        Check(vm.VersionText == "نسخه " + MainLogic.Ltr("0.9.7"), "MiniHomeViewModel version text comes from the app and uses Ltr");
 
         var texts = new List<string>();
         void Collect()
@@ -4159,7 +4168,7 @@ internal static class Program
         vm.Update(MiniTestUpdate(status: connected, connectedDisplayName: "United States - Los Angeles 1", nowUtc: now.AddSeconds(1)));
         Check(vm.TimerText == MainLogic.Ltr("01:02:04"), "MiniHomeViewModel connection timer advances");
         var connectedNoStart = new QuickStatus { Connected = true, Region = "us_california", ServerIp = "147.90.21.29", ServerCn = "Server-1" };
-        var vmNoStart = new MiniHomeViewModel("0.9.6");
+        var vmNoStart = new MiniHomeViewModel("0.9.7");
         vmNoStart.Update(MiniTestUpdate(status: connectedNoStart, connectedDisplayName: "United States - Los Angeles 1", nowUtc: now));
         Check(vmNoStart.TimerText == MainLogic.Ltr("00:00:00"), "MiniHomeViewModel timer starts at zero without state start time");
         vmNoStart.Update(MiniTestUpdate(status: connectedNoStart, connectedDisplayName: "United States - Los Angeles 1", nowUtc: now.AddSeconds(5)));
@@ -4332,7 +4341,7 @@ internal static class Program
               MiniHomeCardsService.ComputeTrafficSpeedMbps(0, 100, TimeSpan.Zero) == 0,
             "MiniHomeCardsService computes live traffic speed safely");
 
-        var vm = new MiniHomeViewModel("0.9.6");
+        var vm = new MiniHomeViewModel("0.9.7");
         var cards = new MiniCardsUpdate(
             new MiniSelectedServer(true, MainLogic.Ltr("United States - Los Angeles 1"), "US",
                 MainLogic.Ltr("120 ms"), StatusTone.Success, true, true, "selected tooltip"),
@@ -4902,6 +4911,233 @@ internal static class Program
             "ServerPanelViewModel UI texts contain no ZWNJ or Arabic letter forms");
     }
 
+    private static void TestPanelPages()
+    {
+        var now = new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero);
+        string expiryText = AccountPanelService.BuildSessionExpiryText(now.AddHours(-4), now);
+        Check(expiryText.Contains("ساعت دیگر") &&
+              AccountPanelService.BuildSessionExpiryText(now.AddMinutes(30).AddHours(-20), now).Contains("دقیقه دیگر") &&
+              AccountPanelService.BuildSessionExpiryText(null, now) == "نامشخص" &&
+              AccountPanelService.BuildSessionExpiryText(now.AddHours(-25), now) == "منقضی شده" &&
+              AccountPanelService.HasCredentials("user", "pass") &&
+              !AccountPanelService.HasCredentials(" ", "pass") &&
+              !AccountPanelService.HasCredentials("user", ""),
+            "AccountPanelService builds session expiry text and validates credentials");
+
+        var account = new AccountPanelViewModel();
+        account.SyncLogin("user1", now.AddHours(-2), now);
+        Check(account.IsLoggedIn && !account.IsLoggedOut && account.LoggedInText.Contains("user1") &&
+              account.UsernameInput == "user1" && account.SessionExpiryText.Contains("ساعت دیگر") &&
+              account.CanLogout && account.CanRenew,
+            "AccountPanelViewModel logged-in state and session expiry");
+        account.SetBusy(true);
+        Check(account.IsBusy && !account.CanLogin && !account.CanLogout && !account.CanRenew &&
+              account.LoginButtonText == "در حال بررسی…",
+            "AccountPanelViewModel busy state disables account actions");
+        account.SetBusy(false);
+        account.SetMessage("پیام", StatusTone.Error);
+        Check(account.HasMessage && account.MessageText == "پیام" && account.MessageTone == StatusTone.Error,
+            "AccountPanelViewModel shows login messages");
+        account.ShowSubscriptionUnavailable();
+        Check(account.MessageText == PanelFeatureText.NotImplemented,
+            "AccountPanelViewModel subscription placeholder reports unavailable feature");
+        account.SyncLogin("", null, now);
+        Check(account.IsLoggedOut && account.SessionExpiryText.Length == 0 && account.CanLogin && !account.CanLogout,
+            "AccountPanelViewModel returns to logged-out state");
+
+        string dir = Path.Combine(Path.GetTempPath(), "PiaConfigPanelTests-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            string logPath = Path.Combine(dir, "events.log");
+            File.WriteAllLines(logPath, new[]
+            {
+                "2026-01-02T03:00:00.000Z [INFO] [PC-3100] connected exit_ip=203.0.113.5",
+                "2026-01-02T03:01:00.000Z [INFO] [PC-9999] noisy non-important line",
+                "2026-01-02T03:02:00.000Z [ERR] [PC-3006] tunnel verification timed out",
+                "2026-01-01T10:00:00.000Z [WARN] [PC-3101] ipv6 leak",
+            }, new UTF8Encoding(false));
+            var loaded = ImportantEvents.LoadRecent(logPath, 50);
+            Check(loaded.Count == 3, "ImportantEvents loads the sample important events");
+            int deleted = ImportantEvents.Delete(logPath, new[] { loaded.Single(e => e.Code == "PC-3006") });
+            var afterDelete = File.ReadAllLines(logPath);
+            Check(deleted == 1 && afterDelete.Length == 3 && afterDelete.Any(l => l.Contains("PC-9999")) &&
+                  afterDelete.Any(l => l.Contains("PC-3100")) && !afterDelete.Any(l => l.Contains("PC-3006")),
+                "ImportantEvents.Delete removes one event and keeps diagnostic lines");
+            int cleaned = ImportantEvents.CleanOlderThan(logPath, new DateTimeOffset(2026, 1, 2, 0, 0, 0, TimeSpan.Zero));
+            var afterClean = File.ReadAllLines(logPath);
+            Check(cleaned == 1 && !afterClean.Any(l => l.Contains("PC-3101")) &&
+                  afterClean.Any(l => l.Contains("PC-3100")) && afterClean.Any(l => l.Contains("PC-9999")),
+                "ImportantEvents.CleanOlderThan removes only old important events");
+            int cleared = ImportantEvents.Clear(logPath);
+            var afterClear = File.ReadAllLines(logPath);
+            Check(cleared == 1 && afterClear.Length == 1 && afterClear[0].Contains("PC-9999"),
+                "ImportantEvents.Clear removes all important events and keeps diagnostic lines");
+            Check(ImportantEvents.Delete(Path.Combine(dir, "missing.log"), loaded) == 0 &&
+                  ImportantEvents.Clear(Path.Combine(dir, "missing.log")) == 0,
+                "ImportantEvents delete helpers tolerate a missing log file");
+        }
+        finally
+        {
+            try { Directory.Delete(dir, true); } catch { }
+        }
+
+        var eventsVm = new EventsPanelViewModel();
+        var sampleEvents = Enumerable.Range(0, 10)
+            .Select(i => new ImportantEvent(now.AddMinutes(-i),
+                i % 3 == 0 ? "ERR" : (i % 3 == 1 ? "WARN" : "INFO"),
+                "PC-" + (3000 + i).ToString(CultureInfo.InvariantCulture),
+                "رویداد " + i.ToString(CultureInfo.InvariantCulture)))
+            .ToList();
+        eventsVm.UpdateEvents(sampleEvents);
+        Check(eventsVm.TotalCount == 10 && eventsVm.Rows.Count == 8 && eventsVm.PageCount == 2 &&
+              eventsVm.PageIndex == 0 && !eventsVm.CanPrevious && eventsVm.CanNext &&
+              eventsVm.PageText.Contains("1") && eventsVm.PageText.Contains("2") &&
+              eventsVm.CountText.Contains("10") && eventsVm.ShowList && !eventsVm.ShowEmpty,
+            "EventsPanelViewModel pages events newest first with eight rows per page");
+        Check(eventsVm.Rows[0].LevelText == "خطا" && eventsVm.Rows[0].LevelTone == StatusTone.Error &&
+              eventsVm.Rows[0].CodeText.Contains("PC-3000") && eventsVm.Rows[0].TimeText.Length > 0 &&
+              eventsVm.Rows[0].ToolTip.Contains("PC-3000"),
+            "EventsPanelViewModel formats event row time, level, code and tooltip");
+        eventsVm.Next();
+        Check(eventsVm.PageIndex == 1 && eventsVm.Rows.Count == 2 && eventsVm.CanPrevious && !eventsVm.CanNext,
+            "EventsPanelViewModel next and previous page bounds");
+        eventsVm.Next();
+        Check(eventsVm.PageIndex == 1, "EventsPanelViewModel next page stops at the last page");
+        eventsVm.Previous();
+        Check(eventsVm.PageIndex == 0, "EventsPanelViewModel previous page returns to first page");
+        string copyText = eventsVm.BuildCopyText();
+        Check(copyText.Split(Environment.NewLine).Length == 10 && copyText.Contains("PC-3000") &&
+              copyText.Contains("خطا") && copyText.Contains("رویداد 0"),
+            "EventsPanelViewModel builds the copy-all report text");
+        eventsVm.SetNote("پیام", StatusTone.Muted);
+        Check(eventsVm.HasNote && eventsVm.NoteText == "پیام",
+            "EventsPanelViewModel shows action messages");
+        eventsVm.UpdateEvents(Array.Empty<ImportantEvent>(), resetPage: true);
+        Check(eventsVm.ShowEmpty && !eventsVm.ShowList && eventsVm.TotalCount == 0 &&
+              eventsVm.PageText == "صفحه 1 از 1" && eventsVm.BuildCopyText().Length > 0,
+            "EventsPanelViewModel empty state and page text");
+        Check(EventsPanelViewModel.LevelLabel("INFO") == "اطلاع" &&
+              EventsPanelViewModel.LevelLabel("WARN") == "هشدار" &&
+              EventsPanelViewModel.LevelLabel("ERR") == "خطا" &&
+              EventsPanelViewModel.LevelToneFor("WARN") == StatusTone.Accent,
+            "EventsPanelViewModel maps event levels to Persian labels and tones");
+
+        string? themeValue = null;
+        long speedCallback = 0;
+        var initial = new UiSettings { ThemeMode = "light", SpeedTestSizeBytes = 20_000_000 };
+        var settingsVm = new SettingsPanelViewModel(initial,
+            theme => themeValue = theme,
+            bytes => speedCallback = bytes);
+        Check(settingsVm.IsAppearanceTab && settingsVm.IsThemeLight && !settingsVm.IsThemeAuto &&
+              settingsVm.IsSpeedSize20 && settingsVm.SpeedUsageText.Contains("20"),
+            "SettingsPanelViewModel restores theme and speed test size");
+        settingsVm.SetThemeMode("dark");
+        Check(settingsVm.IsThemeDark && !settingsVm.IsThemeLight && themeValue == "dark",
+            "SettingsPanelViewModel theme selection notifies the window");
+        settingsVm.SetThemeMode("invalid");
+        Check(settingsVm.ThemeMode == "auto" && settingsVm.IsThemeAuto && themeValue == "auto",
+            "SettingsPanelViewModel normalizes unknown theme modes");
+        settingsVm.SetSpeedSizeMb(50);
+        Check(settingsVm.IsSpeedSize50 && settingsVm.SpeedDownloadBytes == 50_000_000 &&
+              speedCallback == 50_000_000 && settingsVm.SpeedUsageText.Contains("50"),
+            "SettingsPanelViewModel speed test size selection notifies the window");
+        settingsVm.SyncSpeedDownloadBytes(5_000_000);
+        Check(settingsVm.IsSpeedSize5 && speedCallback == 50_000_000,
+            "SettingsPanelViewModel syncs speed size without firing the callback");
+        settingsVm.SetSpeedSizeMb(100);
+        Check(settingsVm.IsSpeedSize100 && speedCallback == 100_000_000,
+            "SettingsPanelViewModel speed size 100 MB callback");
+        foreach (var tab in Enum.GetValues<SettingsPageTab>())
+        {
+            settingsVm.SelectTab(tab);
+            bool active = tab switch
+            {
+                SettingsPageTab.Appearance => settingsVm.IsAppearanceTab,
+                SettingsPageTab.Connection => settingsVm.IsConnectionTab,
+                SettingsPageTab.Bypass => settingsVm.IsBypassTab,
+                SettingsPageTab.General => settingsVm.IsGeneralTab,
+                SettingsPageTab.Usage => settingsVm.IsUsageTab,
+                SettingsPageTab.Data => settingsVm.IsDataTab,
+                _ => settingsVm.IsAboutTab,
+            };
+            Check(active && settingsVm.ActiveTab == tab, "SettingsPanelViewModel selects " + tab + " tab");
+        }
+        string[] expectedFlags =
+        {
+            "killSwitch", "autoConnectOnLaunch", "reconnectPolicy", "liveLatency",
+            "snooze", "customDns", "latencyDetails", "trustedNetworks", "windowsNotifications",
+            "splitTunnelApps", "bypassRoutes", "uploadTest", "portForwardFilter", "awgExport", "scheduledRefresh",
+            "protocolSelect", "mace", "portForwarding", "dedicatedIp", "multiHop", "piaProxy", "planInfo",
+        };
+        var exposedFlags = settingsVm.AllFeatureRows
+            .Where(r => r.FlagKey.Length > 0)
+            .Select(r => r.FlagKey)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        Check(expectedFlags.All(exposedFlags.Contains) && exposedFlags.Count == expectedFlags.Length,
+            "SettingsPanelViewModel exposes all 22 feature flags as disabled rows");
+        Check(settingsVm.AllFeatureRows.All(r => !string.IsNullOrWhiteSpace(r.Title) &&
+                                                 !string.IsNullOrWhiteSpace(r.Badge) &&
+                                                 !string.IsNullOrWhiteSpace(r.ToolTip)) &&
+              settingsVm.AllFeatureRows.Where(r => r.FlagKey.Length > 0)
+                  .All(r => r.Badge is "به زودی" or "نیازمند هسته" or "در حال تحقیق"),
+            "SettingsPanelViewModel feature rows have badges and reasons");
+        settingsVm.ShowFeatureUnavailable(settingsVm.AllFeatureRows[0]);
+        Check(settingsVm.HasNote && settingsVm.NoteText == PanelFeatureText.NotImplemented &&
+              settingsVm.NoteTone == StatusTone.Accent,
+            "SettingsPanelViewModel feature click shows the unavailable message");
+        settingsVm.ClearNote();
+        Check(!settingsVm.HasNote, "SettingsPanelViewModel clears the note");
+        settingsVm.SetThemeMode("dark");
+        var saved = new UiSettings();
+        settingsVm.SaveTo(saved);
+        Check(saved.ThemeMode == "dark" && saved.SpeedTestSizeBytes == 100_000_000,
+            "SettingsPanelViewModel saves theme and speed test size");
+        var restoredVm = new SettingsPanelViewModel(saved);
+        Check(restoredVm.IsThemeDark && restoredVm.IsSpeedSize100,
+            "SettingsPanelViewModel restores saved theme and speed test size");
+        Check(settingsVm.DataFolderText.Contains(AppPaths.DataDir) &&
+              settingsVm.LogFileText.Contains("pia-config.log") &&
+              settingsVm.VersionText.Contains(AppPaths.Version) &&
+              settingsVm.ThirdPartyItems.Count >= 4,
+            "SettingsPanelViewModel exposes data paths, app version and third-party items");
+
+        var uiTexts = new List<string>
+        {
+            expiryText, AccountPanelService.MissingCredentialsMessage, AccountPanelService.LoggingInMessage,
+            AccountPanelService.LoginSuccessMessage, AccountPanelService.SessionSuccessMessage,
+            AccountPanelService.LogoutSuccessMessage, AccountPanelService.RenewBusyMessage,
+            AccountPanelService.RenewSuccessMessage, AccountPanelService.RenewNoPasswordMessage,
+            AccountPanelService.RenewFailureMessage, AccountPanelService.DpapiNote,
+            AccountPanelService.LoggedOutNote, AccountPanelService.SubscriptionNote,
+            AccountPanelService.SubscriptionToolTip, PanelFeatureText.NotImplemented,
+            eventsVm.EmptyStateText, eventsVm.CopyEmptyText, eventsVm.CopiedMessage,
+            eventsVm.CopyFailedMessage, eventsVm.RefreshMessage, eventsVm.DeleteOneMessage,
+            eventsVm.NothingToDeleteMessage, eventsVm.NothingOldMessage, eventsVm.AllDeletedMessage,
+            eventsVm.ClearConfirmMessage, eventsVm.PageText, eventsVm.CountText,
+            settingsVm.ThemeNote, settingsVm.ScaleNote, settingsVm.CardsNote, settingsVm.SpeedUsageText,
+            settingsVm.SpeedNote, settingsVm.DataNote, settingsVm.BackupNote, settingsVm.UsageNoteText,
+            settingsVm.UsageTimeRangeNote, settingsVm.BypassNoteText, settingsVm.BypassBannerTitle,
+            settingsVm.BypassBannerText, settingsVm.AboutNote, settingsVm.ThirdPartyTitle,
+        };
+        uiTexts.AddRange(settingsVm.ThirdPartyItems);
+        uiTexts.AddRange(settingsVm.AllFeatureRows.SelectMany(r => new[] { r.Title, r.Description, r.Badge, r.ToolTip, r.TrailingText }));
+        uiTexts.AddRange(accountSubscriptionsForTest(account));
+        Check(uiTexts.All(t => !t.Contains('\u200c') && !t.Contains('\u064a') && !t.Contains('\u0643')),
+            "Account, events and settings UI texts contain no ZWNJ or Arabic letter forms");
+    }
+
+    private static IEnumerable<string> accountSubscriptionsForTest(AccountPanelViewModel account)
+    {
+        return new[]
+        {
+            account.LoggedInText, account.SessionExpiryText, account.MessageText, account.LoginButtonText,
+            account.SessionButtonText, account.UsernamePlaceholder, account.PasswordPlaceholder,
+            account.DpapiNote, account.LoggedOutNote, account.SubscriptionNote, account.SubscriptionToolTip,
+        };
+    }
+
     private static MiniCardsUpdate MiniTestCardsUpdate(DateTimeOffset now)
     {
         string nameA = "United States - Los Angeles 1";
@@ -5100,6 +5336,104 @@ internal static class Program
             Check(window.ViewModel.IsSettingsTab && !window.ViewModel.IsServersTab &&
                   !window.ViewModel.IsAccountTab && !window.ViewModel.IsEventsTab,
                 "MiniHomeWindow panel switches tabs");
+            var settingsContent = window.FindName("SettingsContent") as System.Windows.Controls.Grid;
+            var appearanceTabButton = window.FindName("SettingsAppearanceTabButton") as System.Windows.Controls.Button;
+            var connectionTabButton = window.FindName("SettingsConnectionTabButton") as System.Windows.Controls.Button;
+            var entriesTabButton = window.FindName("SettingsDataTabButton") as System.Windows.Controls.Button;
+            var themeDarkButton = window.FindName("SettingsThemeDarkButton") as System.Windows.Controls.Button;
+            var settingsNoteText = window.FindName("SettingsNoteText") as System.Windows.Controls.TextBlock;
+            var settingsSpeed5Button = window.FindName("SettingsSpeedSize5Button") as System.Windows.Controls.Button;
+            var openDataFolderButton = window.FindName("SettingsOpenDataFolderButton") as System.Windows.Controls.Button;
+            var settingsVersionText = window.FindName("SettingsVersionText") as System.Windows.Controls.TextBlock;
+            Check(settingsContent is not null &&
+                  ReferenceEquals(settingsContent.DataContext, window.SettingsPanel) &&
+                  appearanceTabButton is not null && connectionTabButton is not null &&
+                  entriesTabButton is not null && themeDarkButton is not null &&
+                  themeDarkButton.Command is not null && settingsNoteText is not null &&
+                  settingsSpeed5Button is not null && settingsSpeed5Button.CommandParameter?.ToString() == "5" &&
+                  openDataFolderButton is not null && settingsVersionText is not null &&
+                  settingsVersionText.Text.Contains(AppPaths.Version),
+                "MiniHomeWindow settings page is bound to the settings view model");
+            window.SettingsPanel.SetThemeMode("dark");
+            window.UpdateLayout();
+            var darkColors = window.Resources.MergedDictionaries[0].MergedDictionaries[0];
+            Check(window.SettingsPanel.IsThemeDark &&
+                  ((System.Windows.Media.SolidColorBrush)darkColors["UiBgBrush"]).Color ==
+                  System.Windows.Media.Color.FromRgb(0x04, 0x06, 0x0C),
+                "MiniHomeWindow applies the selected dark theme");
+            window.SettingsPanel.SetThemeMode("auto");
+            window.SettingsPanel.ShowFeatureUnavailable(window.SettingsPanel.AllFeatureRows[0]);
+            window.UpdateLayout();
+            Check(settingsNoteText is not null && settingsNoteText.Visibility == System.Windows.Visibility.Visible &&
+                  settingsNoteText.Text == PanelFeatureText.NotImplemented,
+                "MiniHomeWindow settings feature row message is shown");
+            window.SettingsPanel.ClearNote();
+
+            window.ViewModel.SelectPanelTab(MiniPanelTab.Account);
+            window.UpdateLayout();
+            var accountContent = window.FindName("AccountContent") as System.Windows.Controls.Grid;
+            var accountLoginCard = window.FindName("AccountLoginCard") as System.Windows.Controls.Border;
+            var accountLoggedInCard = window.FindName("AccountLoggedInCard") as System.Windows.Controls.Border;
+            var accountLoggedInText = window.FindName("AccountLoggedInText") as System.Windows.Controls.TextBlock;
+            var accountSessionExpiryText = window.FindName("AccountSessionExpiryText") as System.Windows.Controls.TextBlock;
+            var accountMessageText = window.FindName("AccountMessageText") as System.Windows.Controls.TextBlock;
+            var accountLoginButton = window.FindName("AccountLoginButton") as System.Windows.Controls.Button;
+            var accountSessionButton = window.FindName("AccountSessionButton") as System.Windows.Controls.Button;
+            var accountRenewButton = window.FindName("AccountRenewButton") as System.Windows.Controls.Button;
+            var accountLogoutButton = window.FindName("AccountLogoutButton") as System.Windows.Controls.Button;
+            Check(accountContent is not null &&
+                  ReferenceEquals(accountContent.DataContext, window.AccountPanel) &&
+                  accountLoginCard is not null && accountLoggedInCard is not null &&
+                  accountLoggedInText is not null && accountSessionExpiryText is not null &&
+                  accountMessageText is not null && accountLoginButton is not null &&
+                  accountSessionButton is not null && accountRenewButton is not null &&
+                  accountLogoutButton is not null,
+                "MiniHomeWindow account page is bound to the account view model");
+            window.AccountPanel.SyncLogin("tester", now.AddHours(-1), now);
+            window.AccountPanel.SetMessage("پیام حساب", StatusTone.Muted);
+            window.UpdateLayout();
+            Check(accountLoggedInCard is not null &&
+                  accountLoggedInCard.Visibility == System.Windows.Visibility.Visible &&
+                  accountLoginCard is not null && accountLoginCard.Visibility == System.Windows.Visibility.Collapsed &&
+                  accountLoggedInText is not null && accountLoggedInText.Text.Contains("tester") &&
+                  accountSessionExpiryText is not null && accountSessionExpiryText.Text.Contains("ساعت دیگر") &&
+                  accountMessageText is not null && accountMessageText.Text == "پیام حساب",
+                "MiniHomeWindow account page switches to logged-in state");
+            window.AccountPanel.SyncLogin("", null, now);
+            window.AccountPanel.SetMessage("", StatusTone.Muted);
+            window.UpdateLayout();
+            Check(accountLoginCard is not null &&
+                  accountLoginCard.Visibility == System.Windows.Visibility.Visible &&
+                  accountLoggedInCard is not null && accountLoggedInCard.Visibility == System.Windows.Visibility.Collapsed,
+                "MiniHomeWindow account page returns to the login form");
+
+            window.ViewModel.SelectPanelTab(MiniPanelTab.Events);
+            window.UpdateLayout();
+            var eventsContent = window.FindName("EventsContent") as System.Windows.Controls.Grid;
+            var eventsList = window.FindName("EventsList") as System.Windows.Controls.ItemsControl;
+            var eventsCountText = window.FindName("EventsCountText") as System.Windows.Controls.TextBlock;
+            var eventsPageText = window.FindName("EventsPageText") as System.Windows.Controls.TextBlock;
+            var eventsCopyButton = window.FindName("EventsCopyButton") as System.Windows.Controls.Button;
+            var eventsCleanButton = window.FindName("EventsCleanButton") as System.Windows.Controls.Button;
+            var eventsClearButton = window.FindName("EventsClearButton") as System.Windows.Controls.Button;
+            var eventsRefreshButton = window.FindName("EventsRefreshButton") as System.Windows.Controls.Button;
+            var eventsPrevButton = window.FindName("EventsPrevButton") as System.Windows.Controls.Button;
+            var eventsNextButton = window.FindName("EventsNextButton") as System.Windows.Controls.Button;
+            window.EventsPanel.UpdateEvents(new[]
+            {
+                new ImportantEvent(now, "ERR", "PC-3006", "خطای تست"),
+            }, resetPage: true);
+            window.UpdateLayout();
+            Check(eventsContent is not null &&
+                  ReferenceEquals(eventsContent.DataContext, window.EventsPanel) &&
+                  eventsList is not null && eventsList.Items.Count == 1 &&
+                  eventsCountText is not null && eventsCountText.Text == window.EventsPanel.CountText &&
+                  eventsPageText is not null && eventsPageText.Text == window.EventsPanel.PageText &&
+                  eventsCopyButton is not null && eventsCleanButton is not null &&
+                  eventsClearButton is not null && eventsRefreshButton is not null &&
+                  eventsPrevButton is not null && eventsNextButton is not null &&
+                  eventsPrevButton.Command is not null && eventsNextButton.Command is not null,
+                "MiniHomeWindow events page is bound to the events view model");
 
             window.ViewModel.ToggleCardsCommand.Execute(null);
             window.UpdateLayout();
@@ -5213,6 +5547,22 @@ internal static class Program
             cardsWindow.ServerPanel.SetTreeView(true);
             cardsWindow.UpdateLayout();
             SaveWindowContent(cardsWindow, Path.Combine(dir, "mini-panel-tree.png"));
+            cardsWindow.ViewModel.SelectPanelTab(MiniPanelTab.Settings);
+            cardsWindow.SettingsPanel.SelectTab(SettingsPageTab.Appearance);
+            cardsWindow.UpdateLayout();
+            SaveWindowContent(cardsWindow, Path.Combine(dir, "mini-panel-settings.png"));
+            cardsWindow.ViewModel.SelectPanelTab(MiniPanelTab.Account);
+            cardsWindow.AccountPanel.SyncLogin("sample-user", now.AddHours(-2), now);
+            cardsWindow.UpdateLayout();
+            SaveWindowContent(cardsWindow, Path.Combine(dir, "mini-panel-account.png"));
+            cardsWindow.ViewModel.SelectPanelTab(MiniPanelTab.Events);
+            cardsWindow.EventsPanel.UpdateEvents(new[]
+            {
+                new ImportantEvent(now.AddMinutes(-5), "INFO", "PC-3100", "اتصال برقرار شد — IP خروج: 203.0.113.5"),
+                new ImportantEvent(now.AddMinutes(-10), "ERR", "PC-3006", "تایید اتصال تونل در زمان مقرر انجام نشد"),
+            }, resetPage: true);
+            cardsWindow.UpdateLayout();
+            SaveWindowContent(cardsWindow, Path.Combine(dir, "mini-panel-events.png"));
         }
         catch (Exception ex)
         {
@@ -6119,6 +6469,11 @@ internal static class Program
             TokenStore.Save("user1", "tok-secret-abc", tokenPath);
             Check(TokenStore.TryLoad("user1", TimeSpan.FromHours(1), tokenPath) == "tok-secret-abc", "TokenStore round trip");
             Check(TokenStore.TryLoad("other", TimeSpan.FromHours(1), tokenPath) == null, "TokenStore ignores other username");
+            var obtained = TokenStore.TryGetObtainedAtUtc("user1", tokenPath);
+            Check(obtained.HasValue && Math.Abs((DateTimeOffset.UtcNow - obtained.Value).TotalMinutes) < 5 &&
+                  TokenStore.TryGetObtainedAtUtc("other", tokenPath) == null &&
+                  TokenStore.TryGetObtainedAtUtc("", tokenPath) == null,
+                "TokenStore exposes token acquisition time for the matching user only");
             var tokenRaw = File.ReadAllText(tokenPath);
             Check(!tokenRaw.Contains("tok-secret-abc"), "TokenStore stores encrypted token (no plaintext)");
         }

@@ -319,13 +319,10 @@ public sealed class TrayController : IDisposable
 
     private void OpenChooseServer()
     {
-        if (SettingsStore.Load().FeatureFlags.NewUi)
+        OpenMainWindow();
+        if (SettingsStore.Load().FeatureFlags.NewUi && _window is MiniHomeWindow newUi)
         {
-            OpenClassicPanel(showLogin: false, disableNewUi: false);
-        }
-        else
-        {
-            OpenMainWindow();
+            newUi.ShowServersPanel();
         }
     }
 
@@ -337,9 +334,17 @@ public sealed class TrayController : IDisposable
         {
             mainWithLog.ShowLogTab();
         }
+        else if (showLog && window is MiniHomeWindow newWithLog)
+        {
+            newWithLog.ShowEventsPage();
+        }
         if (showLogin && window is MainWindow mainWithLogin)
         {
             mainWithLogin.ShowLoginPage();
+        }
+        else if (showLogin && window is MiniHomeWindow newWithLogin)
+        {
+            newWithLogin.ShowAccountPage();
         }
         if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
         window.Show();
@@ -358,7 +363,9 @@ public sealed class TrayController : IDisposable
         };
         created.Show();
         if (showLog && created is MainWindow mainWithLog) mainWithLog.ShowLogTab();
+        else if (showLog && created is MiniHomeWindow newWithLog) newWithLog.ShowEventsPage();
         if (showLogin && created is MainWindow mainWithLogin) mainWithLogin.ShowLoginPage();
+        else if (showLogin && created is MiniHomeWindow newWithLogin) newWithLogin.ShowAccountPage();
         created.Activate();
         var handle = new WindowInteropHelper(created).Handle;
         if (handle != IntPtr.Zero) SetForegroundWindow(handle);

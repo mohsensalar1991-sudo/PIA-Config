@@ -6,7 +6,7 @@ using System.Windows.Shapes;
 
 namespace PiaConfig;
 
-/// <summary>Dark themed message dialog that matches the rest of the app (replaces the system MessageBox).</summary>
+/// <summary>Themed message dialog for every window; uses the new design palette for the new XAML window.</summary>
 public static class AppDialog
 {
     private enum Tone { Info, Warning, Error, Question }
@@ -60,6 +60,44 @@ public static class AppDialog
     private static int Show(Window? owner, string title, string message, Tone tone, IReadOnlyList<ButtonSpec> buttons, int cancelResult)
     {
         int chosen = cancelResult;
+        bool newTheme = owner is MiniHomeWindow;
+        ResourceDictionary? newResources = null;
+        Brush appBg, panelBg, lineBrush, textBrush, accentBrush, successBrush, errorBrush, accentSoftBrush, errorSoftBrush, cardBrush;
+        FontFamily font;
+        double fontSize;
+        if (newTheme)
+        {
+            var settings = SettingsStore.Load();
+            newResources = UiTheme.LoadThemeResources(UiTheme.ResolveThemeMode(settings.ThemeMode));
+            appBg = ResourceBrush(newResources, "UiBgBrush", Brushes.Black);
+            panelBg = ResourceBrush(newResources, "UiWindowAltBrush", Brushes.Black);
+            lineBrush = ResourceBrush(newResources, "UiLineBrush", Brushes.Gray);
+            textBrush = ResourceBrush(newResources, "UiTextBrush", Brushes.White);
+            accentBrush = ResourceBrush(newResources, "UiAccentBrush", Brushes.Orange);
+            successBrush = ResourceBrush(newResources, "UiSuccessBrush", Brushes.Green);
+            errorBrush = ResourceBrush(newResources, "UiErrorBrush", Brushes.Red);
+            accentSoftBrush = ResourceBrush(newResources, "UiAccentSoftBrush", Brushes.Transparent);
+            errorSoftBrush = ResourceBrush(newResources, "UiErrorSoftBrush", Brushes.Transparent);
+            cardBrush = ResourceBrush(newResources, "UiCardBrush", Brushes.Transparent);
+            font = newResources["UiFontFamily"] as FontFamily ?? UiTheme.LoadAppFont();
+            fontSize = 12.5;
+        }
+        else
+        {
+            appBg = UiTheme.AppBgBrush;
+            panelBg = UiTheme.PanelBrush;
+            lineBrush = UiTheme.LineBrush;
+            textBrush = UiTheme.TextBrush;
+            accentBrush = UiTheme.AccentBrush;
+            successBrush = UiTheme.SuccessBrush;
+            errorBrush = UiTheme.ErrorBrush;
+            accentSoftBrush = Brushes.Transparent;
+            errorSoftBrush = Brushes.Transparent;
+            cardBrush = Brushes.Transparent;
+            font = UiTheme.LoadAppFont();
+            fontSize = UiTheme.BaseFontSize;
+        }
+
         var window = new Window
         {
             WindowStyle = WindowStyle.None,
@@ -67,14 +105,14 @@ public static class AppDialog
             ShowInTaskbar = false,
             WindowStartupLocation = owner is not null && owner.IsLoaded ? WindowStartupLocation.CenterOwner : WindowStartupLocation.CenterScreen,
             SizeToContent = SizeToContent.Height,
-            Width = 540,
-            Background = UiTheme.AppBgBrush,
-            Foreground = UiTheme.TextBrush,
-            FontFamily = UiTheme.LoadAppFont(),
-            FontSize = UiTheme.BaseFontSize,
+            Width = newTheme ? 480 : 540,
+            Background = appBg,
+            Foreground = textBrush,
+            FontFamily = font,
+            FontSize = fontSize,
             FlowDirection = FlowDirection.RightToLeft,
         };
-        window.Resources.MergedDictionaries.Add(UiTheme.LoadResources());
+        window.Resources.MergedDictionaries.Add(newResources ?? UiTheme.LoadResources());
         var icon = UiTheme.LoadWindowIcon();
         if (icon is not null) window.Icon = icon;
         if (owner is not null && owner.IsLoaded)
@@ -88,36 +126,56 @@ public static class AppDialog
 
         var outer = new Border
         {
-            Background = UiTheme.AppBgBrush,
-            BorderBrush = UiTheme.LineBrush,
+            Background = appBg,
+            BorderBrush = lineBrush,
             BorderThickness = new Thickness(1),
+            CornerRadius = newTheme ? new CornerRadius(12) : new CornerRadius(0),
         };
         var root = new Grid();
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-        // header (draggable) with close button on the right
         var headerBorder = new Border
         {
-            Background = UiTheme.PanelBrush,
-            BorderBrush = UiTheme.LineBrush,
+            Background = panelBg,
+            BorderBrush = lineBrush,
             BorderThickness = new Thickness(0, 0, 0, 1),
-            Height = 46,
+            Height = newTheme ? 44 : 46,
+            CornerRadius = newTheme ? new CornerRadius(12, 12, 0, 0) : new CornerRadius(0),
         };
         var headerGrid = new Grid();
         headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var closeButton = new Button
+        Button closeButton;
+        if (newTheme)
         {
-            Content = UiTheme.TitleGlyph("M 2,2 L 12,12 M 12,2 L 2,12"),
-            Style = (Style)window.FindResource("TitleBarButton"),
-            Width = 42,
-            Height = 34,
-            VerticalAlignment = VerticalAlignment.Top,
-            Focusable = false,
-        };
+            closeButton = new Button
+            {
+                Content = "×",
+                Style = (Style)window.FindResource("UiButtonGhost"),
+                Width = 32,
+                Height = 30,
+                Padding = new Thickness(0),
+                FontSize = 17,
+                Foreground = textBrush,
+                VerticalAlignment = VerticalAlignment.Top,
+                Focusable = false,
+            };
+        }
+        else
+        {
+            closeButton = new Button
+            {
+                Content = UiTheme.TitleGlyph("M 2,2 L 12,12 M 12,2 L 2,12"),
+                Style = (Style)window.FindResource("TitleBarButton"),
+                Width = 42,
+                Height = 34,
+                VerticalAlignment = VerticalAlignment.Top,
+                Focusable = false,
+            };
+        }
         closeButton.Click += (_, _) =>
         {
             chosen = cancelResult;
@@ -128,21 +186,56 @@ public static class AppDialog
 
         var toneColor = tone switch
         {
-            Tone.Error => UiTheme.ErrorBrush,
-            Tone.Warning => UiTheme.AccentBrush,
-            Tone.Question => UiTheme.AccentBrush,
-            _ => UiTheme.SuccessBrush,
+            Tone.Error => errorBrush,
+            Tone.Warning => accentBrush,
+            Tone.Question => accentBrush,
+            _ => successBrush,
         };
-        var dot = new Ellipse { Width = 10, Height = 10, Fill = toneColor, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 10, 0) };
-        Grid.SetColumn(dot, 1);
-        headerGrid.Children.Add(dot);
+        if (newTheme)
+        {
+            string symbol = tone switch
+            {
+                Tone.Error => "!",
+                Tone.Warning => "!",
+                Tone.Question => "?",
+                _ => "i",
+            };
+            var iconBadge = new Border
+            {
+                Width = 26,
+                Height = 26,
+                CornerRadius = new CornerRadius(13),
+                BorderBrush = toneColor,
+                BorderThickness = new Thickness(1),
+                Background = tone == Tone.Error ? errorSoftBrush : (tone == Tone.Info ? cardBrush : accentSoftBrush),
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 0, 10),
+                Child = new TextBlock
+                {
+                    Text = symbol,
+                    Foreground = toneColor,
+                    FontSize = 13,
+                    FontWeight = FontWeights.SemiBold,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                },
+            };
+            Grid.SetColumn(iconBadge, 1);
+            headerGrid.Children.Add(iconBadge);
+        }
+        else
+        {
+            var dot = new Ellipse { Width = 10, Height = 10, Fill = toneColor, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 10, 0) };
+            Grid.SetColumn(dot, 1);
+            headerGrid.Children.Add(dot);
+        }
 
         var titleText = new TextBlock
         {
             Text = title,
-            FontSize = 15.5,
+            FontSize = newTheme ? 13.5 : 15.5,
             FontWeight = FontWeights.Bold,
-            Foreground = UiTheme.TextBrush,
+            Foreground = textBrush,
             VerticalAlignment = VerticalAlignment.Center,
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 0, 12, 0),
@@ -160,15 +253,14 @@ public static class AppDialog
         Grid.SetRow(headerBorder, 0);
         root.Children.Add(headerBorder);
 
-        // message
         var messageText = new TextBlock
         {
             Text = message,
-            Foreground = UiTheme.TextBrush,
-            FontSize = 14,
+            Foreground = textBrush,
+            FontSize = newTheme ? 12.5 : 14,
             TextWrapping = TextWrapping.Wrap,
             LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
-            LineHeight = 24,
+            LineHeight = newTheme ? 22 : 24,
         };
         var messageScroll = new ScrollViewer
         {
@@ -177,12 +269,15 @@ public static class AppDialog
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             MaxHeight = 380,
         };
-        var bodyBorder = new Border { Padding = new Thickness(20, 18, 20, 16), Child = messageScroll };
+        var bodyBorder = new Border
+        {
+            Padding = newTheme ? new Thickness(16, 14, 16, 12) : new Thickness(20, 18, 20, 16),
+            Child = messageScroll,
+        };
         Grid.SetRow(bodyBorder, 1);
         root.Children.Add(bodyBorder);
 
-        // buttons in a grid so spacing is deterministic in RTL; a trailing star column pins the row to the right
-        var buttonRow = new Grid { Margin = new Thickness(20, 0, 20, 18) };
+        var buttonRow = new Grid { Margin = newTheme ? new Thickness(16, 0, 16, 14) : new Thickness(20, 0, 20, 18) };
         for (int i = 0; i < buttons.Count; i++)
         {
             buttonRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -194,8 +289,9 @@ public static class AppDialog
             var button = new Button
             {
                 Content = spec.Text,
-                Style = (Style)window.FindResource(spec.StyleKey),
-                MinWidth = 96,
+                Style = (Style)window.FindResource(ResolveStyleKey(spec.StyleKey, newTheme)),
+                MinWidth = newTheme ? 84 : 96,
+                Height = newTheme ? 30 : double.NaN,
                 IsDefault = spec.IsDefault,
                 IsCancel = !spec.IsDefault && string.Equals(spec.Text, "انصراف", StringComparison.Ordinal),
             };
@@ -225,5 +321,33 @@ public static class AppDialog
         };
         window.ShowDialog();
         return chosen;
+    }
+
+    private static string ResolveStyleKey(string key, bool newTheme)
+    {
+        if (!newTheme) return key;
+        return key switch
+        {
+            "PrimaryButton" => "UiButtonPrimary",
+            "SecondaryButton" => "UiButtonSecondary",
+            "DangerButton" => "UiButtonDanger",
+            _ => key,
+        };
+    }
+
+    private static Brush ResourceBrush(ResourceDictionary dictionary, string key, Brush fallback)
+    {
+        return FindResourceValue(dictionary, key) as Brush ?? fallback;
+    }
+
+    private static object? FindResourceValue(ResourceDictionary dictionary, string key)
+    {
+        if (dictionary.Contains(key)) return dictionary[key];
+        foreach (var merged in dictionary.MergedDictionaries)
+        {
+            var value = FindResourceValue(merged, key);
+            if (value is not null) return value;
+        }
+        return null;
     }
 }

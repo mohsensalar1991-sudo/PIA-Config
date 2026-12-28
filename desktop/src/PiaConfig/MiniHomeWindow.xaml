@@ -613,6 +613,68 @@
         </Setter.Value>
       </Setter>
     </Style>
+    <Style x:Key="SettingsSectionTitle" TargetType="TextBlock">
+      <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}"/>
+      <Setter Property="FontSize" Value="11.5"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Foreground" Value="{DynamicResource UiMutedBrush}"/>
+      <Setter Property="Margin" Value="2,9,2,4"/>
+    </Style>
+
+    <Style x:Key="FeatureRowButtonStyle" TargetType="Button">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource UiLineBrush}"/>
+      <Setter Property="BorderThickness" Value="0,0,0,1"/>
+      <Setter Property="Padding" Value="4,7"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Opacity" Value="0.78"/>
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource UiCardHoverBrush}"/>
+                <Setter Property="Opacity" Value="0.95"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <DataTemplate x:Key="FeatureRowTemplate">
+      <Button Style="{StaticResource FeatureRowButtonStyle}"
+              Click="FeatureRow_Click"
+              ToolTip="{Binding ToolTip}"
+              AutomationProperties.Name="{Binding Title}">
+        <Grid>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*"/>
+            <ColumnDefinition Width="Auto"/>
+          </Grid.ColumnDefinitions>
+          <StackPanel Grid.Column="0" VerticalAlignment="Center">
+            <TextBlock Text="{Binding Title}" Style="{DynamicResource UiBodyText}" FontSize="12" TextWrapping="Wrap"/>
+            <TextBlock Text="{Binding Description}"
+                       Visibility="{Binding HasDescription, Converter={StaticResource BoolToVis}}"
+                       Style="{DynamicResource UiCaptionText}" FontSize="11" TextWrapping="Wrap" Margin="0,2,0,0"/>
+          </StackPanel>
+          <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="6,0,0,0">
+            <TextBlock Text="{Binding TrailingText}"
+                       Visibility="{Binding HasTrailingText, Converter={StaticResource BoolToVis}}"
+                       Style="{DynamicResource UiCaptionText}" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,6,0"/>
+            <Border Background="{DynamicResource UiWindowBrush}" BorderBrush="{DynamicResource UiLineBrush}"
+                    BorderThickness="1" CornerRadius="10" Padding="7,2">
+              <TextBlock Text="{Binding Badge}" FontSize="10.5" Foreground="{DynamicResource UiMutedBrush}"/>
+            </Border>
+          </StackPanel>
+        </Grid>
+      </Button>
+    </DataTemplate>
   </Window.Resources>
 
   <Grid x:Name="Root" Background="{DynamicResource UiBgBrush}">
@@ -1758,46 +1820,582 @@
               </Grid>
             </Grid>
             <Grid Visibility="{Binding IsAccountTab, Converter={StaticResource BoolToVis}}">
-              <Grid.RowDefinitions>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="*"/>
-              </Grid.RowDefinitions>
-              <TextBlock Grid.Row="0" Text="حساب کاربری" Style="{DynamicResource UiSectionTitle}" Margin="0,0,0,8"/>
-              <Border Grid.Row="1" Style="{DynamicResource UiCardFlat}">
-                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                  <TextBlock Text="فرم ورود و مدیریت حساب در نسخه بعد در همین پنل اضافه می شود."
-                             Style="{DynamicResource UiBodyText}" TextWrapping="Wrap" TextAlignment="Center"/>
-                  <TextBlock Text="به زودی" Style="{DynamicResource UiCaptionText}" HorizontalAlignment="Center" Margin="0,6,0,0"/>
-                </StackPanel>
-              </Border>
+              <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                <Grid x:Name="AccountContent" FlowDirection="RightToLeft">
+                  <StackPanel>
+                    <TextBlock Text="حساب کاربری" Style="{DynamicResource UiSectionTitle}" Margin="0,0,0,8"/>
+
+                    <Border x:Name="AccountLoginCard"
+                            Style="{DynamicResource UiCardFlat}"
+                            Padding="10"
+                            Visibility="{Binding IsLoggedOut, Converter={StaticResource BoolToVis}}">
+                      <StackPanel>
+                        <TextBlock Text="وارد نشده اید. برای اتصال باید وارد حساب PIA شوید."
+                                   Style="{DynamicResource UiBodyText}" TextWrapping="Wrap"/>
+                        <TextBlock Text="نام کاربری" Style="{DynamicResource UiCaptionText}" Margin="0,9,0,4"/>
+                        <TextBox x:Name="AccountUsernameBox"
+                                 Style="{DynamicResource UiInputTextBox}"
+                                 FlowDirection="LeftToRight"
+                                 Text="{Binding UsernameInput, UpdateSourceTrigger=PropertyChanged}"
+                                 ToolTip="نام کاربری PIA"
+                                 AutomationProperties.Name="نام کاربری PIA"/>
+                        <TextBlock Text="رمز عبور" Style="{DynamicResource UiCaptionText}" Margin="0,9,0,4"/>
+                        <PasswordBox x:Name="AccountPasswordBox"
+                                     Style="{DynamicResource UiInputPasswordBox}"
+                                     FlowDirection="LeftToRight"
+                                     ToolTip="رمز عبور"
+                                     AutomationProperties.Name="رمز عبور"/>
+                        <WrapPanel Margin="0,10,0,0">
+                          <Button x:Name="AccountLoginButton"
+                                  Style="{DynamicResource UiButtonPrimary}"
+                                  Height="30" Padding="12,0" FontSize="11.5"
+                                  Content="{Binding LoginButtonText}"
+                                  Click="AccountLogin_Click"
+                                  IsEnabled="{Binding CanLogin}"
+                                  ToolTip="ورود به حساب PIA"
+                                  Margin="0,0,6,5"/>
+                          <Button x:Name="AccountSessionButton"
+                                  Style="{DynamicResource UiButtonSecondary}"
+                                  Height="30" Padding="12,0" FontSize="11.5"
+                                  Content="{Binding SessionButtonText}"
+                                  Click="AccountSession_Click"
+                                  IsEnabled="{Binding CanSessionImport}"
+                                  ToolTip="خواندن توکن از کلاینت رسمی PIA نصب شده روی همین سیستم، بدون درخواست شبکه"
+                                  Margin="0,0,6,5"/>
+                        </WrapPanel>
+                        <TextBlock Text="اگر کلاینت رسمی PIA روی همین سیستم وارد شده باشد، بدون نام کاربری و رمز وارد می شوید. اگر کلاینت PIA نصب یا وارد نباشد، نام کاربری و رمز را وارد کنید."
+                                   Style="{DynamicResource UiCaptionText}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                      </StackPanel>
+                    </Border>
+
+                    <Border x:Name="AccountLoggedInCard"
+                            Style="{DynamicResource UiCardFlat}"
+                            Padding="10"
+                            Visibility="{Binding IsLoggedIn, Converter={StaticResource BoolToVis}}">
+                      <StackPanel>
+                        <Grid>
+                          <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                          </Grid.ColumnDefinitions>
+                          <Border Grid.Column="0" Width="34" Height="34" CornerRadius="17"
+                                  Background="{DynamicResource UiAccentSoftBrush}"
+                                  BorderBrush="{DynamicResource UiLineBrush}" BorderThickness="1"
+                                  VerticalAlignment="Top">
+                            <Path Width="18" Height="18"
+                                  Data="M 12,12 A 4,4 0 1 0 12,4 A 4,4 0 1 0 12,12 M 4,21 A 8,8 0 0 1 20,21"
+                                  Stroke="{DynamicResource UiAccentBrush}" StrokeThickness="1.7"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                  Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                          </Border>
+                          <StackPanel Grid.Column="1" Margin="8,0,0,0">
+                            <TextBlock x:Name="AccountLoggedInText"
+                                       Text="{Binding LoggedInText}"
+                                       Style="{DynamicResource UiBodyText}" FontWeight="SemiBold" FontSize="13"
+                                       TextWrapping="Wrap"/>
+                            <TextBlock Text="{Binding DpapiNote}"
+                                       Style="{DynamicResource UiCaptionText}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                          </StackPanel>
+                        </Grid>
+                        <Border Height="1" Background="{DynamicResource UiLineBrush}" Margin="0,8,0,6"/>
+                        <Grid>
+                          <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                          </Grid.ColumnDefinitions>
+                          <TextBlock Grid.Column="0" Text="اعتبار نشست"
+                                     Style="{DynamicResource UiBodyText}" VerticalAlignment="Center"/>
+                          <TextBlock x:Name="AccountSessionExpiryText"
+                                     Grid.Column="1"
+                                     Text="{Binding SessionExpiryText}"
+                                     Style="{DynamicResource UiLtrText}" FontSize="11.5"
+                                     VerticalAlignment="Center" TextAlignment="Left"
+                                     TextWrapping="Wrap" MaxWidth="320"/>
+                        </Grid>
+                        <WrapPanel Margin="0,8,0,0">
+                          <Button x:Name="AccountRenewButton"
+                                  Style="{StaticResource PanelChipStyle}"
+                                  Content="تمدید نشست"
+                                  Click="AccountRenew_Click"
+                                  IsEnabled="{Binding CanRenew}"
+                                  ToolTip="تمدید نشست PIA"
+                                  Margin="0,0,6,4"/>
+                          <Button x:Name="AccountLogoutButton"
+                                  Style="{DynamicResource UiButtonDanger}"
+                                  Height="26" Padding="10,0" FontSize="11.5"
+                                  Content="خروج از حساب"
+                                  Click="AccountLogout_Click"
+                                  IsEnabled="{Binding CanLogout}"
+                                  ToolTip="خروج از حساب کاربری"
+                                  Margin="0,0,6,4"/>
+                        </WrapPanel>
+                      </StackPanel>
+                    </Border>
+
+                    <TextBlock x:Name="AccountMessageText"
+                               Text="{Binding MessageText}"
+                               Visibility="{Binding HasMessage, Converter={StaticResource BoolToVis}}"
+                               Tag="{Binding MessageTone}"
+                               Style="{StaticResource ToneTagTextStyle}"
+                               FontSize="11.5" TextWrapping="Wrap" Margin="2,7,2,0"/>
+
+                    <Border x:Name="AccountSubscriptionCard"
+                            Style="{DynamicResource UiCardFlat}"
+                            Padding="10" Margin="0,8,0,0"
+                            Visibility="{Binding IsLoggedIn, Converter={StaticResource BoolToVis}}">
+                      <StackPanel>
+                        <Grid>
+                          <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                          </Grid.ColumnDefinitions>
+                          <TextBlock Grid.Column="0" Text="اشتراک PIA"
+                                     Style="{DynamicResource UiBodyText}" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                          <Border Grid.Column="1" Background="{DynamicResource UiWindowBrush}"
+                                  BorderBrush="{DynamicResource UiLineBrush}" BorderThickness="1"
+                                  CornerRadius="10" Padding="7,2">
+                            <TextBlock Text="در حال تحقیق" FontSize="10.5" Foreground="{DynamicResource UiMutedBrush}"/>
+                          </Border>
+                        </Grid>
+                        <TextBlock Text="{Binding SubscriptionNote}"
+                                   Style="{DynamicResource UiCaptionText}" TextWrapping="Wrap" Margin="0,4,0,6"/>
+                        <Button x:Name="AccountSubscriptionButton"
+                                Style="{StaticResource PanelChipStyle}"
+                                Content="باز کردن صفحه حساب PIA"
+                                Click="AccountSubscription_Click"
+                                ToolTip="{Binding SubscriptionToolTip}"
+                                HorizontalAlignment="Left"/>
+                      </StackPanel>
+                    </Border>
+
+                    <TextBlock Text="{Binding LoggedOutNote}"
+                               Style="{DynamicResource UiCaptionText}" TextWrapping="Wrap" Margin="2,8,2,0"/>
+                  </StackPanel>
+                </Grid>
+              </ScrollViewer>
             </Grid>
+
             <Grid Visibility="{Binding IsSettingsTab, Converter={StaticResource BoolToVis}}">
-              <Grid.RowDefinitions>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="*"/>
-              </Grid.RowDefinitions>
-              <TextBlock Grid.Row="0" Text="تنظیمات" Style="{DynamicResource UiSectionTitle}" Margin="0,0,0,8"/>
-              <Border Grid.Row="1" Style="{DynamicResource UiCardFlat}">
-                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                  <TextBlock Text="تنظیمات تم، کارت ها و اتصال در نسخه بعد در همین پنل اضافه می شود."
-                             Style="{DynamicResource UiBodyText}" TextWrapping="Wrap" TextAlignment="Center"/>
-                  <TextBlock Text="به زودی" Style="{DynamicResource UiCaptionText}" HorizontalAlignment="Center" Margin="0,6,0,0"/>
-                </StackPanel>
-              </Border>
+              <Grid x:Name="SettingsContent" FlowDirection="RightToLeft">
+                <Grid.RowDefinitions>
+                  <RowDefinition Height="Auto"/>
+                  <RowDefinition Height="Auto"/>
+                  <RowDefinition Height="Auto"/>
+                  <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+                <Grid Grid.Row="0" Margin="0,0,0,6">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                  </Grid.ColumnDefinitions>
+                  <TextBlock Grid.Column="0" Text="تنظیمات" Style="{DynamicResource UiSectionTitle}" VerticalAlignment="Center"/>
+                  <TextBlock Grid.Column="1" Text="تغییرات فوری ذخیره می شوند."
+                             Style="{DynamicResource UiCaptionText}" VerticalAlignment="Center"/>
+                </Grid>
+                <WrapPanel Grid.Row="1" Orientation="Horizontal">
+                  <Button x:Name="SettingsAppearanceTabButton" Style="{StaticResource PanelChipStyle}"
+                          Tag="{Binding IsAppearanceTab}" Content="ظاهر و کارت ها"
+                          CommandParameter="0" Click="SettingsTab_Click" Margin="0,0,4,4"/>
+                  <Button x:Name="SettingsConnectionTabButton" Style="{StaticResource PanelChipStyle}"
+                          Tag="{Binding IsConnectionTab}" Content="اتصال"
+                          CommandParameter="1" Click="SettingsTab_Click" Margin="0,0,4,4"/>
+                  <Button x:Name="SettingsBypassTabButton" Style="{StaticResource PanelChipStyle}"
+                          Tag="{Binding IsBypassTab}" Content="برنامه های عبوری"
+                          CommandParameter="2" Click="SettingsTab_Click" Margin="0,0,4,4"/>
+                  <Button x:Name="SettingsGeneralTabButton" Style="{StaticResource PanelChipStyle}"
+                          Tag="{Binding IsGeneralTab}" Content="عمومی"
+                          CommandParameter="3" Click="SettingsTab_Click" Margin="0,0,4,4"/>
+                  <Button x:Name="SettingsUsageTabButton" Style="{StaticResource PanelChipStyle}"
+                          Tag="{Binding IsUsageTab}" Content="آمار مصرف"
+                          CommandParameter="4" Click="SettingsTab_Click" Margin="0,0,4,4"/>
+                  <Button x:Name="SettingsDataTabButton" Style="{StaticResource PanelChipStyle}"
+                          Tag="{Binding IsDataTab}" Content="داده ها"
+                          CommandParameter="5" Click="SettingsTab_Click" Margin="0,0,4,4"/>
+                  <Button x:Name="SettingsAboutTabButton" Style="{StaticResource PanelChipStyle}"
+                          Tag="{Binding IsAboutTab}" Content="درباره"
+                          CommandParameter="6" Click="SettingsTab_Click" Margin="0,0,4,4"/>
+                </WrapPanel>
+                <TextBlock x:Name="SettingsNoteText"
+                           Grid.Row="2"
+                           Text="{Binding NoteText}"
+                           Visibility="{Binding HasNote, Converter={StaticResource BoolToVis}}"
+                           Tag="{Binding NoteTone}"
+                           Style="{StaticResource ToneTagTextStyle}"
+                           FontSize="11.5" TextWrapping="Wrap" Margin="2,0,2,4"/>
+
+                <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                  <StackPanel>
+                    <StackPanel Visibility="{Binding IsAppearanceTab, Converter={StaticResource BoolToVis}}">
+                      <Border Style="{DynamicResource UiCardFlat}" Padding="10">
+                        <StackPanel>
+                          <TextBlock Text="تم برنامه" Style="{StaticResource SettingsSectionTitle}" Margin="0,0,0,4"/>
+                          <WrapPanel>
+                            <Button x:Name="SettingsThemeAutoButton" Style="{StaticResource PanelChipStyle}"
+                                    Tag="{Binding IsThemeAuto}" Content="{Binding ThemeAutoLabel}"
+                                    Command="{Binding ThemeAutoCommand}" Margin="0,0,5,4"/>
+                            <Button x:Name="SettingsThemeLightButton" Style="{StaticResource PanelChipStyle}"
+                                    Tag="{Binding IsThemeLight}" Content="{Binding ThemeLightLabel}"
+                                    Command="{Binding ThemeLightCommand}" Margin="0,0,5,4"/>
+                            <Button x:Name="SettingsThemeDarkButton" Style="{StaticResource PanelChipStyle}"
+                                    Tag="{Binding IsThemeDark}" Content="{Binding ThemeDarkLabel}"
+                                    Command="{Binding ThemeDarkCommand}" Margin="0,0,5,4"/>
+                          </WrapPanel>
+                          <TextBlock Text="{Binding ThemeNote}" Style="{DynamicResource UiCaptionText}"
+                                     TextWrapping="Wrap" Margin="0,5,0,0"/>
+                          <Border Height="1" Background="{DynamicResource UiLineBrush}" Margin="0,7,0,6"/>
+                          <Grid>
+                            <Grid.ColumnDefinitions>
+                              <ColumnDefinition Width="*"/>
+                              <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="{Binding ScaleLabel}"
+                                       Style="{DynamicResource UiBodyText}" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="1" Text="{Binding ScaleValue}"
+                                       Style="{DynamicResource UiCaptionText}" VerticalAlignment="Center"/>
+                          </Grid>
+                          <TextBlock Text="{Binding ScaleNote}" Style="{DynamicResource UiCaptionText}"
+                                     TextWrapping="Wrap" Margin="0,2,0,0"/>
+                        </StackPanel>
+                      </Border>
+                      <TextBlock Text="کارت های صفحه اصلی" Style="{StaticResource SettingsSectionTitle}"/>
+                      <TextBlock Text="{Binding CardsNote}" Style="{DynamicResource UiCaptionText}"
+                                 TextWrapping="Wrap" Margin="2,0,2,4"/>
+                      <Border Style="{DynamicResource UiCardFlat}" Padding="6">
+                        <ItemsControl ItemsSource="{Binding AppearanceFeatureRows}"
+                                      ItemTemplate="{StaticResource FeatureRowTemplate}"/>
+                      </Border>
+                    </StackPanel>
+
+                    <StackPanel Visibility="{Binding IsConnectionTab, Converter={StaticResource BoolToVis}}">
+                      <TextBlock Text="اتصال خودکار" Style="{StaticResource SettingsSectionTitle}"/>
+                      <Border Style="{DynamicResource UiCardFlat}" Padding="6">
+                        <ItemsControl ItemsSource="{Binding ConnectionAutoRows}"
+                                      ItemTemplate="{StaticResource FeatureRowTemplate}"/>
+                      </Border>
+                      <TextBlock Text="بروزرسانی و تست ها" Style="{StaticResource SettingsSectionTitle}"/>
+                      <Border Style="{DynamicResource UiCardFlat}" Padding="6">
+                        <ItemsControl ItemsSource="{Binding ConnectionTestRows}"
+                                      ItemTemplate="{StaticResource FeatureRowTemplate}"/>
+                      </Border>
+                      <TextBlock Text="DNS و محافظت" Style="{StaticResource SettingsSectionTitle}"/>
+                      <Border Style="{DynamicResource UiCardFlat}" Padding="6">
+                        <ItemsControl ItemsSource="{Binding ConnectionDnsRows}"
+                                      ItemTemplate="{StaticResource FeatureRowTemplate}"/>
+                      </Border>
+                      <TextBlock Text="پورت فوروارد، پروتکل و در حال تحقیق" Style="{StaticResource SettingsSectionTitle}"/>
+                      <Border Style="{DynamicResource UiCardFlat}" Padding="6">
+                        <ItemsControl ItemsSource="{Binding ConnectionResearchRows}"
+                                      ItemTemplate="{StaticResource FeatureRowTemplate}"/>
+                      </Border>
+                    </StackPanel>
+
+                    <StackPanel Visibility="{Binding IsBypassTab, Converter={StaticResource BoolToVis}}">
+                      <Border Style="{DynamicResource UiCardFlat}" Padding="10">
+                        <TextBlock Text="{Binding BypassNoteText}" Style="{DynamicResource UiCaptionText}" TextWrapping="Wrap"/>
+                      </Border>
+                      <TextBlock Text="برنامه ها و مسیرها" Style="{StaticResource SettingsSectionTitle}"/>
+                      <Border Style="{DynamicResource UiCardFlat}" Padding="6">
+                        <ItemsControl ItemsSource="{Binding BypassFeatureRows}"
+                                      ItemTemplate="{StaticResource FeatureRowTemplate}"/>
+                      </Border>
+                      <Border Style="{DynamicResource UiCardFlat}" Padding="10" Margin="0,8,0,0">
+                        <StackPanel>
+                          <TextBlock Text="{Binding BypassBannerTitle}"
+                                     Style="{DynamicResource UiBodyText}" FontWeight="SemiBold"
+                                     Foreground="{DynamicResource UiWarningBrush}"/>
+                          <TextBlock Text="{Binding BypassBannerText}" Style="{DynamicResource UiCaptionText}"
+                                     TextWrapping="Wrap" Margin="0,3,0,0"/>
+                        </StackPanel>
+                      </Border>
+                    </StackPanel>
+
+                    <StackPanel Visibility="{Binding IsGeneralTab, Converter={StaticResource BoolToVis}}">
+                      <TextBlock Text="شروع، اعلان ها، tray و زبان" Style="{StaticResource SettingsSectionTitle}"/>
+                      <Border Style="{DynamicResource UiCardFlat}" Padding="6">
+                        <ItemsControl ItemsSource="{Binding GeneralFeatureRows}"
+                                      ItemTemplate="{StaticResource FeatureRowTemplate}"/>
+                      </Border>
+                    </StackPanel>
+
+                    <StackPanel Visibility="{Binding IsUsageTab, Converter={StaticResource BoolToVis}}">
+                      <Grid>
+                        <Grid.ColumnDefinitions>
+                          <ColumnDefinition Width="*"/>
+                          <ColumnDefinition Width="*"/>
+                          <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Border Grid.Column="0" Style="{DynamicResource UiCardFlat}" Padding="8" Margin="0,0,4,0">
+                          <StackPanel HorizontalAlignment="Center">
+                            <TextBlock Text="{Binding UsageTodayLabel}" Style="{DynamicResource UiCaptionText}" HorizontalAlignment="Center"/>
+                            <TextBlock Text="{Binding UsageValuePlaceholder}" Style="{DynamicResource UiLtrText}" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                          </StackPanel>
+                        </Border>
+                        <Border Grid.Column="1" Style="{DynamicResource UiCardFlat}" Padding="8" Margin="2,0,2,0">
+                          <StackPanel HorizontalAlignment="Center">
+                            <TextBlock Text="{Binding UsageWeekLabel}" Style="{DynamicResource UiCaptionText}" HorizontalAlignment="Center"/>
+                            <TextBlock Text="{Binding UsageValuePlaceholder}" Style="{DynamicResource UiLtrText}" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                          </StackPanel>
+                        </Border>
+                        <Border Grid.Column="2" Style="{DynamicResource UiCardFlat}" Padding="8" Margin="4,0,0,0">
+                          <StackPanel HorizontalAlignment="Center">
+                            <TextBlock Text="{Binding UsageMonthLabel}" Style="{DynamicResource UiCaptionText}" HorizontalAlignment="Center"/>
+                            <TextBlock Text="{Binding UsageValuePlaceholder}" Style="{DynamicResource UiLtrText}" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                          </StackPanel>
+                        </Border>
+                      </Grid>
+                      <Border Style="{DynamicResource UiCardFlat}" Padding="10" Margin="0,8,0,0">
+                        <StackPanel>
+                          <TextBlock Text="{Binding UsageNoteText}" Style="{DynamicResource UiCaptionText}" TextWrapping="Wrap"/>
+                          <TextBlock Text="{Binding UsageTimeRangeNote}" Style="{DynamicResource UiCaptionText}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                        </StackPanel>
+                      </Border>
+                      <TextBlock Text="گزارش و آمار" Style="{StaticResource SettingsSectionTitle}"/>
+                      <Border Style="{DynamicResource UiCardFlat}" Padding="6">
+                        <ItemsControl ItemsSource="{Binding UsageFeatureRows}"
+                                      ItemTemplate="{StaticResource FeatureRowTemplate}"/>
+                      </Border>
+                    </StackPanel>
+
+                    <StackPanel Visibility="{Binding IsDataTab, Converter={StaticResource BoolToVis}}">
+                      <Border Style="{DynamicResource UiCardFlat}" Padding="10">
+                        <StackPanel>
+                          <TextBlock Text="حجم دانلود پیش فرض تست سرعت (مگابایت)"
+                                     Style="{StaticResource SettingsSectionTitle}" Margin="0,0,0,4"/>
+                          <WrapPanel>
+                            <Button x:Name="SettingsSpeedSize5Button" Style="{StaticResource PanelChipStyle}"
+                                    Tag="{Binding IsSpeedSize5}" Content="{Binding SpeedSize5Label}"
+                                    CommandParameter="5" Click="SettingsSpeedSize_Click"
+                                    ToolTip="5 مگابایت" Margin="0,0,4,4"/>
+                            <Button x:Name="SettingsSpeedSize20Button" Style="{StaticResource PanelChipStyle}"
+                                    Tag="{Binding IsSpeedSize20}" Content="{Binding SpeedSize20Label}"
+                                    CommandParameter="20" Click="SettingsSpeedSize_Click"
+                                    ToolTip="20 مگابایت" Margin="0,0,4,4"/>
+                            <Button x:Name="SettingsSpeedSize50Button" Style="{StaticResource PanelChipStyle}"
+                                    Tag="{Binding IsSpeedSize50}" Content="{Binding SpeedSize50Label}"
+                                    CommandParameter="50" Click="SettingsSpeedSize_Click"
+                                    ToolTip="50 مگابایت" Margin="0,0,4,4"/>
+                            <Button x:Name="SettingsSpeedSize100Button" Style="{StaticResource PanelChipStyle}"
+                                    Tag="{Binding IsSpeedSize100}" Content="{Binding SpeedSize100Label}"
+                                    CommandParameter="100" Click="SettingsSpeedSize_Click"
+                                    ToolTip="100 مگابایت" Margin="0,0,4,4"/>
+                            <TextBlock Text="{Binding SpeedUnitLabel}" Style="{DynamicResource UiCaptionText}"
+                                       VerticalAlignment="Center"/>
+                          </WrapPanel>
+                          <TextBlock x:Name="SettingsSpeedUsageText" Text="{Binding SpeedUsageText}"
+                                     Style="{DynamicResource UiCaptionText}" TextWrapping="Wrap" Margin="0,5,0,0"/>
+                          <TextBlock Text="{Binding SpeedNote}" Style="{DynamicResource UiCaptionText}"
+                                     TextWrapping="Wrap" Margin="0,3,0,0"/>
+                        </StackPanel>
+                      </Border>
+                      <Border Style="{DynamicResource UiCardFlat}" Padding="10" Margin="0,8,0,0">
+                        <StackPanel>
+                          <TextBlock Text="پوشه داده و لاگ" Style="{StaticResource SettingsSectionTitle}" Margin="0,0,0,4"/>
+                          <Grid Margin="0,0,0,4">
+                            <Grid.ColumnDefinitions>
+                              <ColumnDefinition Width="Auto"/>
+                              <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="پوشه داده" Style="{DynamicResource UiBodyText}"
+                                       VerticalAlignment="Center" Margin="0,0,8,0"/>
+                            <TextBlock Grid.Column="1" Text="{Binding DataFolderText}" Style="{DynamicResource UiLtrText}"
+                                       FontSize="11.5" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                          </Grid>
+                          <Grid Margin="0,0,0,4">
+                            <Grid.ColumnDefinitions>
+                              <ColumnDefinition Width="Auto"/>
+                              <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="فایل لاگ" Style="{DynamicResource UiBodyText}"
+                                       VerticalAlignment="Center" Margin="0,0,8,0"/>
+                            <TextBlock Grid.Column="1" Text="{Binding LogFileText}" Style="{DynamicResource UiLtrText}"
+                                       FontSize="11.5" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                          </Grid>
+                          <Grid Margin="0,0,0,5">
+                            <Grid.ColumnDefinitions>
+                              <ColumnDefinition Width="Auto"/>
+                              <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="دسترسی" Style="{DynamicResource UiBodyText}"
+                                       VerticalAlignment="Center" Margin="0,0,8,0"/>
+                            <TextBlock Grid.Column="1" Text="{Binding AccessText}" Style="{DynamicResource UiCaptionText}"
+                                       VerticalAlignment="Center"/>
+                          </Grid>
+                          <TextBlock Text="{Binding DataNote}" Style="{DynamicResource UiCaptionText}"
+                                     TextWrapping="Wrap" Margin="0,0,0,6"/>
+                          <Button x:Name="SettingsOpenDataFolderButton" Style="{StaticResource PanelChipStyle}"
+                                  Content="{Binding OpenDataFolderLabel}"
+                                  Click="SettingsOpenDataFolder_Click"
+                                  ToolTip="باز کردن پوشه داده برنامه"
+                                  HorizontalAlignment="Left"/>
+                        </StackPanel>
+                      </Border>
+                      <TextBlock Text="پشتیبان گیری و داده ها" Style="{StaticResource SettingsSectionTitle}"/>
+                      <Border Style="{DynamicResource UiCardFlat}" Padding="6">
+                        <ItemsControl ItemsSource="{Binding DataFeatureRows}"
+                                      ItemTemplate="{StaticResource FeatureRowTemplate}"/>
+                      </Border>
+                      <TextBlock Text="{Binding BackupNote}" Style="{DynamicResource UiCaptionText}"
+                                 TextWrapping="Wrap" Margin="2,4,2,0"/>
+                    </StackPanel>
+
+                    <StackPanel Visibility="{Binding IsAboutTab, Converter={StaticResource BoolToVis}}">
+                      <Border Style="{DynamicResource UiCardFlat}" Padding="10">
+                        <StackPanel>
+                          <Grid>
+                            <Grid.ColumnDefinitions>
+                              <ColumnDefinition Width="*"/>
+                              <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="{Binding VersionLabel}"
+                                       Style="{DynamicResource UiBodyText}" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="SettingsVersionText" Grid.Column="1" Text="{Binding VersionText}"
+                                       Style="{DynamicResource UiLtrText}" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                          </Grid>
+                          <ItemsControl ItemsSource="{Binding AboutFeatureRows}"
+                                        ItemTemplate="{StaticResource FeatureRowTemplate}" Margin="0,4,0,0"/>
+                          <WrapPanel Margin="0,4,0,0">
+                            <Button x:Name="SettingsGuideButton" Style="{StaticResource PanelChipStyle}"
+                                    Content="{Binding GuideLabel}" Click="SettingsOpenGuide_Click"
+                                    ToolTip="باز کردن راهنمای فارسی در GitHub" Margin="0,0,5,4"/>
+                            <Button x:Name="SettingsIssuesButton" Style="{StaticResource PanelChipStyle}"
+                                    Content="{Binding IssuesLabel}" Click="SettingsOpenIssues_Click"
+                                    ToolTip="گزارش خطا در GitHub" Margin="0,0,5,4"/>
+                          </WrapPanel>
+                        </StackPanel>
+                      </Border>
+                      <Border Style="{DynamicResource UiCardFlat}" Padding="10" Margin="0,8,0,0">
+                        <StackPanel>
+                          <TextBlock Text="{Binding ThirdPartyTitle}" Style="{DynamicResource UiBodyText}" FontWeight="SemiBold"/>
+                          <ItemsControl ItemsSource="{Binding ThirdPartyItems}" Margin="0,4,0,0">
+                            <ItemsControl.ItemTemplate>
+                              <DataTemplate>
+                                <TextBlock Text="{Binding}" Style="{DynamicResource UiCaptionText}"
+                                           TextWrapping="Wrap" Margin="0,2,0,2"/>
+                              </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                          </ItemsControl>
+                        </StackPanel>
+                      </Border>
+                      <Border Style="{DynamicResource UiCardFlat}" Padding="10" Margin="0,8,0,0">
+                        <TextBlock Text="{Binding AboutNote}" Style="{DynamicResource UiCaptionText}" TextWrapping="Wrap"/>
+                      </Border>
+                    </StackPanel>
+                  </StackPanel>
+                </ScrollViewer>
+              </Grid>
             </Grid>
+
             <Grid Visibility="{Binding IsEventsTab, Converter={StaticResource BoolToVis}}">
-              <Grid.RowDefinitions>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="*"/>
-              </Grid.RowDefinitions>
-              <TextBlock Grid.Row="0" Text="رویدادهای مهم" Style="{DynamicResource UiSectionTitle}" Margin="0,0,0,8"/>
-              <Border Grid.Row="1" Style="{DynamicResource UiCardFlat}">
-                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                  <TextBlock Text="فهرست رویدادها و کدهای خطا در نسخه بعد در همین پنل اضافه می شود."
-                             Style="{DynamicResource UiBodyText}" TextWrapping="Wrap" TextAlignment="Center"/>
-                  <TextBlock Text="به زودی" Style="{DynamicResource UiCaptionText}" HorizontalAlignment="Center" Margin="0,6,0,0"/>
+              <Grid x:Name="EventsContent" FlowDirection="RightToLeft">
+                <Grid.RowDefinitions>
+                  <RowDefinition Height="Auto"/>
+                  <RowDefinition Height="Auto"/>
+                  <RowDefinition Height="*"/>
+                  <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <Grid Grid.Row="0" Margin="0,0,0,6">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                  </Grid.ColumnDefinitions>
+                  <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="رویدادهای مهم" Style="{DynamicResource UiSectionTitle}" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="EventsCountText" Text="{Binding CountText}"
+                               Style="{DynamicResource UiCaptionText}" VerticalAlignment="Center" Margin="7,0,0,0"/>
+                  </StackPanel>
+                  <WrapPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button x:Name="EventsCopyButton" Style="{StaticResource PanelChipStyle}"
+                            Content="کپی همه" Click="EventsCopy_Click"
+                            ToolTip="کپی همه رویدادهای مهم" Margin="0,0,4,0"/>
+                    <Button x:Name="EventsCleanButton" Style="{StaticResource PanelChipStyle}"
+                            Content="حذف قدیمی ها" Click="EventsClean_Click"
+                            ToolTip="حذف رویدادهای قدیمی تر از 24 ساعت" Margin="0,0,4,0"/>
+                    <Button x:Name="EventsClearButton" Style="{StaticResource PanelChipStyle}"
+                            Content="حذف همه" Click="EventsClear_Click"
+                            ToolTip="حذف همه رویدادهای مهم" Margin="0,0,4,0"/>
+                    <Button x:Name="EventsRefreshButton" Style="{StaticResource PanelChipStyle}"
+                            Content="بروزرسانی" Click="EventsRefresh_Click"
+                            ToolTip="بروزرسانی فهرست رویدادها"/>
+                  </WrapPanel>
+                </Grid>
+                <StackPanel Grid.Row="1" Margin="0,0,0,4">
+                  <TextBlock Text="فقط رویدادهای مهم برنامه نمایش داده می شوند: اتصال، ورود، خطاها و هشدارها. رویدادهای قدیمی را می توانید حذف کنید."
+                             Style="{DynamicResource UiCaptionText}" TextWrapping="Wrap"/>
+                  <TextBlock x:Name="EventsNoteText" Text="{Binding NoteText}"
+                             Visibility="{Binding HasNote, Converter={StaticResource BoolToVis}}"
+                             Tag="{Binding NoteTone}" Style="{StaticResource ToneTagTextStyle}"
+                             FontSize="11.5" TextWrapping="Wrap" Margin="0,4,0,0"/>
                 </StackPanel>
-              </Border>
+                <Grid Grid.Row="2" MinHeight="0">
+                  <Border Style="{DynamicResource UiCardFlat}" Padding="0"
+                          Visibility="{Binding ShowList, Converter={StaticResource BoolToVis}}">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                      <ItemsControl x:Name="EventsList" ItemsSource="{Binding Rows}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate>
+                            <Border BorderBrush="{DynamicResource UiLineBrush}" BorderThickness="0,0,0,1" Padding="8,6">
+                              <Grid>
+                                <Grid.ColumnDefinitions>
+                                  <ColumnDefinition Width="Auto"/>
+                                  <ColumnDefinition Width="Auto"/>
+                                  <ColumnDefinition Width="Auto"/>
+                                  <ColumnDefinition Width="*"/>
+                                  <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="{Binding TimeText}"
+                                           Style="{DynamicResource UiLtrText}" FontSize="11"
+                                           Foreground="{DynamicResource UiMutedBrush}"
+                                           VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                <Border Grid.Column="1" BorderBrush="{DynamicResource UiLineBrush}"
+                                        BorderThickness="1" CornerRadius="8" Padding="5,1"
+                                        VerticalAlignment="Center" Margin="0,0,6,0">
+                                  <TextBlock Text="{Binding LevelText}" Tag="{Binding LevelTone}"
+                                             Style="{StaticResource ToneTagTextStyle}" FontSize="10.5" FontWeight="SemiBold"/>
+                                </Border>
+                                <TextBlock Grid.Column="2" Text="{Binding CodeText}"
+                                           Style="{DynamicResource UiLtrText}" FontSize="11" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource UiMutedBrush}"
+                                           VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                <TextBlock Grid.Column="3" Text="{Binding Text}"
+                                           Style="{DynamicResource UiBodyText}" FontSize="11.5"
+                                           TextWrapping="Wrap" VerticalAlignment="Center" ToolTip="{Binding ToolTip}"/>
+                                <Button Grid.Column="4" Style="{StaticResource RowIconButtonStyle}"
+                                        Click="EventDelete_Click" ToolTip="حذف این رویداد"
+                                        AutomationProperties.Name="حذف این رویداد" Margin="4,0,0,0">
+                                  <TextBlock Text="×" FontSize="14"
+                                             Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                             HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Button>
+                              </Grid>
+                            </Border>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </ScrollViewer>
+                  </Border>
+                  <Border Style="{DynamicResource UiCardFlat}"
+                          Visibility="{Binding ShowEmpty, Converter={StaticResource BoolToVis}}">
+                    <TextBlock Text="{Binding EmptyStateText}" Style="{DynamicResource UiBodyText}"
+                               Foreground="{DynamicResource UiMutedBrush}"
+                               HorizontalAlignment="Center" VerticalAlignment="Center" Margin="12"/>
+                  </Border>
+                </Grid>
+                <Grid Grid.Row="3" Margin="0,6,0,0">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                  </Grid.ColumnDefinitions>
+                  <TextBlock x:Name="EventsPageText" Grid.Column="0" Text="{Binding PageText}"
+                             Style="{DynamicResource UiCaptionText}" VerticalAlignment="Center"/>
+                  <Button x:Name="EventsPrevButton" Grid.Column="1" Style="{StaticResource PanelChipStyle}"
+                          Content="قبلی" Command="{Binding PreviousCommand}"
+                          IsEnabled="{Binding CanPrevious}" Margin="4,0,0,0"/>
+                  <Button x:Name="EventsNextButton" Grid.Column="2" Style="{StaticResource PanelChipStyle}"
+                          Content="بعدی" Command="{Binding NextCommand}"
+                          IsEnabled="{Binding CanNext}" Margin="4,0,0,0"/>
+                </Grid>
+              </Grid>
             </Grid>
           </Grid>
         </Grid>
