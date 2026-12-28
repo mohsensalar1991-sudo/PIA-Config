@@ -687,7 +687,7 @@ internal static class Program
                   !defaults.StartWithWindows &&
                   !defaults.CloseToTray && !defaults.StartInTray && defaults.TrayClickAction == "window" &&
                   defaults.NotificationsEnabled && !defaults.NotificationSound &&
-                  defaults.WindowSize == "standard",
+                  defaults.WindowSize == "standard" && defaults.ShowSnooze,
                 "SettingsStore defaults for missing file");
             Check(defaults.ColumnWidths.Count == 7 && defaults.ColumnOrder.SequenceEqual(new[] { 0, 1, 2, 3, 4, 5, 6 }) &&
                   defaults.SortMode == "Default" && defaults.SpeedTestSizeBytes == SpeedTester.DefaultDownloadBytes &&
@@ -775,6 +775,7 @@ internal static class Program
                 NotificationsEnabled = false,
                 NotificationSound = true,
                 WindowSize = "large",
+                ShowSnooze = false,
             };
             SettingsStore.Save(custom, path);
             var restored = SettingsStore.Load(path);
@@ -790,7 +791,8 @@ internal static class Program
             Check(restored.Hotkey == "Ctrl+Shift+F5" && !restored.TaskbarProgress && restored.StartWithWindows,
                 "SettingsStore round trips hotkey, taskbar progress and start with Windows");
             Check(restored.CloseToTray && restored.StartInTray && restored.TrayClickAction == "toggle" &&
-                  !restored.NotificationsEnabled && restored.NotificationSound && restored.WindowSize == "large",
+                  !restored.NotificationsEnabled && restored.NotificationSound && restored.WindowSize == "large" &&
+                  !restored.ShowSnooze,
                 "SettingsStore round trips tray behavior and notification settings");
             Check(restored.ColumnWidths.SequenceEqual(custom.ColumnWidths) &&
                   restored.ColumnOrder.SequenceEqual(custom.ColumnOrder), "SettingsStore round trips columns");
@@ -4550,8 +4552,11 @@ internal static class Program
               vm.HasRecentServers && vm.HasFavoriteServers && vm.RecentServers[0].IsSelected,
             "MiniHomeViewModel server tile lists");
         Check(vm.PublicIpText == MainLogic.Ltr("203.0.113.5") &&
+              vm.VpnIpText == "—" &&
               vm.DownloadText == MainLogic.Ltr(MainLogic.FormatBytes(2 * 1024 * 1024)) &&
               vm.UploadText == MainLogic.Ltr(MainLogic.FormatBytes(1024 * 1024)) &&
+              vm.DownloadSpeedText == MainLogic.Ltr("1.25") &&
+              vm.UploadSpeedText == MainLogic.Ltr("0.50") &&
               vm.SpeedSummaryText == MainLogic.Ltr("↓ 1.25 · ↑ 0.50 MB/s") &&
               vm.TrafficSamples.Count == 3,
             "MiniHomeViewModel IP and traffic cards");
@@ -5858,6 +5863,7 @@ internal static class Program
             baseSettings.NotificationsEnabled = true;
             baseSettings.NotificationSound = false;
             baseSettings.WindowSize = "standard";
+            baseSettings.ShowSnooze = true;
             SettingsStore.Save(baseSettings);
             window = new MiniHomeWindow();
             window.Show();

@@ -60,6 +60,7 @@ public sealed class UiSettings
     public bool NotificationsEnabled { get; set; } = true;
     public bool NotificationSound { get; set; }
     public string WindowSize { get; set; } = "standard";
+    public bool ShowSnooze { get; set; } = true;
     public string Hotkey { get; set; } = HotkeyLogic.DefaultText;
     public bool WindowMaximized { get; set; }
     public List<double> ColumnWidths { get; set; } = new();

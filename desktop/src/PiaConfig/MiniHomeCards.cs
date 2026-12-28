@@ -106,7 +106,10 @@ public sealed record MiniServerTile(
     string ServerIp,
     string ServerCn,
     bool IsSelected,
-    string ToolTip);
+    string ToolTip)
+{
+    public string LatencyShortText => LatencyText.Replace(" ms", "").Replace("\u200E", "").Replace("\u200F", "");
+}
 
 public sealed record MiniSelectedServer(
     bool Available,
@@ -131,7 +134,8 @@ public sealed record MiniCardsUpdate(
     IReadOnlyList<double> TrafficSamples,
     bool Ipv6Blocked,
     bool DnsFromTunnel,
-    string ProtectionToolTip);
+    string ProtectionToolTip,
+    string VpnIp = "");
 
 /// <summary>
 /// Pure presentation helpers for the Mini Home cards: latency badges, server tiles, recent servers
@@ -174,7 +178,9 @@ public static class MiniHomeCardsService
         string city = ServerNaming.CityName(target.Region).Trim();
         string country = (target.Country ?? "").Trim().ToUpperInvariant();
         string persianCountry = MainLogic.CountryDisplayName(country);
-        string toolTip = MainLogic.Ltr(displayName) + (persianCountry.Length > 0 ? " · " + persianCountry : "");
+        string toolTip = persianCountry.Length > 0
+            ? persianCountry + " · " + MainLogic.Ltr(displayName)
+            : MainLogic.Ltr(displayName);
         bool selected = !string.IsNullOrEmpty(selectedKey) &&
                         string.Equals(target.Key, selectedKey, StringComparison.OrdinalIgnoreCase);
         return new MiniServerTile(

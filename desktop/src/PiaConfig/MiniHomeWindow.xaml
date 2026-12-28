@@ -91,13 +91,13 @@
     </Style>
 
     <Style x:Key="MiniPowerStyle" TargetType="Button">
-      <Setter Property="Width" Value="70"/>
-      <Setter Property="Height" Value="70"/>
+      <Setter Property="Width" Value="84"/>
+      <Setter Property="Height" Value="84"/>
       <Setter Property="Padding" Value="0"/>
       <Setter Property="Background" Value="{DynamicResource UiCardBrush}"/>
       <Setter Property="Foreground" Value="{DynamicResource UiMutedBrush}"/>
       <Setter Property="BorderBrush" Value="{DynamicResource UiMutedBrush}"/>
-      <Setter Property="BorderThickness" Value="4"/>
+      <Setter Property="BorderThickness" Value="5"/>
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="SnapsToDevicePixels" Value="True"/>
       <Setter Property="Template">
@@ -105,18 +105,18 @@
           <ControlTemplate TargetType="Button">
             <Grid>
               <Ellipse x:Name="Halo"
-                       Margin="-6"
+                       Margin="-8"
                        Fill="{TemplateBinding Foreground}"
-                       Opacity="0.13"
+                       Opacity="0.15"
                        IsHitTestVisible="False"/>
               <Ellipse x:Name="Bd"
                        Fill="{TemplateBinding Background}"
                        Stroke="{TemplateBinding BorderBrush}"
                        StrokeThickness="{TemplateBinding BorderThickness}"/>
-              <Path Width="30" Height="30"
+              <Path Width="36" Height="36"
                     Data="M 12,2 L 12,12 M 18.36,6.64 A 9,9 0 1 1 5.64,6.64"
                     Stroke="{TemplateBinding Foreground}"
-                    StrokeThickness="2.4"
+                    StrokeThickness="3"
                     StrokeStartLineCap="Round"
                     StrokeEndLineCap="Round"
                     StrokeLineJoin="Round"
@@ -142,8 +142,8 @@
       </Setter>
       <Style.Triggers>
         <DataTrigger Binding="{Binding State}" Value="{x:Static local:MiniConnectionState.Connected}">
-          <Setter Property="Width" Value="58"/>
-          <Setter Property="Height" Value="58"/>
+          <Setter Property="Width" Value="68"/>
+          <Setter Property="Height" Value="68"/>
         </DataTrigger>
         <DataTrigger Binding="{Binding Tone}" Value="{x:Static local:StatusTone.Accent}">
           <Setter Property="Foreground" Value="{DynamicResource UiWarningBrush}"/>
@@ -169,7 +169,7 @@
       <Setter Property="Foreground" Value="{DynamicResource UiMutedBrush}"/>
       <Style.Triggers>
         <DataTrigger Binding="{Binding State}" Value="{x:Static local:MiniConnectionState.Connected}">
-          <Setter Property="FontSize" Value="13"/>
+          <Setter Property="FontSize" Value="14"/>
           <Setter Property="FontWeight" Value="SemiBold"/>
           <Setter Property="Foreground" Value="{DynamicResource UiTextBrush}"/>
         </DataTrigger>
@@ -394,18 +394,14 @@
               Click="ServerTile_Click"
               ToolTip="{Binding ToolTip}">
         <StackPanel Orientation="Vertical" HorizontalAlignment="Center" VerticalAlignment="Center">
-          <Image Width="24" Height="16" Stretch="Fill"
+          <Image Width="26" Height="17" Stretch="Fill"
                  Source="{Binding CountryCode, Converter={StaticResource FlagConverter}}"/>
-          <TextBlock Text="{Binding City}" FontFamily="{DynamicResource UiFontFamily}"
-                     FontSize="9" Foreground="{DynamicResource UiMutedBrush}"
-                     FlowDirection="LeftToRight" HorizontalAlignment="Center"
-                     MaxWidth="56" TextTrimming="CharacterEllipsis"/>
-          <TextBlock Text="{Binding LatencyText}"
+          <TextBlock Text="{Binding LatencyShortText}"
                      Tag="{Binding LatencyTone}"
                      Style="{StaticResource ToneTagTextStyle}"
                      FlowDirection="LeftToRight"
-                     FontSize="11" FontWeight="SemiBold"
-                     HorizontalAlignment="Center"/>
+                     FontSize="11.5" FontWeight="Bold"
+                     HorizontalAlignment="Center" Margin="0,1,0,0"/>
         </StackPanel>
       </Button>
     </DataTemplate>
@@ -851,11 +847,11 @@
                       Focusable="False" Padding="0">
           <StackPanel Margin="10,2,10,2" HorizontalAlignment="Stretch">
             <StackPanel x:Name="HeroPanel" HorizontalAlignment="Center">
-              <Grid Width="82" Height="82" HorizontalAlignment="Center">
-                <Path x:Name="SpinRing" Width="82" Height="82"
+              <Grid Width="98" Height="98" HorizontalAlignment="Center">
+                <Path x:Name="SpinRing" Width="98" Height="98"
                       Style="{StaticResource SpinRingStyle}"
-                      Data="M 41,6 A 35,35 0 1 1 6,41"
-                      StrokeThickness="3.5"
+                      Data="M 49,7 A 42,42 0 1 1 8,49"
+                      StrokeThickness="4.2"
                       StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                       Fill="Transparent" IsHitTestVisible="False"
                       Visibility="{Binding IsSpinning, Converter={StaticResource BoolToVis}}"
@@ -882,7 +878,7 @@
               <TextBlock x:Name="ServerText" Text="{Binding ServerText}"
                          Style="{StaticResource MiniServerTextStyle}"
                          HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"
-                         MaxWidth="280" Margin="0,2,0,0"/>
+                         MaxWidth="296" Margin="0,2,0,0"/>
 
               <TextBlock x:Name="TimerText" Text="{Binding TimerText}"
                          Visibility="{Binding ShowTimer, Converter={StaticResource BoolToVis}}"
@@ -1013,15 +1009,17 @@
                             Click="SelectedFavorite_Click"
                             ToolTip="{Binding SelectedFavoriteToolTip}"
                             AutomationProperties.Name="علاقه مندی سرور انتخاب شده">
-                      <Path Width="14" Height="14" Stretch="Uniform" SnapsToDevicePixels="True"
-                            Data="M 12,3 L 14.8,8.7 L 21,9.6 L 16.5,14 L 17.6,20.2 L 12,17.3 L 6.4,20.2 L 7.5,14 L 3,9.6 L 9.2,8.7 Z"
+                      <Path Width="14" Height="14" Stretch="Uniform" SnapsToDevicePixels="True" FlowDirection="LeftToRight"
+                            Data="M 12,20.5 C 12,20.5 4.5,15.8 4.5,9.8 A 4.5,4.5 0 0 1 12,7 A 4.5,4.5 0 0 1 19.5,9.8 C 19.5,15.8 12,20.5 12,20.5 Z"
                             StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round">
                         <Path.Style>
                           <Style TargetType="Path">
                             <Setter Property="Stroke" Value="{DynamicResource UiMutedBrush}"/>
+                            <Setter Property="Fill" Value="Transparent"/>
                             <Style.Triggers>
                               <DataTrigger Binding="{Binding SelectedServer.IsFavorite}" Value="True">
                                 <Setter Property="Stroke" Value="{DynamicResource UiAccentBrush}"/>
+                                <Setter Property="Fill" Value="{DynamicResource UiAccentBrush}"/>
                               </DataTrigger>
                             </Style.Triggers>
                           </Style>
@@ -1060,35 +1058,43 @@
                 </StackPanel>
               </Border>
 
-              <Border x:Name="IpCard" Style="{DynamicResource UiCardFlat}" Padding="7,9" Margin="0,0,0,5">
+              <Border x:Name="IpCard" Style="{DynamicResource UiCardFlat}" Padding="7,9" Margin="0,0,0,5" MinHeight="58">
                 <Grid>
                   <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="1"/>
+                    <ColumnDefinition Width="*"/>
                   </Grid.ColumnDefinitions>
-                  <TextBlock Grid.Column="0" Text="IP عمومی" Style="{DynamicResource UiCaptionText}"
-                             VerticalAlignment="Center"/>
-                  <TextBlock Grid.Column="1" Text="{Binding PublicIpText}"
-                             Style="{DynamicResource UiLtrText}" FontSize="13" FontWeight="SemiBold"
-                             VerticalAlignment="Center"/>
+                  <StackPanel Grid.Column="0" HorizontalAlignment="Center">
+                    <TextBlock Text="IP" Style="{DynamicResource UiCaptionText}" HorizontalAlignment="Center"/>
+                    <TextBlock Text="{Binding PublicIpText}"
+                               Style="{DynamicResource UiLtrText}" FontSize="13" FontWeight="SemiBold"
+                               HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                  </StackPanel>
+                  <Border Grid.Column="1" Background="{DynamicResource UiLineBrush}" Margin="4,0"/>
+                  <StackPanel Grid.Column="2" HorizontalAlignment="Center">
+                    <TextBlock Text="VPN IP" Style="{DynamicResource UiCaptionText}" HorizontalAlignment="Center"/>
+                    <TextBlock Text="{Binding VpnIpText}"
+                               Style="{DynamicResource UiLtrText}" FontSize="13" FontWeight="SemiBold"
+                               HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                  </StackPanel>
                 </Grid>
               </Border>
 
               <Border x:Name="TrafficCard" Style="{DynamicResource UiCardFlat}" Padding="7,9" Margin="0,0,0,5">
                 <StackPanel>
-                  <TextBlock Text="مصرف این اتصال" Style="{DynamicResource UiCaptionText}" Margin="0,0,0,4"/>
                   <Grid>
                     <Grid.ColumnDefinitions>
                       <ColumnDefinition Width="*"/>
                       <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
                     <StackPanel Grid.Column="0" HorizontalAlignment="Center">
-                      <TextBlock Text="دانلود" FontSize="10.5" Foreground="{DynamicResource UiMutedBrush}" HorizontalAlignment="Center"/>
+                      <TextBlock Text="دانلود کل" FontSize="10.5" Foreground="{DynamicResource UiMutedBrush}" HorizontalAlignment="Center"/>
                       <TextBlock Text="{Binding DownloadText}" Style="{DynamicResource UiLtrText}"
                                  FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Center"/>
                     </StackPanel>
                     <StackPanel Grid.Column="1" HorizontalAlignment="Center">
-                      <TextBlock Text="آپلود" FontSize="10.5" Foreground="{DynamicResource UiMutedBrush}" HorizontalAlignment="Center"/>
+                      <TextBlock Text="آپلود کل" FontSize="10.5" Foreground="{DynamicResource UiMutedBrush}" HorizontalAlignment="Center"/>
                       <TextBlock Text="{Binding UploadText}" Style="{DynamicResource UiLtrText}"
                                  FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Center"/>
                     </StackPanel>
@@ -1096,15 +1102,26 @@
                   <Border Height="1" Background="{DynamicResource UiLineBrush}" Margin="0,5,0,4"/>
                   <Grid>
                     <Grid.ColumnDefinitions>
-                      <ColumnDefinition Width="*"/>
                       <ColumnDefinition Width="Auto"/>
+                      <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
-                    <TextBlock Grid.Column="0" Text="سرعت زنده" Style="{DynamicResource UiCaptionText}"
+                    <TextBlock Grid.Column="0" Text="ترافیک لحظه ای" Style="{DynamicResource UiCaptionText}"
                                VerticalAlignment="Center"/>
-                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                      <TextBlock Text="{Binding SpeedSummaryText}" Style="{DynamicResource UiLtrText}"
-                                 FontSize="11" VerticalAlignment="Center"/>
-                      <local:Sparkline Width="64" Height="20" Margin="6,0,0,0"
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"
+                                HorizontalAlignment="Right" FlowDirection="LeftToRight">
+                      <Path Width="10" Height="10" Data="M 6,3 L 6,17 M 3,14 L 6,17 L 9,14"
+                            Stroke="{DynamicResource UiSuccessBrush}" StrokeThickness="2"
+                            StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                            Stretch="Uniform" VerticalAlignment="Center"/>
+                      <TextBlock Text="{Binding DownloadSpeedText}" Style="{DynamicResource UiLtrText}"
+                                 FontSize="11" VerticalAlignment="Center" Margin="3,0,6,0"/>
+                      <Path Width="10" Height="10" Data="M 6,17 L 6,3 M 3,6 L 6,3 L 9,6"
+                            Stroke="{DynamicResource UiErrorBrush}" StrokeThickness="2"
+                            StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                            Stretch="Uniform" VerticalAlignment="Center"/>
+                      <TextBlock Text="{Binding UploadSpeedText}" Style="{DynamicResource UiLtrText}"
+                                 FontSize="11" VerticalAlignment="Center" Margin="3,0,0,0"/>
+                      <local:Sparkline Width="86" Height="20" Margin="5,0,0,0"
                                        Stroke="{DynamicResource UiAccentBrush}"
                                        Values="{Binding TrafficSamples}"/>
                     </StackPanel>
@@ -1648,7 +1665,7 @@
                                         ToolTip="{Binding FavoriteToolTip}"
                                         AutomationProperties.Name="علاقه مندی">
                                   <Path Width="14" Height="14" Stretch="Uniform" SnapsToDevicePixels="True"
-                                        Data="M 12,3 L 14.8,8.7 L 21,9.6 L 16.5,14 L 17.6,20.2 L 12,17.3 L 6.4,20.2 L 7.5,14 L 3,9.6 L 9.2,8.7 Z"
+                                        Data="M 12,20.5 C 12,20.5 4.5,15.8 4.5,9.8 A 4.5,4.5 0 0 1 12,7 A 4.5,4.5 0 0 1 19.5,9.8 C 19.5,15.8 12,20.5 12,20.5 Z"
                                         StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
                                         Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"/>
                                 </Button>
@@ -1758,7 +1775,7 @@
                                         ToolTip="{Binding FavoriteToolTip}"
                                         AutomationProperties.Name="علاقه مندی">
                                   <Path Width="14" Height="14" Stretch="Uniform" SnapsToDevicePixels="True"
-                                        Data="M 12,3 L 14.8,8.7 L 21,9.6 L 16.5,14 L 17.6,20.2 L 12,17.3 L 6.4,20.2 L 7.5,14 L 3,9.6 L 9.2,8.7 Z"
+                                        Data="M 12,20.5 C 12,20.5 4.5,15.8 4.5,9.8 A 4.5,4.5 0 0 1 12,7 A 4.5,4.5 0 0 1 19.5,9.8 C 19.5,15.8 12,20.5 12,20.5 Z"
                                         StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
                                         Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"/>
                                 </Button>
@@ -2369,6 +2386,14 @@
                                     Click="SettingsNotificationSound_Click"
                                     ToolTip="{Binding NotificationSoundNote}"/>
                           <TextBlock Text="{Binding NotificationSoundNote}" Style="{DynamicResource UiCaptionText}"
+                                     TextWrapping="Wrap" Margin="0,3,0,0"/>
+                          <Border Height="1" Background="{DynamicResource UiLineBrush}" Margin="0,7,0,6"/>
+                          <CheckBox x:Name="SettingsShowSnoozeCheckBox"
+                                    Content="{Binding ShowSnoozeLabel}"
+                                    IsChecked="{Binding ShowSnooze, Mode=OneWay}"
+                                    Click="SettingsShowSnooze_Click"
+                                    ToolTip="{Binding ShowSnoozeNote}"/>
+                          <TextBlock Text="{Binding ShowSnoozeNote}" Style="{DynamicResource UiCaptionText}"
                                      TextWrapping="Wrap" Margin="0,3,0,0"/>
                         </StackPanel>
                       </Border>

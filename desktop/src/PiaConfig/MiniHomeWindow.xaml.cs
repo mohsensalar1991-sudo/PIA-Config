@@ -149,7 +149,8 @@ public partial class MiniHomeWindow : Window
             trayClickChanged: _ => PersistUiSettings(),
             notificationsChanged: _ => PersistUiSettings(),
             notificationSoundChanged: _ => PersistUiSettings(),
-            windowSizeChanged: _ => OnSettingsWindowSizeChanged());
+            windowSizeChanged: _ => OnSettingsWindowSizeChanged(),
+            showSnoozeChanged: value => { _viewModel.SetSnoozeVisible(value); PersistUiSettings(); });
         AccountContent.DataContext = _accountPanel;
         EventsContent.DataContext = _eventsPanel;
         SettingsContent.DataContext = _settingsPanel;
@@ -649,6 +650,7 @@ public partial class MiniHomeWindow : Window
             username = _refreshUsername;
         }
         var quick = MiniHomeService.SelectQuickTarget(_allTargets, _healthStore.Records, settings, _displayNames);
+        _viewModel.SetSnoozeVisible(settings.ShowSnooze);
         bool loggedIn = !string.IsNullOrWhiteSpace(username);
         var update = new MiniHomeUpdate(
             snapshot.Status,
@@ -727,6 +729,7 @@ public partial class MiniHomeWindow : Window
                            string.Equals(t.RegionId, quick.RegionId, StringComparison.OrdinalIgnoreCase));
         }
         _selectedTarget = selected;
+        if (connected is not null) selected = connected;
         if (connected is not null)
         {
             var recentKey = MainLogic.FavoriteKey(connected);
@@ -748,9 +751,8 @@ public partial class MiniHomeWindow : Window
         var favoriteTiles = favoriteTargets
             .Select(t => MiniHomeCardsService.BuildTile(t, DisplayNameFor(t), _healthStore.Records, now, selectedKey))
             .ToList();
-        string publicIp = !string.IsNullOrWhiteSpace(_publicIp)
-            ? _publicIp
-            : (status.Connected ? status.ExitIp : "");
+        string publicIp = _publicIp;
+        string vpnIp = status.Connected ? (status.ExitIp ?? "") : "";
         bool connectedNow = status.Connected;
         if (!connectedNow && _trafficActive)
         {
@@ -769,7 +771,8 @@ public partial class MiniHomeWindow : Window
             _trafficSamples,
             connectedNow,
             connectedNow,
-            MiniHomeCardsService.BuildProtectionToolTip());
+            MiniHomeCardsService.BuildProtectionToolTip(),
+            vpnIp);
         _viewModel.UpdateCards(cards);
     }
 
@@ -1536,6 +1539,12 @@ public partial class MiniHomeWindow : Window
     {
         if (sender is not CheckBox box) return;
         _settingsPanel.SetNotificationSound(box.IsChecked == true);
+    }
+
+    private void SettingsShowSnooze_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not CheckBox box) return;
+        _settingsPanel.SetShowSnooze(box.IsChecked == true);
     }
 
     private void SettingsApplyHotkey_Click(object sender, RoutedEventArgs e)

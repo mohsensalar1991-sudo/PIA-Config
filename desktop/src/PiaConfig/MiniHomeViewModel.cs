@@ -174,9 +174,13 @@ public sealed class MiniHomeViewModel : INotifyPropertyChanged
     private IReadOnlyList<MiniServerTile> _recentServers = Array.Empty<MiniServerTile>();
     private IReadOnlyList<MiniServerTile> _favoriteServers = Array.Empty<MiniServerTile>();
     private string _publicIpText = "—";
+    private string _vpnIpText = "—";
     private string _downloadText = "—";
     private string _uploadText = "—";
+    private string _downloadSpeedText = "—";
+    private string _uploadSpeedText = "—";
     private string _speedSummaryText = MainLogic.Ltr("↓ 0.00 · ↑ 0.00 MB/s");
+    private bool _snoozeVisible = true;
     private IReadOnlyList<double> _trafficSamples = new double[MiniHomeCardsService.TrafficSampleCount];
     private bool _ipv6Blocked;
     private bool _dnsFromTunnel;
@@ -253,11 +257,7 @@ public sealed class MiniHomeViewModel : INotifyPropertyChanged
         private set => SetField(ref _primaryActionToolTip, value);
     }
 
-    public bool ShowSnooze
-    {
-        get => _showSnooze;
-        private set => SetField(ref _showSnooze, value);
-    }
+    public bool ShowSnooze => _showSnooze && _snoozeVisible;
 
     public bool SnoozeEnabled => false;
     public string SnoozeToolTip => "به زودی";
@@ -324,6 +324,31 @@ public sealed class MiniHomeViewModel : INotifyPropertyChanged
     {
         get => _publicIpText;
         private set => SetField(ref _publicIpText, value);
+    }
+
+    public string VpnIpText
+    {
+        get => _vpnIpText;
+        private set => SetField(ref _vpnIpText, value);
+    }
+
+    public string DownloadSpeedText
+    {
+        get => _downloadSpeedText;
+        private set => SetField(ref _downloadSpeedText, value);
+    }
+
+    public string UploadSpeedText
+    {
+        get => _uploadSpeedText;
+        private set => SetField(ref _uploadSpeedText, value);
+    }
+
+    public void SetSnoozeVisible(bool visible)
+    {
+        if (_snoozeVisible == visible) return;
+        _snoozeVisible = visible;
+        OnPropertyChanged(nameof(ShowSnooze));
     }
 
     public string DownloadText
@@ -454,11 +479,14 @@ public sealed class MiniHomeViewModel : INotifyPropertyChanged
         RecentServers = update.RecentServers?.ToList() ?? new List<MiniServerTile>();
         FavoriteServers = update.FavoriteServers?.ToList() ?? new List<MiniServerTile>();
         PublicIpText = string.IsNullOrWhiteSpace(update.PublicIp) ? "—" : MainLogic.Ltr(update.PublicIp.Trim());
+        VpnIpText = string.IsNullOrWhiteSpace(update.VpnIp) ? "—" : MainLogic.Ltr(update.VpnIp.Trim());
         bool connected = update.Connected;
         DownloadText = connected ? MainLogic.Ltr(MainLogic.FormatBytes(update.RxBytes)) : "—";
         UploadText = connected ? MainLogic.Ltr(MainLogic.FormatBytes(update.TxBytes)) : "—";
         string dlSpeed = Math.Max(0, update.DownloadSpeedMbps).ToString("0.00", CultureInfo.InvariantCulture);
         string upSpeed = Math.Max(0, update.UploadSpeedMbps).ToString("0.00", CultureInfo.InvariantCulture);
+        DownloadSpeedText = connected ? MainLogic.Ltr(dlSpeed) : "—";
+        UploadSpeedText = connected ? MainLogic.Ltr(upSpeed) : "—";
         SpeedSummaryText = MainLogic.Ltr("↓ " + dlSpeed + " · ↑ " + upSpeed + " MB/s");
         var samples = update.TrafficSamples?
             .Select(v => double.IsFinite(v) && v > 0 ? v : 0)
@@ -676,7 +704,11 @@ public sealed class MiniHomeViewModel : INotifyPropertyChanged
         PrimaryActionText = primaryText;
         PrimaryActionEnabled = primaryEnabled;
         PrimaryActionToolTip = primaryToolTip;
-        ShowSnooze = showSnooze;
+        if (_showSnooze != showSnooze)
+        {
+            _showSnooze = showSnooze;
+            OnPropertyChanged(nameof(ShowSnooze));
+        }
         PowerEnabled = powerEnabled;
         PowerToolTip = powerToolTip;
         IsSpinning = spinning;
