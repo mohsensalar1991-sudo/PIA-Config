@@ -13,6 +13,14 @@ public enum UiThemeMode { Light, Dark }
 /// </summary>
 public static class UiTheme
 {
+    static UiTheme()
+    {
+        // Parsing a XAML fragment registers WPF's pack: URI parser, so LoadThemeResources also
+        // works in unit tests that run without an Application instance.
+        System.Windows.Markup.XamlReader.Parse(
+            "<ResourceDictionary xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\"/>");
+    }
+
     public static ResourceDictionary LoadThemeResources(UiThemeMode mode)
     {
         string colorsFile = mode == UiThemeMode.Dark ? "ThemeColorsDark.xaml" : "ThemeColorsLight.xaml";
