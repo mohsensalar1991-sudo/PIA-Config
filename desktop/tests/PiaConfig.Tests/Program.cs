@@ -6670,10 +6670,20 @@ internal static class Program
             var arrowGlyph = window.FindName("CardsArrowGlyph") as IconPath;
             var arrowRotate = arrowGlyph?.RenderTransform as System.Windows.Media.RotateTransform;
             var arrowGeometry = arrowGlyph?.Data?.GetFlattenedPathGeometry();
-            bool arrowApexAtBottom = arrowGeometry is not null &&
-                arrowGeometry.Figures.SelectMany(f => f.Segments)
-                    .OfType<System.Windows.Media.LineSegment>()
-                    .Any(s => Math.Abs(s.Point.X - 9) < 0.1 && s.Point.Y >= 10);
+            bool arrowApexAtBottom = false;
+            if (arrowGeometry is not null)
+            {
+                foreach (var figure in arrowGeometry.Figures)
+                {
+                    var points = new List<System.Windows.Point> { figure.StartPoint };
+                    foreach (var segment in figure.Segments)
+                    {
+                        if (segment is System.Windows.Media.LineSegment line) points.Add(line.Point);
+                        else if (segment is System.Windows.Media.PolyLineSegment poly) points.AddRange(poly.Points);
+                    }
+                    if (points.Any(p => Math.Abs(p.X - 9) < 0.1 && p.Y >= 10)) arrowApexAtBottom = true;
+                }
+            }
             Check(MiniHomeWindow.CardsArrowAngle(false) == 0 && MiniHomeWindow.CardsArrowAngle(true) == 180 &&
                   arrowGlyph is not null && arrowRotate is not null && Math.Abs(arrowRotate.Angle) < 0.01 &&
                   arrowApexAtBottom,
