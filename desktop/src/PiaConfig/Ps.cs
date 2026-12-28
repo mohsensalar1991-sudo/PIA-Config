@@ -60,7 +60,7 @@ public static class Ps
             "[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($j))";
         var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
         var psExe = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
-        var (code, stdout, stderr) = RunProcess(psExe, new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded }, null, timeoutMs);
+        var (code, stdout, stderr) = RunProcess(psExe, new[] { "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded }, null, timeoutMs);
         if (code != 0)
         {
             throw new PiaStepException("PC-7000", "PowerShell operation failed: " + FirstLine(stderr + "\n" + stdout));

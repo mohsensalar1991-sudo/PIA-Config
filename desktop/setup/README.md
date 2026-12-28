@@ -55,6 +55,15 @@
 - `Setup.exe` is not code-signed. Windows SmartScreen may show "Windows protected your PC" when
   it is downloaded from the internet; the user should compare its SHA-256 with the published
   value first, then choose **More info → Run anyway** if it matches.
+- Unsigned Inno Setup installers are sometimes flagged as a false positive by Windows Defender,
+  especially when a new build produces a new file hash with no reputation. The build workflow runs
+  a Defender scan on `Setup.exe` (and an extracted copy with Zone.Identifier) and reports the result.
+  If Defender quarantines `Setup.exe` on another machine, restore it from Windows Security →
+  Protection history (or add a temporary exclusion), verify its SHA-256, and submit the file to
+  Microsoft's false-positive portal at https://www.microsoft.com/en-us/wdsi/filesubmission.
+  Authenticode code signing of `Setup.exe` and `PiaConfig.exe` is the permanent way to avoid
+  reputation and SmartScreen warnings; the installer PowerShell calls intentionally do not use
+  `-ExecutionPolicy Bypass`.
 - The SHA-256 of the built `Setup.exe` is published in the CI evidence report for the current
   version (`desktop/setup/results/SETUP-REPORT-0.7.0.md`) and printed in the workflow log.
   `desktop/setup/results/SETUP-REPORT.md` and `setup-results.json` are the preserved historical

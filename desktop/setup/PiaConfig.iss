@@ -195,7 +195,7 @@ var
   Code: Integer;
 begin
   Code := ExecHiddenAndWait(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
-    '-NoProfile -ExecutionPolicy Bypass -Command "if (Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq ''PIAConfigTunnel'' }) { exit 0 } else { exit 1 }"');
+    '-NoProfile -Command "if (Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq ''PIAConfigTunnel'' }) { exit 0 } else { exit 1 }"');
   Result := (Code = 0);
 end;
 
@@ -218,7 +218,7 @@ begin
     'if ($n -ieq ''PIAConfigTunnel'') { $found = $true } } } }; ' +
     'if ($found) { exit 0 } else { exit 1 }';
   Code := ExecHiddenAndWait(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
-    '-NoProfile -ExecutionPolicy Bypass -Command "' + Script + '"');
+    '-NoProfile -Command "' + Script + '"');
   Result := (Code = 0);
 end;
 
@@ -247,7 +247,7 @@ begin
     'if (($LASTEXITCODE -eq 0) -or ($LASTEXITCODE -eq 3010)) { } else { $failed = $true } } } }; ' +
     'if ($failed) { exit 1 } else { exit 0 }';
   Code := ExecHiddenAndWait(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
-    '-NoProfile -ExecutionPolicy Bypass -Command "' + Script + '"');
+    '-NoProfile -Command "' + Script + '"');
   Result := (Code = 0);
 end;
 
@@ -289,7 +289,7 @@ begin
   end;
   // Fallback: remove only our own PIAConfigTunnel adapter if anything remains.
   RunHiddenAndWait(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
-    '-NoProfile -ExecutionPolicy Bypass -Command "Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq ''PIAConfigTunnel'' } | ForEach-Object { Disable-NetAdapter -Name $_.Name -Confirm:$false -ErrorAction SilentlyContinue; Remove-NetAdapter -Name $_.Name -Confirm:$false -ErrorAction SilentlyContinue }"');
+    '-NoProfile -Command "Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq ''PIAConfigTunnel'' } | ForEach-Object { Disable-NetAdapter -Name $_.Name -Confirm:$false -ErrorAction SilentlyContinue; Remove-NetAdapter -Name $_.Name -Confirm:$false -ErrorAction SilentlyContinue }"');
   // Fallback: remove only our exact leftover Wintun SWD PnP device when the service is gone.
   if not RemoveTunnelWintunDevice() then
     Log('Wintun PnP device removal returned non-zero or PIAConfigTunnel service still present');
