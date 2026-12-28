@@ -662,7 +662,9 @@ internal static class Program
         {
             var defaults = SettingsStore.Load(path);
             Check(defaults.LastRegion == "" && defaults.Favorites.Count == 0 && defaults.RecentServers.Count == 0 &&
-                  !defaults.NewUiCardsExpanded && defaults.ThemeMode == "auto",
+                  !defaults.NewUiCardsExpanded && defaults.ThemeMode == "auto" &&
+                  defaults.CardOrder.SequenceEqual(MiniCardLayout.DefaultOrder) &&
+                  defaults.HiddenCards.Count == 0 && !defaults.AlwaysOnTop,
                 "SettingsStore defaults for missing file");
             Check(defaults.ColumnWidths.Count == 7 && defaults.ColumnOrder.SequenceEqual(new[] { 0, 1, 2, 3, 4, 5, 6 }) &&
                   defaults.SortMode == "Default" && defaults.SpeedTestSizeBytes == SpeedTester.DefaultDownloadBytes &&
@@ -785,6 +787,19 @@ internal static class Program
                 "SettingsStore sanitizes bad Mini Home coordinates");
             Check(sanitized.FavoritesOnly, "SettingsStore keeps valid filter state after sanitize");
             Check(sanitized.ThemeMode == "auto", "SettingsStore sanitizes invalid theme mode to auto");
+            var layoutSettings = new UiSettings
+            {
+                CardOrder = new List<string> { "usage", "unknown", "usage", "ip" },
+                HiddenCards = new List<string> { "bogus", "favorites", "favorites" },
+                AlwaysOnTop = true,
+            };
+            SettingsStore.Sanitize(layoutSettings);
+            Check(layoutSettings.CardOrder.Take(2).SequenceEqual(new[] { "usage", "ip" }) &&
+                  layoutSettings.CardOrder.Count == 6 &&
+                  layoutSettings.CardOrder.Distinct(StringComparer.OrdinalIgnoreCase).Count() == 6 &&
+                  layoutSettings.HiddenCards.SequenceEqual(new[] { "favorites" }) &&
+                  layoutSettings.AlwaysOnTop,
+                "SettingsStore sanitizes card order, hidden cards and always-on-top");
         }
         finally
         {
@@ -4246,6 +4261,39 @@ internal static class Program
         Check(clampedPanel.Width == 884 && clampedPanel.Height == 684 &&
               clampedPanel.MinWidth <= clampedPanel.Width && clampedPanel.MinHeight <= clampedPanel.Height,
             "MiniHomeLayout clamps the panel to the screen without invalid minimums");
+        Check(MiniCardLayout.DefaultOrder.SequenceEqual(new[]
+              {
+                  "protection", "selected", "recent", "ip", "usage", "favorites",
+              }) &&
+              MiniCardLayout.Cards.All(c => c.Title.Length > 0 && c.EstimatedHeight > 0) &&
+              MiniCardLayout.TitleFor("usage") == "مصرف" &&
+              MiniCardLayout.ComputeCardsHeight(null) == 744,
+            "MiniCardLayout exposes the default six cards and 744 height");
+        Check(MiniCardLayout.ComputeCardsHeight(new[] { "usage" }) == 744 - 112 - 7 &&
+              MiniCardLayout.ComputeCardsHeight(new[] { "favorites" }) == 744 - 132 - 7 &&
+              MiniCardLayout.ComputeCardsHeight(MiniCardLayout.DefaultOrder) == MiniCardLayout.MinCardsHeight,
+            "MiniCardLayout lowers height for hidden cards and stops at the minimum");
+        var normalizedCards = MiniCardLayout.NormalizeOrder(new[] { "usage", "unknown", "USAGE" });
+        Check(normalizedCards.Count == 6 && normalizedCards[0] == "usage" &&
+              normalizedCards.Skip(1).SequenceEqual(new[] { "protection", "selected", "recent", "ip", "favorites" }) &&
+              MiniCardLayout.NormalizeHidden(new[] { "IP ", "bogus", "ip" }).SequenceEqual(new[] { "ip" }) &&
+              MiniCardLayout.IsVisible("ip", new[] { "usage" }) &&
+              !MiniCardLayout.IsVisible("usage", new[] { "usage" }),
+            "MiniCardLayout normalizes order, hidden keys and visibility");
+        var movedCards = MiniCardLayout.Move("ip", -1, normalizedCards);
+        Check(movedCards.IndexOf("ip") == movedCards.IndexOf("recent") - 1 &&
+              MiniCardLayout.Move("usage", -1, normalizedCards).SequenceEqual(normalizedCards) &&
+              MiniCardLayout.Move("unknown", 1, normalizedCards).SequenceEqual(normalizedCards),
+            "MiniCardLayout moves cards with bounds and ignores unknown keys");
+        var reducedCardsSpec = MiniHomeLayout.Compute(
+            true, false, 1920, 1080, MiniCardLayout.ComputeCardsHeight(new[] { "usage" }));
+        var smallScreenReducedSpec = MiniHomeLayout.Compute(
+            true, false, 1280, 600, MiniCardLayout.ComputeCardsHeight(new[] { "usage" }));
+        var reducedPanelSpec = MiniHomeLayout.Compute(
+            false, true, 1920, 1080, MiniCardLayout.ComputeCardsHeight(new[] { "usage" }));
+        Check(reducedCardsSpec.Height == 625 && smallScreenReducedSpec.Height == 584 &&
+              reducedPanelSpec.Height == 744,
+            "MiniHomeLayout uses dynamic card height, clamps to the screen and keeps panel height");
 
         var now = new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero);
         var (untestedText, untestedTone) = MiniHomeCardsService.DescribeLatency(null, now);
@@ -5098,6 +5146,44 @@ internal static class Program
         var restoredVm = new SettingsPanelViewModel(saved);
         Check(restoredVm.IsThemeDark && restoredVm.IsSpeedSize100,
             "SettingsPanelViewModel restores saved theme and speed test size");
+        bool topCallback = true;
+        int cardsCallbackCount = 0;
+        var layoutVm = new SettingsPanelViewModel(
+            new UiSettings { AlwaysOnTop = true },
+            alwaysOnTopChanged: value => topCallback = value,
+            cardsChanged: () => cardsCallbackCount++);
+        Check(layoutVm.AlwaysOnTop && layoutVm.CardRows.Count == 6 &&
+              layoutVm.CardRows[0].Key == "protection" && layoutVm.CardRows[0].Title == "محافظت و نشت" &&
+              layoutVm.CardRows.All(r => r.IsVisible) &&
+              !layoutVm.CardRows[0].CanMoveUp && layoutVm.CardRows[0].CanMoveDown &&
+              layoutVm.CardRows[5].CanMoveUp && !layoutVm.CardRows[5].CanMoveDown,
+            "SettingsPanelViewModel exposes card order rows and always-on-top");
+        layoutVm.SetAlwaysOnTop(false);
+        Check(!layoutVm.AlwaysOnTop && !topCallback && cardsCallbackCount == 0,
+            "SettingsPanelViewModel always-on-top notifies the window");
+        layoutVm.MoveCard("usage", -1);
+        Check(layoutVm.CardRows[3].Key == "usage" && cardsCallbackCount == 1 &&
+              layoutVm.CardRows[3].CanMoveUp && layoutVm.CardRows[3].CanMoveDown,
+            "SettingsPanelViewModel moves cards up and down");
+        layoutVm.SetCardVisible("ip", false);
+        Check(!layoutVm.CardRows.Single(r => r.Key == "ip").IsVisible && cardsCallbackCount == 2,
+            "SettingsPanelViewModel hides a card");
+        layoutVm.SetCardVisible("ip", true);
+        Check(layoutVm.CardRows.Single(r => r.Key == "ip").IsVisible && cardsCallbackCount == 3,
+            "SettingsPanelViewModel shows a hidden card");
+        layoutVm.MoveCard("usage", -1);
+        Check(layoutVm.CardRows[2].Key == "usage" && cardsCallbackCount == 4,
+            "SettingsPanelViewModel moves a card toward the top");
+        layoutVm.SetCardVisible("favorites", false);
+        var layoutSaved = new UiSettings();
+        layoutVm.SaveTo(layoutSaved);
+        Check(layoutSaved.AlwaysOnTop == false && layoutSaved.HiddenCards.SequenceEqual(new[] { "favorites" }) &&
+              layoutSaved.CardOrder[2] == "usage",
+            "SettingsPanelViewModel saves card order and hidden cards");
+        layoutVm.ResetCards();
+        Check(layoutVm.CardRows.Select(r => r.Key).SequenceEqual(MiniCardLayout.DefaultOrder) &&
+              layoutVm.CardRows.All(r => r.IsVisible) && cardsCallbackCount == 6,
+            "SettingsPanelViewModel resets card order and visibility to defaults");
         Check(settingsVm.DataFolderText.Contains(AppPaths.DataDir) &&
               settingsVm.LogFileText.Contains("pia-config.log") &&
               settingsVm.VersionText.Contains(AppPaths.Version) &&
@@ -5122,7 +5208,9 @@ internal static class Program
             settingsVm.SpeedNote, settingsVm.DataNote, settingsVm.BackupNote, settingsVm.UsageNoteText,
             settingsVm.UsageTimeRangeNote, settingsVm.BypassNoteText, settingsVm.BypassBannerTitle,
             settingsVm.BypassBannerText, settingsVm.AboutNote, settingsVm.ThirdPartyTitle,
+            settingsVm.ResetCardsLabel, settingsVm.AlwaysOnTopLabel, settingsVm.AlwaysOnTopNote,
         };
+        uiTexts.AddRange(settingsVm.CardRows.Select(r => r.Title));
         uiTexts.AddRange(settingsVm.ThirdPartyItems);
         uiTexts.AddRange(settingsVm.AllFeatureRows.SelectMany(r => new[] { r.Title, r.Description, r.Badge, r.ToolTip, r.TrailingText }));
         uiTexts.AddRange(accountSubscriptionsForTest(account));
@@ -5205,6 +5293,9 @@ internal static class Program
             baseSettings.NewUiCardsExpanded = false;
             baseSettings.MiniWindowLeft = null;
             baseSettings.MiniWindowTop = null;
+            baseSettings.CardOrder = new List<string>();
+            baseSettings.HiddenCards = new List<string>();
+            baseSettings.AlwaysOnTop = false;
             SettingsStore.Save(baseSettings);
             window = new MiniHomeWindow();
             window.Show();
@@ -5243,6 +5334,35 @@ internal static class Program
             Check(cardsPanel is not null && cardsPanel.Visibility == System.Windows.Visibility.Collapsed &&
                   panelHost is not null && panelHost.Visibility == System.Windows.Visibility.Collapsed,
                 "MiniHomeWindow starts without cards or panel");
+            var protectionCard = window.FindName("ProtectionCard") as System.Windows.Controls.Border;
+            var selectedCard = window.FindName("SelectedCard") as System.Windows.Controls.Border;
+            var recentCard = window.FindName("RecentCard") as System.Windows.Controls.Border;
+            var ipCard = window.FindName("IpCard") as System.Windows.Controls.Border;
+            var trafficCard = window.FindName("TrafficCard") as System.Windows.Controls.Border;
+            var favoritesCard = window.FindName("FavoritesCard") as System.Windows.Controls.Border;
+            Check(cardsPanel is not null && cardsPanel.Children.Count == 6 &&
+                  ReferenceEquals(cardsPanel.Children[0], protectionCard) &&
+                  ReferenceEquals(cardsPanel.Children[1], selectedCard) &&
+                  ReferenceEquals(cardsPanel.Children[2], recentCard) &&
+                  ReferenceEquals(cardsPanel.Children[3], ipCard) &&
+                  ReferenceEquals(cardsPanel.Children[4], trafficCard) &&
+                  ReferenceEquals(cardsPanel.Children[5], favoritesCard) &&
+                  new[] { protectionCard, selectedCard, recentCard, ipCard, trafficCard, favoritesCard }
+                      .All(c => c is not null && c.Visibility == System.Windows.Visibility.Visible) &&
+                  !window.Topmost,
+                "MiniHomeWindow applies default card order and always-on-top state");
+            var alwaysOnTopCheckBox = window.FindName("SettingsAlwaysOnTopCheckBox") as System.Windows.Controls.CheckBox;
+            var cardsList = window.FindName("SettingsCardsList") as System.Windows.Controls.ItemsControl;
+            var resetCardsButton = window.FindName("SettingsResetCardsButton") as System.Windows.Controls.Button;
+            Check(alwaysOnTopCheckBox is not null && cardsList is not null && resetCardsButton is not null &&
+                  resetCardsButton.Content?.ToString() == window.SettingsPanel.ResetCardsLabel,
+                "MiniHomeWindow settings appearance controls exist for cards and always-on-top");
+            window.SettingsPanel.SetAlwaysOnTop(true);
+            window.UpdateLayout();
+            Check(window.Topmost && SettingsStore.Load().AlwaysOnTop,
+                "MiniHomeWindow always-on-top toggles and persists");
+            window.SettingsPanel.SetAlwaysOnTop(false);
+            window.UpdateLayout();
 
             var now = new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero);
             var connected = new QuickStatus
@@ -5274,6 +5394,33 @@ internal static class Program
                   Math.Abs(window.Width - cardsSpec.Width) < 0.5 && Math.Abs(window.Height - cardsSpec.Height) < 0.5 &&
                   double.IsPositiveInfinity(window.MaxWidth) && double.IsPositiveInfinity(window.MaxHeight),
                 "MiniHomeWindow expands to cards view with resizable maximize-enabled window");
+
+            window.SettingsPanel.SetCardVisible("usage", false);
+            window.UpdateLayout();
+            var reducedHeight = MiniCardLayout.ComputeCardsHeight(new[] { "usage" });
+            var reducedSpec = MiniHomeLayout.Compute(
+                true, false, System.Windows.SystemParameters.VirtualScreenWidth,
+                System.Windows.SystemParameters.VirtualScreenHeight, reducedHeight);
+            Check(trafficCard is not null && trafficCard.Visibility == System.Windows.Visibility.Collapsed &&
+                  Math.Abs(window.Height - reducedSpec.Height) < 0.5 &&
+                  SettingsStore.Load().HiddenCards.Contains("usage"),
+                "MiniHomeWindow hides a card and lowers the cards window height");
+            window.SettingsPanel.MoveCard("favorites", -1);
+            window.UpdateLayout();
+            Check(cardsPanel.Children.Count == 6 &&
+                  ReferenceEquals(cardsPanel.Children[4], favoritesCard) &&
+                  ReferenceEquals(cardsPanel.Children[5], trafficCard) &&
+                  SettingsStore.Load().CardOrder[4] == "favorites",
+                "MiniHomeWindow reorders cards and persists the order");
+            window.SettingsPanel.ResetCards();
+            window.UpdateLayout();
+            Check(cardsPanel.Children.Count == 6 &&
+                  ReferenceEquals(cardsPanel.Children[4], trafficCard) &&
+                  ReferenceEquals(cardsPanel.Children[5], favoritesCard) &&
+                  trafficCard.Visibility == System.Windows.Visibility.Visible &&
+                  Math.Abs(window.Height - cardsSpec.Height) < 0.5 &&
+                  SettingsStore.Load().HiddenCards.Count == 0,
+                "MiniHomeWindow resets card layout and restores default height");
 
             window.ViewModel.PanelCommand.Execute(null);
             window.UpdateLayout();

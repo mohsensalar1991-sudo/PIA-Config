@@ -253,6 +253,46 @@
 
   <Style TargetType="PasswordBox" BasedOn="{StaticResource UiInputPasswordBox}"/>
 
+  <Style x:Key="UiCheckBox" TargetType="CheckBox">
+    <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}"/>
+    <Setter Property="FontSize" Value="12.5"/>
+    <Setter Property="Foreground" Value="{DynamicResource UiTextBrush}"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="CheckBox">
+          <StackPanel Orientation="Horizontal" Background="Transparent">
+            <Border x:Name="Box" Width="18" Height="18" CornerRadius="5"
+                    Background="{DynamicResource UiCardBrush}"
+                    BorderBrush="{DynamicResource UiLineBrush}"
+                    BorderThickness="1" VerticalAlignment="Center">
+              <Path x:Name="Check" Data="M 3 8 L 6.5 11.5 L 13 4.5"
+                    Stroke="{DynamicResource UiAccentBrush}"
+                    StrokeThickness="2" Visibility="Collapsed"/>
+            </Border>
+            <ContentPresenter Margin="8,0,0,0" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+          </StackPanel>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsChecked" Value="True">
+              <Setter TargetName="Check" Property="Visibility" Value="Visible"/>
+              <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource UiAccentBrush}"/>
+            </Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+              <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource UiAccentHoverBrush}"/>
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter TargetName="Box" Property="Opacity" Value="0.5"/>
+              <Setter Property="Foreground" Value="{DynamicResource UiMutedBrush}"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style TargetType="CheckBox" BasedOn="{StaticResource UiCheckBox}"/>
+
   <Style x:Key="UiListBox" TargetType="ListBox">
     <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}"/>
     <Setter Property="Background" Value="Transparent"/>

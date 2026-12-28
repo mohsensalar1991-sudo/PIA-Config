@@ -40,6 +40,16 @@ public static class MiniHomeLayout
 
     public static MiniWindowSpec Compute(bool cardsExpanded, bool panelOpen, double screenWidth, double screenHeight)
     {
+        return Compute(cardsExpanded, panelOpen, screenWidth, screenHeight, CardsHeight);
+    }
+
+    public static MiniWindowSpec Compute(
+        bool cardsExpanded,
+        bool panelOpen,
+        double screenWidth,
+        double screenHeight,
+        double cardsHeight)
+    {
         if (!cardsExpanded && !panelOpen)
         {
             return new MiniWindowSpec(MiniWidth, MiniHeight, MiniWidth, MiniHeight, false, false, false, false);
@@ -47,7 +57,10 @@ public static class MiniHomeLayout
         double availableWidth = double.IsFinite(screenWidth) && screenWidth > 0 ? screenWidth : PanelWidth;
         double availableHeight = double.IsFinite(screenHeight) && screenHeight > 0 ? screenHeight : PanelHeight;
         double desiredWidth = panelOpen ? PanelWidth : CardsWidth;
-        double desiredHeight = panelOpen ? PanelHeight : CardsHeight;
+        double clampedCardsHeight = double.IsFinite(cardsHeight) && cardsHeight > 0
+            ? Math.Clamp(cardsHeight, MiniCardLayout.MinCardsHeight, CardsHeight)
+            : CardsHeight;
+        double desiredHeight = panelOpen ? PanelHeight : clampedCardsHeight;
         double width = Math.Min(desiredWidth, Math.Max(200, availableWidth - 16));
         double height = Math.Min(desiredHeight, Math.Max(200, availableHeight - 16));
         double minWidth = Math.Min(panelOpen ? PanelMinWidth : CardsMinWidth, width);

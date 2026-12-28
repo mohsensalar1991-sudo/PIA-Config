@@ -50,6 +50,9 @@ public sealed class UiSettings
     public double? MiniWindowLeft { get; set; }
     public double? MiniWindowTop { get; set; }
     public bool NewUiCardsExpanded { get; set; }
+    public List<string> CardOrder { get; set; } = new();
+    public List<string> HiddenCards { get; set; } = new();
+    public bool AlwaysOnTop { get; set; }
     public bool WindowMaximized { get; set; }
     public List<double> ColumnWidths { get; set; } = new();
     public List<int> ColumnOrder { get; set; } = new();
@@ -164,6 +167,8 @@ public static class SettingsStore
             settings.SpeedTestSizeBytes = SpeedTester.ClampBytes(settings.SpeedTestSizeBytes);
         }
         settings.ThemeMode = UiTheme.NormalizeThemeMode(settings.ThemeMode);
+        settings.CardOrder = MiniCardLayout.NormalizeOrder(settings.CardOrder);
+        settings.HiddenCards = MiniCardLayout.NormalizeHidden(settings.HiddenCards);
         return settings;
     }
 

@@ -28,11 +28,22 @@ public sealed class SettingsFeatureRow
     public string FlagKey { get; init; } = "";
 }
 
+public sealed class SettingsCardRow
+{
+    public string Key { get; init; } = "";
+    public string Title { get; init; } = "";
+    public bool IsVisible { get; init; }
+    public bool CanMoveUp { get; init; }
+    public bool CanMoveDown { get; init; }
+}
+
 /// <summary>Pure state and wording for the Settings page in the new panel.</summary>
 public sealed class SettingsPanelViewModel : INotifyPropertyChanged
 {
     private readonly Action<string>? _themeChanged;
     private readonly Action<long>? _speedSizeChanged;
+    private readonly Action<bool>? _alwaysOnTopChanged;
+    private readonly Action? _cardsChanged;
     private readonly MiniRelayCommand _themeAutoCommand;
     private readonly MiniRelayCommand _themeLightCommand;
     private readonly MiniRelayCommand _themeDarkCommand;
@@ -40,6 +51,10 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
     private string _themeMode = "auto";
     private SettingsPageTab _activeTab = SettingsPageTab.Appearance;
     private long _speedDownloadBytes = SpeedTester.DefaultDownloadBytes;
+    private bool _alwaysOnTop;
+    private List<string> _cardOrder = MiniCardLayout.NormalizeOrder(null);
+    private List<string> _hiddenCards = new();
+    private IReadOnlyList<SettingsCardRow> _cardRows = Array.Empty<SettingsCardRow>();
     private string _noteText = "";
     private StatusTone _noteTone = StatusTone.Muted;
 
@@ -48,20 +63,27 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
     public SettingsPanelViewModel(
         UiSettings? initialSettings = null,
         Action<string>? themeChanged = null,
-        Action<long>? speedSizeChanged = null)
+        Action<long>? speedSizeChanged = null,
+        Action<bool>? alwaysOnTopChanged = null,
+        Action? cardsChanged = null)
     {
         _themeChanged = themeChanged;
         _speedSizeChanged = speedSizeChanged;
+        _alwaysOnTopChanged = alwaysOnTopChanged;
+        _cardsChanged = cardsChanged;
         var settings = initialSettings ?? new UiSettings();
         _themeMode = UiTheme.NormalizeThemeMode(settings.ThemeMode);
         long bytes = settings.SpeedTestSizeBytes > 0 ? settings.SpeedTestSizeBytes : SpeedTester.DefaultDownloadBytes;
         _speedDownloadBytes = SpeedTester.ClampBytes(bytes);
+        _alwaysOnTop = settings.AlwaysOnTop;
+        _cardOrder = MiniCardLayout.NormalizeOrder(settings.CardOrder);
+        _hiddenCards = MiniCardLayout.NormalizeHidden(settings.HiddenCards);
+        RebuildCardRows();
 
         _themeAutoCommand = new MiniRelayCommand(() => SetThemeMode("auto"));
         _themeLightCommand = new MiniRelayCommand(() => SetThemeMode("light"));
         _themeDarkCommand = new MiniRelayCommand(() => SetThemeMode("dark"));
 
-        AppearanceFeatureRows = BuildAppearanceRows();
         ConnectionAutoRows = BuildConnectionAutoRows();
         ConnectionTestRows = BuildConnectionTestRows();
         ConnectionDnsRows = BuildConnectionDnsRows();
@@ -71,8 +93,7 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
         UsageFeatureRows = BuildUsageRows();
         DataFeatureRows = BuildDataRows();
         AboutFeatureRows = BuildAboutRows();
-        _allFeatureRows = AppearanceFeatureRows
-            .Concat(ConnectionAutoRows)
+        _allFeatureRows = ConnectionAutoRows
             .Concat(ConnectionTestRows)
             .Concat(ConnectionDnsRows)
             .Concat(ConnectionResearchRows)
@@ -84,7 +105,6 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
             .ToList();
     }
 
-    public IReadOnlyList<SettingsFeatureRow> AppearanceFeatureRows { get; }
     public IReadOnlyList<SettingsFeatureRow> ConnectionAutoRows { get; }
     public IReadOnlyList<SettingsFeatureRow> ConnectionTestRows { get; }
     public IReadOnlyList<SettingsFeatureRow> ConnectionDnsRows { get; }
@@ -116,7 +136,12 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
     public string ScaleLabel => "مقیاس رابط";
     public string ScaleValue => "خودکار";
     public string ScaleNote => "برنامه از مقیاس نمایش ویندوز پیروی می کند.";
-    public string CardsNote => "ترتیب و نمایش کارت ها در نسخه بعد فعال می شود.";
+    public string CardsNote => "کارت ها را با دکمه های بالا و پایین مرتب کنید و نمایش هر کارت را روشن یا خاموش کنید. ارتفاع پنجره با کارت های نمایان تنظیم می شود.";
+    public string ResetCardsLabel => "بازنشانی ترتیب پیش فرض";
+    public IReadOnlyList<SettingsCardRow> CardRows => _cardRows;
+    public bool AlwaysOnTop => _alwaysOnTop;
+    public string AlwaysOnTopLabel => "پنجره همیشه جلو";
+    public string AlwaysOnTopNote => "پنجره روی همه پنجره های دیگر نمایش داده می شود.";
 
     public ICommand ThemeAutoCommand => _themeAutoCommand;
     public ICommand ThemeLightCommand => _themeLightCommand;
@@ -208,6 +233,72 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
         _speedSizeChanged?.Invoke(_speedDownloadBytes);
     }
 
+    public void SetAlwaysOnTop(bool value)
+    {
+        if (_alwaysOnTop == value) return;
+        _alwaysOnTop = value;
+        OnPropertyChanged(nameof(AlwaysOnTop));
+        _alwaysOnTopChanged?.Invoke(value);
+    }
+
+    public void MoveCard(string key, int delta)
+    {
+        var next = MiniCardLayout.Move(key, delta, _cardOrder);
+        if (next.SequenceEqual(_cardOrder, StringComparer.OrdinalIgnoreCase)) return;
+        _cardOrder = next;
+        RebuildCardRows();
+        _cardsChanged?.Invoke();
+    }
+
+    public void SetCardVisible(string key, bool visible)
+    {
+        if (!MiniCardLayout.IsKnown(key)) return;
+        var hidden = new List<string>(_hiddenCards);
+        if (visible)
+        {
+            hidden.RemoveAll(k => string.Equals(k, key, StringComparison.OrdinalIgnoreCase));
+        }
+        else if (!hidden.Contains(key, StringComparer.OrdinalIgnoreCase))
+        {
+            hidden.Add(key);
+        }
+        var next = MiniCardLayout.NormalizeHidden(hidden);
+        if (next.SequenceEqual(_hiddenCards, StringComparer.OrdinalIgnoreCase)) return;
+        _hiddenCards = next;
+        RebuildCardRows();
+        _cardsChanged?.Invoke();
+    }
+
+    public void ResetCards()
+    {
+        bool changed = !_cardOrder.SequenceEqual(MiniCardLayout.DefaultOrder, StringComparer.OrdinalIgnoreCase) ||
+                       _hiddenCards.Count > 0;
+        _cardOrder = MiniCardLayout.NormalizeOrder(null);
+        _hiddenCards = new List<string>();
+        RebuildCardRows();
+        if (changed) _cardsChanged?.Invoke();
+    }
+
+    private void RebuildCardRows()
+    {
+        var hidden = new HashSet<string>(_hiddenCards, StringComparer.OrdinalIgnoreCase);
+        var rows = new List<SettingsCardRow>(_cardOrder.Count);
+        for (int i = 0; i < _cardOrder.Count; i++)
+        {
+            string key = _cardOrder[i];
+            rows.Add(new SettingsCardRow
+            {
+                Key = key,
+                Title = MiniCardLayout.TitleFor(key),
+                IsVisible = !hidden.Contains(key),
+                CanMoveUp = i > 0,
+                CanMoveDown = i < _cardOrder.Count - 1,
+            });
+        }
+        _cardRows = rows;
+        OnPropertyChanged(nameof(CardRows));
+    }
+
     public void SyncSpeedDownloadBytes(long bytes)
     {
         long clamped = SpeedTester.ClampBytes(bytes);
@@ -252,26 +343,9 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
         if (settings is null) return;
         settings.ThemeMode = _themeMode;
         settings.SpeedTestSizeBytes = _speedDownloadBytes;
-    }
-
-    private static IReadOnlyList<SettingsFeatureRow> BuildAppearanceRows()
-    {
-        string tip = "به زودی: ترتیب و نمایش کارت ها در نسخه بعد فعال می شود.";
-        string[] cards = { "محافظت و نشت", "سرور انتخاب شده", "سرورهای اخیر", "آدرس IP", "مصرف", "علاقه مندی ها" };
-        var rows = cards.Select(card => new SettingsFeatureRow
-        {
-            Title = card,
-            Badge = "به زودی",
-            ToolTip = tip,
-            TrailingText = "فعال",
-        }).ToList();
-        rows.Add(new SettingsFeatureRow
-        {
-            Title = "بازنشانی ترتیب پیش فرض",
-            Badge = "به زودی",
-            ToolTip = tip,
-        });
-        return rows;
+        settings.AlwaysOnTop = _alwaysOnTop;
+        settings.CardOrder = _cardOrder.ToList();
+        settings.HiddenCards = _hiddenCards.ToList();
     }
 
     private static IReadOnlyList<SettingsFeatureRow> BuildConnectionAutoRows()

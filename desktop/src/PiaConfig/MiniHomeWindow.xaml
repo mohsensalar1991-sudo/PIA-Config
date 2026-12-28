@@ -824,7 +824,7 @@
                         Visibility="{Binding ShowCards, Converter={StaticResource BoolToVis}}"
                         Margin="0,4,0,2">
 
-              <Border Style="{DynamicResource UiCardFlat}" Padding="8,7" Margin="0,0,0,5"
+              <Border x:Name="ProtectionCard" Style="{DynamicResource UiCardFlat}" Padding="8,7" Margin="0,0,0,5"
                       ToolTip="{Binding ProtectionToolTip}">
                 <Grid>
                   <Grid.ColumnDefinitions>
@@ -856,7 +856,7 @@
                 </Grid>
               </Border>
 
-              <Border Style="{DynamicResource UiCardFlat}" Padding="8,7" Margin="0,0,0,5">
+              <Border x:Name="SelectedCard" Style="{DynamicResource UiCardFlat}" Padding="8,7" Margin="0,0,0,5">
                 <StackPanel>
                   <TextBlock Text="سرور انتخاب شده" Style="{DynamicResource UiCaptionText}" Margin="0,0,0,4"/>
                   <Grid Visibility="{Binding SelectedServerAvailable, Converter={StaticResource BoolToVis}}">
@@ -937,7 +937,7 @@
                 </StackPanel>
               </Border>
 
-              <Border Style="{DynamicResource UiCardFlat}" Padding="8,7" Margin="0,0,0,5">
+              <Border x:Name="RecentCard" Style="{DynamicResource UiCardFlat}" Padding="8,7" Margin="0,0,0,5">
                 <StackPanel>
                   <TextBlock Text="سرورهای اخیر" Style="{DynamicResource UiCaptionText}" Margin="0,0,0,3"/>
                   <ItemsControl ItemsSource="{Binding RecentServers}"
@@ -954,7 +954,7 @@
                 </StackPanel>
               </Border>
 
-              <Border Style="{DynamicResource UiCardFlat}" Padding="8,7" Margin="0,0,0,5">
+              <Border x:Name="IpCard" Style="{DynamicResource UiCardFlat}" Padding="8,7" Margin="0,0,0,5">
                 <Grid>
                   <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
@@ -968,7 +968,7 @@
                 </Grid>
               </Border>
 
-              <Border Style="{DynamicResource UiCardFlat}" Padding="8,7" Margin="0,0,0,5">
+              <Border x:Name="TrafficCard" Style="{DynamicResource UiCardFlat}" Padding="8,7" Margin="0,0,0,5">
                 <StackPanel>
                   <TextBlock Text="مصرف این اتصال" Style="{DynamicResource UiCaptionText}" Margin="0,0,0,4"/>
                   <Grid>
@@ -1006,7 +1006,7 @@
                 </StackPanel>
               </Border>
 
-              <Border Style="{DynamicResource UiCardFlat}" Padding="8,7" Margin="0,0,0,2">
+              <Border x:Name="FavoritesCard" Style="{DynamicResource UiCardFlat}" Padding="8,7" Margin="0,0,0,2">
                 <StackPanel>
                   <Grid Margin="0,0,0,3">
                     <Grid.ColumnDefinitions>
@@ -2055,15 +2055,67 @@
                           </Grid>
                           <TextBlock Text="{Binding ScaleNote}" Style="{DynamicResource UiCaptionText}"
                                      TextWrapping="Wrap" Margin="0,2,0,0"/>
+                          <Border Height="1" Background="{DynamicResource UiLineBrush}" Margin="0,7,0,6"/>
+                          <CheckBox x:Name="SettingsAlwaysOnTopCheckBox"
+                                    Content="{Binding AlwaysOnTopLabel}"
+                                    IsChecked="{Binding AlwaysOnTop, Mode=OneWay}"
+                                    Click="SettingsAlwaysOnTop_Click"
+                                    ToolTip="{Binding AlwaysOnTopNote}"/>
+                          <TextBlock Text="{Binding AlwaysOnTopNote}" Style="{DynamicResource UiCaptionText}"
+                                     TextWrapping="Wrap" Margin="0,3,0,0"/>
                         </StackPanel>
                       </Border>
                       <TextBlock Text="کارت های صفحه اصلی" Style="{StaticResource SettingsSectionTitle}"/>
                       <TextBlock Text="{Binding CardsNote}" Style="{DynamicResource UiCaptionText}"
                                  TextWrapping="Wrap" Margin="2,0,2,4"/>
-                      <Border Style="{DynamicResource UiCardFlat}" Padding="6">
-                        <ItemsControl ItemsSource="{Binding AppearanceFeatureRows}"
-                                      ItemTemplate="{StaticResource FeatureRowTemplate}"/>
+                      <Border x:Name="SettingsCardsCard" Style="{DynamicResource UiCardFlat}" Padding="6">
+                        <ItemsControl x:Name="SettingsCardsList" ItemsSource="{Binding CardRows}">
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                              <Grid Margin="0,2,0,2">
+                                <Grid.ColumnDefinitions>
+                                  <ColumnDefinition Width="Auto"/>
+                                  <ColumnDefinition Width="Auto"/>
+                                  <ColumnDefinition Width="*"/>
+                                  <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Button Grid.Column="0" Style="{DynamicResource UiIconButton}"
+                                        Width="26" Height="26"
+                                        Click="SettingsCardMoveUp_Click"
+                                        IsEnabled="{Binding CanMoveUp}"
+                                        ToolTip="انتقال به بالا"
+                                        AutomationProperties.Name="انتقال به بالا">
+                                  <TextBlock Text="↑" FontSize="13" HorizontalAlignment="Center"
+                                             VerticalAlignment="Center"
+                                             Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"/>
+                                </Button>
+                                <Button Grid.Column="1" Style="{DynamicResource UiIconButton}"
+                                        Width="26" Height="26" Margin="2,0,0,0"
+                                        Click="SettingsCardMoveDown_Click"
+                                        IsEnabled="{Binding CanMoveDown}"
+                                        ToolTip="انتقال به پایین"
+                                        AutomationProperties.Name="انتقال به پایین">
+                                  <TextBlock Text="↓" FontSize="13" HorizontalAlignment="Center"
+                                             VerticalAlignment="Center"
+                                             Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"/>
+                                </Button>
+                                <TextBlock Grid.Column="2" Text="{Binding Title}" Style="{DynamicResource UiBodyText}"
+                                           VerticalAlignment="Center" Margin="6,0,6,0"/>
+                                <CheckBox Grid.Column="3" IsChecked="{Binding IsVisible, Mode=OneWay}"
+                                          Click="SettingsCardVisible_Click"
+                                          ToolTip="نمایش این کارت"
+                                          AutomationProperties.Name="نمایش این کارت"
+                                          VerticalAlignment="Center"/>
+                              </Grid>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
                       </Border>
+                      <Button x:Name="SettingsResetCardsButton" Style="{StaticResource PanelChipStyle}"
+                              Content="{Binding ResetCardsLabel}"
+                              Click="SettingsResetCards_Click"
+                              ToolTip="بازگرداندن ترتیب و نمایش پیش فرض کارت ها"
+                              HorizontalAlignment="Left" Margin="0,6,0,0"/>
                     </StackPanel>
 
                     <StackPanel Visibility="{Binding IsConnectionTab, Converter={StaticResource BoolToVis}}">

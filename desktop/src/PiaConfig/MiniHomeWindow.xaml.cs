@@ -59,6 +59,7 @@ public partial class MiniHomeWindow : Window
     private DateTimeOffset? _lastStatsUtc;
     private double _downloadSpeed;
     private double _uploadSpeed;
+    private double _cardLayoutHeight = MiniCardLayout.DefaultCardsHeight;
     private IReadOnlyList<double> _trafficSamples = new double[MiniHomeCardsService.TrafficSampleCount];
 
     public MiniHomeViewModel ViewModel => _viewModel;
@@ -73,6 +74,8 @@ public partial class MiniHomeWindow : Window
         InitializeComponent();
         var settings = SettingsStore.Load();
         ApplyThemeResources(settings.ThemeMode);
+        ApplyCardLayout(settings);
+        Topmost = settings.AlwaysOnTop;
         Title = "PiaConfig";
         FlowDirection = FlowDirection.RightToLeft;
         WindowStartupLocation = WindowStartupLocation.Manual;
@@ -104,7 +107,12 @@ public partial class MiniHomeWindow : Window
         SyncServerPanelSource(DateTimeOffset.UtcNow, settings);
         _accountPanel = new AccountPanelViewModel();
         _eventsPanel = new EventsPanelViewModel();
-        _settingsPanel = new SettingsPanelViewModel(settings, OnSettingsThemeChanged, OnSettingsSpeedSizeChanged);
+        _settingsPanel = new SettingsPanelViewModel(
+            settings,
+            OnSettingsThemeChanged,
+            OnSettingsSpeedSizeChanged,
+            OnSettingsAlwaysOnTopChanged,
+            OnSettingsCardsChanged);
         AccountContent.DataContext = _accountPanel;
         EventsContent.DataContext = _eventsPanel;
         SettingsContent.DataContext = _settingsPanel;
@@ -226,13 +234,54 @@ public partial class MiniHomeWindow : Window
         PersistUiSettings();
     }
 
+    private void OnSettingsAlwaysOnTopChanged(bool value)
+    {
+        Topmost = value;
+        PersistUiSettings();
+    }
+
+    private void OnSettingsCardsChanged()
+    {
+        ApplyCardLayout();
+        ApplyLayout(initial: false, null, null);
+        PersistUiSettings();
+    }
+
+    private void ApplyCardLayout(UiSettings? settings = null)
+    {
+        if (CardsPanel is null) return;
+        var current = settings ?? SettingsStore.Load();
+        var order = MiniCardLayout.NormalizeOrder(current.CardOrder);
+        var hidden = new HashSet<string>(MiniCardLayout.NormalizeHidden(current.HiddenCards), StringComparer.OrdinalIgnoreCase);
+        var cards = new Dictionary<string, Border>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["protection"] = ProtectionCard,
+            ["selected"] = SelectedCard,
+            ["recent"] = RecentCard,
+            ["ip"] = IpCard,
+            ["usage"] = TrafficCard,
+            ["favorites"] = FavoritesCard,
+        };
+        var ordered = new List<UIElement>();
+        foreach (var key in order)
+        {
+            if (!cards.TryGetValue(key, out var card) || card is null) continue;
+            card.Visibility = hidden.Contains(key) ? Visibility.Collapsed : Visibility.Visible;
+            ordered.Add(card);
+        }
+        CardsPanel.Children.Clear();
+        foreach (var element in ordered) CardsPanel.Children.Add(element);
+        _cardLayoutHeight = MiniCardLayout.ComputeCardsHeight(hidden);
+    }
+
     private void ApplyLayout(bool initial, double? savedLeft, double? savedTop)
     {
         var spec = MiniHomeLayout.Compute(
             _viewModel.CardsExpanded,
             _viewModel.PanelOpen,
             SystemParameters.VirtualScreenWidth,
-            SystemParameters.VirtualScreenHeight);
+            SystemParameters.VirtualScreenHeight,
+            _cardLayoutHeight);
         if (WindowState == WindowState.Maximized) WindowState = WindowState.Normal;
         double? left = initial ? savedLeft : (double.IsFinite(Left) ? Left : null);
         double? top = initial ? savedTop : (double.IsFinite(Top) ? Top : null);
@@ -1030,6 +1079,35 @@ public partial class MiniHomeWindow : Window
         if (sender is not Button button) return;
         if (!long.TryParse(button.CommandParameter?.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var mb) || mb <= 0) return;
         _settingsPanel.SetSpeedSizeMb(mb);
+    }
+
+    private void SettingsAlwaysOnTop_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not CheckBox box) return;
+        _settingsPanel.SetAlwaysOnTop(box.IsChecked == true);
+    }
+
+    private void SettingsCardMoveUp_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not SettingsCardRow row) return;
+        _settingsPanel.MoveCard(row.Key, -1);
+    }
+
+    private void SettingsCardMoveDown_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not SettingsCardRow row) return;
+        _settingsPanel.MoveCard(row.Key, 1);
+    }
+
+    private void SettingsCardVisible_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not CheckBox box || box.DataContext is not SettingsCardRow row) return;
+        _settingsPanel.SetCardVisible(row.Key, box.IsChecked == true);
+    }
+
+    private void SettingsResetCards_Click(object sender, RoutedEventArgs e)
+    {
+        _settingsPanel.ResetCards();
     }
 
     private void SettingsOpenDataFolder_Click(object sender, RoutedEventArgs e)
