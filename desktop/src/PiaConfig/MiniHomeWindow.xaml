@@ -2179,32 +2179,106 @@
                         <Border Grid.Column="0" Style="{DynamicResource UiCardFlat}" Padding="8" Margin="0,0,4,0">
                           <StackPanel HorizontalAlignment="Center">
                             <TextBlock Text="{Binding UsageTodayLabel}" Style="{DynamicResource UiCaptionText}" HorizontalAlignment="Center"/>
-                            <TextBlock Text="{Binding UsageValuePlaceholder}" Style="{DynamicResource UiLtrText}" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                            <TextBlock x:Name="SettingsUsageTodayText" Text="{Binding UsageTodayText}" Style="{DynamicResource UiLtrText}" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                           </StackPanel>
                         </Border>
                         <Border Grid.Column="1" Style="{DynamicResource UiCardFlat}" Padding="8" Margin="2,0,2,0">
                           <StackPanel HorizontalAlignment="Center">
                             <TextBlock Text="{Binding UsageWeekLabel}" Style="{DynamicResource UiCaptionText}" HorizontalAlignment="Center"/>
-                            <TextBlock Text="{Binding UsageValuePlaceholder}" Style="{DynamicResource UiLtrText}" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                            <TextBlock x:Name="SettingsUsageWeekText" Text="{Binding UsageWeekText}" Style="{DynamicResource UiLtrText}" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                           </StackPanel>
                         </Border>
                         <Border Grid.Column="2" Style="{DynamicResource UiCardFlat}" Padding="8" Margin="4,0,0,0">
                           <StackPanel HorizontalAlignment="Center">
                             <TextBlock Text="{Binding UsageMonthLabel}" Style="{DynamicResource UiCaptionText}" HorizontalAlignment="Center"/>
-                            <TextBlock Text="{Binding UsageValuePlaceholder}" Style="{DynamicResource UiLtrText}" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                            <TextBlock x:Name="SettingsUsageMonthText" Text="{Binding UsageMonthText}" Style="{DynamicResource UiLtrText}" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                           </StackPanel>
                         </Border>
                       </Grid>
+                      <Border x:Name="SettingsUsageReportCard" Style="{DynamicResource UiCardFlat}" Padding="10" Margin="0,8,0,0">
+                        <StackPanel>
+                          <Grid Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions>
+                              <ColumnDefinition Width="*"/>
+                              <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="{Binding UsageRangeLabel}" Style="{StaticResource SettingsSectionTitle}"
+                                       VerticalAlignment="Center"/>
+                            <WrapPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+                              <Button x:Name="SettingsUsageDayButton" Style="{StaticResource PanelChipStyle}"
+                                      Tag="{Binding IsUsageDay}" Content="{Binding UsageDayLabel}"
+                                      CommandParameter="0" Click="SettingsUsageRange_Click" Margin="0,0,4,0"/>
+                              <Button x:Name="SettingsUsageWeekButton" Style="{StaticResource PanelChipStyle}"
+                                      Tag="{Binding IsUsageWeek}" Content="{Binding UsageWeekRangeLabel}"
+                                      CommandParameter="1" Click="SettingsUsageRange_Click" Margin="0,0,4,0"/>
+                              <Button x:Name="SettingsUsageMonthButton" Style="{StaticResource PanelChipStyle}"
+                                      Tag="{Binding IsUsageMonth}" Content="{Binding UsageMonthRangeLabel}"
+                                      CommandParameter="2" Click="SettingsUsageRange_Click"/>
+                            </WrapPanel>
+                          </Grid>
+                          <ItemsControl x:Name="SettingsUsageRowsList" ItemsSource="{Binding UsageRows}">
+                            <ItemsControl.ItemTemplate>
+                              <DataTemplate>
+                                <Grid Margin="0,3,0,3">
+                                  <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="88"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="42"/>
+                                  </Grid.ColumnDefinitions>
+                                  <TextBlock Grid.Column="0" Text="{Binding Label}" Style="{DynamicResource UiBodyText}"
+                                             FontSize="11.5" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                  <ProgressBar Grid.Column="1" Style="{DynamicResource UiProgressBar}"
+                                               Value="{Binding Percent}" VerticalAlignment="Center" Margin="6,0,6,0"/>
+                                  <TextBlock Grid.Column="2" Text="{Binding ValueText}" Style="{DynamicResource UiLtrText}"
+                                             FontSize="11.5" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                  <TextBlock Grid.Column="3" Text="{Binding ShareText}" Style="{DynamicResource UiLtrText}"
+                                             FontSize="11" Foreground="{DynamicResource UiMutedBrush}"
+                                             VerticalAlignment="Center" HorizontalAlignment="Left"/>
+                                </Grid>
+                              </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                          </ItemsControl>
+                          <Border Height="1" Background="{DynamicResource UiLineBrush}" Margin="0,6,0,5"/>
+                          <WrapPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,12,2">
+                              <TextBlock Text="{Binding UsageTotalLabel}" Style="{DynamicResource UiCaptionText}" VerticalAlignment="Center"/>
+                              <TextBlock x:Name="SettingsUsageTotalText" Text="{Binding UsageTotalText}" Style="{DynamicResource UiLtrText}"
+                                         FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center" Margin="5,0,0,0"/>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,12,2">
+                              <TextBlock Text="{Binding UsageAverageLabel}" Style="{DynamicResource UiCaptionText}" VerticalAlignment="Center"/>
+                              <TextBlock x:Name="SettingsUsageAverageText" Text="{Binding UsageAverageText}" Style="{DynamicResource UiLtrText}"
+                                         FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center" Margin="5,0,0,0"/>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,2">
+                              <TextBlock Text="{Binding UsagePeakLabelText}" Style="{DynamicResource UiCaptionText}" VerticalAlignment="Center"/>
+                              <TextBlock x:Name="SettingsUsagePeakText" Text="{Binding UsagePeakText}" Style="{DynamicResource UiLtrText}"
+                                         FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center" Margin="5,0,0,0"/>
+                            </StackPanel>
+                          </WrapPanel>
+                        </StackPanel>
+                      </Border>
                       <Border Style="{DynamicResource UiCardFlat}" Padding="10" Margin="0,8,0,0">
                         <StackPanel>
                           <TextBlock Text="{Binding UsageNoteText}" Style="{DynamicResource UiCaptionText}" TextWrapping="Wrap"/>
                           <TextBlock Text="{Binding UsageTimeRangeNote}" Style="{DynamicResource UiCaptionText}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                          <Grid Margin="0,5,0,0">
+                            <Grid.ColumnDefinitions>
+                              <ColumnDefinition Width="Auto"/>
+                              <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="فایل آمار" Style="{DynamicResource UiBodyText}"
+                                       VerticalAlignment="Center" Margin="0,0,8,0"/>
+                            <TextBlock Grid.Column="1" Text="{Binding UsageFilePathText}" Style="{DynamicResource UiLtrText}"
+                                       FontSize="11" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                          </Grid>
+                          <Button x:Name="SettingsResetUsageButton" Style="{StaticResource PanelChipStyle}"
+                                  Content="{Binding UsageResetLabel}"
+                                  Click="SettingsResetUsage_Click"
+                                  ToolTip="{Binding UsageResetToolTip}"
+                                  HorizontalAlignment="Left" Margin="0,8,0,0"/>
                         </StackPanel>
-                      </Border>
-                      <TextBlock Text="گزارش و آمار" Style="{StaticResource SettingsSectionTitle}"/>
-                      <Border Style="{DynamicResource UiCardFlat}" Padding="6">
-                        <ItemsControl ItemsSource="{Binding UsageFeatureRows}"
-                                      ItemTemplate="{StaticResource FeatureRowTemplate}"/>
                       </Border>
                     </StackPanel>
 

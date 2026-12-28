@@ -66,6 +66,8 @@ public sealed class TrayController : IDisposable
     private readonly MonitorProbeTracker _probeTracker = new();
     private DateTime _nextProbeUtc = DateTime.MinValue;
     private DateTime _nextTaskEnsureUtc = DateTime.MinValue;
+    private DateTime _nextUsageSampleUtc = DateTime.MinValue;
+    private bool _usageSampleBusy;
     private LeaseHeartbeat? _leaseHeartbeat;
 
     public TrayController(Dispatcher dispatcher)
@@ -102,6 +104,7 @@ public sealed class TrayController : IDisposable
             try
             {
                 await OnMonitorTickAsync();
+                await SampleUsageAsync();
             }
             catch (Exception ex)
             {
@@ -887,6 +890,31 @@ public sealed class TrayController : IDisposable
         ScheduleMonitorCheck("network address change");
     }
 
+    private async Task SampleUsageAsync()
+    {
+        if (_disposed || _exiting || _busy || _usageSampleBusy) return;
+        var status = _status;
+        if (status is null || !status.Connected) return;
+        var now = DateTime.UtcNow;
+        if (now < _nextUsageSampleUtc) return;
+        _usageSampleBusy = true;
+        try
+        {
+            _nextUsageSampleUtc = now.AddSeconds(10);
+            var stats = await TunnelStatsReader.QueryAsync(ServiceManager.TunnelName, 800);
+            if (_disposed || _exiting || !stats.Available) return;
+            UsageStatsTracker.Default.RecordSample(stats, status.StartedAtUtc, DateTimeOffset.UtcNow);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("PC-8116", "usage sample failed: " + ex.GetType().Name);
+        }
+        finally
+        {
+            _usageSampleBusy = false;
+        }
+    }
+
     private async Task OnMonitorTickAsync()
     {
         if (_exiting) return;
@@ -1272,6 +1300,7 @@ public sealed class TrayController : IDisposable
         _disposed = true;
         _monitorActive = false;
         StopLeaseHeartbeat();
+        UsageStatsTracker.Default.Flush();
         try { SystemEvents.PowerModeChanged -= SystemEvents_PowerModeChanged; } catch { }
         try { NetworkChange.NetworkAvailabilityChanged -= NetworkChange_AvailabilityChanged; } catch { }
         try { NetworkChange.NetworkAddressChanged -= NetworkChange_NetworkAddressChanged; } catch { }

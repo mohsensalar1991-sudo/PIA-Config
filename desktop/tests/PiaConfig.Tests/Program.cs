@@ -5184,6 +5184,112 @@ internal static class Program
         Check(layoutVm.CardRows.Select(r => r.Key).SequenceEqual(MiniCardLayout.DefaultOrder) &&
               layoutVm.CardRows.All(r => r.IsVisible) && cardsCallbackCount == 6,
             "SettingsPanelViewModel resets card order and visibility to defaults");
+
+        var usageNow = new DateTimeOffset(2026, 1, 10, 12, 0, 0, TimeSpan.Zero);
+        long oneGiB = 1024L * 1024L * 1024L;
+        var usageFile = new UsageStatsFile();
+        UsageStatsLogic.RecordBytes(usageFile, usageNow, 2 * oneGiB, 0);
+        UsageStatsLogic.RecordBytes(usageFile, usageNow.AddDays(-1), oneGiB, 0);
+        UsageStatsLogic.RecordBytes(usageFile, usageNow.AddDays(-500), oneGiB, 0);
+        Check(usageFile.Days.ContainsKey(UsageStatsLogic.DayKey(usageNow)) &&
+              usageFile.Days.ContainsKey(UsageStatsLogic.DayKey(usageNow.AddDays(-1))) &&
+              !usageFile.Days.ContainsKey(UsageStatsLogic.DayKey(usageNow.AddDays(-500))),
+            "UsageStatsLogic records daily traffic and prunes old days");
+        var usageDayReport = UsageStatsLogic.BuildReport(usageFile, usageNow, UsageReportRange.Day);
+        Check(usageDayReport.Rows.Count == 7 &&
+              usageDayReport.TodayText == MainLogic.Ltr("2.0 GB") &&
+              usageDayReport.WeekText == MainLogic.Ltr("2.0 GB") &&
+              usageDayReport.MonthText == MainLogic.Ltr("3.0 GB") &&
+              usageDayReport.Rows[0].Label == "امروز" && usageDayReport.Rows[0].Bytes == 2 * oneGiB &&
+              usageDayReport.Rows[0].Percent == 100 && usageDayReport.Rows[0].ShareText == MainLogic.Ltr("67%") &&
+              usageDayReport.Rows[1].Label == "دیروز" && usageDayReport.Rows[1].Bytes == oneGiB &&
+              usageDayReport.Rows[1].Percent == 50 && usageDayReport.Rows[1].ShareText == MainLogic.Ltr("33%") &&
+              usageDayReport.TotalText == MainLogic.Ltr("3.0 GB") &&
+              usageDayReport.PeakLabel == "امروز" && usageDayReport.PeakText == MainLogic.Ltr("2.0 GB"),
+            "UsageStatsLogic builds the daily report with totals, shares and peak");
+        var usageWeekReport = UsageStatsLogic.BuildReport(usageFile, usageNow, UsageReportRange.Week);
+        var usageMonthReport = UsageStatsLogic.BuildReport(usageFile, usageNow, UsageReportRange.Month);
+        Check(usageWeekReport.Range == UsageReportRange.Week && usageWeekReport.Rows.Count == 7 &&
+              usageWeekReport.Rows[0].Label == "هفته جاری" && usageWeekReport.Rows[0].Bytes == 2 * oneGiB &&
+              usageWeekReport.Rows[1].Label == "هفته قبل" && usageWeekReport.Rows[1].Bytes == oneGiB &&
+              usageMonthReport.Range == UsageReportRange.Month && usageMonthReport.Rows.Count == 6 &&
+              usageMonthReport.Rows[0].Label == "این ماه" && usageMonthReport.Rows[0].Bytes == 3 * oneGiB &&
+              usageMonthReport.Rows[1].Label == "ماه قبل",
+            "UsageStatsLogic builds weekly and monthly reports");
+        Check(UsageStatsLogic.StartOfWeekUtc(new DateTime(2026, 1, 11, 0, 0, 0, DateTimeKind.Utc)) ==
+              new DateTime(2026, 1, 10, 0, 0, 0, DateTimeKind.Utc) &&
+              UsageStatsLogic.StartOfMonthUtc(new DateTime(2026, 1, 11, 0, 0, 0, DateTimeKind.Utc)) ==
+              new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+            "UsageStatsLogic starts weeks on Saturday and months on the first day");
+
+        string usageDir = Path.Combine(Path.GetTempPath(), "PiaConfigUsageTests-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(usageDir);
+        try
+        {
+            string usagePath = Path.Combine(usageDir, "usage.json");
+            var tracker = new UsageStatsTracker(usagePath);
+            var sampleNow = new DateTimeOffset(2026, 1, 10, 12, 0, 0, TimeSpan.Zero);
+            var sessionA = sampleNow.AddMinutes(-5);
+            var sessionB = sampleNow.AddMinutes(10);
+            tracker.RecordSample(new TunnelStats { Available = true, RxBytes = 1000, TxBytes = 500 }, sessionA, sampleNow, forceSave: true);
+            tracker.RecordSample(new TunnelStats { Available = true, RxBytes = 1500, TxBytes = 700 }, sessionA, sampleNow.AddSeconds(10), forceSave: true);
+            tracker.RecordSample(new TunnelStats { Available = true, RxBytes = 300, TxBytes = 100 }, sessionA, sampleNow.AddSeconds(20), forceSave: true);
+            tracker.RecordSample(new TunnelStats { Available = true, RxBytes = 4000, TxBytes = 100 }, sessionB, sampleNow.AddSeconds(30), forceSave: true);
+            tracker.Flush();
+            var savedUsage = UsageStatsStore.Load(usagePath);
+            Check(savedUsage.Days[UsageStatsLogic.DayKey(sampleNow)].TotalBytes == 1500 + 700 + 400 + 4100,
+                "UsageStatsTracker counts deltas, counter resets and new sessions");
+            var trackerReloaded = new UsageStatsTracker(usagePath);
+            trackerReloaded.RecordSample(new TunnelStats { Available = true, RxBytes = 4500, TxBytes = 250 }, sessionB, sampleNow.AddSeconds(40), forceSave: true);
+            trackerReloaded.Flush();
+            var afterReload = UsageStatsStore.Load(usagePath);
+            Check(afterReload.Days[UsageStatsLogic.DayKey(sampleNow)].TotalBytes == 6700 + 650,
+                "UsageStatsTracker restores its baseline from usage.json without double counting");
+            trackerReloaded.RecordSample(new TunnelStats { Available = false, RxBytes = 9999, TxBytes = 9999 }, sessionB, sampleNow.AddSeconds(50));
+            Check(UsageStatsStore.Load(usagePath).Days[UsageStatsLogic.DayKey(sampleNow)].TotalBytes == 7350,
+                "UsageStatsTracker ignores unavailable tunnel stats");
+
+            string vmUsagePath = Path.Combine(usageDir, "vm-usage.json");
+            UsageStatsStore.Save(usageFile, vmUsagePath);
+            var usageVm = new SettingsPanelViewModel(new UiSettings(), usagePath: vmUsagePath);
+            usageVm.RefreshUsage(usageNow);
+            Check(usageVm.IsUsageDay && usageVm.UsageTodayText == MainLogic.Ltr("2.0 GB") &&
+                  usageVm.UsageWeekText == MainLogic.Ltr("2.0 GB") &&
+                  usageVm.UsageMonthText == MainLogic.Ltr("3.0 GB") &&
+                  usageVm.UsageRows.Count == 7 && usageVm.UsageTotalText == MainLogic.Ltr("3.0 GB") &&
+                  usageVm.UsagePeakText.Contains("امروز") && usageVm.UsageFilePathText.Contains("vm-usage.json"),
+                "SettingsPanelViewModel loads the real usage report from usage.json");
+            usageVm.SetUsageRange(UsageReportRange.Week, usageNow);
+            Check(usageVm.IsUsageWeek && !usageVm.IsUsageDay && usageVm.IsUsageMonth == false &&
+                  usageVm.UsageRows[0].Label == "هفته جاری",
+                "SettingsPanelViewModel switches the usage report range");
+            usageVm.SetUsageRange(UsageReportRange.Month, usageNow);
+            Check(usageVm.IsUsageMonth && usageVm.UsageRows.Count == 6 && usageVm.UsageRows[0].Label == "این ماه",
+                "SettingsPanelViewModel shows the monthly usage report");
+            Check(usageVm.ResetUsage() && !File.Exists(vmUsagePath) && !usageVm.ResetUsage() &&
+                  usageVm.UsageTodayText == MainLogic.Ltr("0 B"),
+                "SettingsPanelViewModel resets stored usage data");
+            var usageTexts = new List<string>
+            {
+                usageVm.UsageNoteText, usageVm.UsageTimeRangeNote, usageVm.UsageTodayLabel,
+                usageVm.UsageWeekLabel, usageVm.UsageMonthLabel, usageVm.UsageTotalLabel,
+                usageVm.UsageAverageLabel, usageVm.UsagePeakLabelText, usageVm.UsageRangeLabel,
+                usageVm.UsageDayLabel, usageVm.UsageWeekRangeLabel, usageVm.UsageMonthRangeLabel,
+                usageVm.UsageResetLabel, usageVm.UsageResetToolTip,
+                SettingsPanelViewModel.UsageResetConfirmMessage,
+                SettingsPanelViewModel.UsageResetDoneMessage,
+                SettingsPanelViewModel.UsageResetEmptyMessage,
+                usageDayReport.Rows[0].Label, usageDayReport.Rows[1].Label,
+                usageWeekReport.Rows[0].Label, usageWeekReport.Rows[1].Label,
+                usageMonthReport.Rows[0].Label, usageMonthReport.Rows[1].Label,
+            };
+            Check(usageTexts.All(t => !t.Contains('\u200c') && !t.Contains('\u064a') && !t.Contains('\u0643')),
+                "Usage report texts contain no ZWNJ or Arabic letter forms");
+        }
+        finally
+        {
+            try { Directory.Delete(usageDir, true); } catch { }
+        }
         Check(settingsVm.DataFolderText.Contains(AppPaths.DataDir) &&
               settingsVm.LogFileText.Contains("pia-config.log") &&
               settingsVm.VersionText.Contains(AppPaths.Version) &&

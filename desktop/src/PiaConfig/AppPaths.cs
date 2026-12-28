@@ -20,6 +20,7 @@ public static class AppPaths
     public static string WatchdogStateFile => Path.Combine(DataDir, "watchdog-state.json");
     public static string SessionConf => Path.Combine(DataDir, "session.conf");
     public static string ServerlistCache => Path.Combine(DataDir, "serverlist-v7.json");
+    public static string UsageFile => Path.Combine(DataDir, "usage.json");
     public static string LogFile => Path.Combine(LogDir, "pia-config.log");
     public static string ExePath => Environment.ProcessPath ?? Process.GetCurrentProcess().MainModule?.FileName ?? "PiaConfig.exe";
     public static string BaseDir => AppContext.BaseDirectory;

@@ -173,6 +173,7 @@ public partial class MiniHomeWindow : Window
             _ipTimer.Stop();
             _viewModel.PropertyChanged -= ViewModel_PropertyChanged;
             StopSpinner();
+            UsageStatsTracker.Default.Flush();
         };
 
         RefreshView();
@@ -206,6 +207,10 @@ public partial class MiniHomeWindow : Window
         else if (_viewModel.IsEventsTab)
         {
             RefreshEventsPanel();
+        }
+        else if (_viewModel.IsSettingsTab && _settingsPanel.IsUsageTab)
+        {
+            _settingsPanel.RefreshUsage(DateTimeOffset.UtcNow);
         }
     }
 
@@ -645,6 +650,7 @@ public partial class MiniHomeWindow : Window
             if (stats.Available)
             {
                 var now = DateTimeOffset.UtcNow;
+                UsageStatsTracker.Default.RecordSample(stats, snapshot.Status.StartedAtUtc, now);
                 if (_lastStatsUtc.HasValue)
                 {
                     var elapsed = now - _lastStatsUtc.Value;
@@ -1071,7 +1077,34 @@ public partial class MiniHomeWindow : Window
         if (sender is not Button button) return;
         if (!int.TryParse(button.CommandParameter?.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var index)) return;
         if (!Enum.IsDefined(typeof(SettingsPageTab), index)) return;
-        _settingsPanel.SelectTab((SettingsPageTab)index);
+        var tab = (SettingsPageTab)index;
+        _settingsPanel.SelectTab(tab);
+        if (tab == SettingsPageTab.Usage) _settingsPanel.RefreshUsage(DateTimeOffset.UtcNow);
+    }
+
+    private void SettingsUsageRange_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button button) return;
+        if (!int.TryParse(button.CommandParameter?.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var index)) return;
+        if (!Enum.IsDefined(typeof(UsageReportRange), index)) return;
+        _settingsPanel.SetUsageRange((UsageReportRange)index, DateTimeOffset.UtcNow);
+    }
+
+    private void SettingsResetUsage_Click(object sender, RoutedEventArgs e)
+    {
+        bool confirmed = AppDialog.Confirm(
+            this,
+            "بازنشانی آمار مصرف",
+            SettingsPanelViewModel.UsageResetConfirmMessage,
+            defaultYes: false,
+            yesText: "بازنشانی آمار",
+            noText: "انصراف",
+            danger: true);
+        if (!confirmed) return;
+        bool deleted = _settingsPanel.ResetUsage();
+        _settingsPanel.SetNote(
+            deleted ? SettingsPanelViewModel.UsageResetDoneMessage : SettingsPanelViewModel.UsageResetEmptyMessage,
+            StatusTone.Muted);
     }
 
     private void SettingsSpeedSize_Click(object sender, RoutedEventArgs e)

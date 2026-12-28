@@ -293,6 +293,28 @@
 
   <Style TargetType="CheckBox" BasedOn="{StaticResource UiCheckBox}"/>
 
+  <Style x:Key="UiProgressBar" TargetType="ProgressBar">
+    <Setter Property="Height" Value="6"/>
+    <Setter Property="Minimum" Value="0"/>
+    <Setter Property="Maximum" Value="100"/>
+    <Setter Property="Background" Value="{DynamicResource UiLineBrush}"/>
+    <Setter Property="Foreground" Value="{DynamicResource UiAccentBrush}"/>
+    <Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ProgressBar">
+          <Grid>
+            <Border x:Name="PART_Track" Background="{TemplateBinding Background}" CornerRadius="3"/>
+            <Border x:Name="PART_Indicator" Background="{TemplateBinding Foreground}" CornerRadius="3"
+                    HorizontalAlignment="Left"/>
+          </Grid>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style TargetType="ProgressBar" BasedOn="{StaticResource UiProgressBar}"/>
+
   <Style x:Key="UiListBox" TargetType="ListBox">
     <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}"/>
     <Setter Property="Background" Value="Transparent"/>

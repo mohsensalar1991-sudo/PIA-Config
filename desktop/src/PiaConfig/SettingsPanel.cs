@@ -44,6 +44,7 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
     private readonly Action<long>? _speedSizeChanged;
     private readonly Action<bool>? _alwaysOnTopChanged;
     private readonly Action? _cardsChanged;
+    private readonly string _usagePath;
     private readonly MiniRelayCommand _themeAutoCommand;
     private readonly MiniRelayCommand _themeLightCommand;
     private readonly MiniRelayCommand _themeDarkCommand;
@@ -55,8 +56,14 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
     private List<string> _cardOrder = MiniCardLayout.NormalizeOrder(null);
     private List<string> _hiddenCards = new();
     private IReadOnlyList<SettingsCardRow> _cardRows = Array.Empty<SettingsCardRow>();
+    private UsageReportRange _usageRange = UsageReportRange.Day;
+    private UsageReport _usageReport = UsageStatsLogic.BuildReport(new UsageStatsFile(), DateTimeOffset.UtcNow, UsageReportRange.Day);
     private string _noteText = "";
     private StatusTone _noteTone = StatusTone.Muted;
+
+    public const string UsageResetConfirmMessage = "آمار ذخیره شده مصرف پاک شود؟";
+    public const string UsageResetDoneMessage = "آمار ذخیره شده مصرف پاک شد.";
+    public const string UsageResetEmptyMessage = "آماری برای پاک کردن نیست.";
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -65,12 +72,14 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
         Action<string>? themeChanged = null,
         Action<long>? speedSizeChanged = null,
         Action<bool>? alwaysOnTopChanged = null,
-        Action? cardsChanged = null)
+        Action? cardsChanged = null,
+        string? usagePath = null)
     {
         _themeChanged = themeChanged;
         _speedSizeChanged = speedSizeChanged;
         _alwaysOnTopChanged = alwaysOnTopChanged;
         _cardsChanged = cardsChanged;
+        _usagePath = usagePath ?? UsageStatsStore.DefaultPath;
         var settings = initialSettings ?? new UiSettings();
         _themeMode = UiTheme.NormalizeThemeMode(settings.ThemeMode);
         long bytes = settings.SpeedTestSizeBytes > 0 ? settings.SpeedTestSizeBytes : SpeedTester.DefaultDownloadBytes;
@@ -90,7 +99,6 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
         ConnectionResearchRows = BuildConnectionResearchRows();
         BypassFeatureRows = BuildBypassRows();
         GeneralFeatureRows = BuildGeneralRows();
-        UsageFeatureRows = BuildUsageRows();
         DataFeatureRows = BuildDataRows();
         AboutFeatureRows = BuildAboutRows();
         _allFeatureRows = ConnectionAutoRows
@@ -99,7 +107,6 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
             .Concat(ConnectionResearchRows)
             .Concat(BypassFeatureRows)
             .Concat(GeneralFeatureRows)
-            .Concat(UsageFeatureRows)
             .Concat(DataFeatureRows)
             .Concat(AboutFeatureRows)
             .ToList();
@@ -111,7 +118,6 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
     public IReadOnlyList<SettingsFeatureRow> ConnectionResearchRows { get; }
     public IReadOnlyList<SettingsFeatureRow> BypassFeatureRows { get; }
     public IReadOnlyList<SettingsFeatureRow> GeneralFeatureRows { get; }
-    public IReadOnlyList<SettingsFeatureRow> UsageFeatureRows { get; }
     public IReadOnlyList<SettingsFeatureRow> DataFeatureRows { get; }
     public IReadOnlyList<SettingsFeatureRow> AboutFeatureRows { get; }
     public IReadOnlyList<SettingsFeatureRow> AllFeatureRows => _allFeatureRows;
@@ -170,12 +176,31 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
     public string DataNote => "پوشه داده و لاگ فقط برای مدیران و SYSTEM قابل دسترسی است.";
     public string BackupNote => "پشتیبان شامل تنظیمات، علاقه مندی ها، سرورهای اخیر و چیدمان ستون ها است؛ رمز و توکن در آن نیست.";
 
-    public string UsageNoteText => "آمار مصرف از ترافیک تونل محاسبه و روزانه جمع می شود و در نسخه بعد فعال می شود.";
-    public string UsageTimeRangeNote => "گزارش روزانه، هفتگی و ماهانه در نسخه بعد اضافه می شود.";
+    public string UsageNoteText => "آمار از ترافیک تونل محاسبه و روزانه جمع می شود و در فایل usage.json ذخیره می شود.";
+    public string UsageTimeRangeNote => "گزارش روزانه، هفتگی و ماهانه از ترافیک ثبت شده ساخته می شود.";
     public string UsageTodayLabel => "مصرف امروز";
     public string UsageWeekLabel => "این هفته";
     public string UsageMonthLabel => "این ماه";
-    public string UsageValuePlaceholder => "—";
+    public string UsageFilePathText => MainLogic.Ltr(_usagePath);
+    public string UsageTodayText => _usageReport.TodayText;
+    public string UsageWeekText => _usageReport.WeekText;
+    public string UsageMonthText => _usageReport.MonthText;
+    public IReadOnlyList<UsageReportRow> UsageRows => _usageReport.Rows;
+    public string UsageTotalText => _usageReport.TotalText;
+    public string UsageAverageText => _usageReport.AverageText;
+    public string UsagePeakText => _usageReport.PeakLabel == "—" ? "—" : _usageReport.PeakLabel + " (" + _usageReport.PeakText + ")";
+    public string UsageTotalLabel => "مجموع بازه";
+    public string UsageAverageLabel => "میانگین";
+    public string UsagePeakLabelText => "بیشترین";
+    public string UsageRangeLabel => "گزارش مصرف";
+    public string UsageDayLabel => "روزانه";
+    public string UsageWeekRangeLabel => "هفتگی";
+    public string UsageMonthRangeLabel => "ماهانه";
+    public string UsageResetLabel => "بازنشانی آمار";
+    public string UsageResetToolTip => "پاک کردن آمار ذخیره شده مصرف";
+    public bool IsUsageDay => _usageRange == UsageReportRange.Day;
+    public bool IsUsageWeek => _usageRange == UsageReportRange.Week;
+    public bool IsUsageMonth => _usageRange == UsageReportRange.Month;
 
     public string VersionText => MainLogic.Ltr("v" + AppPaths.Version);
     public string VersionLabel => "نسخه";
@@ -239,6 +264,40 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
         _alwaysOnTop = value;
         OnPropertyChanged(nameof(AlwaysOnTop));
         _alwaysOnTopChanged?.Invoke(value);
+    }
+
+    public void SetUsageRange(UsageReportRange range, DateTimeOffset? nowUtc = null)
+    {
+        if (_usageRange == range)
+        {
+            RefreshUsage(nowUtc);
+            return;
+        }
+        _usageRange = range;
+        OnPropertyChanged(nameof(IsUsageDay));
+        OnPropertyChanged(nameof(IsUsageWeek));
+        OnPropertyChanged(nameof(IsUsageMonth));
+        RefreshUsage(nowUtc);
+    }
+
+    public void RefreshUsage(DateTimeOffset? nowUtc = null)
+    {
+        var file = UsageStatsStore.Load(_usagePath);
+        _usageReport = UsageStatsLogic.BuildReport(file, nowUtc ?? DateTimeOffset.UtcNow, _usageRange);
+        OnPropertyChanged(nameof(UsageTodayText));
+        OnPropertyChanged(nameof(UsageWeekText));
+        OnPropertyChanged(nameof(UsageMonthText));
+        OnPropertyChanged(nameof(UsageRows));
+        OnPropertyChanged(nameof(UsageTotalText));
+        OnPropertyChanged(nameof(UsageAverageText));
+        OnPropertyChanged(nameof(UsagePeakText));
+    }
+
+    public bool ResetUsage()
+    {
+        bool deleted = UsageStatsStore.Reset(_usagePath);
+        RefreshUsage();
+        return deleted;
     }
 
     public void MoveCard(string key, int delta)
@@ -528,21 +587,6 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
                 "زبان فعلی فارسی است",
                 "به زودی",
                 "به زودی: زبان انگلیسی در نسخه بعد اضافه می شود."),
-        };
-    }
-
-    private static IReadOnlyList<SettingsFeatureRow> BuildUsageRows()
-    {
-        return new[]
-        {
-            Row("گزارش مصرف روزانه تا ماهانه",
-                "ذخیره آمار ترافیک و نمایش گزارش در بازه های مختلف",
-                "به زودی",
-                "به زودی: ذخیره و گزارش آمار مصرف در نسخه بعد اضافه می شود."),
-            Row("بازنشانی آمار",
-                "پاک کردن آمار ذخیره شده مصرف",
-                "به زودی",
-                "به زودی: بازنشانی آمار مصرف در نسخه بعد فعال می شود."),
         };
     }
 

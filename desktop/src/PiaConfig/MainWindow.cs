@@ -3179,6 +3179,7 @@ public sealed class MainWindow : Window
             var stats = await TunnelStatsReader.QueryAsync(ServiceManager.TunnelName, 1000);
             if (stats.Available)
             {
+                UsageStatsTracker.Default.RecordSample(stats, status.StartedAtUtc, DateTimeOffset.UtcNow);
                 _downloadValue.Text = MainLogic.Ltr(MainLogic.FormatBytes(stats.RxBytes));
                 _uploadValue.Text = MainLogic.Ltr(MainLogic.FormatBytes(stats.TxBytes));
             }
