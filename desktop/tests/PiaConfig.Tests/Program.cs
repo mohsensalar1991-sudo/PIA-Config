@@ -4222,6 +4222,25 @@ internal static class Program
             Check(version is not null && version.Text == "نسخه " + MainLogic.Ltr(AppPaths.Version) &&
                   version.HorizontalAlignment == System.Windows.HorizontalAlignment.Left,
                 "MiniHomeWindow shows the app version bottom-left");
+            var now = new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero);
+            var connected = new QuickStatus
+            {
+                Connected = true,
+                Region = "us_california",
+                ServerIp = "147.90.21.29",
+                ServerCn = "Server-1",
+                StartedAtUtc = now,
+            };
+            window.ViewModel.Update(MiniTestUpdate(status: connected,
+                connectedDisplayName: "United States - Los Angeles 1", nowUtc: now));
+            window.UpdateLayout();
+            var power = window.FindName("PowerButton") as System.Windows.Controls.Button;
+            var serverName = window.FindName("ServerText") as System.Windows.Controls.TextBlock;
+            Check(power is not null && power.Width == 58 && power.Height == 58,
+                "MiniHomeWindow shrinks the connected power button to 58px");
+            Check(serverName is not null && serverName.FontSize == 13 &&
+                  serverName.FontWeight == System.Windows.FontWeights.SemiBold,
+                "MiniHomeWindow shows the connected server name in the stronger style");
         }
         catch (Exception ex)
         {

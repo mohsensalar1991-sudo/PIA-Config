@@ -70,12 +70,12 @@
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
-            <Border x:Name="Bd"
-                    Background="{TemplateBinding Background}"
-                    BorderBrush="{TemplateBinding BorderBrush}"
-                    BorderThickness="{TemplateBinding BorderThickness}"
-                    CornerRadius="35">
-              <Path Width="28" Height="28"
+            <Grid>
+              <Ellipse x:Name="Bd"
+                       Fill="{TemplateBinding Background}"
+                       Stroke="{TemplateBinding BorderBrush}"
+                       StrokeThickness="{TemplateBinding BorderThickness}"/>
+              <Path Width="30" Height="30"
                     Data="M 12,2 L 12,12 M 18.36,6.64 A 9,9 0 1 1 5.64,6.64"
                     Stroke="{TemplateBinding BorderBrush}"
                     StrokeThickness="2.4"
@@ -85,10 +85,10 @@
                     Stretch="Uniform"
                     HorizontalAlignment="Center"
                     VerticalAlignment="Center"/>
-            </Border>
+            </Grid>
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource UiCardHoverBrush}"/>
+                <Setter TargetName="Bd" Property="Fill" Value="{DynamicResource UiCardHoverBrush}"/>
               </Trigger>
               <Trigger Property="IsPressed" Value="True">
                 <Setter TargetName="Bd" Property="Opacity" Value="0.82"/>
@@ -101,6 +101,10 @@
         </Setter.Value>
       </Setter>
       <Style.Triggers>
+        <DataTrigger Binding="{Binding State}" Value="{x:Static local:MiniConnectionState.Connected}">
+          <Setter Property="Width" Value="58"/>
+          <Setter Property="Height" Value="58"/>
+        </DataTrigger>
         <DataTrigger Binding="{Binding Tone}" Value="{x:Static local:StatusTone.Accent}">
           <Setter Property="BorderBrush" Value="{DynamicResource UiWarningBrush}"/>
         </DataTrigger>
@@ -109,6 +113,19 @@
         </DataTrigger>
         <DataTrigger Binding="{Binding Tone}" Value="{x:Static local:StatusTone.Error}">
           <Setter Property="BorderBrush" Value="{DynamicResource UiErrorBrush}"/>
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+
+    <Style x:Key="MiniServerTextStyle" TargetType="TextBlock">
+      <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}"/>
+      <Setter Property="FontSize" Value="11.5"/>
+      <Setter Property="Foreground" Value="{DynamicResource UiMutedBrush}"/>
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding State}" Value="{x:Static local:MiniConnectionState.Connected}">
+          <Setter Property="FontSize" Value="13"/>
+          <Setter Property="FontWeight" Value="SemiBold"/>
+          <Setter Property="Foreground" Value="{DynamicResource UiTextBrush}"/>
         </DataTrigger>
       </Style.Triggers>
     </Style>
@@ -253,8 +270,7 @@
                    Margin="0,4,0,0"/>
 
         <TextBlock x:Name="ServerText" Text="{Binding ServerText}"
-                   FontFamily="{DynamicResource UiFontFamily}"
-                   FontSize="11.5" Foreground="{DynamicResource UiMutedBrush}"
+                   Style="{StaticResource MiniServerTextStyle}"
                    HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"
                    MaxWidth="280" Margin="0,2,0,0"/>
 
