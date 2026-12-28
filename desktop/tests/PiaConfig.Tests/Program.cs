@@ -4098,15 +4098,25 @@ internal static class Program
     private static void TestFlagIcons()
     {
         var codes = MainLogic.KnownCountryCodes();
-        Check(codes.Count >= 90, "FlagIconProvider known country list covers PIA countries");
+        Check(codes.Count >= 119, "FlagIconProvider known country list covers PIA countries");
         Check(codes.All(c => MainLogic.IsKnownCountryCode(c) && FlagIconProvider.CodeFor(c) == c.ToUpperInvariant()),
             "FlagIconProvider keeps every known country code");
+        string[] piaCodes = (
+            "AD AE AL AM AR AT AU AZ BA BD BE BG BM BN BO BR BS BT BY CA CH CL CN CO CR CU CY CZ DE DK DO DZ " +
+            "EC EE EG ES FI FR GB GE GH GL GR GT GU HK HN HR HU ID IE IL IM IN IS IT JE JM JP KE KH KR KY KZ " +
+            "LA LB LI LK LT LU LV MA MC MD ME MK MM MN MO MT MX MY NG NL NO NP NZ PA PE PH PK PL PR PT QA RO " +
+            "RS SA SE SG SI SK TH TR TT TW UA US UY UZ VE VN ZA").Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        Check(piaCodes.Length >= 113 && piaCodes.All(MainLogic.IsKnownCountryCode),
+            "Every PIA server-list country code is known");
+        Check(MainLogic.IsKnownCountryCode("GL") && MainLogic.CountryDisplayName("GL") == "گرینلند" &&
+              MainLogic.CountryEnglishName("GL") == "Greenland",
+            "Greenland country names are present");
         bool allImages = true;
         int loaded = 0;
         foreach (var code in codes)
         {
             var image = FlagIconProvider.GetFlag(code) as System.Windows.Media.Imaging.BitmapSource;
-            if (image is null || image.PixelWidth != 48 || image.PixelHeight != 36)
+            if (image is null || image.PixelWidth != 320 || image.PixelHeight < 100)
             {
                 allImages = false;
                 break;
@@ -4114,7 +4124,12 @@ internal static class Program
             loaded++;
         }
         Check(allImages && loaded == codes.Count,
-            "FlagIconProvider embeds a 48x36 PNG for every known country code");
+            "FlagIconProvider embeds a high-resolution 320px PNG for every known country code");
+        Check(piaCodes.All(c => FlagIconProvider.GetFlag(c) is System.Windows.Media.Imaging.BitmapSource),
+            "Every PIA server-list country has an embedded flag file");
+        var gl = FlagIconProvider.GetFlag("GL") as System.Windows.Media.Imaging.BitmapSource;
+        Check(gl is not null && gl.PixelWidth == 320 && gl.PixelHeight == 213,
+            "Greenland flag loads at high resolution with correct aspect");
         Check(FlagIconProvider.CodeFor("zz") == FlagIconProvider.NeutralCode &&
               FlagIconProvider.CodeFor("") == FlagIconProvider.NeutralCode &&
               FlagIconProvider.CodeFor(null) == FlagIconProvider.NeutralCode,
@@ -4126,8 +4141,14 @@ internal static class Program
               unknown.PixelWidth == 48 && unknown.PixelHeight == 36,
             "FlagIconProvider neutral icon loads for unknown codes");
         var us = FlagIconProvider.GetFlag(" us ") as System.Windows.Media.Imaging.BitmapSource;
-        Check(us is not null && us.PixelWidth == 48 && us.PixelHeight == 36,
+        Check(us is not null && us.PixelWidth == 320 && us.PixelHeight > 0,
             "FlagIconProvider trims and resolves known country codes");
+        var flagView = new FlagIcon { Width = 24, Height = 16, CountryCode = "GL" };
+        flagView.Measure(new Size(24, 16));
+        flagView.Arrange(new Rect(0, 0, 24, 16));
+        Check(Math.Abs(flagView.ActualWidth - 24) < 0.5 && Math.Abs(flagView.ActualHeight - 16) < 0.5 &&
+              FlagIcon.CountryCodeProperty is not null && FlagIcon.BorderBrushProperty is not null,
+            "FlagIcon lays out a rounded bordered flag view for country codes");
     }
 
     private static void TestMainWindowConstruction()

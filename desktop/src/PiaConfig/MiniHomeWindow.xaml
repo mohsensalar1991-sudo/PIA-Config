@@ -394,8 +394,9 @@
               Click="ServerTile_Click"
               ToolTip="{Binding ToolTip}">
         <StackPanel Orientation="Vertical" HorizontalAlignment="Center" VerticalAlignment="Center">
-          <Image Width="26" Height="17" Stretch="Fill"
-                 Source="{Binding CountryCode, Converter={StaticResource FlagConverter}}"/>
+          <local:FlagIcon Width="26" Height="17"
+                          CountryCode="{Binding CountryCode}"
+                          BorderBrush="{DynamicResource UiLineBrush}"/>
           <TextBlock Text="{Binding LatencyShortText}"
                      Tag="{Binding LatencyTone}"
                      Style="{StaticResource ToneTagTextStyle}"
@@ -427,8 +428,9 @@
           <Grid HorizontalAlignment="Center" VerticalAlignment="Center">
             <StackPanel Orientation="Vertical" HorizontalAlignment="Center" VerticalAlignment="Center"
                         Visibility="{Binding IsFilled, Converter={StaticResource BoolToVis}}">
-              <Image Width="26" Height="17" Stretch="Fill"
-                     Source="{Binding CountryCode, Converter={StaticResource FlagConverter}}"/>
+              <local:FlagIcon Width="26" Height="17"
+                              CountryCode="{Binding CountryCode}"
+                              BorderBrush="{DynamicResource UiLineBrush}"/>
               <TextBlock Text="{Binding LatencyShortText}"
                          Tag="{Binding LatencyTone}"
                          Style="{StaticResource ToneTagTextStyle}"
@@ -1002,8 +1004,9 @@
                       <ColumnDefinition Width="*"/>
                       <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <Image Grid.Column="0" Width="24" Height="16" Stretch="Fill" VerticalAlignment="Center" Margin="0,0,6,0"
-                           Source="{Binding SelectedServer.CountryCode, Converter={StaticResource FlagConverter}}"/>
+                    <local:FlagIcon Grid.Column="0" Width="24" Height="16" VerticalAlignment="Center" Margin="0,0,6,0"
+                                    CountryCode="{Binding SelectedServer.CountryCode}"
+                                    BorderBrush="{DynamicResource UiLineBrush}"/>
                     <TextBlock Grid.Column="1" Text="{Binding SelectedServer.Name}"
                                Style="{DynamicResource UiBodyText}" FontWeight="SemiBold" FontSize="13"
                                VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
@@ -1659,8 +1662,9 @@
                                 <ColumnDefinition Width="98"/>
                               </Grid.ColumnDefinitions>
                               <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                                <Image Width="24" Height="16" Stretch="Fill" Margin="0,0,6,0"
-                                       Source="{Binding CountryCode, Converter={StaticResource FlagConverter}}"/>
+                                <local:FlagIcon Width="24" Height="16" Margin="0,0,6,0"
+                                                CountryCode="{Binding CountryCode}"
+                                                BorderBrush="{DynamicResource UiLineBrush}"/>
                                 <TextBlock Text="{Binding DisplayName}"
                                            Style="{DynamicResource UiListRowText}"
                                            FontWeight="SemiBold"
@@ -1866,8 +1870,8 @@
                                          Foreground="{DynamicResource UiMutedBrush}"
                                          VerticalAlignment="Center"
                                          Margin="0,0,6,0"/>
-                              <Image Grid.Column="1" Width="26" Height="19" Stretch="Fill"
-                                     Source="{Binding CountryCode, Converter={StaticResource FlagConverter}}"/>
+                              <local:FlagIcon Grid.Column="1" Width="26" Height="19"
+                                     CountryCode="{Binding CountryCode}" BorderBrush="{DynamicResource UiLineBrush}"/>
                               <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="7,0,0,0">
                                 <TextBlock Text="{Binding GroupEnglishName}"
                                            Style="{DynamicResource UiListRowText}"

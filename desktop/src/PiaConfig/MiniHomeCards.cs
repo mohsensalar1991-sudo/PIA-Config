@@ -484,7 +484,7 @@ public static class MiniHomeCardsService
     }
 }
 
-/// <summary>Shows the embedded 48x36 country flag PNG for a country code binding.</summary>
+/// <summary>Shows the embedded high-resolution country flag PNG for a country code binding.</summary>
 public sealed class FlagCodeToImageConverter : IValueConverter
 {
     public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)

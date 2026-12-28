@@ -264,13 +264,12 @@ public static class AppDialog
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                var flagSource = FlagIconProvider.GetFlag(choice.CountryCode);
-                var flag = new Image
+                var flag = new FlagIcon
                 {
                     Width = 24,
                     Height = 16,
-                    Stretch = Stretch.Fill,
-                    Source = flagSource,
+                    CountryCode = choice.CountryCode,
+                    BorderBrush = lineBrush,
                     VerticalAlignment = VerticalAlignment.Center,
                     Margin = new Thickness(0, 0, 7, 0),
                 };
