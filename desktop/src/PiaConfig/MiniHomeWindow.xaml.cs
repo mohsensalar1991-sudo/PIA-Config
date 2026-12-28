@@ -66,6 +66,7 @@ public partial class MiniHomeWindow : Window
     private IReadOnlyList<double> _trafficSamples = new double[MiniHomeCardsService.TrafficSampleCount];
     private readonly GlobalHotkey _globalHotkey = new();
     private HwndSource? _hotkeySource;
+    private string _registeredHotkey = "";
     private TaskbarItemInfo? _taskbarItemInfo;
 
     public MiniHomeViewModel ViewModel => _viewModel;
@@ -295,6 +296,7 @@ public partial class MiniHomeWindow : Window
     {
         error = "";
         _globalHotkey.Unregister();
+        _registeredHotkey = "";
         if (string.IsNullOrWhiteSpace(text)) return true;
         if (!HotkeyLogic.TryParse(text, out var spec))
         {
@@ -312,12 +314,13 @@ public partial class MiniHomeWindow : Window
             error = "ثبت میانبر سراسری ممکن نشد؛ ممکن است برنامه دیگری از آن استفاده کند.";
             return false;
         }
+        _registeredHotkey = spec.NormalizedText;
         return true;
     }
 
     private string? OnSettingsHotkeyChanged(string normalized)
     {
-        string previous = _settingsPanel.Hotkey;
+        string previous = _registeredHotkey;
         if (!ApplyHotkeyRegistration(normalized, out var error))
         {
             ApplyHotkeyRegistration(previous, out _);

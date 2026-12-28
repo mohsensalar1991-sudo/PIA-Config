@@ -5500,6 +5500,20 @@ internal static class Program
             };
             Check(integrationTexts.All(t => !t.Contains('\u200c') && !t.Contains('\u064a') && !t.Contains('\u0643')),
                 "Window integration texts contain no ZWNJ or Arabic letter forms");
+            UiSettings? persistedHotkeySettings = null;
+            SettingsPanelViewModel? persistenceVm = null;
+            persistenceVm = new SettingsPanelViewModel(
+                new UiSettings(),
+                hotkeyChanged: value =>
+                {
+                    persistedHotkeySettings = new UiSettings();
+                    persistenceVm!.SaveTo(persistedHotkeySettings);
+                    return null;
+                });
+            Check(persistenceVm.ApplyHotkey("ctrl+alt+w") &&
+                  persistedHotkeySettings is not null &&
+                  persistedHotkeySettings.Hotkey == "Ctrl+Alt+W",
+                "SettingsPanelViewModel updates the hotkey before saving it in the callback");
 
             Check(UpdateChecker.LatestReleaseUrl == "https://api.github.com/repositories/1509933922/releases/latest" &&
                   !UpdateChecker.LatestReleaseUrl.Contains("mohsensalar", StringComparison.OrdinalIgnoreCase),

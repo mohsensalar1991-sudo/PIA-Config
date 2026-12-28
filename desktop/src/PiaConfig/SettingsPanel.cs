@@ -366,16 +366,19 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
             SetNote(HotkeyInvalidMessage, StatusTone.Error);
             return false;
         }
-        string? error = _hotkeyChanged?.Invoke(normalized);
-        if (error is not null)
-        {
-            SetNote(error, StatusTone.Error);
-            return false;
-        }
+        string previous = _hotkey;
         if (!string.Equals(_hotkey, normalized, StringComparison.Ordinal))
         {
             _hotkey = normalized;
             OnPropertyChanged(nameof(Hotkey));
+        }
+        string? error = _hotkeyChanged?.Invoke(normalized);
+        if (error is not null)
+        {
+            _hotkey = previous;
+            OnPropertyChanged(nameof(Hotkey));
+            SetNote(error, StatusTone.Error);
+            return false;
         }
         SetNote(normalized.Length == 0 ? HotkeyDisabledMessage : HotkeySavedMessage, StatusTone.Muted);
         return true;
