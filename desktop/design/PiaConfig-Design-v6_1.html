@@ -2,7 +2,7 @@
 <html lang="fa" dir="rtl"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>PiaConfig - طراحی نسخه 6.1</title>
-<meta name="description" content="نسخه 6.1 طراحی رابط PiaConfig: Mini Home (312 در 312)، عنوان وسط چین با رنگ وضعیت، دکمه Power، وضعیت، نام سرور، زمان اتصال، نسخه پایین چپ، حالت های قطع، در حال اتصال، متصل، اتصال مجدد، خطا، باقی مانده اتصال قبلی و وارد نشدن؛ همه داده ها ساختگی اند.">
+<meta name="description" content="نسخه ۴ طراحی رابط PiaConfig: صفحه Home فشرده با نوار بازشونده کارت ها، نوار ناوبری Home و VPN، پرچم کشورها، نمای درختی کشورها، جابه جایی کارت ها با ذخیره ترتیب، تم شب جدید، قواعد مسیریابی کشوری، آمار مصرف و بروزرسانی خودکار. همه داده ها ساختگی اند.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600;700&display=swap" rel="stylesheet">
@@ -358,7 +358,9 @@ body{--tc:#8a93a8}body[data-st=on]{--tc:var(--g)}body[data-st=wait],body[data-st
 .fmenu{position:relative}.fmenu summary{list-style:none;cursor:pointer}.fmenu>div{position:absolute;left:0;top:calc(100% + 4px);z-index:20;display:flex;flex-direction:column;gap:4px;min-width:170px;padding:6px;background:var(--win);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px #0004}
 .foot{flex-wrap:nowrap;white-space:nowrap;overflow:hidden;font-size:11px;gap:5px}.foot .chip{padding:0 7px;font-size:11px}
 [data-soon]{opacity:.55;cursor:not-allowed}.soon{font-size:10px;border:1px solid var(--line);border-radius:8px;padding:0 5px;margin-inline-start:6px;white-space:nowrap}
-.tray .thead .logo svg,.wnotify .logo svg{fill:none;stroke:currentColor}.wnotify .logo{color:var(--tc)!important}
+.tray .thead .logo svg,.wnotify .logo svg{fill:none;stroke:currentColor}.wnotify .logo{color:var(--g)!important}
+.hsrv{font-weight:600;font-size:13px}.srvpick b{white-space:normal;overflow:visible}.srvpick{text-align:right}
+#cards .q{height:44px}.app[data-st=on] #cards .power{width:58px;height:58px}
 </style></head><body>
 <div class="app" id="app" data-st="off">
   <header class="tb" id="tb"></header>
@@ -403,17 +405,6 @@ body{--tc:#8a93a8}body[data-st=on]{--tc:var(--g)}body[data-st=wait],body[data-st
 </div>
 <section class="showcase" id="showcase"></section>
 <p class="note">این نمونه طراحی است: سرورها، آدرس ها و عددها ساختگی اند و اتصالی برقرار نمی شود. عنوان پنجره و دکمه های آن نمایشی است. راست کلیک روی سرورها و کارت علاقه مندی ها منوی گزینه ها را باز می کند.</p>
-<details class="dnote">
-  <summary>یادداشت نسخه 6.1</summary>
-  <ul>
-    <li>پنجره جدید فقط در حالت Mini Home است: عنوان PiaConfig دقیقا وسط عرض پنجره و هم رنگ واژه وضعیت؛ سه دکمه استاندارد عنوان با بزرگ کردن غیرفعال؛ نام سرور به شکل «کشور - شهر شماره»؛ زمان اتصال؛ نسخه برنامه پایین سمت چپ و خوانده شده از خود برنامه.</li>
-    <li>حالت ها: قطع (خاکستری)، در حال اتصال با امکان لغو (نارنجی)، متصل (سبز)، اتصال مجدد (نارنجی)، خطا (قرمز)، باقی مانده اتصال قبلی (نارنجی) و وارد نشدن (خاکستری).</li>
-    <li>دکمه «اتصال سریع به سریع ترین» سروری با کمترین تاخیر از نتایج موجود را انتخاب می کند؛ اگر نتیجه ای نبود آخرین سرور؛ اگر هیچ کدام نبود غیرفعال است و دلیل را نشان می دهد.</li>
-    <li>دکمه «پنل» پنجره کامل فعلی را باز می کند. فلش پایین کارت ها و دکمه «توقف موقت» غیرفعال اند و نشان «به زودی» دارند. راه بازگشت به رابط قبلی در پنجره جدید هست.</li>
-    <li>این پنجره پشت پرچم آزمایشی قرار دارد و به صورت پیش فرض خاموش است؛ انتخاب «رابط تازه (آزمایشی)» در پنجره فعلی آن را باز می کند. پالت روشن و تیره با فایل های تم 0.9.2 هماهنگ است.</li>
-    <li>داده ها و JavaScript این فایل ساختگی و فقط مرجع ظاهر و متن ها هستند و نباید در برنامه کپی شوند.</li>
-  </ul>
-</details>
 <details class="dnote">
   <summary>یادداشت نسخه ۴ (با اصلاحات)</summary>
   <ul>
@@ -530,7 +521,7 @@ function titlebarHtml(dark){
  <button class="ib" data-theme title="تغییر تم روشن و تیره" aria-label="تغییر تم روشن و تیره">${I(dark?IC.sun:IC.moon)}</button>
  <button class="btn ghost" data-panel aria-expanded="${viewMode==='panel'}" title="پنل: سرورها، رویدادها، حساب و تنظیمات">${I(IC.panel)}<span>پنل</span></button>`;
 }
-function navHtml(){return NAV.map(([n,ic],i)=>`<button class="${i===tab?'act':''}" data-tab="${i}">${I(IC[ic])}<span>${n}</span></button>`).join('');}
+function navHtml(){return [0,2,3,1].map(i=>{const [n,ic]=NAV[i];return `<button class="${i===tab?'act':''}" data-tab="${i}">${I(IC[ic])}<span>${n}</span></button>`}).join('');}
 function clockStr(){const t=Math.max(0,Math.floor((Date.now()-since)/1000));return [Math.floor(t/3600),Math.floor(t/60)%60,t%60].map(v=>String(v).padStart(2,'0')).join(':');}
 function heroHtml(){
  const s=CUR(),cs=CONN(); let t,sub,extra='';
@@ -557,13 +548,13 @@ const CARDS={
   return `<div class="card"><div class="ctitle">سرور انتخاب شده</div>
    <div class="row">
     ${flag(s.cc)}
-    <button class="grow srvpick" data-pickopen title="انتخاب سریع از اخیرها و علاقه مندی ها"><b class="ltr">${esc(s.name)}</b><span class="mut">${s.fa}</span>${s.stream?'<span class="badge">Stream+</span>':''}</button>
+    <button class="grow srvpick" data-pickopen title="انتخاب سریع از اخیرها و علاقه مندی ها"><b class="ltr">${esc(s.name)}</b></button>
     <span class="lat ${cls(s.ms)}" style="text-align:end" title="آخرین تست: ${lastTestStr(s)}">${fmt(s.ms)}</span>
    </div>
    <div class="srvacts">
     <button class="btn sm pri" data-open="0" title="دسترسی سریع به همه سرورها">${I(IC.list)}<span>همه سرورها</span></button>
     <button class="btn sm" data-details="${s.id}" title="جزئیات سرور">${I(IC.info)}<span>جزئیات</span></button>
-    <span class="grow"></span>
+    ${s.stream?'<span class="badge">Stream+</span>':''}<span class="grow"></span>
     <button class="ib${f?' on':''}" data-fav="${s.id}" title="${f?'حذف از علاقه مندی ها':'افزودن به علاقه مندی ها'}" aria-label="${f?'حذف از علاقه مندی ها':'افزودن به علاقه مندی ها'}">${I(IC.star)}</button>
     <button class="ib" data-speed="${s.id}" title="تست سرعت این سرور" aria-label="تست سرعت این سرور">${I(IC.speed)}</button>
    </div>
@@ -575,16 +566,14 @@ const CARDS={
   }).join('');
   return `<div class="card"><div class="ctitle">سرورهای اخیر</div>${tiles?`<div class="quick">${tiles}</div>`:'<div class="mut">هنوز به سروری وصل نشده اید.</div>'}</div>`;
  },
- 'آدرس IP':()=>`<div class="card"><div class="ctitle">آدرس های IP</div><div class="two">
-   <div><div class="mut">IP عمومی</div><b class="ltr">198.51.100.24</b></div>
-   </div></div>`,
+ 'آدرس IP':()=>`<div class="card row"><span class="ctitle grow" style="margin:0">IP عمومی</span><b class="ltr">198.51.100.24</b></div>`,
   'مصرف':()=>`<div class="card"><div class="ctitle">مصرف این اتصال</div><div class="two">
    <div><div class="mut">دانلود</div><b class="ltr" id="dn">${st==='on'?dl.toFixed(1)+' MB':'—'}</b></div>
    <div><div class="mut">آپلود</div><b class="ltr" id="up">${st==='on'?up.toFixed(1)+' MB':'—'}</b></div>
   </div><div class="speedrow"><span class="mut">سرعت زنده</span><span class="ltr" style="font-size:12px">↓ <b id="dlv">${st==='on'?dlv.toFixed(1):'0.0'}</b> · ↑ <b id="upv">${st==='on'?upv.toFixed(1):'0.0'}</b> <span class="mut">MB/s</span></span><svg class="spark" viewBox="0 0 74 22" aria-hidden="true"><polyline id="sparkp" points="${sparkPoints()}"/></svg></div></div>`,
  'علاقه مندی ها':()=>{
   const tiles=fav.map(id=>{const s=get(id);if(!s)return '';
-   return `<button class="q${s.id===cur?' sel':''}" data-go="${s.id}" data-srv="${s.id}" title="${esc(s.name)} · ${s.fa}" aria-label="اتصال به ${esc(s.name)}">${flag(s.cc)}<span class="qlat ${cls(s.ms)}">${s.ms===null?'—':s.ms===0?'خطا':s.ms}</span></button>`;
+   return `<button class="q${s.id===cur?' sel':''}" data-go="${s.id}" data-srv="${s.id}" title="${esc(s.name)} · ${s.fa}" aria-label="اتصال به ${esc(s.name)}">${flag(s.cc)}<span class="qcity">${s.city}</span><span class="qlat ${cls(s.ms)}">${s.ms===null?'—':s.ms===0?'خطا':s.ms}</span></button>`;
   }).join('');
   return `<div class="card"><div class="row" style="margin-bottom:4px"><div class="ctitle grow" style="margin:0">علاقه مندی ها · اتصال سریع</div><button class="linkbtn" data-testfav title="تست پینگ علاقه مندی ها">${I(IC.ping)}<span>تست پینگ</span></button></div>${tiles?`<div class="quick">${tiles}</div>`:'<div class="mut">هنوز سروری را ستاره نزده اید. در فهرست سرورها ستاره بزنید.</div>'}</div>`;
  },
@@ -594,7 +583,7 @@ const CARDS={
    <span class="pi"><span class="pl ltr">Kill-switch</span><b class="m">خاموش</b></span>
    <span class="pi"><span class="pl ltr">IPv6</span><b class="${on?'g':'mut'}">${on?'مسدود':'—'}</b></span>
    <span class="pi"><span class="pl ltr">DNS</span><b class="${on?'g':'mut'}">${on?'از تونل':'—'}</b></span>
-   <span class="pi"><span class="pl ltr">Bypass</span><b class="${bc?'m':'mut'}">${bc?L(bc)+' برنامه':'—'}</b></span>
+   <span class="pi"><span class="pl ltr">Bypass</span><b class="mut">به زودی</b></span>
   </div>`;
  }
 };
@@ -703,13 +692,13 @@ function treeHtml(){
  const l=filteredList();
  const groups={};
  [...l].sort((a,b)=>C[a.cc][1].localeCompare(C[b.cc][1],'en')).forEach(s=>{(groups[s.cc]=groups[s.cc]||[]).push(s);});
- const keys=Object.keys(groups).sort((a,b)=>C[a][0].localeCompare(C[b][0],'fa'));
+ const keys=Object.keys(groups).sort((a,b)=>C[a][1].localeCompare(C[b][1],'en'));
  if(!keys.length)return '<div class="state-empty">سروری با این فیلترها پیدا نشد. فیلترها را پاک کنید.</div>';
  return keys.map(cc=>{
   const list=groups[cc];
   const open=openCountries.has(cc);
   const okc=list.filter(s=>s.ms>0).length;
-  return `<div class="grp"><button class="grphead" data-grptoggle="${cc}" aria-expanded="${open}"><span class="chev${open?' op':''}">${I(IC.chevron)}</span>${flag(cc)}<span class="grow"><span class="gcname">${C[cc][0]}</span> <span class="mut ltr" style="font-size:11.5px">${C[cc][1]}</span></span><span class="gcount"><span class="gdot"></span>${L(okc)} سالم</span><span class="gcount">${L(list.length)} سرور</span></button>${open?`<div class="grpbody">${list.map(treeItemHtml).join('')}</div>`:''}</div>`;
+  return `<div class="grp"><button class="grphead" data-grptoggle="${cc}" aria-expanded="${open}"><span class="chev${open?' op':''}">${I(IC.chevron)}</span>${flag(cc)}<span class="grow"><bdi class="gcname" dir="ltr">${C[cc][1]}</bdi> <span class="mut" style="font-size:11.5px">${C[cc][0]}</span></span><span class="gcount"><span class="gdot"></span>${L(okc)} سالم</span><span class="gcount">${L(list.length)} سرور</span></button>${open?`<div class="grpbody">${list.map(treeItemHtml).join('')}</div>`:''}</div>`;
  }).join('');
 }
 function progHtml(){
@@ -734,7 +723,7 @@ function footHtml(){
 function arrow(k){return sort===k?(dir>0?'↑':'↓'):'';}
 function hasFilters(){return !!(q||ccFilter||status||favOnly||fastOnly||streamOnly||recentOnly||view!=='all');}
 function serversPage(){
- const opts=Object.entries(C).map(([cc,v])=>`<option value="${cc}"${ccFilter===cc?' selected':''}>${v[0]}</option>`).join('');
+ const opts=Object.entries(C).sort((a,b)=>a[1][1].localeCompare(b[1][1],'en')).map(([cc,v])=>`<option value="${cc}"${ccFilter===cc?' selected':''}>${v[0]}</option>`).join('');
  const stOpts=[['','همه وضعیت ها'],['ok','سالم'],['bad','خراب'],['new','تست نشده']].map(([v,n])=>`<option value="${v}"${status===v?' selected':''}>${n}</option>`).join('');
  const allOn=view==='all'&&!favOnly&&!fastOnly&&!streamOnly&&!recentOnly;
  return `<div class="pg servers">
@@ -977,7 +966,7 @@ function showcaseHtml(){
  <div class="scgrid">
   <div class="scard"><div class="stitle">پیام های درون برنامه (Toast)</div><div style="display:flex;flex-direction:column;gap:6px">${t('ok','انجام شد','فهرست سرورها بروزرسانی شد.')}${t('warn','هشدار','فهرست علاقه مندی ها پر است (10 مورد).')}${t('err','خطا','اتصال ناموفق بود؛ جزئیات در رویدادها ثبت شد.')}${t('info','اطلاع','اتصال لغو شد.')}</div></div>
   <div class="scard"><div class="stitle">اعلان ویندوز</div><div class="wnotify"><div class="wh"><span class="logo">${I(IC.power)}</span><b>PiaConfig</b><span class="mut" style="margin-right:auto">الان</span></div><b>اتصال امن برقرار شد</b><div class="mut">Netherlands - Amsterdam 1</div><div class="wa"><button class="btn sm">قطع اتصال</button><button class="btn sm pri">نمایش پنجره</button></div></div></div>
-  <div class="scard"><div class="stitle">منوی آیکون نوار وظیفه</div><div class="tray"><div class="thead"><span class="logo" style="width:22px;height:22px;border-radius:6px;display:grid;place-items:center;background:var(--acs);color:var(--ac)">${I(IC.power)}</span><div class="grow"><b>PiaConfig</b></div></div><button class="titem">${I(IC.power)} قطع اتصال</button><button class="titem">${I(IC.list)} تغییر سرور…</button><div class="tsep"></div><div class="mut" style="padding:2px 8px">علاقه مندی ها</div><div class="tsub">${flag('NL')}${flag('DE')}${flag('FR')}${flag('AM')}${flag('AT')}</div><div class="tsep"></div><button class="titem dgr">${I(IC.x)} خروج از برنامه</button></div></div>
+  <div class="scard"><div class="stitle">منوی آیکون نوار وظیفه</div>${[true,false].map(on=>`<div class="mut" style="margin:6px 0 2px">${on?'حالت متصل':'حالت قطع'}</div><div class="tray" style="--tc:${on?'var(--g)':'#8a93a8'}"><div class="thead"><span class="logo" style="width:22px;height:22px;border-radius:6px;display:grid;place-items:center">${I(IC.power)}</span><b class="grow">PiaConfig</b></div><button class="titem">${I(IC.power)} <span>${on?'قطع اتصال':'اتصال به <bdi dir="ltr">Netherlands - Amsterdam 1</bdi>'}</span></button><button class="titem">${I(IC.list)} تغییر سرور…</button><div class="tsep"></div><div class="mut" style="padding:2px 8px">علاقه مندی ها</div>${[['NL','Netherlands - Amsterdam 1'],['DE','Germany - Frankfurt 1'],['FR','France - Paris 1'],['AM','Armenia - Yerevan 1'],['AT','Austria - Vienna 1']].map(([c,n])=>`<button class="titem">${flag(c)} <bdi dir="ltr">${n}</bdi></button>`).join('')}<div class="tsep"></div><button class="titem dgr">${I(IC.x)} خروج از برنامه</button></div>`).join('')}</div>
   <div class="scard"><div class="stitle">بنرهای وضعیت</div><div style="display:flex;flex-direction:column;gap:6px"><div class="banner"><span class="bic">${I(IC.user)}</span><div class="grow"><b>وارد نشده اید</b><div class="mut">برای اتصال ابتدا وارد حساب کاربری شوید.</div></div><button class="btn sm pri">ورود به حساب</button></div><div class="banner warn"><span class="bic">${I(IC.alert)}</span><div class="grow"><b>بروزرسانی فهرست ناموفق بود</b><div class="mut">آخرین نسخه ذخیره شده استفاده شد.</div></div><button class="btn sm">تلاش دوباره</button></div><div class="banner ok"><span class="bic">${I(IC.shield)}</span><div class="grow"><b>محافظت فعال است</b><div class="mut">IPv6 مسدود و DNS از تونل عبور می کند.</div></div></div></div></div>
   <div class="scard"><div class="stitle">دیالوگ ها</div><div class="dlg" style="width:100%;box-shadow:none"><div class="row"><span class="dicon warn">${I(IC.alert)}</span><h4>قطع اتصال ناقص بود</h4></div><div class="db"><p>بخشی از تنظیمات اتصال قبلی پاک نشد. برای تلاش دوباره از دکمه زیر استفاده کنید.</p></div><div class="df"><button class="btn pri">تلاش دوباره</button><button class="btn">بستن</button></div></div></div>
   <div class="scard"><div class="stitle">مرکز پیام ها</div><div class="msgcenter"><div class="row"><b>پیام ها</b><span class="grow"></span><button class="linkbtn">پاک کردن همه</button></div><div class="msgrow"><span class="tic ok">${I(IC.check)}</span><div class="grow"><b>اتصال برقرار شد</b><div class="mut">Netherlands - Amsterdam 1</div></div><span class="mut">12:04</span></div><div class="msgrow"><span class="tic warn">${I(IC.alert)}</span><div class="grow"><b>بروزرسانی فهرست ناموفق بود</b><div class="mut">آخرین نسخه ذخیره شده استفاده شد.</div></div><span class="mut">11:58</span></div><div class="msgrow"><span class="tic">${I(IC.info)}</span><div class="grow"><b>اتصال قطع شد</b><div class="mut">تنظیمات اینترنت به حالت عادی برگشت.</div></div><span class="mut">11:40</span></div></div></div>
@@ -1710,12 +1699,13 @@ function polish(){
   el.insertAdjacentHTML('beforeend','<span class="soon">به زودی</span>')});
  document.querySelectorAll('#cards .card div>b,#cards .card div>span').forEach(e=>{if(e.textContent==='2 برنامه')e.textContent='به زودی'});
  document.querySelectorAll('.tray .thead .logo,.wnotify .logo').forEach(e=>{if(!e.dataset.l){e.dataset.l=1;e.innerHTML=LOCK}});
- const t=document.querySelector('.tray .titem');if(t){const w=document.body.dataset.st==='on'?'قطع اتصال':'اتصال به '+get(cur).name;if(t.textContent.trim()!==w)t.textContent=w}
+ const h=document.querySelector('#cards .hero>b');let n=document.querySelector('#cards .hsrv');
+ if(h&&document.body.dataset.st==='on'){const w=get(cur).name;if(!n){h.insertAdjacentHTML('afterend','<div class="hsrv" dir="ltr"></div>');n=h.nextElementSibling}if(n.textContent!==w)n.textContent=w}else n?.remove();
  const d=[...document.querySelectorAll('.dlg')].find(x=>x.offsetParent&&!x.closest('.scard')&&/جزئیات/.test(x.querySelector('h4')?.textContent||''));
  if(d&&document.body.dataset.st==='on'&&!d.querySelector('.exitip'))d.querySelector('.db')?.insertAdjacentHTML('beforeend','<div class="set exitip"><span>IP خروج تونل</span><b class="ltr">203.0.113.42</b></div>');
  const c=document.getElementById('cards');
  if(c&&!document.querySelector('#app.layoutedit,#app.mini')){const card=r=>[...c.children].find(x=>r.test(x.querySelector('.ctitle')?.textContent||''));
-  const low=[c.querySelector('.hero .sub'),card(/اخیر/),c.querySelector('.speedrow'),c.querySelector('.prot')||card(/محافظت/)||[...c.children].find(x=>/Kill-switch/.test(x.textContent)),card(/IP/),card(/مصرف/),card(/انتخاب شده/)].filter(Boolean);
+  const low=[c.querySelector('.hero .sub'),c.querySelector('.speedrow'),[...c.children].find(x=>/Kill-switch/.test(x.textContent)),card(/IP/),card(/مصرف/),card(/انتخاب شده/),card(/اخیر/)].filter(Boolean);
   low.forEach(x=>x.style.display='');for(const x of low){if(c.scrollHeight<=c.clientHeight)break;x.style.display='none'}}
  const a=document.getElementById('app'),z=Math.min(1,(innerHeight-8)/744);if(a.style.zoom!=String(z))a.style.zoom=z;
 }
