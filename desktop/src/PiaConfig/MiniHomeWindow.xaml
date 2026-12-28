@@ -2436,12 +2436,28 @@
                             <TextBlock x:Name="SettingsVersionText" Grid.Column="1" Text="{Binding VersionText}"
                                        Style="{DynamicResource UiLtrText}" FontWeight="SemiBold" VerticalAlignment="Center"/>
                           </Grid>
-                          <ItemsControl ItemsSource="{Binding AboutFeatureRows}"
-                                        ItemTemplate="{StaticResource FeatureRowTemplate}" Margin="0,4,0,0"/>
+                          <WrapPanel Margin="0,6,0,0">
+                            <Button x:Name="SettingsCheckUpdateButton" Style="{StaticResource PanelChipStyle}"
+                                    Content="{Binding CheckUpdateLabel}"
+                                    Click="SettingsCheckUpdate_Click"
+                                    IsEnabled="{Binding CanCheckUpdate}"
+                                    ToolTip="بررسی نسخه تازه تر برنامه" Margin="0,0,5,4"/>
+                            <Button x:Name="SettingsOpenUpdateButton" Style="{StaticResource PanelChipStyle}"
+                                    Content="{Binding UpdateOpenLabel}"
+                                    Click="SettingsOpenUpdate_Click"
+                                    Visibility="{Binding HasUpdateReleaseUrl, Converter={StaticResource BoolToVis}}"
+                                    ToolTip="باز کردن صفحه نسخه در مرورگر" Margin="0,0,5,4"/>
+                          </WrapPanel>
+                          <TextBlock x:Name="SettingsUpdateStatusText"
+                                     Text="{Binding UpdateStatusText}"
+                                     Visibility="{Binding HasUpdateStatus, Converter={StaticResource BoolToVis}}"
+                                     Tag="{Binding UpdateStatusTone}"
+                                     Style="{StaticResource ToneTagTextStyle}"
+                                     FontSize="11.5" TextWrapping="Wrap" Margin="0,2,0,4"/>
                           <WrapPanel Margin="0,4,0,0">
                             <Button x:Name="SettingsGuideButton" Style="{StaticResource PanelChipStyle}"
                                     Content="{Binding GuideLabel}" Click="SettingsOpenGuide_Click"
-                                    ToolTip="باز کردن راهنمای فارسی در GitHub" Margin="0,0,5,4"/>
+                                    ToolTip="باز کردن راهنمای فارسی همراه برنامه" Margin="0,0,5,4"/>
                             <Button x:Name="SettingsIssuesButton" Style="{StaticResource PanelChipStyle}"
                                     Content="{Binding IssuesLabel}" Click="SettingsOpenIssues_Click"
                                     ToolTip="{Binding IssuesToolTip}" Opacity="0.65" Margin="0,0,5,4"/>

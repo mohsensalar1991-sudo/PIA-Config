@@ -64,6 +64,10 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
     private IReadOnlyList<SettingsCardRow> _cardRows = Array.Empty<SettingsCardRow>();
     private UsageReportRange _usageRange = UsageReportRange.Day;
     private UsageReport _usageReport = UsageStatsLogic.BuildReport(new UsageStatsFile(), DateTimeOffset.UtcNow, UsageReportRange.Day);
+    private bool _checkingUpdate;
+    private string _updateStatusText = "";
+    private StatusTone _updateStatusTone = StatusTone.Muted;
+    private string _updateReleaseUrl = "";
     private string _noteText = "";
     private StatusTone _noteTone = StatusTone.Muted;
 
@@ -81,6 +85,7 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
     public const string DiagnosticBusyMessage = "در حال تهیه گزارش تشخیصی…";
     public const string DiagnosticSavedMessage = "گزارش تشخیصی ذخیره شد.";
     public const string DiagnosticFailedMessage = "تهیه گزارش تشخیصی ناموفق بود.";
+    public const string UpdateCheckingMessage = "در حال بررسی بروزرسانی…";
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -126,7 +131,6 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
         BypassFeatureRows = BuildBypassRows();
         GeneralFeatureRows = BuildGeneralRows();
         DataFeatureRows = BuildDataRows();
-        AboutFeatureRows = BuildAboutRows();
         _allFeatureRows = ConnectionAutoRows
             .Concat(ConnectionTestRows)
             .Concat(ConnectionDnsRows)
@@ -134,7 +138,6 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
             .Concat(BypassFeatureRows)
             .Concat(GeneralFeatureRows)
             .Concat(DataFeatureRows)
-            .Concat(AboutFeatureRows)
             .ToList();
     }
 
@@ -145,7 +148,6 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
     public IReadOnlyList<SettingsFeatureRow> BypassFeatureRows { get; }
     public IReadOnlyList<SettingsFeatureRow> GeneralFeatureRows { get; }
     public IReadOnlyList<SettingsFeatureRow> DataFeatureRows { get; }
-    public IReadOnlyList<SettingsFeatureRow> AboutFeatureRows { get; }
     public IReadOnlyList<SettingsFeatureRow> AllFeatureRows => _allFeatureRows;
 
     public SettingsPageTab ActiveTab => _activeTab;
@@ -255,6 +257,15 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
 
     public string VersionText => MainLogic.Ltr("v" + AppPaths.Version);
     public string VersionLabel => "نسخه";
+    public string CheckUpdateLabel => "بررسی بروزرسانی";
+    public string UpdateOpenLabel => "باز کردن صفحه نسخه";
+    public bool IsCheckingUpdate => _checkingUpdate;
+    public bool CanCheckUpdate => !_checkingUpdate;
+    public string UpdateStatusText => _updateStatusText;
+    public bool HasUpdateStatus => _updateStatusText.Length > 0;
+    public StatusTone UpdateStatusTone => _updateStatusTone;
+    public bool HasUpdateReleaseUrl => _updateReleaseUrl.Length > 0;
+    public string UpdateReleaseUrl => _updateReleaseUrl;
     public string GuideLabel => "راهنمای فارسی";
     public string IssuesLabel => "گزارش خطا در GitHub";
     public string IssuesToolTip => "به زودی: پیوند مخزن در نسخه بعد اضافه می شود.";
@@ -370,6 +381,41 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
         return true;
     }
 
+    public void BeginUpdateCheck()
+    {
+        _checkingUpdate = true;
+        _updateStatusText = UpdateCheckingMessage;
+        _updateStatusTone = StatusTone.Muted;
+        _updateReleaseUrl = "";
+        NotifyUpdateProperties();
+    }
+
+    public void ApplyUpdateResult(UpdateCheckResult result)
+    {
+        _checkingUpdate = false;
+        _updateStatusText = result?.Message ?? "";
+        _updateStatusTone = result?.Status switch
+        {
+            UpdateCheckStatus.UpdateAvailable => StatusTone.Accent,
+            UpdateCheckStatus.UpToDate => StatusTone.Success,
+            UpdateCheckStatus.Failed => StatusTone.Error,
+            _ => StatusTone.Muted,
+        };
+        _updateReleaseUrl = result?.Status == UpdateCheckStatus.UpdateAvailable ? (result.HtmlUrl ?? "") : "";
+        NotifyUpdateProperties();
+    }
+
+    private void NotifyUpdateProperties()
+    {
+        OnPropertyChanged(nameof(IsCheckingUpdate));
+        OnPropertyChanged(nameof(CanCheckUpdate));
+        OnPropertyChanged(nameof(UpdateStatusText));
+        OnPropertyChanged(nameof(HasUpdateStatus));
+        OnPropertyChanged(nameof(UpdateStatusTone));
+        OnPropertyChanged(nameof(HasUpdateReleaseUrl));
+        OnPropertyChanged(nameof(UpdateReleaseUrl));
+    }
+
     public void SetUsageRange(UsageReportRange range, DateTimeOffset? nowUtc = null)
     {
         if (_usageRange == range)
@@ -424,6 +470,11 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
         _cardOrder = MiniCardLayout.NormalizeOrder(settings.CardOrder);
         _hiddenCards = MiniCardLayout.NormalizeHidden(settings.HiddenCards);
         RebuildCardRows();
+        _checkingUpdate = false;
+        _updateStatusText = "";
+        _updateStatusTone = StatusTone.Muted;
+        _updateReleaseUrl = "";
+        NotifyUpdateProperties();
         RefreshUsage();
     }
 
@@ -724,17 +775,6 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
                 "نیازمند هسته",
                 "نیازمند هسته: خروجی امن کانفیگ با کلید خصوصی هنوز پیاده سازی نشده است.",
                 "awgExport"),
-        };
-    }
-
-    private static IReadOnlyList<SettingsFeatureRow> BuildAboutRows()
-    {
-        return new[]
-        {
-            Row("بررسی بروزرسانی",
-                "بررسی نسخه تازه تر برنامه",
-                "به زودی",
-                "به زودی: بررسی بروزرسانی در نسخه بعد اضافه می شود."),
         };
     }
 

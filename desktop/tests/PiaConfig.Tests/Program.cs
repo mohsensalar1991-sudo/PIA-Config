@@ -4085,14 +4085,14 @@ internal static class Program
 
         int connects = 0, cancels = 0, disconnects = 0, panels = 0, logins = 0, backs = 0;
         var vm = new MiniHomeViewModel(
-            "0.9.7",
+            "0.9.8",
             connect: () => { connects++; return Task.CompletedTask; },
             cancelConnect: () => { cancels++; return Task.CompletedTask; },
             disconnect: () => { disconnects++; return Task.CompletedTask; },
             openPanel: () => panels++,
             openLogin: () => logins++,
             returnToClassic: () => backs++);
-        Check(vm.VersionText == "نسخه " + MainLogic.Ltr("0.9.7"), "MiniHomeViewModel version text comes from the app and uses Ltr");
+        Check(vm.VersionText == "نسخه " + MainLogic.Ltr("0.9.8"), "MiniHomeViewModel version text comes from the app and uses Ltr");
 
         var texts = new List<string>();
         void Collect()
@@ -4199,7 +4199,7 @@ internal static class Program
         vm.Update(MiniTestUpdate(status: connected, connectedDisplayName: "United States - Los Angeles 1", nowUtc: now.AddSeconds(1)));
         Check(vm.TimerText == MainLogic.Ltr("01:02:04"), "MiniHomeViewModel connection timer advances");
         var connectedNoStart = new QuickStatus { Connected = true, Region = "us_california", ServerIp = "147.90.21.29", ServerCn = "Server-1" };
-        var vmNoStart = new MiniHomeViewModel("0.9.7");
+        var vmNoStart = new MiniHomeViewModel("0.9.8");
         vmNoStart.Update(MiniTestUpdate(status: connectedNoStart, connectedDisplayName: "United States - Los Angeles 1", nowUtc: now));
         Check(vmNoStart.TimerText == MainLogic.Ltr("00:00:00"), "MiniHomeViewModel timer starts at zero without state start time");
         vmNoStart.Update(MiniTestUpdate(status: connectedNoStart, connectedDisplayName: "United States - Los Angeles 1", nowUtc: now.AddSeconds(5)));
@@ -4426,7 +4426,7 @@ internal static class Program
               MiniHomeCardsService.ComputeTrafficSpeedMbps(0, 100, TimeSpan.Zero) == 0,
             "MiniHomeCardsService computes live traffic speed safely");
 
-        var vm = new MiniHomeViewModel("0.9.7");
+        var vm = new MiniHomeViewModel("0.9.8");
         var cards = new MiniCardsUpdate(
             new MiniSelectedServer(true, MainLogic.Ltr("United States - Los Angeles 1"), "US",
                 MainLogic.Ltr("120 ms"), StatusTone.Success, true, true, "selected tooltip"),
@@ -5500,6 +5500,77 @@ internal static class Program
             };
             Check(integrationTexts.All(t => !t.Contains('\u200c') && !t.Contains('\u064a') && !t.Contains('\u0643')),
                 "Window integration texts contain no ZWNJ or Arabic letter forms");
+
+            Check(UpdateChecker.LatestReleaseUrl == "https://api.github.com/repositories/1509933922/releases/latest" &&
+                  !UpdateChecker.LatestReleaseUrl.Contains("mohsensalar", StringComparison.OrdinalIgnoreCase),
+                "UpdateChecker uses the numeric repository release endpoint without account name");
+            Check(UpdateChecker.NormalizeVersion("v0.9.8") == "0.9.8" &&
+                  UpdateChecker.NormalizeVersion(" 1.2.3-beta+abc ") == "1.2.3" &&
+                  UpdateChecker.NormalizeVersion("bad") == "" &&
+                  UpdateChecker.CompareVersions("0.9.8", "0.9.7") == 1 &&
+                  UpdateChecker.CompareVersions("0.9.10", "0.9.9") == 1 &&
+                  UpdateChecker.CompareVersions("v1.0.0", "1.0") == 0 &&
+                  UpdateChecker.CompareVersions("0.9.6", "0.9.7") == -1,
+                "UpdateChecker normalizes and compares versions");
+            var updateAvailable = UpdateChecker.Evaluate("0.9.7", "v0.9.8", "https://example.test/release");
+            var updateUpToDate = UpdateChecker.Evaluate("0.9.8", "v0.9.8", "https://example.test/release");
+            var updateNoRelease = UpdateChecker.CheckAsync(
+                "0.9.7", _ => Task.FromResult<UpdateReleaseInfo?>(null)).GetAwaiter().GetResult();
+            var updateOffline = UpdateChecker.CheckAsync(
+                "0.9.7", _ => throw new InvalidOperationException("offline")).GetAwaiter().GetResult();
+            var updateInjected = UpdateChecker.CheckAsync(
+                "0.9.7",
+                _ => Task.FromResult<UpdateReleaseInfo?>(
+                    new UpdateReleaseInfo("v0.9.8", "0.9.8", "https://example.test/release")))
+                .GetAwaiter().GetResult();
+            var updateInvalid = UpdateChecker.Evaluate("0.9.7", "not-a-version", null);
+            Check(updateAvailable.Status == UpdateCheckStatus.UpdateAvailable &&
+                  updateAvailable.CurrentVersion == "0.9.7" && updateAvailable.LatestVersion == "0.9.8" &&
+                  updateAvailable.HtmlUrl == "https://example.test/release" &&
+                  updateAvailable.Message.Contains(MainLogic.Ltr("v0.9.8")) &&
+                  updateUpToDate.Status == UpdateCheckStatus.UpToDate &&
+                  updateUpToDate.Message.Contains(MainLogic.Ltr("v0.9.8")) &&
+                  updateNoRelease.Status == UpdateCheckStatus.NoRelease &&
+                  updateNoRelease.Message.Length > 0 &&
+                  updateOffline.Status == UpdateCheckStatus.Failed &&
+                  updateOffline.Message.Contains("InvalidOperationException") &&
+                  updateInjected.Status == UpdateCheckStatus.UpdateAvailable &&
+                  updateInvalid.Status == UpdateCheckStatus.Failed,
+                "UpdateChecker evaluates update, up-to-date, no-release and failure results");
+            var updateVm = new SettingsPanelViewModel(new UiSettings());
+            updateVm.BeginUpdateCheck();
+            Check(updateVm.IsCheckingUpdate && !updateVm.CanCheckUpdate && updateVm.HasUpdateStatus &&
+                  updateVm.UpdateStatusText == SettingsPanelViewModel.UpdateCheckingMessage &&
+                  updateVm.UpdateStatusTone == StatusTone.Muted && !updateVm.HasUpdateReleaseUrl,
+                "SettingsPanelViewModel shows update checking state");
+            updateVm.ApplyUpdateResult(updateAvailable);
+            Check(!updateVm.IsCheckingUpdate && updateVm.CanCheckUpdate &&
+                  updateVm.HasUpdateReleaseUrl && updateVm.UpdateReleaseUrl == "https://example.test/release" &&
+                  updateVm.UpdateStatusTone == StatusTone.Accent &&
+                  updateVm.UpdateStatusText == updateAvailable.Message,
+                "SettingsPanelViewModel shows an available update with its release link");
+            updateVm.ApplyUpdateResult(updateUpToDate);
+            Check(updateVm.UpdateStatusTone == StatusTone.Success && !updateVm.HasUpdateReleaseUrl &&
+                  updateVm.UpdateStatusText == updateUpToDate.Message,
+                "SettingsPanelViewModel shows the up-to-date result");
+            updateVm.ApplyUpdateResult(updateOffline);
+            Check(updateVm.UpdateStatusTone == StatusTone.Error &&
+                  updateVm.UpdateStatusText == updateOffline.Message,
+                "SettingsPanelViewModel shows an update check failure");
+            updateVm.BeginUpdateCheck();
+            updateVm.LoadFrom(new UiSettings());
+            Check(!updateVm.IsCheckingUpdate && updateVm.CanCheckUpdate && !updateVm.HasUpdateStatus &&
+                  !updateVm.HasUpdateReleaseUrl,
+                "SettingsPanelViewModel clears the update result after restore or reset");
+            var updateTexts = new List<string>
+            {
+                updateVm.CheckUpdateLabel, updateVm.UpdateOpenLabel,
+                SettingsPanelViewModel.UpdateCheckingMessage,
+                updateAvailable.Message, updateUpToDate.Message, updateNoRelease.Message,
+                updateOffline.Message, updateInvalid.Message,
+            };
+            Check(updateTexts.All(t => !t.Contains('\u200c') && !t.Contains('\u064a') && !t.Contains('\u0643')),
+                "Update check texts contain no ZWNJ or Arabic letter forms");
         }
         finally
         {
@@ -5840,13 +5911,15 @@ internal static class Program
             var taskbarProgressBox = window.FindName("SettingsTaskbarProgressCheckBox") as System.Windows.Controls.CheckBox;
             var hotkeyBox = window.FindName("SettingsHotkeyBox") as System.Windows.Controls.TextBox;
             var applyHotkeyButton = window.FindName("SettingsApplyHotkeyButton") as System.Windows.Controls.Button;
+            var checkUpdateButton = window.FindName("SettingsCheckUpdateButton") as System.Windows.Controls.Button;
             Check(diagnosticButton is not null && backupButton is not null && restoreButton is not null &&
                   resetDataButton is not null &&
                   usageDayButton is not null && usageWeekButton is not null && usageMonthButton is not null &&
                   usageRowsList is not null && resetUsageButton is not null &&
                   startWithWindowsBox is not null && taskbarProgressBox is not null &&
                   hotkeyBox is not null && hotkeyBox.Text == window.SettingsPanel.Hotkey &&
-                  applyHotkeyButton is not null && window.TaskbarItemInfo is not null,
+                  applyHotkeyButton is not null && checkUpdateButton is not null &&
+                  window.TaskbarItemInfo is not null,
                 "MiniHomeWindow exposes usage, backup, diagnostic and window integration controls");
             Check(!window.SettingsPanel.ApplyHotkey("bad") &&
                   window.SettingsPanel.Hotkey == HotkeyLogic.DefaultText &&

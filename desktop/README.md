@@ -96,7 +96,7 @@ and Setup smoke tests.
 
 ## Main window
 
-### Experimental new UI (0.9.7)
+### Experimental new UI (0.9.8)
 
 A new XAML/MVVM window (design reference `desktop/design/PiaConfig-Design-v6_1.html`) lives beside
 the current window behind the `featureFlags.newUi` setting in `settings.json` (all flags are off by
@@ -109,8 +109,11 @@ the new window has «رابط قبلی» to switch back, and only one main windo
   exists). «توقف موقت» stays disabled with «به زودی».
 - **Cards view (380x744):** the cards arrow expands the window to protection, selected server,
   recent servers, public IP, live traffic and favorites cards (recent servers are recorded from
-  successful connections). The cards arrow collapses back to Mini Home. The selected view mode and
-  window position are saved in `settings.json`; the panel always starts closed.
+  successful connections). Cards can be reordered, hidden and reset from Settings, and the height
+  follows the visible cards (744 by default, down to 360, clamped to the screen for high display
+  scaling). The cards arrow collapses back to Mini Home. The selected view mode, card layout,
+  always-on-top state and window position are saved in `settings.json`; the panel always starts
+  closed.
 - **Panel (1020x744):** the «پنل» button opens the panel beside the cards with the server, account,
   settings and events tabs. The servers page provides a virtualized continuous list and a country
   tree view, search, country/status/favorites/fast/stream/recent/top-20-low-latency filters and clear
@@ -122,9 +125,13 @@ the new window has «رابط قبلی» to switch back, and only one main windo
   The events page pages important events, copies them, refreshes, deletes one event, removes events
   older than 24 hours or clears all important events while keeping other log lines. The settings
   page has appearance/cards, connection, bypass, general, usage, data and about tabs: theme
-  selection (auto/light/dark), default speed test size, opening the bundled Persian guide and
-  opening the data folder work, while all unimplemented feature-flagged items are shown as disabled
-  rows with badges and reasons. Dialogs
+  selection (auto/light/dark), always-on-top, card order/visibility, default speed test size,
+  daily/weekly/monthly traffic usage statistics with reset, backup/restore/reset of settings and
+  data (keeping credentials and token), a diagnostic report saved as JSON, a global connect and
+  disconnect hotkey (default `Ctrl+Alt+Q`), taskbar progress for health and speed tests, start with
+  Windows as a Task Scheduler task, update checking, opening the bundled Persian guide and opening
+  the data folder work, while all unimplemented feature-flagged items are shown as disabled rows
+  with badges and reasons. Dialogs
   opened from the new window use the selected v6 palette; tray actions open the matching new-window
   page. The current window remains available as the fallback.
 - Tray click, close to tray, single-instance show and saved window position work for the new window.

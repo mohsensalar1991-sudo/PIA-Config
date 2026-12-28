@@ -66,7 +66,7 @@ public partial class MiniHomeWindow : Window
     private IReadOnlyList<double> _trafficSamples = new double[MiniHomeCardsService.TrafficSampleCount];
     private readonly GlobalHotkey _globalHotkey = new();
     private HwndSource? _hotkeySource;
-    private TaskBarItemInfo? _taskbarItemInfo;
+    private TaskbarItemInfo? _taskbarItemInfo;
 
     public MiniHomeViewModel ViewModel => _viewModel;
     public ServerPanelViewModel ServerPanel => _serverPanel;
@@ -136,7 +136,7 @@ public partial class MiniHomeWindow : Window
             cardsExpanded: settings.NewUiCardsExpanded);
         DataContext = _viewModel;
         _viewModel.PropertyChanged += ViewModel_PropertyChanged;
-        _taskbarItemInfo = new TaskBarItemInfo { ProgressState = TaskbarItemProgressState.None };
+        _taskbarItemInfo = new TaskbarItemInfo { ProgressState = TaskbarItemProgressState.None };
         TaskbarItemInfo = _taskbarItemInfo;
         SourceInitialized += OnWindowSourceInitialized;
         ApplyLayout(initial: true, settings.MiniWindowLeft, settings.MiniWindowTop);
@@ -1522,6 +1522,32 @@ public partial class MiniHomeWindow : Window
     private void SettingsOpenIssues_Click(object sender, RoutedEventArgs e)
     {
         _settingsPanel.ShowFeatureUnavailable();
+    }
+
+    private async void SettingsCheckUpdate_Click(object sender, RoutedEventArgs e)
+    {
+        if (_settingsPanel.IsCheckingUpdate) return;
+        _settingsPanel.BeginUpdateCheck();
+        var result = await UpdateChecker.CheckAsync(AppPaths.Version);
+        _settingsPanel.ApplyUpdateResult(result);
+    }
+
+    private void SettingsOpenUpdate_Click(object sender, RoutedEventArgs e)
+    {
+        string url = _settingsPanel.UpdateReleaseUrl;
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
+        {
+            return;
+        }
+        try
+        {
+            Process.Start(new ProcessStartInfo { FileName = uri.AbsoluteUri, UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("PC-8318", "opening update page failed: " + ex.GetType().Name);
+        }
     }
 
     private void EventsCopy_Click(object sender, RoutedEventArgs e)
