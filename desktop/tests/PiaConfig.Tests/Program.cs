@@ -88,6 +88,7 @@ internal static class Program
         TestServerPanel();
         TestPanelPages();
         TestMiniHomeWindow();
+        RunServerListPerformanceBenchmark();
         TestHealthLogic();
         TestSpeedLogic();
         TestServerListRefreshLogic();
@@ -6166,6 +6167,136 @@ internal static class Program
             try { cardsWindow.Close(); } catch { }
         }
         Check(true, "Mini Home state screenshots rendered to " + dir);
+    }
+
+    private static void RunServerListPerformanceBenchmark()
+    {
+        string settingsPath = SettingsStore.DefaultPath;
+        bool existed = File.Exists(settingsPath);
+        string? originalText = existed ? File.ReadAllText(settingsPath) : null;
+        MiniHomeWindow? window = null;
+        try
+        {
+            var settings = SettingsStore.Load();
+            settings.NewUiCardsExpanded = true;
+            settings.ThemeMode = "dark";
+            settings.MiniWindowLeft = null;
+            settings.MiniWindowTop = null;
+            SettingsStore.Save(settings);
+            var openWatch = System.Diagnostics.Stopwatch.StartNew();
+            window = new MiniHomeWindow();
+            window.Show();
+            window.UpdateLayout();
+            openWatch.Stop();
+            window.ViewModel.SelectPanelTab(MiniPanelTab.Servers);
+            window.UpdateLayout();
+
+            const int regionCount = 30;
+            const int serversPerRegion = 20;
+            var targets = new List<ServerTarget>(regionCount * serversPerRegion);
+            for (int r = 0; r < regionCount; r++)
+            {
+                string country = ((char)('A' + (r % 26))).ToString() + ((char)('A' + ((r / 26) % 26))).ToString();
+                for (int s = 0; s < serversPerRegion; s++)
+                {
+                    targets.Add(MakeServerPanelTarget(
+                        "region_" + r,
+                        "Region " + r + " City " + s,
+                        country,
+                        "10." + (r + 1) + "." + (s + 1) + ".1",
+                        "Server-" + (r * serversPerRegion + s + 1)));
+                }
+            }
+            var names = ServerNaming.BuildNames(targets);
+            var infos = ServerNaming.Describe(targets);
+            var records = new Dictionary<string, ServerHealthRecord>(StringComparer.OrdinalIgnoreCase);
+            var now = new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero);
+            var listWatch = System.Diagnostics.Stopwatch.StartNew();
+            window.ServerPanel.UpdateSource(targets, names, infos, records, now);
+            window.UpdateLayout();
+            window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Render);
+            window.UpdateLayout();
+            listWatch.Stop();
+
+            var list = window.FindName("ServerList") as System.Windows.Controls.ListBox;
+            var scroll = list is null ? null : FindVisualChild<System.Windows.Controls.ScrollViewer>(list);
+            int realizedRows = list is null ? 0 : CountListBoxItems(list);
+            long scrollTotalMs = -1;
+            string scrollAvgMs = "n/a";
+            if (scroll is not null)
+            {
+                var scrollWatch = System.Diagnostics.Stopwatch.StartNew();
+                const int steps = 40;
+                for (int i = 0; i < steps; i++)
+                {
+                    double offset = steps <= 1 ? 0 : scroll.ScrollableHeight * i / (double)(steps - 1);
+                    scroll.ScrollToVerticalOffset(offset);
+                    window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Render);
+                    window.UpdateLayout();
+                }
+                scrollWatch.Stop();
+                scrollTotalMs = scrollWatch.ElapsedMilliseconds;
+                scrollAvgMs = (scrollWatch.Elapsed.TotalMilliseconds / steps).ToString("0.00", CultureInfo.InvariantCulture);
+            }
+            int realizedAfterScroll = list is null ? 0 : CountListBoxItems(list);
+            Console.WriteLine("PERF servers=" + targets.Count + " windowOpenMs=" + openWatch.ElapsedMilliseconds +
+                " listOpenMs=" + listWatch.ElapsedMilliseconds + " scrollMs=" + scrollTotalMs +
+                " scrollAvgMs=" + scrollAvgMs + " realizedRows=" + realizedRows +
+                " realizedAfterScroll=" + realizedAfterScroll);
+            Check(list is not null && list.Items.Count == targets.Count && scroll is not null &&
+                  realizedRows > 0 && realizedRows < 80 && realizedAfterScroll > 0 && realizedAfterScroll < 80,
+                "Server list opens 600 servers with virtualization");
+        }
+        catch (Exception ex)
+        {
+            Check(false, "Server list performance benchmark threw " + ex.GetType().Name + ": " + ex.Message);
+        }
+        finally
+        {
+            try { window?.Close(); } catch { }
+            try
+            {
+                if (existed && originalText is not null)
+                {
+                    string? dir = Path.GetDirectoryName(settingsPath);
+                    if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                    File.WriteAllText(settingsPath, originalText, new UTF8Encoding(false));
+                }
+                else if (!existed && File.Exists(settingsPath))
+                {
+                    File.Delete(settingsPath);
+                }
+            }
+            catch
+            {
+            }
+        }
+    }
+
+    private static T? FindVisualChild<T>(System.Windows.DependencyObject parent) where T : System.Windows.DependencyObject
+    {
+        int count = System.Windows.Media.VisualTreeHelper.GetChildrenCount(parent);
+        for (int i = 0; i < count; i++)
+        {
+            var child = System.Windows.Media.VisualTreeHelper.GetChild(parent, i);
+            if (child is T match) return match;
+            var nested = FindVisualChild<T>(child);
+            if (nested is not null) return nested;
+        }
+        return null;
+    }
+
+    private static int CountListBoxItems(System.Windows.DependencyObject parent)
+    {
+        int total = 0;
+        int count = System.Windows.Media.VisualTreeHelper.GetChildrenCount(parent);
+        for (int i = 0; i < count; i++)
+        {
+            var child = System.Windows.Media.VisualTreeHelper.GetChild(parent, i);
+            if (child is System.Windows.Controls.ListBoxItem) total++;
+            total += CountListBoxItems(child);
+        }
+        return total;
     }
 
     private static void TestLeaseValidationAndQuarantine()
