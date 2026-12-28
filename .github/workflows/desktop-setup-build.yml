@@ -68,10 +68,22 @@ jobs:
           Write-Host ("defender_present=" + (Test-Path -LiteralPath $mp))
           if (-not (Test-Path -LiteralPath $mp)) { exit 0 }
           try {
-            Get-MpComputerStatus | Select-Object AMServiceEnabled, RealTimeProtectionEnabled, AntivirusSignatureVersion, AntivirusSignatureLastUpdated | Format-List | Out-String | Write-Host
+            try { Set-MpPreference -MAPSReporting Advanced -SubmitSamplesConsent 1 -DisableRealtimeMonitoring $false -ErrorAction Stop } catch { Write-Host ("defender_config_error=" + $_.Exception.Message) }
+            Get-MpComputerStatus | Select-Object AMServiceEnabled, RealTimeProtectionEnabled, AntivirusSignatureVersion, AntivirusSignatureLastUpdated, MAPSReporting | Format-List | Out-String | Write-Host
             & $mp -SignatureUpdate -MMPC | Out-Host
-            & $mp -Scan -ScanType 3 -File $setup -DisableRemediation | Out-Host
-            Write-Host ("defender_scan_exit=" + $LASTEXITCODE)
+            $copy = Join-Path $env:RUNNER_TEMP 'setup\out\Setup-downloaded.exe'
+            Copy-Item -LiteralPath $setup -Destination $copy -Force
+            Set-Content -LiteralPath $copy -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3" -Encoding ASCII
+            $targets = @($setup, $copy)
+            $publish = Join-Path $env:RUNNER_TEMP 'setup\publish'
+            foreach ($name in @('PiaConfig.exe', 'tunnel.dll', 'wintun.dll', 'wireproxy-awg.exe')) {
+              $candidate = Join-Path $publish $name
+              if (Test-Path -LiteralPath $candidate) { $targets += $candidate }
+            }
+            foreach ($target in $targets) {
+              & $mp -Scan -ScanType 3 -File $target -DisableRemediation | Out-Host
+              Write-Host ("defender_scan_exit=" + $LASTEXITCODE + " file=" + (Split-Path -Leaf $target))
+            }
             try {
               Get-MpThreatDetection | Sort-Object InitialDetectionTime -Descending | Select-Object -First 5 | Format-List | Out-String | Write-Host
             } catch {
