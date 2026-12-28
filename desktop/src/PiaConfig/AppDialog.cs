@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
+using System.Windows.Shapes;
 
 namespace PiaConfig;
 
@@ -348,6 +349,251 @@ public static class AppDialog
         RefreshList();
         window.ShowDialog();
         return chosen;
+    }
+
+    /// <summary>Themed "پیام ها" message center dialog listing the toasts shown in this session.</summary>
+    public static void ShowMessageCenter(Window? owner)
+    {
+        var settings = SettingsStore.Load();
+        var theme = UiTheme.LoadThemeResources(UiTheme.ResolveThemeMode(settings.ThemeMode));
+        var windowBg = ResourceBrush(theme, "UiWindowBrush", Brushes.Black);
+        var lineBrush = ResourceBrush(theme, "UiLineBrush", Brushes.Gray);
+        var textBrush = ResourceBrush(theme, "UiTextBrush", Brushes.White);
+        var mutedBrush = ResourceBrush(theme, "UiMutedBrush", Brushes.Gray);
+        var cardBrush = ResourceBrush(theme, "UiCardBrush", Brushes.Black);
+        var accentBrush = ResourceBrush(theme, "UiAccentBrush", Brushes.SteelBlue);
+        var font = theme["UiFontFamily"] as FontFamily ?? UiTheme.LoadAppFont();
+
+        var window = new Window
+        {
+            WindowStyle = WindowStyle.None,
+            ResizeMode = ResizeMode.NoResize,
+            ShowInTaskbar = false,
+            AllowsTransparency = true,
+            Background = Brushes.Transparent,
+            WindowStartupLocation = owner is not null && owner.IsLoaded ? WindowStartupLocation.CenterOwner : WindowStartupLocation.CenterScreen,
+            SizeToContent = SizeToContent.Height,
+            Width = 430,
+            Foreground = textBrush,
+            FontFamily = font,
+            FontSize = 12.5,
+            FlowDirection = FlowDirection.RightToLeft,
+        };
+        window.Resources.MergedDictionaries.Add(theme);
+        TextOptions.SetTextFormattingMode(window, TextFormattingMode.Display);
+        TextOptions.SetTextRenderingMode(window, TextRenderingMode.ClearType);
+        var icon = UiTheme.LoadWindowIcon();
+        if (icon is not null) window.Icon = icon;
+        if (owner is not null && owner.IsLoaded) window.Owner = owner;
+        else window.Topmost = true;
+
+        var outer = new Border
+        {
+            Background = windowBg,
+            BorderBrush = lineBrush,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(12),
+            Margin = new Thickness(18),
+            Padding = new Thickness(14),
+            Effect = new DropShadowEffect
+            {
+                BlurRadius = 60,
+                ShadowDepth = 20,
+                Direction = 270,
+                Opacity = 0.5,
+                Color = Colors.Black,
+            },
+        };
+        var root = new StackPanel();
+        var header = new Grid { Margin = new Thickness(0, 0, 0, 10) };
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var title = new TextBlock
+        {
+            Text = "پیام ها",
+            FontSize = 15,
+            FontWeight = FontWeights.Bold,
+            Foreground = textBrush,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        Grid.SetColumn(title, 0);
+        header.Children.Add(title);
+        var clearButton = new Button
+        {
+            Content = "پاک کردن همه",
+            Style = (Style)window.FindResource("UiButtonGhost"),
+            Foreground = accentBrush,
+            Height = 26,
+            Padding = new Thickness(8, 0),
+            FontSize = 12,
+        };
+        Grid.SetColumn(clearButton, 1);
+        header.Children.Add(clearButton);
+        var closeX = new Button
+        {
+            Content = "×",
+            Style = (Style)window.FindResource("UiButtonGhost"),
+            Width = 26,
+            Height = 26,
+            Padding = new Thickness(0),
+            FontSize = 16,
+            Foreground = mutedBrush,
+            Margin = new Thickness(4, 0, 0, 0),
+        };
+        closeX.Click += (_, _) => window.Close();
+        Grid.SetColumn(closeX, 2);
+        header.Children.Add(closeX);
+        root.Children.Add(header);
+
+        var rows = new StackPanel();
+        var scroll = new ScrollViewer
+        {
+            Content = rows,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            MaxHeight = 360,
+        };
+        var empty = new TextBlock
+        {
+            Text = "پیامی برای نمایش نیست.",
+            Foreground = mutedBrush,
+            FontSize = 12,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Margin = new Thickness(0, 18, 0, 18),
+        };
+        root.Children.Add(scroll);
+        root.Children.Add(empty);
+
+        void Refresh()
+        {
+            rows.Children.Clear();
+            var entries = MessageCenter.Snapshot();
+            clearButton.Visibility = entries.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            empty.Visibility = entries.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            scroll.Visibility = entries.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+            foreach (var entry in entries)
+            {
+                string brushKey = entry.Tone switch
+                {
+                    ToastTone.Success => "UiSuccessBrush",
+                    ToastTone.Warning => "UiWarningBrush",
+                    ToastTone.Error => "UiErrorBrush",
+                    _ => "UiAccentBrush",
+                };
+                var toneBrush = ResourceBrush(theme, brushKey, accentBrush);
+                var toneColor = toneBrush is SolidColorBrush solid ? solid.Color : Colors.SteelBlue;
+                var soft = new SolidColorBrush(Color.FromArgb(41, toneColor.R, toneColor.G, toneColor.B));
+                soft.Freeze();
+                var row = new Border
+                {
+                    Background = cardBrush,
+                    BorderBrush = lineBrush,
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(9),
+                    Padding = new Thickness(9, 7, 9, 7),
+                    Margin = new Thickness(0, 0, 0, 6),
+                };
+                var grid = new Grid();
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                var iconBadge = new Border
+                {
+                    Width = 22,
+                    Height = 22,
+                    CornerRadius = new CornerRadius(11),
+                    Background = soft,
+                    VerticalAlignment = VerticalAlignment.Top,
+                    Margin = new Thickness(0, 0, 8, 0),
+                    Child = new Path
+                    {
+                        Width = 13,
+                        Height = 13,
+                        Data = Geometry.Parse(entry.Tone switch
+                        {
+                            ToastTone.Success => "M 2 7 L 5.5 10.5 L 12 3",
+                            ToastTone.Warning or ToastTone.Error => "M 7 2 L 12.5 12 H 1.5 Z M 7 5.2 V 8.5 M 7 10.2 V 10.4",
+                            _ => "M 7 2.6 A 4.4 4.4 0 1 0 7 11.4 A 4.4 4.4 0 1 0 7 2.6 M 7 6.3 V 8.6 M 7 9.6 V 9.8",
+                        }),
+                        Stroke = toneBrush,
+                        StrokeThickness = 1.7,
+                        StrokeStartLineCap = PenLineCap.Round,
+                        StrokeEndLineCap = PenLineCap.Round,
+                        StrokeLineJoin = PenLineJoin.Round,
+                        Stretch = Stretch.Uniform,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Center,
+                    },
+                };
+                Grid.SetColumn(iconBadge, 0);
+                grid.Children.Add(iconBadge);
+                var textStack = new StackPanel();
+                textStack.Children.Add(new TextBlock
+                {
+                    Text = entry.Title,
+                    FontSize = 12,
+                    FontWeight = FontWeights.Bold,
+                    Foreground = textBrush,
+                    TextWrapping = TextWrapping.Wrap,
+                });
+                if (entry.Message.Length > 0)
+                {
+                    textStack.Children.Add(new TextBlock
+                    {
+                        Text = entry.Message,
+                        FontSize = 11.5,
+                        Foreground = mutedBrush,
+                        TextWrapping = TextWrapping.Wrap,
+                        Margin = new Thickness(0, 2, 0, 0),
+                    });
+                }
+                Grid.SetColumn(textStack, 1);
+                grid.Children.Add(textStack);
+                var time = new TextBlock
+                {
+                    Text = MainLogic.Ltr(entry.TimeUtc.ToLocalTime().ToString("HH:mm")),
+                    FontSize = 11.5,
+                    Foreground = mutedBrush,
+                    VerticalAlignment = VerticalAlignment.Top,
+                    Margin = new Thickness(8, 1, 0, 0),
+                };
+                Grid.SetColumn(time, 2);
+                grid.Children.Add(time);
+                row.Child = grid;
+                rows.Children.Add(row);
+            }
+        }
+
+        clearButton.Click += (_, _) =>
+        {
+            MessageCenter.Clear();
+            Refresh();
+        };
+        var closeButton = new Button
+        {
+            Content = "بستن",
+            Style = (Style)window.FindResource("UiButtonSecondary"),
+            MinWidth = 84,
+            Height = 30,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Margin = new Thickness(0, 8, 0, 0),
+            IsCancel = true,
+        };
+        closeButton.Click += (_, _) => window.Close();
+        root.Children.Add(closeButton);
+        outer.Child = root;
+        window.Content = outer;
+        window.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape)
+            {
+                window.Close();
+                e.Handled = true;
+            }
+        };
+        Refresh();
+        window.ShowDialog();
     }
 
     private static int Show(Window? owner, string title, string message, Tone tone, IReadOnlyList<ButtonSpec> buttons, int cancelResult)

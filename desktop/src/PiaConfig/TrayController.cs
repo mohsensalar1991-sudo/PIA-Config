@@ -34,6 +34,7 @@ public sealed class TrayController : IDisposable
     private readonly Dispatcher _dispatcher;
     private readonly WF.NotifyIcon _notifyIcon;
     private readonly WF.ContextMenuStrip _menu;
+    private readonly List<Drawing.Bitmap> _trayMenuImages = new();
     private readonly WF.Timer _timer;
     private readonly WF.Timer _blinkTimer;
     private readonly Drawing.Font _trayFont;
@@ -246,80 +247,128 @@ public sealed class TrayController : IDisposable
     private void BuildMenu()
     {
         _menu.Items.Clear();
+        foreach (var image in _trayMenuImages)
+        {
+            try { image.Dispose(); } catch { }
+        }
+        _trayMenuImages.Clear();
+        _menu.ShowImageMargin = false;
         _status = new ConnectionManager().GetQuickStatus();
         UpdateVisuals();
-
-        var header = MenuItem("PiaConfig");
-        header.Enabled = false;
-        header.Font = _trayFontBold;
-        header.Tag = _status.Connected ? "ok" : "muted";
-        _menu.Items.Add(header);
-        _menu.Items.Add(new WF.ToolStripSeparator());
-
         var settings = SettingsStore.Load();
-        var lastRegion = settings.LastRegion;
-        if (!string.IsNullOrWhiteSpace(lastRegion))
+        var palette = TrayMenuPalette.FromTheme(UiTheme.ResolveThemeMode(settings.ThemeMode));
+        _menu.Renderer = new TrayMenuRenderer(palette);
+        _menu.BackColor = ToDrawingColor(palette.Window);
+        _menu.ForeColor = ToDrawingColor(palette.Text);
+        var entries = TrayMenuBuilder.Build(_status, _busy, _busyConnecting && _connectCts is not null, settings);
+        foreach (var entry in entries)
         {
-            var lastLabel = ServerNaming.ResolveCountryName(lastRegion);
-            var connectItem = MenuItem(TrayLogic.ConnectMenuLabel(settings, lastLabel), !_busy && !_status.Connected);
-            connectItem.Click += async (_, _) => await ConnectWithUiAsync(lastRegion);
-            _menu.Items.Add(connectItem);
-        }
-        else
-        {
-            var chooseItem = MenuItem("انتخاب سرور و اتصال…", !_busy && !_status.Connected);
-            chooseItem.Click += (_, _) => OpenChooseServer();
-            _menu.Items.Add(chooseItem);
-        }
-
-        var disconnectItem = MenuItem("قطع اتصال", (_busy && _busyConnecting && _connectCts is not null) || (!_busy && TrayLogic.NeedsDisconnectPrompt(_status)));
-        disconnectItem.Click += async (_, _) => await DisconnectWithUiAsync();
-        _menu.Items.Add(disconnectItem);
-
-        var favorites = MenuItem("علاقه مندی ها");
-        var favoriteItems = settings.Favorites
-            .Where(f => !string.IsNullOrWhiteSpace(f))
-            .Select(f => f.Trim())
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
-        if (favoriteItems.Count == 0)
-        {
-            var none = MenuItem("بدون علاقه مندی", false);
-            favorites.DropDownItems.Add(none);
-        }
-        else
-        {
-            foreach (var favorite in favoriteItems)
+            switch (entry.Kind)
             {
-                string region = favorite;
-                string cn = "";
-                string label = favorite;
-                if (MainLogic.TryParseFavoriteKey(favorite, out var parsedRegion, out var parsedCn))
+                case TrayMenuEntryKind.Separator:
+                    _menu.Items.Add(new WF.ToolStripSeparator());
+                    break;
+                case TrayMenuEntryKind.Label:
                 {
-                    region = parsedRegion;
-                    cn = parsedCn;
-                    var resolved = ServerNaming.ResolveDisplayName(parsedRegion, "", parsedCn);
-                    label = resolved.Length > 0 ? resolved : parsedRegion + " — " + parsedCn;
+                    var label = MenuItem(entry.Text, false, entry.Tag);
+                    label.Font = _trayFont;
+                    _menu.Items.Add(label);
+                    break;
                 }
-                var item = MenuItem(label, !_busy);
-                var capturedRegion = region;
-                var capturedCn = cn;
-                item.Click += async (_, _) => await ConnectFavoriteAsync(capturedRegion, capturedCn);
-                favorites.DropDownItems.Add(item);
+                case TrayMenuEntryKind.Favorite:
+                {
+                    var item = MenuItem(entry.Text, entry.Enabled);
+                    var flag = TryLoadTrayFlag(entry.CountryCode);
+                    if (flag is not null)
+                    {
+                        item.Image = flag;
+                        item.ImageScaling = WF.ToolStripItemImageScaling.None;
+                        item.ImageAlign = Drawing.ContentAlignment.MiddleCenter;
+                        item.DisplayStyle = WF.ToolStripItemDisplayStyle.ImageAndText;
+                        _menu.ShowImageMargin = true;
+                        _menu.ImageScalingSize = new Drawing.Size(24, 16);
+                    }
+                    string region = entry.FavoriteRegion;
+                    string cn = entry.FavoriteCn;
+                    item.Click += async (_, _) => await ConnectFavoriteAsync(region, cn);
+                    _menu.Items.Add(item);
+                    break;
+                }
+                default:
+                {
+                    var item = MenuItem(entry.Text, entry.Enabled, entry.Tag);
+                    switch (entry.Action)
+                    {
+                        case TrayMenuAction.Connect:
+                        {
+                            string lastRegion = (settings.LastRegion ?? "").Trim();
+                            if (lastRegion.Length > 0)
+                            {
+                                item.Click += async (_, _) => await ConnectWithUiAsync(lastRegion);
+                            }
+                            else
+                            {
+                                item.Click += (_, _) => OpenChooseServer();
+                            }
+                            break;
+                        }
+                        case TrayMenuAction.Disconnect:
+                            item.Click += async (_, _) => await DisconnectWithUiAsync();
+                            break;
+                        case TrayMenuAction.ChangeServer:
+                            item.Click += (_, _) => OpenChooseServer();
+                            break;
+                        case TrayMenuAction.Exit:
+                            item.Click += async (_, _) => await ExitAsync();
+                            break;
+                    }
+                    _menu.Items.Add(item);
+                    break;
+                }
             }
         }
-        favorites.DropDown.Font = _trayFont;
-        _menu.Items.Add(favorites);
-
-        _menu.Items.Add(new WF.ToolStripSeparator());
-        var exitItem = MenuItem("خروج از برنامه");
-        exitItem.Click += async (_, _) => await ExitAsync();
-        _menu.Items.Add(exitItem);
     }
 
-    private WF.ToolStripMenuItem MenuItem(string text, bool enabled = true)
+    private WF.ToolStripMenuItem MenuItem(string text, bool enabled = true, string tag = "")
     {
-        return new WF.ToolStripMenuItem(text) { Enabled = enabled, Font = _trayFont };
+        return new WF.ToolStripMenuItem(text) { Enabled = enabled, Font = _trayFont, Tag = tag };
+    }
+
+    private Drawing.Bitmap? TryLoadTrayFlag(string countryCode)
+    {
+        try
+        {
+            string code = FlagIconProvider.CodeFor(countryCode);
+            var uri = new Uri("pack://application:,,,/PiaConfig;component/Flags/" + code + ".png", UriKind.Absolute);
+            var stream = System.Windows.Application.GetResourceStream(uri)?.Stream;
+            if (stream is null) return null;
+            using (stream)
+            using (var source = Drawing.Image.FromStream(stream))
+            {
+                var bitmap = new Drawing.Bitmap(24, 16);
+                using (var graphics = Drawing.Graphics.FromImage(bitmap))
+                {
+                    graphics.InterpolationMode = Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                    graphics.PixelOffsetMode = Drawing.Drawing2D.PixelOffsetMode.HighQuality;
+                    graphics.Clear(Drawing.Color.Transparent);
+                    double scale = Math.Min(24.0 / source.Width, 16.0 / source.Height);
+                    int w = Math.Max(1, (int)Math.Round(source.Width * scale));
+                    int h = Math.Max(1, (int)Math.Round(source.Height * scale));
+                    graphics.DrawImage(source, (24 - w) / 2, (16 - h) / 2, w, h);
+                }
+                _trayMenuImages.Add(bitmap);
+                return bitmap;
+            }
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static Drawing.Color ToDrawingColor(System.Windows.Media.Color color)
+    {
+        return Drawing.Color.FromArgb(color.A, color.R, color.G, color.B);
     }
 
     private void HandleTrayClick()
@@ -531,11 +580,11 @@ public sealed class TrayController : IDisposable
             {
                 var display = StatusDisplayName(_status);
                 if (display.Length == 0) display = ServerNaming.ResolveCountryName(region);
-                ShowToast(display, ToastTone.Success, 4000);
+                ShowToast("اتصال برقرار شد", display, ToastTone.Success, 4000);
             }
             else if (code == 2)
             {
-                ShowToast("اتصال لغو شد.", ToastTone.Warning, 3000);
+                ShowToast("اطلاع", "اتصال لغو شد.", ToastTone.Info, 3000);
             }
             else
             {
@@ -553,7 +602,7 @@ public sealed class TrayController : IDisposable
             _lastConnectCode = 2;
             _lastConnectError = "";
             EndBusy();
-            ShowToast("اتصال لغو شد.", ToastTone.Warning, 3000);
+            ShowToast("اطلاع", "اتصال لغو شد.", ToastTone.Info, 3000);
             return 2;
         }
         catch (Exception ex)
@@ -634,7 +683,7 @@ public sealed class TrayController : IDisposable
             }
             else
             {
-                ShowToast("اتصال قطع شد.", ToastTone.Error, 3500);
+                ShowToast("اتصال قطع شد", "تنظیمات اینترنت به حالت عادی برگشت.", ToastTone.Info, 3500);
             }
             return code;
         }
@@ -800,9 +849,14 @@ public sealed class TrayController : IDisposable
 
     private void ShowToast(string message, ToastTone tone, int durationMs = 4000)
     {
+        ShowToast("PiaConfig", message, tone, durationMs);
+    }
+
+    private void ShowToast(string title, string message, ToastTone tone, int durationMs = 4000)
+    {
         try
         {
-            AppToast.Show("PiaConfig", message, tone, durationMs);
+            AppToast.Show(title, message, tone, durationMs);
         }
         catch (Exception ex)
         {
@@ -1037,7 +1091,7 @@ public sealed class TrayController : IDisposable
         BeginBusy("تونل قطع شد؛ در حال اتصال مجدد…", connecting: true);
         try
         {
-            ShowToast("اتصال تونل قطع شد؛ در حال اتصال مجدد به سرور دیگر…", ToastTone.Warning, 4000);
+            ShowToast("هشدار", "اتصال تونل قطع شد؛ در حال اتصال مجدد به سرور دیگر…", ToastTone.Warning, 4000);
             if (string.IsNullOrWhiteSpace(region))
             {
                 await RestoreInternetAfterFailedReconnectAsync("منطقه ای برای اتصال مجدد ذخیره نشده است.");
@@ -1061,7 +1115,7 @@ public sealed class TrayController : IDisposable
                 AppLog.Info("PC-8122", "tunnel monitor: reconnect succeeded region=" + region);
                 var reconnected = StatusDisplayName(_status);
                 if (reconnected.Length == 0) reconnected = ServerNaming.ResolveCountryName(region);
-                ShowToast("اتصال مجدد برقرار شد: " + reconnected, ToastTone.Success, 5000);
+                ShowToast("اتصال مجدد برقرار شد", reconnected, ToastTone.Success, 5000);
                 return;
             }
             var detail = UserMessages.PersianError(TrayLogic.BestError(output, errors, ""));
@@ -1115,12 +1169,12 @@ public sealed class TrayController : IDisposable
         {
             if (restored)
             {
-                ShowToast("اتصال مجدد ناموفق بود؛ تونل حذف و اینترنت عادی بازگردانده شد.", ToastTone.Error, 6000);
+                ShowToast("خطا", "اتصال مجدد ناموفق بود؛ تونل حذف و اینترنت عادی بازگردانده شد.", ToastTone.Error, 6000);
                 ShowMessage("اتصال مجدد ناموفق بود", failureDetail + "\n\nتونل حذف شد و اینترنت عادی بازگردانده شد.", true);
             }
             else
             {
-                ShowToast("اتصال مجدد ناموفق بود و حذف کامل تونل انجام نشد؛ تلاش خودکار ادامه دارد.", ToastTone.Error, 6000);
+                ShowToast("خطا", "اتصال مجدد ناموفق بود و حذف کامل تونل انجام نشد؛ تلاش خودکار ادامه دارد.", ToastTone.Error, 6000);
                 ShowMessage("اتصال مجدد ناموفق بود", failureDetail + "\n\nحذف کامل تونل انجام نشد؛ برنامه به صورت خودکار پاک سازی را دوباره تلاش می کند.", true);
             }
         }
@@ -1154,7 +1208,7 @@ public sealed class TrayController : IDisposable
                 ResetProbeFailureState();
                 StopLeaseHeartbeat();
                 AppLog.Info("PC-8128", $"tunnel monitor: incomplete cleanup retry succeeded attempt={attempt}");
-                ShowToast("پاک سازی تونل پس از تلاش دوباره کامل شد.", ToastTone.Success, 5000);
+                ShowToast("انجام شد", "پاک سازی تونل پس از تلاش دوباره کامل شد.", ToastTone.Success, 5000);
             }
             else
             {
@@ -1317,59 +1371,81 @@ public sealed class TrayController : IDisposable
         try { _blinkTimer.Stop(); _blinkTimer.Dispose(); } catch { }
         try { _notifyIcon.Visible = false; _notifyIcon.Dispose(); } catch { }
         try { _menu.Dispose(); } catch { }
+        foreach (var image in _trayMenuImages)
+        {
+            try { image.Dispose(); } catch { }
+        }
+        _trayMenuImages.Clear();
         try { _currentIcon?.Dispose(); } catch { }
         _currentIcon = null;
         try { _trayFont.Dispose(); } catch { }
         try { _trayFontBold.Dispose(); } catch { }
     }
 
-    private sealed class DarkMenuColorTable : WF.ProfessionalColorTable
+    private sealed class TrayMenuColorTable : WF.ProfessionalColorTable
     {
-        private static readonly Drawing.Color Panel = Drawing.Color.FromArgb(18, 23, 34);
-        private static readonly Drawing.Color Border = Drawing.Color.FromArgb(35, 43, 58);
-        private static readonly Drawing.Color Hover = Drawing.Color.FromArgb(30, 38, 55);
+        private readonly Drawing.Color _panel;
+        private readonly Drawing.Color _border;
+        private readonly Drawing.Color _hover;
+        private readonly Drawing.Color _accent;
 
-        public override Drawing.Color ToolStripDropDownBackground => Panel;
-        public override Drawing.Color MenuBorder => Border;
-        public override Drawing.Color MenuItemBorder => Drawing.Color.FromArgb(224, 138, 46);
-        public override Drawing.Color MenuItemSelected => Hover;
-        public override Drawing.Color MenuItemSelectedGradientBegin => Hover;
-        public override Drawing.Color MenuItemSelectedGradientEnd => Hover;
-        public override Drawing.Color MenuItemPressedGradientBegin => Hover;
-        public override Drawing.Color MenuItemPressedGradientMiddle => Hover;
-        public override Drawing.Color MenuItemPressedGradientEnd => Hover;
-        public override Drawing.Color ImageMarginGradientBegin => Panel;
-        public override Drawing.Color ImageMarginGradientMiddle => Panel;
-        public override Drawing.Color ImageMarginGradientEnd => Panel;
-        public override Drawing.Color SeparatorDark => Border;
-        public override Drawing.Color SeparatorLight => Border;
+        public TrayMenuColorTable(TrayMenuPalette palette)
+        {
+            _panel = TrayController.ToDrawingColor(palette.Window);
+            _border = TrayController.ToDrawingColor(palette.Line);
+            _hover = TrayController.ToDrawingColor(palette.Card);
+            _accent = TrayController.ToDrawingColor(palette.Accent);
+        }
+
+        public override Drawing.Color ToolStripDropDownBackground => _panel;
+        public override Drawing.Color MenuBorder => _border;
+        public override Drawing.Color MenuItemBorder => _accent;
+        public override Drawing.Color MenuItemSelected => _hover;
+        public override Drawing.Color MenuItemSelectedGradientBegin => _hover;
+        public override Drawing.Color MenuItemSelectedGradientEnd => _hover;
+        public override Drawing.Color MenuItemPressedGradientBegin => _hover;
+        public override Drawing.Color MenuItemPressedGradientMiddle => _hover;
+        public override Drawing.Color MenuItemPressedGradientEnd => _hover;
+        public override Drawing.Color ImageMarginGradientBegin => _panel;
+        public override Drawing.Color ImageMarginGradientMiddle => _panel;
+        public override Drawing.Color ImageMarginGradientEnd => _panel;
+        public override Drawing.Color SeparatorDark => _border;
+        public override Drawing.Color SeparatorLight => _border;
     }
 
-    private sealed class DarkMenuRenderer : WF.ToolStripProfessionalRenderer
+    private sealed class TrayMenuRenderer : WF.ToolStripProfessionalRenderer
     {
-        private static readonly Drawing.Color Panel = Drawing.Color.FromArgb(18, 23, 34);
-        private static readonly Drawing.Color Hover = Drawing.Color.FromArgb(30, 38, 55);
-        private static readonly Drawing.Color Border = Drawing.Color.FromArgb(35, 43, 58);
-        private static readonly Drawing.Color Accent = Drawing.Color.FromArgb(224, 138, 46);
-        private static readonly Drawing.Color TextColor = Drawing.Color.FromArgb(233, 238, 247);
-        private static readonly Drawing.Color MutedColor = Drawing.Color.FromArgb(130, 142, 164);
-        private static readonly Drawing.Color OkColor = Drawing.Color.FromArgb(59, 178, 124);
-        private static readonly Drawing.Color WarnColor = Drawing.Color.FromArgb(224, 138, 46);
+        private readonly Drawing.Color _panel;
+        private readonly Drawing.Color _card;
+        private readonly Drawing.Color _border;
+        private readonly Drawing.Color _text;
+        private readonly Drawing.Color _muted;
+        private readonly Drawing.Color _ok;
+        private readonly Drawing.Color _warn;
+        private readonly Drawing.Color _error;
 
-        public DarkMenuRenderer() : base(new DarkMenuColorTable())
+        public TrayMenuRenderer(TrayMenuPalette palette) : base(new TrayMenuColorTable(palette))
         {
             RoundedEdges = false;
+            _panel = TrayController.ToDrawingColor(palette.Window);
+            _card = TrayController.ToDrawingColor(palette.Card);
+            _border = TrayController.ToDrawingColor(palette.Line);
+            _text = TrayController.ToDrawingColor(palette.Text);
+            _muted = TrayController.ToDrawingColor(palette.Muted);
+            _ok = TrayController.ToDrawingColor(palette.Success);
+            _warn = TrayController.ToDrawingColor(palette.Warning);
+            _error = TrayController.ToDrawingColor(palette.Error);
         }
 
         protected override void OnRenderToolStripBackground(WF.ToolStripRenderEventArgs e)
         {
-            using var brush = new Drawing.SolidBrush(Panel);
+            using var brush = new Drawing.SolidBrush(_panel);
             e.Graphics.FillRectangle(brush, e.AffectedBounds);
         }
 
         protected override void OnRenderToolStripBorder(WF.ToolStripRenderEventArgs e)
         {
-            using var pen = new Drawing.Pen(Border, 1f);
+            using var pen = new Drawing.Pen(_border, 1f);
             var rect = new Drawing.Rectangle(0, 0, e.ToolStrip.Width - 1, e.ToolStrip.Height - 1);
             e.Graphics.DrawRectangle(pen, rect);
         }
@@ -1377,29 +1453,25 @@ public sealed class TrayController : IDisposable
         protected override void OnRenderMenuItemBackground(WF.ToolStripItemRenderEventArgs e)
         {
             var rect = new Drawing.Rectangle(Drawing.Point.Empty, e.Item.Size);
-            using var brush = new Drawing.SolidBrush(e.Item.Selected ? Hover : Panel);
+            using var brush = new Drawing.SolidBrush(e.Item.Selected ? _card : _panel);
             e.Graphics.FillRectangle(brush, rect);
-            if (e.Item.Selected)
-            {
-                using var accentPen = new Drawing.Pen(Accent, 2f);
-                e.Graphics.DrawLine(accentPen, rect.Width - 1, 2, rect.Width - 1, rect.Height - 3);
-            }
         }
 
         protected override void OnRenderSeparator(WF.ToolStripSeparatorRenderEventArgs e)
         {
             var y = e.Item.Height / 2;
-            using var pen = new Drawing.Pen(Border, 1f);
+            using var pen = new Drawing.Pen(_border, 1f);
             e.Graphics.DrawLine(pen, 6, y, e.Item.Width - 6, y);
         }
 
         protected override void OnRenderItemText(WF.ToolStripItemTextRenderEventArgs e)
         {
             var tag = e.Item.Tag as string;
-            if (tag == "ok") e.TextColor = OkColor;
-            else if (tag == "warn") e.TextColor = WarnColor;
-            else if (tag == "muted") e.TextColor = MutedColor;
-            else e.TextColor = e.Item.Enabled ? TextColor : MutedColor;
+            if (tag == "ok") e.TextColor = _ok;
+            else if (tag == "warn") e.TextColor = _warn;
+            else if (tag == "danger") e.TextColor = _error;
+            else if (tag == "muted") e.TextColor = _muted;
+            else e.TextColor = e.Item.Enabled ? _text : _muted;
             base.OnRenderItemText(e);
         }
     }

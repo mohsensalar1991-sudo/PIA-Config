@@ -936,7 +936,7 @@ public partial class MiniHomeWindow : Window
             if (!string.IsNullOrEmpty(_listNote))
             {
                 bool fallback = list.FromCache && !list.UsingFreshCache;
-                AppToast.Show("PiaConfig", _listNote,
+                AppToast.Show("بروزرسانی فهرست سرورها", _listNote,
                     fallback ? ToastTone.Error : ToastTone.Success, 3500);
             }
         }
@@ -947,7 +947,7 @@ public partial class MiniHomeWindow : Window
                 ? "بروزرسانی فهرست سرورها ناموفق بود؛ فهرست قبلی حفظ شد."
                 : "بروزرسانی فهرست سرورها ناموفق بود.";
             _serverPanel.SetListMeta(_listFetchedAtUtc, _listFromCache, _listNote);
-            AppToast.Show("PiaConfig", _listNote, ToastTone.Warning, 3500);
+            AppToast.Show("بروزرسانی فهرست سرورها", _listNote, ToastTone.Warning, 3500);
         }
         finally
         {
@@ -1209,7 +1209,7 @@ public partial class MiniHomeWindow : Window
                 DateTimeOffset.UtcNow);
             if (choices.Count == 0)
             {
-                AppToast.Show("PiaConfig", "هنوز سروری را به علاقه مندی ها اضافه نکرده اید.", ToastTone.Warning, 2600);
+                AppToast.Show("هشدار", "هنوز سروری را به علاقه مندی ها اضافه نکرده اید.", ToastTone.Warning, 2600);
                 return;
             }
             var picked = AppDialog.PickFavorite(this, "جایگزینی جایگاه علاقه مندی", choices);
@@ -1355,7 +1355,7 @@ public partial class MiniHomeWindow : Window
         try
         {
             Clipboard.SetText(text);
-            AppToast.Show("PiaConfig", message, ToastTone.Success, 2200);
+            AppToast.Show("کپی شد", message, ToastTone.Success, 2200);
         }
         catch (Exception ex)
         {
@@ -1990,6 +1990,11 @@ public partial class MiniHomeWindow : Window
         {
             _eventsPanel.SetNote(EventsPanelViewModel.CopyFailedMessage, StatusTone.Error);
         }
+    }
+
+    private void EventsMessages_Click(object sender, RoutedEventArgs e)
+    {
+        AppDialog.ShowMessageCenter(this);
     }
 
     private void EventsRefresh_Click(object sender, RoutedEventArgs e)

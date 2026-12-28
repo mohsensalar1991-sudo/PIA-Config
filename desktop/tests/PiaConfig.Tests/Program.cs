@@ -81,6 +81,7 @@ internal static class Program
         TestMainLogic();
         TestMainWindowService();
         TestUiThemeBase();
+        TestGroup7Components();
         TestFlagIcons();
         TestMainWindowConstruction();
         TestMiniHomeViewModel();
@@ -321,7 +322,7 @@ internal static class Program
             "2026-12-25T08:16:33.995Z [WARN] [PC-8112] tunnel health probe failed (1/2) public_ip=null",
             "2026-12-25T08:00:52.587Z [INFO] [PC-3100] connected exit_ip=163.5.90.73",
             "2026-12-25T08:20:13.203Z [ERR] [PC-3006] tunnel verification timed out (no handshake/traffic within 25s)",
-            "2026-12-25T08:46:01.949Z [INFO] [PC-1010] connect requested region=tr",
+            "2026-12-25T08:46:01.949Z [INFO] [PC-1010] connect requested region=us_washington_dc",
             "2026-12-25T08:57:00.000Z [INFO] [PC-8130] tunnel monitor check requested: network address change",
             "2026-12-25T07:57:22.094Z [INFO] [PC-2003] token request succeeded via www.piaproxy.net",
         };
@@ -329,11 +330,22 @@ internal static class Program
         Check(events.Count == 4, "ImportantEvents keeps only significant lines");
         Check(events.Any(e => e.Code == "PC-3006" && e.Level == "ERR" && e.Text.Contains("تایید اتصال")), "ImportantEvents maps tunnel timeout to Persian");
         Check(events.Any(e => e.Code == "PC-3100" && e.Text.Contains("163.5.90.73")), "ImportantEvents keeps exit IP in connected event");
-        Check(events.Any(e => e.Code == "PC-1010" && e.Text.Contains("tr")), "ImportantEvents describes connect request");
+        Check(events.Any(e => e.Code == "PC-1010" && e.Text.Contains("United States") && e.Text.Contains("Washington") &&
+                              !e.Text.Contains("us_washington_dc") && !e.Text.Contains('_')),
+            "ImportantEvents describes connect request with readable server name");
         Check(events.Any(e => e.Code == "PC-2003" && e.Text.Contains("www.piaproxy.net")), "ImportantEvents describes login endpoint");
         Check(!events.Any(e => e.Code == "PC-8112"), "ImportantEvents skips noisy probe warnings");
         Check(!events.Any(e => e.Code == "PC-8130"), "ImportantEvents skips monitor check spam");
         Check(events[0].TimeUtc > events[events.Count - 1].TimeUtc, "ImportantEvents returns newest first");
+        var reconnectEvents = ImportantEvents.SelectImportant(new[]
+        {
+            "2026-12-25T08:15:00.000Z [WARN] [PC-8120] tunnel monitor: reconnecting reason=dead-server region=us_washington_dc previous_server=1.1.1.1",
+            "2026-12-25T08:16:33.995Z [WARN] [PC-8115] tunnel drop diagnostic source=monitor reason=dead-server region=us_washington_dc server_ip=1.1.1.1",
+        }, 10);
+        Check(reconnectEvents.Count == 2 &&
+              reconnectEvents.Any(e => e.Code == "PC-8120" && e.Text.Contains("United States") && e.Text.Contains("Washington") && !e.Text.Contains("us_washington_dc")) &&
+              reconnectEvents.Any(e => e.Code == "PC-8115" && e.Text.Contains("United States") && !e.Text.Contains("us_washington_dc") && e.Text.Contains("dead-server")),
+            "ImportantEvents shows server names instead of raw region ids in reconnect and drop events");
         var dropLogs = ImportantEvents.SelectImportant(new[]
         {
             "2026-12-25T08:16:33.995Z [WARN] [PC-8115] tunnel drop diagnostic source=monitor reason=dead-server verdict=DeadServer",
@@ -1051,6 +1063,13 @@ internal static class Program
         ServerNaming.BuildNames(trTargets);
         Check(MainLogic.IsFavorite(settings, trA) && settings.Favorites.SequenceEqual(beforeKeys),
             "ServerNaming preserves favorites and favorite keys");
+        Check(ServerNaming.ResolveRegionName("us_washington_dc").Contains("United States") &&
+              ServerNaming.ResolveRegionName("us_washington_dc").Contains("Washington") &&
+              !ServerNaming.ResolveRegionName("us_washington_dc").Contains('_') &&
+              ServerNaming.ResolveRegionName("tr").Contains("Turkey") &&
+              ServerNaming.ResolveRegionName("greenland").Contains("Greenland") &&
+              ServerNaming.ResolveRegionName("nl_amsterdam").Contains("Netherlands"),
+            "ServerNaming resolves readable server names from region ids without raw identifiers");
         Check(MainLogic.FilterServerTargets(trTargets, "Istanbul", false, Array.Empty<string>()).Count == 2,
             "ServerNaming city is searchable");
         Check(MainLogic.FilterServerTargets(trTargets, "Turkey", false, Array.Empty<string>()).Count == 2,
@@ -4111,6 +4130,95 @@ internal static class Program
             "UiTheme list style enables virtualization recycling");
     }
 
+    private static void TestGroup7Components()
+    {
+        Check(Enum.GetValues<ToastTone>().Contains(ToastTone.Info) &&
+              AppToast.ToastWidth == 340 && AppToast.AccentWidth == 4 &&
+              AppToast.ToneBrushKey(ToastTone.Info) == "UiAccentBrush" &&
+              AppToast.ToneBrushKey(ToastTone.Success) == "UiSuccessBrush" &&
+              AppToast.ToneBrushKey(ToastTone.Warning) == "UiWarningBrush" &&
+              AppToast.ToneBrushKey(ToastTone.Error) == "UiErrorBrush" &&
+              AppToast.ToneIconData(ToastTone.Success) != AppToast.ToneIconData(ToastTone.Info) &&
+              AppToast.ToneIconData(ToastTone.Error) == AppToast.ToneIconData(ToastTone.Warning),
+            "AppToast exposes the design toast width, accent bar and tone palette including info");
+
+        var banner = new StatusBanner();
+        banner.Title = "تداخل با VPN دیگر";
+        banner.Message = "متن راهنما";
+        banner.Tone = StatusTone.Accent;
+        Check(banner.Title == "تداخل با VPN دیگر" && banner.Message == "متن راهنما" &&
+              banner.Tone == StatusTone.Accent && banner.CornerRadius.TopLeft == 10 &&
+              banner.Child is System.Windows.Controls.Grid &&
+              StatusBanner.ToneResourceKey(StatusTone.Success) == "UiSuccessBrush" &&
+              StatusBanner.ToneResourceKey(StatusTone.Accent) == "UiWarningBrush" &&
+              StatusBanner.ToneResourceKey(StatusTone.Error) == "UiErrorBrush" &&
+              StatusBanner.ToneResourceKey(StatusTone.Muted) == "UiAccentBrush",
+            "StatusBanner component keeps design tone tokens and title/message");
+
+        MessageCenter.Clear();
+        for (int i = 1; i <= 55; i++)
+        {
+            MessageCenter.Add("عنوان " + i, "پیام " + i, i % 2 == 0 ? ToastTone.Success : ToastTone.Info);
+        }
+        var snapshot = MessageCenter.Snapshot();
+        Check(MessageCenter.Count == MessageCenter.MaxEntries &&
+              snapshot.Count == MessageCenter.MaxEntries &&
+              snapshot[0].Title == "عنوان 55" && snapshot[0].Tone == ToastTone.Info &&
+              snapshot[^1].Title == "عنوان 6",
+            "MessageCenter keeps the newest bounded toast messages");
+        MessageCenter.Clear();
+        Check(MessageCenter.Count == 0 && MessageCenter.Snapshot().Count == 0,
+            "MessageCenter clears all messages");
+
+        var lightPalette = TrayMenuPalette.FromTheme(UiThemeMode.Light);
+        var darkPalette = TrayMenuPalette.FromTheme(UiThemeMode.Dark);
+        Check(lightPalette.Window == System.Windows.Media.Color.FromRgb(0xFF, 0xFF, 0xFF) &&
+              lightPalette.Card == System.Windows.Media.Color.FromRgb(0xF4, 0xF6, 0xFA) &&
+              lightPalette.Line == System.Windows.Media.Color.FromRgb(0xDF, 0xE4, 0xEE) &&
+              lightPalette.Text == System.Windows.Media.Color.FromRgb(0x14, 0x1C, 0x2E) &&
+              lightPalette.Accent == System.Windows.Media.Color.FromRgb(0x3B, 0x5B, 0xDB) &&
+              darkPalette.Window == System.Windows.Media.Color.FromRgb(0x0A, 0x10, 0x20) &&
+              darkPalette.Card == System.Windows.Media.Color.FromRgb(0x12, 0x1C, 0x31) &&
+              darkPalette.Line == System.Windows.Media.Color.FromRgb(0x26, 0x35, 0x53) &&
+              darkPalette.Text == System.Windows.Media.Color.FromRgb(0xF2, 0xF7, 0xFF) &&
+              darkPalette.Accent == System.Windows.Media.Color.FromRgb(0x7F, 0xA2, 0xFF) &&
+              darkPalette.Success == System.Windows.Media.Color.FromRgb(0x3E, 0xE0, 0xA0) &&
+              darkPalette.Warning == System.Windows.Media.Color.FromRgb(0xFF, 0xC8, 0x57) &&
+              darkPalette.Error == System.Windows.Media.Color.FromRgb(0xFF, 0x7A, 0x8A),
+            "TrayMenuPalette follows the design light and dark tokens");
+
+        var connected = new QuickStatus { Connected = true, Region = "tr", ServerCn = "Server-A" };
+        var menuSettings = new UiSettings
+        {
+            LastRegion = "tr",
+            LastServerCn = "Server-A",
+            LastServerIp = "1.1.1.1",
+            Favorites = new List<string> { "greenland|Server-1", "us_california|Server-2" },
+        };
+        var connectedMenu = TrayMenuBuilder.Build(connected, busy: false, canCancelConnect: false, menuSettings);
+        Check(connectedMenu.All(e => e.Text != "PiaConfig" && !e.Text.Contains("باز کردن پنجره") &&
+                                     !e.Text.Contains("وضعیت") && !e.Text.StartsWith("اتصال به ")) &&
+              connectedMenu.First().Action == TrayMenuAction.Disconnect &&
+              connectedMenu.Any(e => e.Action == TrayMenuAction.ChangeServer && e.Text == TrayMenuBuilder.ChangeServerText) &&
+              connectedMenu.Any(e => e.Text == TrayMenuBuilder.FavoritesLabel) &&
+              connectedMenu.Count(e => e.Kind == TrayMenuEntryKind.Favorite) == 2 &&
+              connectedMenu.First(e => e.FavoriteRegion == "greenland").CountryCode == "GL" &&
+              connectedMenu.First(e => e.FavoriteRegion == "us_california").CountryCode == "US" &&
+              connectedMenu.Last().Text == TrayMenuBuilder.ExitText && connectedMenu.Last().Tag == "danger",
+            "Tray menu has no status line or open-window item and lists favorites with flags");
+        var disconnected = new QuickStatus { Connected = false };
+        var connectMenu = TrayMenuBuilder.Build(disconnected, busy: false, canCancelConnect: false, menuSettings);
+        var connectItem = connectMenu.First();
+        Check(connectItem.Kind == TrayMenuEntryKind.Action && connectItem.Action == TrayMenuAction.Connect &&
+              connectItem.Text.StartsWith("اتصال به ") && connectItem.Enabled &&
+              TrayMenuBuilder.Build(disconnected, busy: true, canCancelConnect: false, menuSettings).First().Enabled == false,
+            "Tray menu shows the connect-to-last-server action and disables it while busy");
+        var emptyMenu = TrayMenuBuilder.Build(disconnected, busy: false, canCancelConnect: false, new UiSettings());
+        Check(emptyMenu.First().Text == TrayMenuBuilder.ChooseServerText &&
+              emptyMenu.Any(e => e.Text == TrayMenuBuilder.NoFavoritesText && !e.Enabled),
+            "Tray menu offers server selection and an empty-favorites placeholder");
+    }
+
     private static void TestFlagIcons()
     {
         var codes = MainLogic.KnownCountryCodes();
@@ -5467,6 +5575,11 @@ internal static class Program
               settingsVm.AllFeatureRows.Where(r => r.FlagKey.Length > 0)
                   .All(r => r.Badge is "به زودی" or "نیازمند هسته" or "در حال تحقیق"),
             "SettingsPanelViewModel feature rows have badges and reasons");
+        Check(settingsVm.GeneralFeatureRows.Count == 1 &&
+              settingsVm.GeneralFeatureRows[0].FlagKey == "windowsNotifications" &&
+              settingsVm.GeneralFeatureRows.All(r => !r.Title.Contains("زبان") && !r.Title.Contains("English") &&
+                                                     !r.Description.Contains("زبان") && !r.ToolTip.Contains("زبان")),
+            "SettingsPanelViewModel general rows keep Windows notification and remove the English language option");
         settingsVm.ShowFeatureUnavailable(settingsVm.AllFeatureRows[0]);
         Check(settingsVm.HasNote && settingsVm.NoteText == PanelFeatureText.NotImplemented &&
               settingsVm.NoteTone == StatusTone.Accent,
@@ -6105,6 +6218,11 @@ internal static class Program
                 "MiniHomeWindow starts without cards or panel");
             var protectionCard = window.FindName("ProtectionCard") as System.Windows.Controls.Border;
             var selectedCard = window.FindName("SelectedCard") as System.Windows.Controls.Border;
+            var themeResources = window.Resources.MergedDictionaries[0];
+            var baseStyles = themeResources.MergedDictionaries[1];
+            Check(ReferenceEquals(window.TryFindResource(typeof(System.Windows.Controls.ToolTip)),
+                    baseStyles[typeof(System.Windows.Controls.ToolTip)]),
+                "MiniHomeWindow uses the shared ThemeBase tooltip style without a duplicate local style");
             var recentCard = window.FindName("RecentCard") as System.Windows.Controls.Border;
             var ipCard = window.FindName("IpCard") as System.Windows.Controls.Border;
             var trafficCard = window.FindName("TrafficCard") as System.Windows.Controls.Border;
@@ -6312,7 +6430,7 @@ internal static class Program
             var connectionTabButton = window.FindName("SettingsConnectionTabButton") as System.Windows.Controls.Button;
             var entriesTabButton = window.FindName("SettingsDataTabButton") as System.Windows.Controls.Button;
             var themeDarkButton = window.FindName("SettingsThemeDarkButton") as System.Windows.Controls.Button;
-            var settingsNoteText = window.FindName("SettingsNoteText") as System.Windows.Controls.TextBlock;
+            var settingsNoteText = window.FindName("SettingsNoteText") as StatusBanner;
             var settingsSpeed5Button = window.FindName("SettingsSpeedSize5Button") as System.Windows.Controls.Button;
             var openDataFolderButton = window.FindName("SettingsOpenDataFolderButton") as System.Windows.Controls.Button;
             var settingsVersionText = window.FindName("SettingsVersionText") as System.Windows.Controls.TextBlock;
@@ -6378,7 +6496,7 @@ internal static class Program
             window.SettingsPanel.ShowFeatureUnavailable(window.SettingsPanel.AllFeatureRows[0]);
             window.UpdateLayout();
             Check(settingsNoteText is not null && settingsNoteText.Visibility == System.Windows.Visibility.Visible &&
-                  settingsNoteText.Text == PanelFeatureText.NotImplemented,
+                  settingsNoteText.Message == PanelFeatureText.NotImplemented,
                 "MiniHomeWindow settings feature row message is shown");
             window.SettingsPanel.ClearNote();
 
@@ -6389,7 +6507,7 @@ internal static class Program
             var accountLoggedInCard = window.FindName("AccountLoggedInCard") as System.Windows.Controls.Border;
             var accountLoggedInText = window.FindName("AccountLoggedInText") as System.Windows.Controls.TextBlock;
             var accountSessionExpiryText = window.FindName("AccountSessionExpiryText") as System.Windows.Controls.TextBlock;
-            var accountMessageText = window.FindName("AccountMessageText") as System.Windows.Controls.TextBlock;
+            var accountMessageText = window.FindName("AccountMessageText") as StatusBanner;
             var accountLoginButton = window.FindName("AccountLoginButton") as System.Windows.Controls.Button;
             var accountSessionButton = window.FindName("AccountSessionButton") as System.Windows.Controls.Button;
             var accountRenewButton = window.FindName("AccountRenewButton") as System.Windows.Controls.Button;
@@ -6410,7 +6528,7 @@ internal static class Program
                   accountLoginCard is not null && accountLoginCard.Visibility == System.Windows.Visibility.Collapsed &&
                   accountLoggedInText is not null && accountLoggedInText.Text.Contains("tester") &&
                   accountSessionExpiryText is not null && accountSessionExpiryText.Text.Contains("ساعت دیگر") &&
-                  accountMessageText is not null && accountMessageText.Text == "پیام حساب",
+                  accountMessageText is not null && accountMessageText.Message == "پیام حساب",
                 "MiniHomeWindow account page switches to logged-in state");
             window.AccountPanel.SyncLogin("", null, now);
             window.AccountPanel.SetMessage("", StatusTone.Muted);
@@ -6426,6 +6544,7 @@ internal static class Program
             var eventsList = window.FindName("EventsList") as System.Windows.Controls.ItemsControl;
             var eventsCountText = window.FindName("EventsCountText") as System.Windows.Controls.TextBlock;
             var eventsPageText = window.FindName("EventsPageText") as System.Windows.Controls.TextBlock;
+            var eventsMessagesButton = window.FindName("EventsMessagesButton") as System.Windows.Controls.Button;
             var eventsCopyButton = window.FindName("EventsCopyButton") as System.Windows.Controls.Button;
             var eventsCleanButton = window.FindName("EventsCleanButton") as System.Windows.Controls.Button;
             var eventsClearButton = window.FindName("EventsClearButton") as System.Windows.Controls.Button;
@@ -6442,6 +6561,7 @@ internal static class Program
                   eventsList is not null && eventsList.Items.Count == 1 &&
                   eventsCountText is not null && eventsCountText.Text == window.EventsPanel.CountText &&
                   eventsPageText is not null && eventsPageText.Text == window.EventsPanel.PageText &&
+                  eventsMessagesButton is not null && eventsMessagesButton.ToolTip?.ToString() == "مرکز پیام ها" &&
                   eventsCopyButton is not null && eventsCleanButton is not null &&
                   eventsClearButton is not null && eventsRefreshButton is not null &&
                   eventsPrevButton is not null && eventsNextButton is not null &&

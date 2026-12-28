@@ -447,29 +447,6 @@
       </Border>
     </DataTemplate>
 
-    <Style TargetType="ToolTip">
-      <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}"/>
-      <Setter Property="FontSize" Value="12"/>
-      <Setter Property="Foreground" Value="{DynamicResource UiTextBrush}"/>
-      <Setter Property="Background" Value="{DynamicResource UiWindowBrush}"/>
-      <Setter Property="BorderBrush" Value="{DynamicResource UiLineBrush}"/>
-      <Setter Property="BorderThickness" Value="1"/>
-      <Setter Property="Padding" Value="9,5"/>
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="ToolTip">
-            <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="7" Padding="{TemplateBinding Padding}">
-              <Border.Effect>
-                <DropShadowEffect BlurRadius="18" ShadowDepth="4" Opacity="0.32" Color="Black"/>
-              </Border.Effect>
-              <ContentPresenter/>
-            </Border>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-
     <Style x:Key="PanelChipStyle" TargetType="Button">
       <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}"/>
       <Setter Property="FontSize" Value="12"/>
@@ -2176,12 +2153,11 @@
                       </StackPanel>
                     </Border>
 
-                    <TextBlock x:Name="AccountMessageText"
-                               Text="{Binding MessageText}"
-                               Visibility="{Binding HasMessage, Converter={StaticResource BoolToVis}}"
-                               Tag="{Binding MessageTone}"
-                               Style="{StaticResource ToneTagTextStyle}"
-                               FontSize="11.5" TextWrapping="Wrap" Margin="2,7,2,0"/>
+                    <local:StatusBanner x:Name="AccountMessageText"
+                                        Message="{Binding MessageText}"
+                                        Tone="{Binding MessageTone}"
+                                        Visibility="{Binding HasMessage, Converter={StaticResource BoolToVis}}"
+                                        Margin="0,7,0,0"/>
 
                     <Border x:Name="AccountSubscriptionCard"
                             Style="{DynamicResource UiCardFlat}"
@@ -2259,13 +2235,12 @@
                           Tag="{Binding IsAboutTab}" Content="درباره"
                           CommandParameter="6" Click="SettingsTab_Click" Margin="0,0,4,4"/>
                 </WrapPanel>
-                <TextBlock x:Name="SettingsNoteText"
-                           Grid.Row="2"
-                           Text="{Binding NoteText}"
-                           Visibility="{Binding HasNote, Converter={StaticResource BoolToVis}}"
-                           Tag="{Binding NoteTone}"
-                           Style="{StaticResource ToneTagTextStyle}"
-                           FontSize="11.5" TextWrapping="Wrap" Margin="2,0,2,4"/>
+                <local:StatusBanner x:Name="SettingsNoteText"
+                                    Grid.Row="2"
+                                    Message="{Binding NoteText}"
+                                    Tone="{Binding NoteTone}"
+                                    Visibility="{Binding HasNote, Converter={StaticResource BoolToVis}}"
+                                    Margin="0,2,0,6"/>
 
                 <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
                   <StackPanel>
@@ -2411,15 +2386,11 @@
                         <ItemsControl ItemsSource="{Binding BypassFeatureRows}"
                                       ItemTemplate="{StaticResource FeatureRowTemplate}"/>
                       </Border>
-                      <Border Style="{DynamicResource UiCardFlat}" Padding="10" Margin="0,8,0,0">
-                        <StackPanel>
-                          <TextBlock Text="{Binding BypassBannerTitle}"
-                                     Style="{DynamicResource UiBodyText}" FontWeight="SemiBold"
-                                     Foreground="{DynamicResource UiWarningBrush}"/>
-                          <TextBlock Text="{Binding BypassBannerText}" Style="{DynamicResource UiCaptionText}"
-                                     TextWrapping="Wrap" Margin="0,3,0,0"/>
-                        </StackPanel>
-                      </Border>
+                      <local:StatusBanner x:Name="SettingsBypassBanner"
+                                          Tone="Accent"
+                                          Title="{Binding BypassBannerTitle}"
+                                          Message="{Binding BypassBannerText}"
+                                          Margin="0,8,0,0"/>
                     </StackPanel>
 
                     <StackPanel Visibility="{Binding IsGeneralTab, Converter={StaticResource BoolToVis}}">
@@ -2514,7 +2485,7 @@
                                      TextWrapping="Wrap" Margin="0,3,0,0"/>
                         </StackPanel>
                       </Border>
-                      <TextBlock Text="در انتظار هسته و زبان" Style="{StaticResource SettingsSectionTitle}"/>
+                      <TextBlock Text="در انتظار هسته" Style="{StaticResource SettingsSectionTitle}"/>
                       <Border Style="{DynamicResource UiCardFlat}" Padding="6">
                         <ItemsControl ItemsSource="{Binding GeneralFeatureRows}"
                                       ItemTemplate="{StaticResource FeatureRowTemplate}"/>
@@ -2822,6 +2793,9 @@
                                Style="{DynamicResource UiCaptionText}" VerticalAlignment="Center" Margin="7,0,0,0"/>
                   </StackPanel>
                   <WrapPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button x:Name="EventsMessagesButton" Style="{StaticResource PanelChipStyle}"
+                            Content="پیام ها" Click="EventsMessages_Click"
+                            ToolTip="مرکز پیام ها" Margin="0,0,4,0"/>
                     <Button x:Name="EventsCopyButton" Style="{StaticResource PanelChipStyle}"
                             Content="کپی همه" Click="EventsCopy_Click"
                             ToolTip="کپی همه رویدادهای مهم" Margin="0,0,4,0"/>
@@ -2839,10 +2813,11 @@
                 <StackPanel Grid.Row="1" Margin="0,0,0,4">
                   <TextBlock Text="فقط رویدادهای مهم برنامه نمایش داده می شوند: اتصال، ورود، خطاها و هشدارها. رویدادهای قدیمی را می توانید حذف کنید."
                              Style="{DynamicResource UiCaptionText}" TextWrapping="Wrap"/>
-                  <TextBlock x:Name="EventsNoteText" Text="{Binding NoteText}"
-                             Visibility="{Binding HasNote, Converter={StaticResource BoolToVis}}"
-                             Tag="{Binding NoteTone}" Style="{StaticResource ToneTagTextStyle}"
-                             FontSize="11.5" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                  <local:StatusBanner x:Name="EventsNoteText"
+                                      Message="{Binding NoteText}"
+                                      Tone="{Binding NoteTone}"
+                                      Visibility="{Binding HasNote, Converter={StaticResource BoolToVis}}"
+                                      Margin="0,5,0,0"/>
                 </StackPanel>
                 <Grid Grid.Row="2" MinHeight="0">
                   <Border Style="{DynamicResource UiCardFlat}" Padding="0"
@@ -2866,7 +2841,7 @@
                                            Foreground="{DynamicResource UiMutedBrush}"
                                            VerticalAlignment="Center" Margin="0,0,6,0"/>
                                 <Border Grid.Column="1" BorderBrush="{DynamicResource UiLineBrush}"
-                                        BorderThickness="1" CornerRadius="8" Padding="5,1"
+                                        BorderThickness="1" CornerRadius="9" Padding="6,1"
                                         VerticalAlignment="Center" Margin="0,0,6,0">
                                   <TextBlock Text="{Binding LevelText}" Tag="{Binding LevelTone}"
                                              Style="{StaticResource ToneTagTextStyle}" FontSize="10.5" FontWeight="SemiBold"/>
@@ -2881,9 +2856,10 @@
                                 <Button Grid.Column="4" Style="{StaticResource RowIconButtonStyle}"
                                         Click="EventDelete_Click" ToolTip="حذف این رویداد"
                                         AutomationProperties.Name="حذف این رویداد" Margin="4,0,0,0">
-                                  <TextBlock Text="×" FontSize="14"
-                                             Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
-                                             HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                  <Path Width="10" Height="10" Data="M 2,2 L 10,10 M 10,2 L 2,10"
+                                        Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                        StrokeThickness="1.7" StrokeStartLineCap="Round" Stretch="Uniform"
+                                        HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                 </Button>
                               </Grid>
                             </Border>

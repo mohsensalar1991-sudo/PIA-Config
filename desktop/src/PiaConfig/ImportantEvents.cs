@@ -177,7 +177,8 @@ public static class ImportantEvents
             case "PC-1010":
             {
                 var region = Field(message, "region");
-                return region.Length > 0 ? "درخواست اتصال به منطقه " + Ltr(region) : "درخواست اتصال به سرور";
+                var server = ServerLabel(region);
+                return server.Length > 0 ? "درخواست اتصال به سرور " + server : "درخواست اتصال به سرور";
             }
             case "PC-2010":
                 return "توکن ورود PIA دریافت شد";
@@ -199,14 +200,22 @@ public static class ImportantEvents
             case "PC-8120":
             {
                 var region = Field(message, "region");
-                return region.Length > 0
-                    ? "اتصال قطع شد؛ تلاش برای اتصال مجدد به منطقه " + Ltr(region)
+                var server = ServerLabel(region);
+                return server.Length > 0
+                    ? "اتصال قطع شد؛ تلاش برای اتصال مجدد به سرور " + server
                     : "اتصال قطع شد؛ تلاش برای اتصال مجدد";
             }
             case "PC-8115":
             case "PC-8242":
             {
                 var reason = Field(message, "reason");
+                var server = ServerLabel(Field(message, "region"));
+                if (server.Length > 0)
+                {
+                    return reason.Length > 0
+                        ? "اتصال قطع شد؛ سرور: " + server + "؛ دلیل ثبت شده: " + Ltr(reason)
+                        : "اتصال قطع شد؛ سرور: " + server;
+                }
                 return reason.Length > 0
                     ? "اتصال قطع شد؛ دلیل ثبت شده: " + Ltr(reason)
                     : "اتصال قطع شد؛ دلیل در گزارش تشخیصی ثبت شد";
@@ -287,5 +296,13 @@ public static class ImportantEvents
         return message.Substring(idx + marker.Length).Trim();
     }
 
-    public static string Ltr(string value) => "\u2066" + value + "\u2069";
+    private static string ServerLabel(string region)
+    {
+        var value = (region ?? "").Trim();
+        if (value.Length == 0) return "";
+        var name = ServerNaming.ResolveRegionName(value);
+        return Ltr(name.Length > 0 ? name : MainLogic.CleanRegionName(value));
+    }
+
+    public static string Ltr(string value) => MainLogic.Ltr(value);
 }

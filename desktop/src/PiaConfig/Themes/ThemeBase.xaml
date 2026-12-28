@@ -468,6 +468,7 @@
     <Setter Property="Background" Value="{DynamicResource UiWindowBrush}"/>
     <Setter Property="BorderBrush" Value="{DynamicResource UiLineBrush}"/>
     <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="FlowDirection" Value="RightToLeft"/>
     <Setter Property="SnapsToDevicePixels" Value="True"/>
     <Setter Property="Template">
       <Setter.Value>
@@ -505,12 +506,12 @@
                 <ContentPresenter Grid.Column="1" ContentSource="Header"
                                   RecognizesAccessKey="False" VerticalAlignment="Center"/>
                 <Path x:Name="Arrow" Grid.Column="2" Width="10" Height="10" Margin="10,0,0,0"
-                      Data="M 9 6 L 15 12 L 9 18" Stroke="{DynamicResource UiMutedBrush}"
+                      Data="M 15 6 L 9 12 L 15 18" Stroke="{DynamicResource UiMutedBrush}"
                       StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                       StrokeLineJoin="Round" Stretch="Uniform" Visibility="Collapsed"/>
               </Grid>
             </Border>
-            <Popup x:Name="PART_Popup" Placement="Right" AllowsTransparency="True" Focusable="False"
+            <Popup x:Name="PART_Popup" Placement="Left" AllowsTransparency="True" Focusable="False"
                    PopupAnimation="Fade"
                    IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}">
               <Border Background="{DynamicResource UiWindowBrush}" BorderBrush="{DynamicResource UiLineBrush}"

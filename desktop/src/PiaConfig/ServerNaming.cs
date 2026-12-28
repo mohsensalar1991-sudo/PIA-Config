@@ -205,6 +205,7 @@ public static class ServerNaming
     {
         public readonly Dictionary<string, string> ByFavoriteKey = new(StringComparer.OrdinalIgnoreCase);
         public readonly Dictionary<string, string> ByRegionIp = new(StringComparer.OrdinalIgnoreCase);
+        public readonly Dictionary<string, string> ByRegion = new(StringComparer.OrdinalIgnoreCase);
         public readonly Dictionary<string, string> CountryByRegion = new(StringComparer.OrdinalIgnoreCase);
         public string Raw = "";
     }
@@ -252,6 +253,7 @@ public static class ServerNaming
                     var ip = target.Server.Ip ?? "";
                     if (cn.Length > 0) snap.ByFavoriteKey[MainLogic.FavoriteKey(regionId, cn)] = info.DisplayName;
                     if (ip.Length > 0) snap.ByRegionIp[regionId + "|" + ip] = info.DisplayName;
+                    if (regionId.Length > 0 && !snap.ByRegion.ContainsKey(regionId)) snap.ByRegion[regionId] = info.DisplayName;
                     if (regionId.Length > 0) snap.CountryByRegion[regionId] = info.Country;
                 }
                 _snapshot = snap;
@@ -291,5 +293,35 @@ public static class ServerNaming
         var snap = GetSnapshot();
         if (snap.CountryByRegion.TryGetValue(region, out var country)) return country;
         return MainLogic.CleanRegionName(region);
+    }
+
+    /// <summary>
+    /// Readable server name for a region id when only the region is known (for example an event log
+    /// line such as region=us_washington_dc). Prefers the cached server-list display name and falls
+    /// back to "Country - City" built from known country names, never returning underscores.
+    /// </summary>
+    public static string ResolveRegionName(string? regionId)
+    {
+        var region = (regionId ?? "").Trim();
+        if (region.Length == 0) return "";
+        var snap = GetSnapshot();
+        if (snap.ByRegion.TryGetValue(region, out var full) && !string.IsNullOrWhiteSpace(full)) return full;
+        string readable = MainLogic.CleanRegionName(region);
+        if (readable.Length == 0) return "";
+        string code = MainLogic.CountryCodeForRegionId(region);
+        string country = code.Length > 0 ? MainLogic.CountryEnglishName(code) : "";
+        string[] words = readable.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        string city = readable;
+        if (words.Length == 1 && words[0].Length <= 3) city = "";
+        else if (words.Length > 1 && words[0].Length <= 3) city = string.Join(" ", words.Skip(1));
+        if (country.Length > 0)
+        {
+            if (city.Length == 0 || string.Equals(city, country, StringComparison.OrdinalIgnoreCase))
+            {
+                return country;
+            }
+            return country + " - " + city;
+        }
+        return readable;
     }
 }

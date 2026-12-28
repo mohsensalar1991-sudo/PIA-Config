@@ -1,0 +1,168 @@
+using System.Windows;
+using System.Windows.Media;
+
+namespace PiaConfig;
+
+public enum TrayMenuEntryKind { Separator, Action, Label, Favorite }
+
+public enum TrayMenuAction { None, Connect, Disconnect, ChangeServer, Exit }
+
+public sealed record TrayMenuEntry(
+    TrayMenuEntryKind Kind,
+    string Text = "",
+    bool Enabled = true,
+    string Tag = "",
+    TrayMenuAction Action = TrayMenuAction.None,
+    string FavoriteKey = "",
+    string FavoriteRegion = "",
+    string FavoriteCn = "",
+    string CountryCode = "");
+
+/// <summary>
+/// Pure model for the WinForms tray context menu, kept separate from WinForms so tests can verify
+/// its layout: no status line and no "باز کردن پنجره" item, a single connect/disconnect action with
+/// "اتصال به ...", "تغییر سرور…", direct favorite rows with flags, and the danger-colored exit.
+/// </summary>
+public static class TrayMenuBuilder
+{
+    public const string ChangeServerText = "تغییر سرور…";
+    public const string FavoritesLabel = "علاقه مندی ها";
+    public const string NoFavoritesText = "بدون علاقه مندی";
+    public const string ExitText = "خروج از برنامه";
+    public const string DisconnectText = "قطع اتصال";
+    public const string ChooseServerText = "انتخاب سرور و اتصال…";
+
+    public static IReadOnlyList<TrayMenuEntry> Build(
+        QuickStatus status, bool busy, bool canCancelConnect, UiSettings settings)
+    {
+        var entries = new List<TrayMenuEntry>();
+        var safeStatus = status ?? new QuickStatus();
+        settings ??= new UiSettings();
+
+        if (safeStatus.Connected)
+        {
+            bool disconnectEnabled = (busy && canCancelConnect) || (!busy && TrayLogic.NeedsDisconnectPrompt(safeStatus));
+            entries.Add(new TrayMenuEntry(TrayMenuEntryKind.Action, DisconnectText, disconnectEnabled,
+                Action: TrayMenuAction.Disconnect));
+        }
+        else
+        {
+            string lastRegion = (settings.LastRegion ?? "").Trim();
+            if (lastRegion.Length > 0)
+            {
+                string target = ResolveConnectTarget(settings, lastRegion);
+                entries.Add(new TrayMenuEntry(TrayMenuEntryKind.Action,
+                    TrayLogic.ConnectMenuLabel(settings, target), !busy, Action: TrayMenuAction.Connect));
+            }
+            else
+            {
+                entries.Add(new TrayMenuEntry(TrayMenuEntryKind.Action, ChooseServerText, !busy,
+                    Action: TrayMenuAction.ChangeServer));
+            }
+        }
+
+        entries.Add(new TrayMenuEntry(TrayMenuEntryKind.Action, ChangeServerText, true,
+            Action: TrayMenuAction.ChangeServer));
+        entries.Add(new TrayMenuEntry(TrayMenuEntryKind.Separator));
+        entries.Add(new TrayMenuEntry(TrayMenuEntryKind.Label, FavoritesLabel, false, "muted"));
+
+        var favorites = (settings.Favorites ?? new List<string>())
+            .Where(f => !string.IsNullOrWhiteSpace(f))
+            .Select(f => f.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (favorites.Count == 0)
+        {
+            entries.Add(new TrayMenuEntry(TrayMenuEntryKind.Label, NoFavoritesText, false, "muted"));
+        }
+        else
+        {
+            foreach (var favorite in favorites)
+            {
+                string region = favorite;
+                string cn = "";
+                if (MainLogic.TryParseFavoriteKey(favorite, out var parsedRegion, out var parsedCn))
+                {
+                    region = parsedRegion;
+                    cn = parsedCn;
+                }
+                string label = ServerNaming.ResolveDisplayName(region, "", cn);
+                if (label.Length == 0) label = ServerNaming.ResolveRegionName(region);
+                if (label.Length == 0) label = MainLogic.CleanRegionName(region);
+                entries.Add(new TrayMenuEntry(
+                    TrayMenuEntryKind.Favorite,
+                    label,
+                    !busy,
+                    FavoriteKey: favorite,
+                    FavoriteRegion: region,
+                    FavoriteCn: cn,
+                    CountryCode: MainLogic.CountryCodeForRegionId(region)));
+            }
+        }
+
+        entries.Add(new TrayMenuEntry(TrayMenuEntryKind.Separator));
+        entries.Add(new TrayMenuEntry(TrayMenuEntryKind.Action, ExitText, true, "danger",
+            TrayMenuAction.Exit));
+        return entries;
+    }
+
+    private static string ResolveConnectTarget(UiSettings settings, string lastRegion)
+    {
+        string resolved = ServerNaming.ResolveDisplayName(lastRegion, settings.LastServerIp ?? "", settings.LastServerCn ?? "");
+        if (resolved.Length > 0) return resolved;
+        string country = ServerNaming.ResolveCountryName(lastRegion);
+        if (country.Length > 0) return country;
+        return ServerNaming.ResolveRegionName(lastRegion);
+    }
+}
+
+/// <summary>Theme colors for the WinForms tray menu, taken from the same design palette as WPF.</summary>
+public sealed record TrayMenuPalette(
+    Color Window,
+    Color Card,
+    Color Hover,
+    Color Line,
+    Color Text,
+    Color Muted,
+    Color Accent,
+    Color Success,
+    Color Warning,
+    Color Error)
+{
+    public static TrayMenuPalette FromSettings()
+    {
+        return FromTheme(UiTheme.ResolveThemeMode(SettingsStore.Load().ThemeMode));
+    }
+
+    public static TrayMenuPalette FromTheme(UiThemeMode mode)
+    {
+        var theme = UiTheme.LoadThemeResources(mode);
+        Color Get(string key)
+        {
+            var brush = FindBrush(theme, key);
+            return brush is SolidColorBrush solid ? solid.Color : Colors.Transparent;
+        }
+        return new TrayMenuPalette(
+            Get("UiWindowBrush"),
+            Get("UiCardBrush"),
+            Get("UiCardHoverBrush"),
+            Get("UiLineBrush"),
+            Get("UiTextBrush"),
+            Get("UiMutedBrush"),
+            Get("UiAccentBrush"),
+            Get("UiSuccessBrush"),
+            Get("UiWarningBrush"),
+            Get("UiErrorBrush"));
+    }
+
+    private static Brush? FindBrush(ResourceDictionary dictionary, string key)
+    {
+        if (dictionary.Contains(key) && dictionary[key] is Brush direct) return direct;
+        foreach (var merged in dictionary.MergedDictionaries)
+        {
+            var found = FindBrush(merged, key);
+            if (found is not null) return found;
+        }
+        return null;
+    }
+}

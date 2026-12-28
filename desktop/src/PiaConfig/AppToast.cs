@@ -4,21 +4,46 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
+using System.Windows.Shapes;
 using System.Windows.Threading;
 
 namespace PiaConfig;
 
-public enum ToastTone { Success, Error, Warning }
+public enum ToastTone { Success, Error, Warning, Info }
 
-/// <summary>Non-activating themed notification with a colored status light.</summary>
+/// <summary>Non-activating themed notification matching the design v6 toast card.</summary>
 public static class AppToast
 {
+    public const double ToastWidth = 340;
+    public const double AccentWidth = 4;
+
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern bool MessageBeep(uint type);
 
     public static bool ShouldShowToast(UiSettings? settings)
     {
         return settings is null || settings.NotificationsEnabled;
+    }
+
+    internal static string ToneBrushKey(ToastTone tone)
+    {
+        return tone switch
+        {
+            ToastTone.Success => "UiSuccessBrush",
+            ToastTone.Error => "UiErrorBrush",
+            ToastTone.Warning => "UiWarningBrush",
+            _ => "UiAccentBrush",
+        };
+    }
+
+    internal static string ToneIconData(ToastTone tone)
+    {
+        return tone switch
+        {
+            ToastTone.Success => "M 2 7 L 5.5 10.5 L 12 3",
+            ToastTone.Error or ToastTone.Warning => "M 7 2 L 12.5 12 H 1.5 Z M 7 5.2 V 8.5 M 7 10.2 V 10.4",
+            _ => "M 7 2.6 A 4.4 4.4 0 1 0 7 11.4 A 4.4 4.4 0 1 0 7 2.6 M 7 6.3 V 8.6 M 7 9.6 V 9.8",
+        };
     }
 
     public static void Show(string title, string message, ToastTone tone, int durationMs = 4000)
@@ -32,6 +57,7 @@ public static class AppToast
                 app.Dispatcher.BeginInvoke(new Action(() => Show(title, message, tone, durationMs)));
                 return;
             }
+            MessageCenter.Add(title, message, tone);
             var settings = SettingsStore.Load();
             if (!ShouldShowToast(settings)) return;
             if (settings.NotificationSound)
@@ -42,7 +68,8 @@ public static class AppToast
                     {
                         ToastTone.Success => 0x40,
                         ToastTone.Error => 0x10,
-                        _ => 0x30,
+                        ToastTone.Warning => 0x30,
+                        _ => 0x40,
                     });
                 }
                 catch
@@ -61,6 +88,8 @@ public static class AppToast
     private sealed class ToastWindow : Window
     {
         private readonly DispatcherTimer _timer;
+        private readonly Border _card;
+        private bool _closing;
 
         public ToastWindow(string title, string message, ToastTone tone, int durationMs)
         {
@@ -72,7 +101,7 @@ public static class AppToast
             AllowsTransparency = true;
             Background = Brushes.Transparent;
             SizeToContent = SizeToContent.Height;
-            Width = 352;
+            Width = ToastWidth;
             FlowDirection = FlowDirection.RightToLeft;
             var settings = SettingsStore.Load();
             var theme = UiTheme.LoadThemeResources(UiTheme.ResolveThemeMode(settings.ThemeMode));
@@ -80,13 +109,8 @@ public static class AppToast
             var lineBrush = ResourceBrush(theme, "UiLineBrush", Brushes.Gray);
             var textBrush = ResourceBrush(theme, "UiTextBrush", Brushes.White);
             var mutedBrush = ResourceBrush(theme, "UiMutedBrush", Brushes.Gray);
-            var toneBrush = ResourceBrush(theme, tone switch
-            {
-                ToastTone.Success => "UiSuccessBrush",
-                ToastTone.Error => "UiErrorBrush",
-                _ => "UiWarningBrush",
-            }, Brushes.Orange);
-            var toneColor = toneBrush is SolidColorBrush solid ? solid.Color : Colors.Orange;
+            var toneBrush = ResourceBrush(theme, ToneBrushKey(tone), Brushes.SteelBlue);
+            var toneColor = toneBrush is SolidColorBrush solid ? solid.Color : Colors.SteelBlue;
             var toneSoft = new SolidColorBrush(Color.FromArgb(41, toneColor.R, toneColor.G, toneColor.B));
             toneSoft.Freeze();
             FontFamily = theme["UiFontFamily"] as FontFamily ?? UiTheme.LoadAppFont();
@@ -95,11 +119,19 @@ public static class AppToast
             TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
             TextOptions.SetTextRenderingMode(this, TextRenderingMode.ClearType);
 
-            var symbol = tone switch
+            var iconPath = new Path
             {
-                ToastTone.Success => "✓",
-                ToastTone.Error => "!",
-                _ => "!",
+                Width = 14,
+                Height = 14,
+                Data = Geometry.Parse(ToneIconData(tone)),
+                Stroke = toneBrush,
+                StrokeThickness = 1.7,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round,
+                StrokeLineJoin = PenLineJoin.Round,
+                Stretch = Stretch.Uniform,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
             };
             var iconBadge = new Border
             {
@@ -109,15 +141,7 @@ public static class AppToast
                 Background = toneSoft,
                 VerticalAlignment = VerticalAlignment.Top,
                 Margin = new Thickness(0, 2, 8, 0),
-                Child = new TextBlock
-                {
-                    Text = symbol,
-                    Foreground = toneBrush,
-                    FontSize = 12,
-                    FontWeight = FontWeights.SemiBold,
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center,
-                },
+                Child = iconPath,
             };
             var titleText = new TextBlock
             {
@@ -125,6 +149,7 @@ public static class AppToast
                 FontWeight = FontWeights.Bold,
                 Foreground = textBrush,
                 FontSize = 12.5,
+                TextWrapping = TextWrapping.Wrap,
             };
             var bodyText = new TextBlock
             {
@@ -149,7 +174,7 @@ public static class AppToast
                 VerticalAlignment = VerticalAlignment.Top,
                 Focusable = false,
             };
-            closeButton.Click += (_, _) => Close();
+            closeButton.Click += (_, _) => BeginFadeOut();
 
             var contentGrid = new Grid { Margin = new Thickness(10, 8, 10, 8) };
             contentGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -163,7 +188,7 @@ public static class AppToast
             contentGrid.Children.Add(closeButton);
 
             var inner = new Grid();
-            inner.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(4) });
+            inner.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(AccentWidth) });
             inner.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             var accentBar = new Border
             {
@@ -176,7 +201,7 @@ public static class AppToast
             Grid.SetColumn(contentGrid, 1);
             inner.Children.Add(contentGrid);
 
-            var card = new Border
+            _card = new Border
             {
                 Background = windowBrush,
                 BorderBrush = lineBrush,
@@ -192,18 +217,18 @@ public static class AppToast
                     BlurRadius = 32,
                     ShadowDepth = 8,
                     Direction = 270,
-                    Opacity = 0.4,
+                    Opacity = 0.38,
                     Color = Colors.Black,
                 },
             };
-            card.MouseLeftButtonDown += (_, _) => Close();
-            Content = card;
+            _card.MouseLeftButtonDown += (_, _) => BeginFadeOut();
+            Content = _card;
 
             _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(Math.Max(1000, durationMs)) };
             _timer.Tick += (_, _) =>
             {
                 _timer.Stop();
-                Close();
+                BeginFadeOut();
             };
             Loaded += (_, _) =>
             {
@@ -212,16 +237,35 @@ public static class AppToast
                 Top = Math.Max(area.Top + 8, area.Bottom - ActualHeight - 8);
                 var duration = TimeSpan.FromMilliseconds(180);
                 var ease = new QuadraticEase { EasingMode = EasingMode.EaseOut };
-                if (card.RenderTransform is TranslateTransform translate)
+                if (_card.RenderTransform is TranslateTransform translate)
                 {
                     translate.BeginAnimation(TranslateTransform.YProperty,
                         new DoubleAnimation(8, 0, duration) { EasingFunction = ease, FillBehavior = FillBehavior.Stop });
                 }
-                card.BeginAnimation(OpacityProperty,
+                _card.BeginAnimation(OpacityProperty,
                     new DoubleAnimation(0, 1, duration) { EasingFunction = ease, FillBehavior = FillBehavior.Stop });
                 _timer.Start();
             };
             Closed += (_, _) => _timer.Stop();
+        }
+
+        private void BeginFadeOut()
+        {
+            if (_closing) return;
+            _closing = true;
+            _timer.Stop();
+            var duration = TimeSpan.FromMilliseconds(160);
+            var ease = new QuadraticEase { EasingMode = EasingMode.EaseIn };
+            var fade = new DoubleAnimation(0, duration) { EasingFunction = ease };
+            fade.Completed += (_, _) =>
+            {
+                try { Close(); } catch { }
+            };
+            if (_card.RenderTransform is TranslateTransform translate)
+            {
+                translate.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(4, duration) { EasingFunction = ease });
+            }
+            BeginAnimation(OpacityProperty, fade);
         }
     }
 
