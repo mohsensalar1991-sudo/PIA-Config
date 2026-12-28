@@ -33,6 +33,20 @@ jobs:
         run: |
           dotnet run --project desktop/tests/PiaConfig.Tests/PiaConfig.Tests.csproj -c Release
           if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Mini Home state screenshots
+        shell: pwsh
+        env:
+          PIACONFIG_MINI_SCREENSHOT_DIR: ${{ runner.temp }}\mini-screenshots
+        run: |
+          dotnet run --project desktop/tests/PiaConfig.Tests/PiaConfig.Tests.csproj -c Release
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Upload Mini Home screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: MiniHomeScreenshots
+          path: ${{ runner.temp }}/mini-screenshots/*.png
+          if-no-files-found: warn
       - name: Tray UI startup smoke
         shell: pwsh
         run: |

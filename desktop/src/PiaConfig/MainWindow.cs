@@ -1101,6 +1101,39 @@ public sealed class MainWindow : Window
         SelectTab(true);
     }
 
+    public void ShowLoginPage()
+    {
+        ShowPage(false);
+        if (string.IsNullOrEmpty(CredentialStore.LoadUsername()))
+        {
+            try
+            {
+                _userBox.Focus();
+            }
+            catch
+            {
+            }
+        }
+    }
+
+    private void NewUiButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_tray is not null)
+        {
+            _tray.SwitchToNewUi();
+            return;
+        }
+        try
+        {
+            var settings = SettingsStore.Load();
+            settings.FeatureFlags.NewUi = true;
+            SettingsStore.Save(settings);
+        }
+        catch
+        {
+        }
+    }
+
     private Grid BuildHomeView()
     {
         var host = new Grid { Margin = new Thickness(18, 8, 18, 14) };
@@ -1216,6 +1249,14 @@ public sealed class MainWindow : Window
         stack.Children.Add(favCaption);
         _homeFavoritesPanel = new StackPanel { Margin = new Thickness(0, 7, 0, 0) };
         stack.Children.Add(_homeFavoritesPanel);
+
+        var newUiButton = MakeButton("رابط تازه (آزمایشی)", "SecondaryButton", NewUiButton_Click);
+        newUiButton.HorizontalAlignment = HorizontalAlignment.Center;
+        newUiButton.Margin = new Thickness(0, 14, 0, 0);
+        newUiButton.ToolTip = "نمایش پنجره آزمایشی Mini Home";
+        AutomationProperties.SetName(newUiButton, "رابط تازه آزمایشی");
+        stack.Children.Add(newUiButton);
+
         scroll.Content = stack;
         host.Children.Add(scroll);
         return host;

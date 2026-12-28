@@ -29,6 +29,7 @@ public sealed class FeatureFlags
     public bool MultiHop { get; set; }
     public bool PiaProxy { get; set; }
     public bool PlanInfo { get; set; }
+    public bool NewUi { get; set; }
 }
 
 public sealed class UiSettings
@@ -45,6 +46,8 @@ public sealed class UiSettings
     public double? WindowHeight { get; set; }
     public double? HomeWindowWidth { get; set; }
     public double? HomeWindowHeight { get; set; }
+    public double? MiniWindowLeft { get; set; }
+    public double? MiniWindowTop { get; set; }
     public bool WindowMaximized { get; set; }
     public List<double> ColumnWidths { get; set; } = new();
     public List<int> ColumnOrder { get; set; } = new();
@@ -126,6 +129,8 @@ public static class SettingsStore
         settings.HomeWindowHeight = SanitizeDimension(settings.HomeWindowHeight);
         settings.WindowLeft = SanitizeCoordinate(settings.WindowLeft);
         settings.WindowTop = SanitizeCoordinate(settings.WindowTop);
+        settings.MiniWindowLeft = SanitizeCoordinate(settings.MiniWindowLeft);
+        settings.MiniWindowTop = SanitizeCoordinate(settings.MiniWindowTop);
 
         settings.ColumnWidths = SanitizeColumnWidths(settings.ColumnWidths);
         settings.ColumnOrder = SanitizeColumnOrder(settings.ColumnOrder);

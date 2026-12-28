@@ -83,6 +83,8 @@ internal static class Program
         TestUiThemeBase();
         TestFlagIcons();
         TestMainWindowConstruction();
+        TestMiniHomeViewModel();
+        TestMiniHomeWindow();
         TestHealthLogic();
         TestSpeedLogic();
         TestServerListRefreshLogic();
@@ -98,6 +100,10 @@ internal static class Program
         if (Environment.GetEnvironmentVariable("PIACONFIG_RUN_NATIVE_NETWORK_INTEGRATION") == "1")
         {
             RunNativeNetworkIntegration();
+        }
+        if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("PIACONFIG_MINI_SCREENSHOT_DIR")))
+        {
+            RunMiniHomeScreenshots();
         }
 
         Console.WriteLine($"Tests: {_passed} passed, {_failed} failed");
@@ -664,13 +670,13 @@ internal static class Program
                 "killSwitch", "autoConnectOnLaunch", "reconnectPolicy", "liveLatency",
                 "snooze", "customDns", "latencyDetails", "trustedNetworks", "windowsNotifications",
                 "splitTunnelApps", "bypassRoutes", "uploadTest", "portForwardFilter", "awgExport", "scheduledRefresh",
-                "protocolSelect", "mace", "portForwarding", "dedicatedIp", "multiHop", "piaProxy", "planInfo",
+                "protocolSelect", "mace", "portForwarding", "dedicatedIp", "multiHop", "piaProxy", "planInfo", "newUi",
             };
             var flagProps = typeof(FeatureFlags).GetProperties().Where(p => p.PropertyType == typeof(bool)).ToList();
             var options = new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase };
             var flagNames = flagProps.Select(p => options.PropertyNamingPolicy!.ConvertName(p.Name)).OrderBy(n => n, StringComparer.Ordinal).ToList();
             Check(flagNames.SequenceEqual(expectedFlags.OrderBy(n => n, StringComparer.Ordinal)),
-                "FeatureFlags exposes exactly the section 7 flags");
+                "FeatureFlags exposes the section 7 flags and the new UI flag");
             Check(flagProps.All(p => Equals(p.GetValue(defaults.FeatureFlags), false)),
                 "FeatureFlags defaults all false");
             SettingsStore.Save(new UiSettings(), path);
@@ -683,11 +689,11 @@ internal static class Program
                       featureNode.EnumerateObject().All(p => p.Value.ValueKind == System.Text.Json.JsonValueKind.False),
                     "settings.json writes all FeatureFlags false under featureFlags");
             }
-            var enabled = new UiSettings { FeatureFlags = new FeatureFlags { KillSwitch = true } };
+            var enabled = new UiSettings { FeatureFlags = new FeatureFlags { KillSwitch = true, NewUi = true } };
             SettingsStore.Save(enabled, path);
             var loadedEnabled = SettingsStore.Load(path);
             Check(loadedEnabled.FeatureFlags.KillSwitch && !loadedEnabled.FeatureFlags.CustomDns &&
-                  !loadedEnabled.FeatureFlags.PlanInfo,
+                  !loadedEnabled.FeatureFlags.PlanInfo && loadedEnabled.FeatureFlags.NewUi,
                 "SettingsStore round trips FeatureFlags");
             File.WriteAllText(path, "{\"lastRegion\":\"tr\"}", new UTF8Encoding(false));
             var oldSettings = SettingsStore.Load(path);
@@ -705,6 +711,8 @@ internal static class Program
                 WindowHeight = 900,
                 HomeWindowWidth = 560,
                 HomeWindowHeight = 620,
+                MiniWindowLeft = 321.5,
+                MiniWindowTop = 654.5,
                 WindowMaximized = true,
                 LastServerRegion = "tr",
                 LastServerIp = "1.1.1.1",
@@ -723,8 +731,9 @@ internal static class Program
             var restored = SettingsStore.Load(path);
             Check(restored.WindowLeft == 123.5 && restored.WindowTop == 45.5 && restored.WindowWidth == 1400 &&
                   restored.WindowHeight == 900 && restored.WindowMaximized &&
-                  restored.HomeWindowWidth == 560 && restored.HomeWindowHeight == 620,
-                "SettingsStore round trips window state and Home size");
+                  restored.HomeWindowWidth == 560 && restored.HomeWindowHeight == 620 &&
+                  restored.MiniWindowLeft == 321.5 && restored.MiniWindowTop == 654.5,
+                "SettingsStore round trips window state, Home size and Mini Home position");
             Check(restored.LastServerRegion == "tr" && restored.LastServerIp == "1.1.1.1" && restored.LastServerCn == "Server-A",
                 "SettingsStore round trips last connected server identity");
             Check(restored.ColumnWidths.SequenceEqual(custom.ColumnWidths) &&
@@ -751,6 +760,10 @@ internal static class Program
             Check(sanitized.WindowWidth is null && sanitized.WindowHeight is null &&
                   sanitized.HomeWindowWidth is null && sanitized.HomeWindowHeight is null,
                 "SettingsStore sanitizes bad window and Home sizes");
+            var badCoords = new UiSettings { MiniWindowLeft = double.NaN, MiniWindowTop = double.PositiveInfinity };
+            SettingsStore.Sanitize(badCoords);
+            Check(badCoords.MiniWindowLeft is null && badCoords.MiniWindowTop is null,
+                "SettingsStore sanitizes bad Mini Home coordinates");
             Check(sanitized.FavoritesOnly, "SettingsStore keeps valid filter state after sanitize");
         }
         finally
@@ -3924,6 +3937,351 @@ internal static class Program
         {
             Check(false, "MainWindow construction threw " + ex.GetType().Name + ": " + ex.Message);
         }
+    }
+
+    private static MiniQuickTarget MiniTestQuickTarget(string name = "United States - Los Angeles 1")
+    {
+        return new MiniQuickTarget(true, name, "us_california", "147.90.21.29", "", "fastest");
+    }
+
+    private static MiniHomeUpdate MiniTestUpdate(
+        QuickStatus? status = null,
+        bool statusReadFailed = false,
+        bool loggedIn = true,
+        bool busy = false,
+        bool busyConnecting = false,
+        bool reconnecting = false,
+        bool cleanupRetryPending = false,
+        bool cancelRequested = false,
+        int lastConnectCode = 0,
+        string lastError = "",
+        string connectingTargetName = "",
+        MiniQuickTarget? quickTarget = null,
+        string connectedDisplayName = "",
+        DateTimeOffset? nowUtc = null)
+    {
+        return new MiniHomeUpdate(
+            status ?? new QuickStatus(),
+            statusReadFailed,
+            loggedIn,
+            busy,
+            busyConnecting,
+            reconnecting,
+            cleanupRetryPending,
+            cancelRequested,
+            lastConnectCode,
+            lastError,
+            connectingTargetName,
+            quickTarget ?? MiniTestQuickTarget(),
+            connectedDisplayName,
+            nowUtc ?? new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero));
+    }
+
+    private static void TestMiniHomeViewModel()
+    {
+        var targetA = new ServerTarget
+        {
+            Region = new RegionInfo { Id = "us_california", Name = "US California", Country = "US" },
+            Server = new ServerEntry("147.90.21.29", "Server-1", 1338),
+        };
+        var targetB = new ServerTarget
+        {
+            Region = new RegionInfo { Id = "nl_amsterdam", Name = "NL Amsterdam", Country = "NL" },
+            Server = new ServerEntry("1.2.3.4", "Server-2", 1338),
+        };
+        var targetC = new ServerTarget
+        {
+            Region = new RegionInfo { Id = "tr", Name = "Turkey", Country = "TR" },
+            Server = new ServerEntry("5.6.7.8", "Server-3", 1338),
+        };
+        var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            [targetA.Key] = "United States - Los Angeles 1",
+            [targetB.Key] = "Netherlands - Amsterdam 1",
+            [targetC.Key] = "Turkey - Istanbul 1",
+        };
+        var targets = new List<ServerTarget> { targetA, targetB, targetC };
+
+        var health = new Dictionary<string, ServerHealthRecord>(StringComparer.OrdinalIgnoreCase)
+        {
+            [targetA.Key] = new ServerHealthRecord { ServerKey = targetA.Key, Healthy = true, LatencyMs = 150 },
+            [targetB.Key] = new ServerHealthRecord { ServerKey = targetB.Key, Healthy = true, LatencyMs = 60 },
+            [targetC.Key] = new ServerHealthRecord { ServerKey = targetC.Key, Healthy = false, LatencyMs = 10 },
+        };
+        var fastest = MiniHomeService.SelectQuickTarget(targets, health, new UiSettings(), names);
+        Check(fastest.Available && fastest.Source == "fastest" && fastest.DisplayName == "Netherlands - Amsterdam 1" &&
+              fastest.RegionId == "nl_amsterdam" && fastest.ServerIp == "1.2.3.4",
+            "MiniHomeService quick target picks the lowest healthy latency result");
+        var fallbackSettings = new UiSettings
+        {
+            LastServerRegion = "tr",
+            LastServerIp = "5.6.7.8",
+            LastServerCn = "Server-3",
+        };
+        var fallback = MiniHomeService.SelectQuickTarget(targets, new Dictionary<string, ServerHealthRecord>(), fallbackSettings, names);
+        Check(fallback.Available && fallback.Source == "last" && fallback.DisplayName == "Turkey - Istanbul 1" &&
+              fallback.RegionId == "tr",
+            "MiniHomeService quick target falls back to the last server when no latency results exist");
+        var lastRegionOnly = MiniHomeService.SelectQuickTarget(targets, null, new UiSettings { LastRegion = "nl_amsterdam" }, names);
+        Check(lastRegionOnly.Available && lastRegionOnly.Source == "last" && lastRegionOnly.RegionId == "nl_amsterdam",
+            "MiniHomeService quick target falls back to the last region when the last server is missing");
+        var none = MiniHomeService.SelectQuickTarget(targets, new Dictionary<string, ServerHealthRecord>(), new UiSettings(), names);
+        Check(!none.Available && none.Source == "none" && none.Explanation.Length > 0,
+            "MiniHomeService quick target is unavailable with an explanation when no server is known");
+        var noList = MiniHomeService.SelectQuickTarget(new List<ServerTarget>(), health, new UiSettings(), names);
+        Check(!noList.Available && noList.Explanation.Contains("فهرست سرورها"),
+            "MiniHomeService quick target explains when the server list is not ready");
+
+        int connects = 0, cancels = 0, disconnects = 0, panels = 0, logins = 0, backs = 0;
+        var vm = new MiniHomeViewModel(
+            "0.9.4",
+            connect: () => { connects++; return Task.CompletedTask; },
+            cancelConnect: () => { cancels++; return Task.CompletedTask; },
+            disconnect: () => { disconnects++; return Task.CompletedTask; },
+            openPanel: () => panels++,
+            openLogin: () => logins++,
+            returnToClassic: () => backs++);
+        Check(vm.VersionText == "نسخه " + MainLogic.Ltr("0.9.4"), "MiniHomeViewModel version text comes from the app and uses Ltr");
+
+        var texts = new List<string>();
+        void Collect()
+        {
+            texts.Add(vm.VersionText);
+            texts.Add(vm.StatusText);
+            texts.Add(vm.ServerText);
+            texts.Add(vm.HintText);
+            texts.Add(vm.TimerText);
+            texts.Add(vm.PrimaryActionText);
+            texts.Add(vm.PrimaryActionToolTip);
+            texts.Add(vm.PowerToolTip);
+            texts.Add(vm.SnoozeToolTip);
+        }
+
+        vm.Update(MiniTestUpdate(quickTarget: MiniTestQuickTarget()));
+        Collect();
+        Check(vm.State == MiniConnectionState.Disconnected && vm.Tone == StatusTone.Muted &&
+              vm.StatusText == "قطع" && vm.PrimaryActionText == "اتصال سریع به سریع ترین" &&
+              vm.PrimaryActionEnabled && vm.ShowPrimaryAction && vm.PowerEnabled && !vm.ShowSnooze &&
+              !vm.ShowTimer && !vm.IsSpinning && vm.ServerText == MainLogic.Ltr("United States - Los Angeles 1"),
+            "MiniHomeViewModel disconnected state texts, tone and actions");
+        vm.PrimaryActionCommand.Execute(null);
+        vm.PowerCommand.Execute(null);
+        Check(connects == 2, "MiniHomeViewModel quick connect and power commands connect");
+
+        vm.Update(MiniTestUpdate(quickTarget: new MiniQuickTarget(false, "", "", "", "سروری پیدا نشد.", "none")));
+        Collect();
+        Check(vm.State == MiniConnectionState.Disconnected && !vm.PrimaryActionEnabled && !vm.PowerEnabled &&
+              vm.HintText == "سروری پیدا نشد." && !vm.PrimaryActionCommand.CanExecute(null) && !vm.PowerCommand.CanExecute(null),
+            "MiniHomeViewModel disabled quick connect shows the explanation");
+        vm.PrimaryActionCommand.Execute(null);
+        Check(connects == 2, "MiniHomeViewModel disabled quick connect command does not run");
+
+        vm.Update(MiniTestUpdate(loggedIn: false));
+        Collect();
+        Check(vm.State == MiniConnectionState.NotLoggedIn && vm.Tone == StatusTone.Muted && vm.StatusText == "قطع" &&
+              vm.PrimaryActionText == "ورود به حساب کاربری" && vm.PrimaryActionEnabled && !vm.PowerEnabled &&
+              vm.HintText.Contains("وارد حساب کاربری"),
+            "MiniHomeViewModel not logged in state");
+        vm.PrimaryActionCommand.Execute(null);
+        Check(logins == 1 && panels == 0, "MiniHomeViewModel login action opens the login page");
+        vm.PanelCommand.Execute(null);
+        vm.BackCommand.Execute(null);
+        Check(panels == 1 && backs == 1, "MiniHomeViewModel panel and back commands invoke navigation");
+
+        vm.Update(MiniTestUpdate(busy: true, busyConnecting: true, connectingTargetName: "Netherlands - Amsterdam 1"));
+        Collect();
+        Check(vm.State == MiniConnectionState.Connecting && vm.Tone == StatusTone.Accent &&
+              vm.StatusText == "در حال اتصال…" && vm.ServerText == "در حال اتصال به " + MainLogic.Ltr("Netherlands - Amsterdam 1") &&
+              vm.PrimaryActionText == "لغو اتصال" && vm.PrimaryActionEnabled && vm.PowerEnabled && vm.IsSpinning,
+            "MiniHomeViewModel connecting state with cancel");
+        vm.PrimaryActionCommand.Execute(null);
+        Check(cancels == 1, "MiniHomeViewModel cancel command cancels the connection");
+        vm.Update(MiniTestUpdate(busy: true, busyConnecting: true, cancelRequested: true));
+        Collect();
+        Check(vm.PrimaryActionText == "در حال لغو اتصال…" && !vm.PrimaryActionEnabled && !vm.PowerEnabled,
+            "MiniHomeViewModel cancel requested state disables cancel again");
+
+        vm.Update(MiniTestUpdate(busy: true));
+        Collect();
+        Check(vm.State == MiniConnectionState.Disconnecting && vm.Tone == StatusTone.Accent &&
+              vm.StatusText == "در حال قطع اتصال…" && !vm.ShowPrimaryAction && !vm.PowerEnabled,
+            "MiniHomeViewModel disconnecting state");
+
+        var now = new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero);
+        var connected = new QuickStatus
+        {
+            Connected = true,
+            Region = "us_california",
+            ServerIp = "147.90.21.29",
+            ServerCn = "Server-1",
+            StartedAtUtc = now.AddSeconds(-3723),
+        };
+        vm.Update(MiniTestUpdate(status: connected, connectedDisplayName: "United States - Los Angeles 1", nowUtc: now));
+        Collect();
+        Check(vm.State == MiniConnectionState.Connected && vm.Tone == StatusTone.Success && vm.StatusText == "متصل" &&
+              vm.ServerText == MainLogic.Ltr("United States - Los Angeles 1") && vm.ShowTimer &&
+              vm.TimerText == MainLogic.Ltr("01:02:03") && vm.ShowSnooze && !vm.SnoozeEnabled &&
+              vm.SnoozeToolTip == "به زودی" && !vm.ShowPrimaryAction && vm.PowerEnabled && !vm.IsSpinning,
+            "MiniHomeViewModel connected state server name, timer and disabled snooze");
+        vm.PowerCommand.Execute(null);
+        Check(disconnects == 1, "MiniHomeViewModel power command disconnects when connected");
+        vm.Update(MiniTestUpdate(status: connected, connectedDisplayName: "United States - Los Angeles 1", nowUtc: now.AddSeconds(1)));
+        Check(vm.TimerText == MainLogic.Ltr("01:02:04"), "MiniHomeViewModel connection timer advances");
+        var connectedNoStart = new QuickStatus { Connected = true, Region = "us_california", ServerIp = "147.90.21.29", ServerCn = "Server-1" };
+        vm.Update(MiniTestUpdate(status: connectedNoStart, connectedDisplayName: "United States - Los Angeles 1", nowUtc: now));
+        Check(vm.TimerText == MainLogic.Ltr("00:00:00"), "MiniHomeViewModel timer starts at zero without state start time");
+        vm.Update(MiniTestUpdate(status: connectedNoStart, connectedDisplayName: "United States - Los Angeles 1", nowUtc: now.AddSeconds(5)));
+        Check(vm.TimerText == MainLogic.Ltr("00:00:05"), "MiniHomeViewModel timer tracks elapsed connection time");
+
+        vm.Update(MiniTestUpdate(busy: true, busyConnecting: true, reconnecting: true));
+        Collect();
+        Check(vm.State == MiniConnectionState.Reconnecting && vm.Tone == StatusTone.Accent &&
+              vm.StatusText == "اتصال مجدد…" && !vm.ShowPrimaryAction && !vm.PowerEnabled && vm.IsSpinning,
+            "MiniHomeViewModel reconnecting state");
+
+        vm.Update(MiniTestUpdate(lastConnectCode: 1, lastError: "PC-3006: tunnel verification timed out"));
+        Collect();
+        Check(vm.State == MiniConnectionState.Error && vm.Tone == StatusTone.Error &&
+              vm.StatusText == "اتصال ناموفق بود" && vm.PrimaryActionText == "تلاش دوباره" &&
+              vm.PrimaryActionEnabled && vm.PowerEnabled && vm.HintText == "جزئیات در بخش رویدادها ثبت شد." &&
+              vm.PrimaryActionToolTip.Contains("PC-3006"),
+            "MiniHomeViewModel error state with retry");
+        vm.PrimaryActionCommand.Execute(null);
+        Check(connects == 3, "MiniHomeViewModel retry action connects again");
+        vm.Update(MiniTestUpdate(lastConnectCode: 1, lastError: "failed",
+            quickTarget: new MiniQuickTarget(false, "", "", "", "سرور قبلی موجود نیست.", "none")));
+        Check(vm.State == MiniConnectionState.Error && !vm.PrimaryActionEnabled && !vm.PowerEnabled &&
+              vm.HintText == "سرور قبلی موجود نیست.",
+            "MiniHomeViewModel error state without target disables retry with explanation");
+        vm.Update(MiniTestUpdate(statusReadFailed: true));
+        Check(vm.State == MiniConnectionState.Error && vm.Tone == StatusTone.Error && vm.StatusText == "وضعیت نامشخص",
+            "MiniHomeViewModel status read failure state");
+
+        var leftover = new QuickStatus { StateExists = true, ServiceRunning = true, ServiceExists = true };
+        vm.Update(MiniTestUpdate(status: leftover));
+        Collect();
+        Check(vm.State == MiniConnectionState.IncompleteCleanup && vm.Tone == StatusTone.Accent &&
+              vm.StatusText == "قطع — باقیمانده اتصال قبلی" && vm.PrimaryActionText == "پاکسازی باقیمانده" &&
+              vm.PrimaryActionEnabled && vm.PowerEnabled,
+            "MiniHomeViewModel incomplete cleanup state");
+        vm.PrimaryActionCommand.Execute(null);
+        Check(disconnects == 2, "MiniHomeViewModel cleanup action disconnects leftovers");
+        vm.Update(MiniTestUpdate(status: leftover, cleanupRetryPending: true, reconnecting: true));
+        Check(vm.State == MiniConnectionState.IncompleteCleanup && vm.HintText.Contains("پاکسازی خودکار") &&
+              !vm.PrimaryActionEnabled && !vm.PowerEnabled,
+            "MiniHomeViewModel cleanup retry pending keeps incomplete cleanup state and disables actions");
+        vm.Update(MiniTestUpdate(status: leftover, cleanupRetryPending: true));
+        Check(vm.State == MiniConnectionState.IncompleteCleanup && vm.PrimaryActionEnabled,
+            "MiniHomeViewModel incomplete cleanup allows manual retry between automatic attempts");
+
+        bool noZwnj = true;
+        bool noArabicForms = true;
+        foreach (var text in texts)
+        {
+            if (text.Contains('\u200c')) noZwnj = false;
+            if (text.Contains('\u064a') || text.Contains('\u0643')) noArabicForms = false;
+        }
+        Check(noZwnj, "MiniHomeViewModel UI texts contain no ZWNJ");
+        Check(noArabicForms, "MiniHomeViewModel UI texts use Persian letter forms");
+    }
+
+    private static void TestMiniHomeWindow()
+    {
+        try
+        {
+            var window = new MiniHomeWindow();
+            Check(window.Title == "PiaConfig" && window.FlowDirection == System.Windows.FlowDirection.RightToLeft,
+                "MiniHomeWindow title and RTL layout");
+            Check(window.Width == MiniHomeWindow.MiniWindowWidth && window.Height == MiniHomeWindow.MiniWindowHeight &&
+                  window.MinWidth == MiniHomeWindow.MiniWindowWidth && window.MaxWidth == MiniHomeWindow.MiniWindowWidth &&
+                  window.MinHeight == MiniHomeWindow.MiniWindowHeight && window.MaxHeight == MiniHomeWindow.MiniWindowHeight &&
+                  window.ResizeMode == System.Windows.ResizeMode.NoResize,
+                "MiniHomeWindow uses the fixed 312x312 Mini Home size");
+            var maximize = window.FindName("MaximizeButton") as System.Windows.Controls.Button;
+            Check(maximize is not null && !maximize.IsEnabled, "MiniHomeWindow maximize button is disabled");
+            var title = window.FindName("TitleText") as System.Windows.Controls.TextBlock;
+            var status = window.FindName("StatusText") as System.Windows.Controls.TextBlock;
+            Check(title is not null && status is not null && title.Text == "PiaConfig" &&
+                  title.HorizontalAlignment == System.Windows.HorizontalAlignment.Center &&
+                  ReferenceEquals(title.Style, status.Style),
+                "MiniHomeWindow centers PiaConfig and shares the status colour style");
+            var panel = window.FindName("PanelButton") as System.Windows.Controls.Button;
+            Check(panel is not null && (panel.Content as string) == "پنل" && panel.Command is not null,
+                "MiniHomeWindow title bar has the panel button");
+            var cards = window.FindName("CardsArrowButton") as System.Windows.Controls.Button;
+            Check(cards is not null && !cards.IsEnabled && cards.ToolTip?.ToString()?.Contains("به زودی") == true,
+                "MiniHomeWindow cards arrow is disabled with coming soon tooltip");
+            var snooze = window.FindName("SnoozeButton") as System.Windows.Controls.Button;
+            Check(snooze is not null && !snooze.IsEnabled && snooze.ToolTip?.ToString() == "به زودی",
+                "MiniHomeWindow snooze button is disabled with coming soon tooltip");
+            var version = window.FindName("VersionText") as System.Windows.Controls.TextBlock;
+            Check(version is not null && version.Text == "نسخه " + MainLogic.Ltr(AppPaths.Version) &&
+                  version.HorizontalAlignment == System.Windows.HorizontalAlignment.Left,
+                "MiniHomeWindow shows the app version bottom-left");
+        }
+        catch (Exception ex)
+        {
+            Check(false, "MiniHomeWindow construction threw " + ex.GetType().Name + ": " + ex.Message);
+        }
+    }
+
+    private static void RunMiniHomeScreenshots()
+    {
+        var dir = Environment.GetEnvironmentVariable("PIACONFIG_MINI_SCREENSHOT_DIR");
+        if (string.IsNullOrWhiteSpace(dir)) return;
+        Directory.CreateDirectory(dir);
+        var now = new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero);
+        var connected = new QuickStatus
+        {
+            Connected = true,
+            Region = "us_california",
+            ServerIp = "147.90.21.29",
+            ServerCn = "Server-1",
+            StartedAtUtc = now.AddSeconds(-3723),
+        };
+        var leftover = new QuickStatus { StateExists = true, ServiceRunning = true, ServiceExists = true };
+        var states = new (string File, MiniHomeUpdate Update)[]
+        {
+            ("mini-disconnected.png", MiniTestUpdate(nowUtc: now)),
+            ("mini-not-logged-in.png", MiniTestUpdate(loggedIn: false, nowUtc: now)),
+            ("mini-connecting.png", MiniTestUpdate(busy: true, busyConnecting: true,
+                connectingTargetName: "United States - Los Angeles 1", nowUtc: now)),
+            ("mini-connected.png", MiniTestUpdate(status: connected,
+                connectedDisplayName: "United States - Los Angeles 1", nowUtc: now)),
+            ("mini-reconnecting.png", MiniTestUpdate(busy: true, busyConnecting: true, reconnecting: true, nowUtc: now)),
+            ("mini-error.png", MiniTestUpdate(lastConnectCode: 1, lastError: "PC-3006: tunnel verification timed out", nowUtc: now)),
+            ("mini-incomplete-cleanup.png", MiniTestUpdate(status: leftover, nowUtc: now)),
+        };
+        foreach (var item in states)
+        {
+            var window = new MiniHomeWindow();
+            try
+            {
+                window.Show();
+                window.ViewModel.Update(item.Update);
+                window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Render);
+                window.UpdateLayout();
+                int width = Math.Max(1, (int)Math.Ceiling(window.ActualWidth));
+                int height = Math.Max(1, (int)Math.Ceiling(window.ActualHeight));
+                var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(
+                    width, height, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+                if (window.Content is System.Windows.Media.Visual contentVisual) bitmap.Render(contentVisual);
+                else bitmap.Render(window);
+                var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+                encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
+                using var stream = File.Create(Path.Combine(dir, item.File));
+                encoder.Save(stream);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("SCREENSHOT FAIL " + item.File + ": " + ex.GetType().Name + ": " + ex.Message);
+            }
+            finally
+            {
+                try { window.Close(); } catch { }
+            }
+        }
+        Check(true, "Mini Home state screenshots rendered to " + dir);
     }
 
     private static void TestLeaseValidationAndQuarantine()

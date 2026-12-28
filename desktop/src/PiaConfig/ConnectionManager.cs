@@ -48,6 +48,7 @@ public sealed class QuickStatus
     public string ServerCn { get; set; } = "";
     public string ExitIp { get; set; } = "";
     public string StateStatus { get; set; } = "";
+    public DateTimeOffset? StartedAtUtc { get; set; }
 }
 
 public sealed class ConnectionManager
@@ -116,6 +117,7 @@ public sealed class ConnectionManager
             ServerCn = state?.ServerCn ?? "",
             ExitIp = state?.ExitPublicIp ?? "",
             StateStatus = state != null ? state.Status : (leaseActive ? "connected" : ""),
+            StartedAtUtc = state?.StartedAtUtc,
         };
     }
 

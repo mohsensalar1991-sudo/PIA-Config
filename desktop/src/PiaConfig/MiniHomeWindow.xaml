@@ -1,0 +1,332 @@
+<Window x:Class="PiaConfig.MiniHomeWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:PiaConfig"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        Title="PiaConfig"
+        Width="312" Height="312"
+        MinWidth="312" MaxWidth="312" MinHeight="312" MaxHeight="312"
+        ResizeMode="NoResize"
+        WindowStartupLocation="Manual"
+        FlowDirection="RightToLeft"
+        Background="{DynamicResource UiBgBrush}"
+        Foreground="{DynamicResource UiTextBrush}"
+        FontFamily="{DynamicResource UiFontFamily}"
+        FontSize="12.5"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
+        TextOptions.TextFormattingMode="Display">
+  <shell:WindowChrome.WindowChrome>
+    <shell:WindowChrome CaptionHeight="40"
+                        ResizeBorderThickness="0"
+                        CornerRadius="0"
+                        GlassFrameThickness="0"
+                        UseAeroCaptionButtons="False"/>
+  </shell:WindowChrome.WindowChrome>
+
+  <Window.Resources>
+    <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+
+    <Style x:Key="ToneTextStyle" TargetType="TextBlock">
+      <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}"/>
+      <Setter Property="Foreground" Value="{DynamicResource UiMutedBrush}"/>
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding Tone}" Value="{x:Static local:StatusTone.Accent}">
+          <Setter Property="Foreground" Value="{DynamicResource UiWarningBrush}"/>
+        </DataTrigger>
+        <DataTrigger Binding="{Binding Tone}" Value="{x:Static local:StatusTone.Success}">
+          <Setter Property="Foreground" Value="{DynamicResource UiSuccessBrush}"/>
+        </DataTrigger>
+        <DataTrigger Binding="{Binding Tone}" Value="{x:Static local:StatusTone.Error}">
+          <Setter Property="Foreground" Value="{DynamicResource UiErrorBrush}"/>
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+
+    <Style x:Key="ToneRingStyle" TargetType="Ellipse">
+      <Setter Property="Stroke" Value="{DynamicResource UiMutedBrush}"/>
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding Tone}" Value="{x:Static local:StatusTone.Accent}">
+          <Setter Property="Stroke" Value="{DynamicResource UiWarningBrush}"/>
+        </DataTrigger>
+        <DataTrigger Binding="{Binding Tone}" Value="{x:Static local:StatusTone.Success}">
+          <Setter Property="Stroke" Value="{DynamicResource UiSuccessBrush}"/>
+        </DataTrigger>
+        <DataTrigger Binding="{Binding Tone}" Value="{x:Static local:StatusTone.Error}">
+          <Setter Property="Stroke" Value="{DynamicResource UiErrorBrush}"/>
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+
+    <Style x:Key="MiniPowerStyle" TargetType="Button">
+      <Setter Property="Width" Value="70"/>
+      <Setter Property="Height" Value="70"/>
+      <Setter Property="Padding" Value="0"/>
+      <Setter Property="Background" Value="{DynamicResource UiWindowBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource UiMutedBrush}"/>
+      <Setter Property="BorderThickness" Value="4"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="SnapsToDevicePixels" Value="True"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Bd"
+                    Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}"
+                    CornerRadius="35">
+              <Path Width="28" Height="28"
+                    Data="M 12,2 L 12,12 M 18.36,6.64 A 9,9 0 1 1 5.64,6.64"
+                    Stroke="{TemplateBinding BorderBrush}"
+                    StrokeThickness="2.4"
+                    StrokeStartLineCap="Round"
+                    StrokeEndLineCap="Round"
+                    StrokeLineJoin="Round"
+                    Stretch="Uniform"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource UiCardHoverBrush}"/>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="Bd" Property="Opacity" Value="0.82"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="Bd" Property="Opacity" Value="0.45"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding Tone}" Value="{x:Static local:StatusTone.Accent}">
+          <Setter Property="BorderBrush" Value="{DynamicResource UiWarningBrush}"/>
+        </DataTrigger>
+        <DataTrigger Binding="{Binding Tone}" Value="{x:Static local:StatusTone.Success}">
+          <Setter Property="BorderBrush" Value="{DynamicResource UiSuccessBrush}"/>
+        </DataTrigger>
+        <DataTrigger Binding="{Binding Tone}" Value="{x:Static local:StatusTone.Error}">
+          <Setter Property="BorderBrush" Value="{DynamicResource UiErrorBrush}"/>
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+
+    <Style x:Key="MiniTitleButton" TargetType="Button">
+      <Setter Property="Width" Value="30"/>
+      <Setter Property="Height" Value="28"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Foreground" Value="{DynamicResource UiMutedBrush}"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="6">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource UiCardHoverBrush}"/>
+                <Setter Property="Foreground" Value="{DynamicResource UiTextBrush}"/>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="Bd" Property="Opacity" Value="0.78"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="0.35"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="MiniCloseButton" TargetType="Button" BasedOn="{StaticResource MiniTitleButton}">
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="6">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource UiErrorBrush}"/>
+                <Setter Property="Foreground" Value="{DynamicResource UiWindowBrush}"/>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="Bd" Property="Opacity" Value="0.78"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </Window.Resources>
+
+  <Grid x:Name="Root" Background="{DynamicResource UiBgBrush}">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="40"/>
+      <RowDefinition Height="*"/>
+      <RowDefinition Height="32"/>
+    </Grid.RowDefinitions>
+
+    <!-- Title bar: standard window buttons on the right, centered PiaConfig, panel button on the left -->
+    <Border Grid.Row="0" Background="{DynamicResource UiWindowAltBrush}"
+            BorderBrush="{DynamicResource UiLineBrush}" BorderThickness="0,0,0,1">
+      <Grid FlowDirection="LeftToRight">
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"
+                    FlowDirection="LeftToRight" Margin="0,0,4,0">
+          <Button x:Name="MinimizeButton" Style="{StaticResource MiniTitleButton}"
+                  Click="Minimize_Click" ToolTip="کوچک کردن پنجره"
+                  AutomationProperties.Name="کوچک کردن پنجره">
+            <Path Width="12" Height="12" Data="M 2,7 L 12,7"
+                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                  StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                  Stretch="Uniform" SnapsToDevicePixels="True"/>
+          </Button>
+          <Button x:Name="MaximizeButton" Style="{StaticResource MiniTitleButton}"
+                  IsEnabled="False" ToolTip="بزرگ کردن پنجره (در حالت کوچک غیرفعال است)"
+                  ToolTipService.ShowOnDisabled="True"
+                  AutomationProperties.Name="بزرگ کردن پنجره">
+            <Path Width="12" Height="12" Data="M 2,2 L 12,2 L 12,12 L 2,12 Z"
+                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                  StrokeThickness="1.4" StrokeLineJoin="Round"
+                  Stretch="Uniform" SnapsToDevicePixels="True"/>
+          </Button>
+          <Button x:Name="CloseButton" Style="{StaticResource MiniCloseButton}"
+                  Click="Close_Click" ToolTip="بستن پنجره"
+                  AutomationProperties.Name="بستن پنجره">
+            <Path Width="11" Height="11" Data="M 2,2 L 12,12 M 12,2 L 2,12"
+                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                  StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                  Stretch="Uniform" SnapsToDevicePixels="True"/>
+          </Button>
+        </StackPanel>
+
+        <TextBlock x:Name="TitleText" Text="{Binding AppTitle}"
+                   HorizontalAlignment="Center" VerticalAlignment="Center"
+                   Style="{StaticResource ToneTextStyle}"
+                   FontSize="13.5" FontWeight="Bold"/>
+
+        <Button x:Name="PanelButton" Content="پنل"
+                FlowDirection="RightToLeft"
+                HorizontalAlignment="Left" VerticalAlignment="Center" Margin="6,0,0,0"
+                Style="{DynamicResource UiButtonGhost}"
+                Height="26" Padding="6,0" FontSize="11.5"
+                Command="{Binding PanelCommand}"
+                ToolTip="باز کردن پنجره کامل فعلی"
+                AutomationProperties.Name="پنل"/>
+      </Grid>
+    </Border>
+
+    <!-- Mini Home content -->
+    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                  Focusable="False" Padding="0">
+      <StackPanel Margin="10,2,10,2" HorizontalAlignment="Center">
+
+        <Grid Width="82" Height="82" HorizontalAlignment="Center" Margin="0,0,0,0">
+          <Ellipse x:Name="SpinRing" Width="78" Height="78"
+                   Style="{StaticResource ToneRingStyle}"
+                   StrokeThickness="3" StrokeDashArray="1 2.6"
+                   StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                   Fill="Transparent" IsHitTestVisible="False"
+                   Visibility="{Binding IsSpinning, Converter={StaticResource BoolToVis}}"
+                   RenderTransformOrigin="0.5,0.5">
+            <Ellipse.RenderTransform>
+              <RotateTransform Angle="0"/>
+            </Ellipse.RenderTransform>
+          </Ellipse>
+          <Button x:Name="PowerButton" Style="{StaticResource MiniPowerStyle}"
+                  HorizontalAlignment="Center" VerticalAlignment="Center"
+                  Command="{Binding PowerCommand}"
+                  IsEnabled="{Binding PowerEnabled}"
+                  ToolTip="{Binding PowerToolTip}"
+                  ToolTipService.ShowOnDisabled="True"
+                  AutomationProperties.Name="دکمه اتصال"/>
+        </Grid>
+
+        <TextBlock x:Name="StatusText" Text="{Binding StatusText}"
+                   Style="{StaticResource ToneTextStyle}"
+                   FontSize="16" FontWeight="Bold"
+                   HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"
+                   Margin="0,4,0,0"/>
+
+        <TextBlock x:Name="ServerText" Text="{Binding ServerText}"
+                   FontFamily="{DynamicResource UiFontFamily}"
+                   FontSize="11.5" Foreground="{DynamicResource UiMutedBrush}"
+                   HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"
+                   MaxWidth="280" Margin="0,2,0,0"/>
+
+        <TextBlock x:Name="TimerText" Text="{Binding TimerText}"
+                   Visibility="{Binding ShowTimer, Converter={StaticResource BoolToVis}}"
+                   FontFamily="{DynamicResource UiFontFamily}"
+                   FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource UiTextBrush}"
+                   HorizontalAlignment="Center" Margin="0,1,0,0"/>
+
+        <TextBlock x:Name="HintText" Text="{Binding HintText}"
+                   FontFamily="{DynamicResource UiFontFamily}"
+                   FontSize="11" Foreground="{DynamicResource UiMutedBrush}"
+                   HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"
+                   MaxWidth="280" Margin="0,3,0,0"/>
+
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,5,0,0">
+          <Button x:Name="PrimaryActionButton"
+                  Style="{DynamicResource UiButtonPrimary}"
+                  Height="30" Padding="11,0" FontSize="11.5"
+                  Content="{Binding PrimaryActionText}"
+                  Command="{Binding PrimaryActionCommand}"
+                  IsEnabled="{Binding PrimaryActionEnabled}"
+                  ToolTip="{Binding PrimaryActionToolTip}"
+                  ToolTipService.ShowOnDisabled="True"
+                  Visibility="{Binding ShowPrimaryAction, Converter={StaticResource BoolToVis}}"/>
+
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Center"
+                      Visibility="{Binding ShowSnooze, Converter={StaticResource BoolToVis}}">
+            <Button x:Name="SnoozeButton" Content="توقف موقت"
+                    Style="{DynamicResource UiChip}"
+                    IsEnabled="{Binding SnoozeEnabled}"
+                    ToolTip="{Binding SnoozeToolTip}"
+                    ToolTipService.ShowOnDisabled="True"/>
+            <TextBlock Text="به زودی" FontFamily="{DynamicResource UiFontFamily}"
+                       FontSize="10" Foreground="{DynamicResource UiMutedBrush}"
+                       VerticalAlignment="Center" Margin="4,0,0,0"/>
+          </StackPanel>
+        </StackPanel>
+      </StackPanel>
+    </ScrollViewer>
+
+    <!-- Bottom bar: version bottom-left, disabled cards arrow centered, way back on the right -->
+    <Grid Grid.Row="2" FlowDirection="LeftToRight">
+      <TextBlock x:Name="VersionText" Text="{Binding VersionText}"
+                 FlowDirection="RightToLeft"
+                 FontFamily="{DynamicResource UiFontFamily}"
+                 FontSize="10.5" Foreground="{DynamicResource UiMutedBrush}" Opacity="0.75"
+                 HorizontalAlignment="Left" VerticalAlignment="Center" Margin="12,0,0,0"/>
+
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+        <Button x:Name="CardsArrowButton" Style="{DynamicResource UiIconButton}"
+                Width="26" Height="24" IsEnabled="False"
+                ToolTip="به زودی: نمایش کارت ها" ToolTipService.ShowOnDisabled="True"
+                AutomationProperties.Name="نمایش کارت ها (به زودی)">
+          <Path Width="12" Height="12" Data="M 3,5 L 9,11 L 15,5"
+                Stroke="{DynamicResource UiMutedBrush}" StrokeThickness="1.6"
+                StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                Stretch="Uniform" SnapsToDevicePixels="True"/>
+        </Button>
+        <TextBlock Text="به زودی" FontFamily="{DynamicResource UiFontFamily}"
+                   FontSize="9.5" Foreground="{DynamicResource UiMutedBrush}"
+                   VerticalAlignment="Center" Margin="3,0,0,0"/>
+      </StackPanel>
+
+      <Button x:Name="BackButton" Content="رابط قبلی"
+              FlowDirection="RightToLeft"
+              HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,8,0"
+              Style="{DynamicResource UiButtonGhost}"
+              Height="24" Padding="6,0" FontSize="10.5"
+              Command="{Binding BackCommand}"
+              ToolTip="بازگشت به رابط قبلی"
+              AutomationProperties.Name="بازگشت به رابط قبلی"/>
+    </Grid>
+  </Grid>
+</Window>

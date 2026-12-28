@@ -2,7 +2,7 @@
 
 این سند فقط برنامه ریزی و کنترل برابری است؛ هیچ پنجره تازه ای در نسخه 0.9.2 ساخته نشده است.
 مبنا: شاخه `dev/desktop-app`، نسخه 0.9.2، سند تحویل `desktop/design/PiaConfig-HANDOFF.md` و
-مرجع ظاهر `desktop/design/PiaConfig-Design-v6.html` (داده و JavaScript آن ساختگی است و کپی نمی شود).
+مرجع ظاهر `desktop/design/PiaConfig-Design-v6_1.html` (داده و JavaScript آن ساختگی است و کپی نمی شود).
 
 ## ۱. تصمیم های ثابت
 

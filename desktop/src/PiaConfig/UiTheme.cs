@@ -4,6 +4,7 @@ using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
+using Microsoft.Win32;
 
 namespace PiaConfig;
 
@@ -646,6 +647,23 @@ public static class UiTheme
         {
             return new FontFamily("Segoe UI");
         }
+    }
+
+    /// <summary>Follows the Windows app theme (light unless the user chose dark mode for apps).</summary>
+    public static UiThemeMode DetectSystemTheme()
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+            if (key?.GetValue("AppsUseLightTheme") is int value && value == 0)
+            {
+                return UiThemeMode.Dark;
+            }
+        }
+        catch
+        {
+        }
+        return UiThemeMode.Light;
     }
 
     public static ImageSource? LoadWindowIcon()

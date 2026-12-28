@@ -10,6 +10,18 @@ using Drawing = System.Drawing;
 
 namespace PiaConfig;
 
+public sealed record TrayUiSnapshot(
+    QuickStatus Status,
+    bool StatusError,
+    bool Busy,
+    bool BusyConnecting,
+    bool Reconnecting,
+    bool CleanupRetryPending,
+    int LastConnectCode,
+    string LastConnectError,
+    string ConnectingTargetName,
+    bool UserDisconnected);
+
 /// <summary>WPF tray icon with a quick menu, wired to the Phase 1 connect/disconnect core.</summary>
 public sealed class TrayController : IDisposable
 {
@@ -32,7 +44,9 @@ public sealed class TrayController : IDisposable
     private bool _blinkOn = true;
     private bool _busyConnecting;
     private bool _userDisconnected;
-    private MainWindow? _window;
+    private Window? _window;
+    private string _lastConnectError = "";
+    private string _busyTargetName = "";
     private QuickStatus _status = new();
     private bool _statusError;
     private bool _busy;
@@ -212,7 +226,7 @@ public sealed class TrayController : IDisposable
         else
         {
             var chooseItem = MenuItem("انتخاب سرور و اتصال…", !_busy && !_status.Connected);
-            chooseItem.Click += (_, _) => OpenMainWindow();
+            chooseItem.Click += (_, _) => OpenChooseServer();
             _menu.Items.Add(chooseItem);
         }
 
@@ -283,32 +297,159 @@ public sealed class TrayController : IDisposable
         }
     }
 
-    private void OpenMainWindow(bool showLog = false)
+    private void OpenMainWindow(bool showLog = false, bool showLogin = false)
     {
         try
         {
             if (_window is not null && _window.IsLoaded)
             {
-                if (showLog) _window.ShowLogTab();
-                if (_window.WindowState == WindowState.Minimized) _window.WindowState = WindowState.Normal;
-                _window.Show();
-                _window.Activate();
-                var hwnd = new WindowInteropHelper(_window).Handle;
-                if (hwnd != IntPtr.Zero) SetForegroundWindow(hwnd);
+                ShowWindowCore(showLog, showLogin);
                 return;
             }
-            _window = new MainWindow(this);
-            _window.Show();
-            if (showLog) _window.ShowLogTab();
-            _window.Activate();
-            var handle = new WindowInteropHelper(_window).Handle;
-            if (handle != IntPtr.Zero) SetForegroundWindow(handle);
+            _window = null;
+            bool useNewUi = SettingsStore.Load().FeatureFlags.NewUi;
+            CreateAndShowWindow(useNewUi, showLog, showLogin);
         }
         catch (Exception ex)
         {
             AppLog.Error("PC-8003", "opening main window failed: " + ex.GetType().Name + ": " + ex.Message);
             ShowMessage("خطا", "باز کردن پنجره ممکن نشد: " + ex.Message, true);
         }
+    }
+
+    private void OpenChooseServer()
+    {
+        if (SettingsStore.Load().FeatureFlags.NewUi)
+        {
+            OpenClassicPanel(showLogin: false, disableNewUi: false);
+        }
+        else
+        {
+            OpenMainWindow();
+        }
+    }
+
+    private void ShowWindowCore(bool showLog, bool showLogin)
+    {
+        var window = _window;
+        if (window is null) return;
+        if (showLog && window is MainWindow mainWithLog)
+        {
+            mainWithLog.ShowLogTab();
+        }
+        if (showLogin && window is MainWindow mainWithLogin)
+        {
+            mainWithLogin.ShowLoginPage();
+        }
+        if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
+        window.Show();
+        window.Activate();
+        var hwnd = new WindowInteropHelper(window).Handle;
+        if (hwnd != IntPtr.Zero) SetForegroundWindow(hwnd);
+    }
+
+    private void CreateAndShowWindow(bool useNewUi, bool showLog, bool showLogin)
+    {
+        Window created = useNewUi ? new MiniHomeWindow(this) : new MainWindow(this);
+        _window = created;
+        created.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_window, created)) _window = null;
+        };
+        created.Show();
+        if (showLog && created is MainWindow mainWithLog) mainWithLog.ShowLogTab();
+        if (showLogin && created is MainWindow mainWithLogin) mainWithLogin.ShowLoginPage();
+        created.Activate();
+        var handle = new WindowInteropHelper(created).Handle;
+        if (handle != IntPtr.Zero) SetForegroundWindow(handle);
+    }
+
+    private void ReplaceWindow(bool useNewUi, bool showLog, bool showLogin)
+    {
+        var old = _window;
+        _window = null;
+        try { old?.Close(); } catch { }
+        CreateAndShowWindow(useNewUi, showLog, showLogin);
+    }
+
+    private static void SetNewUiFlag(bool value)
+    {
+        try
+        {
+            var settings = SettingsStore.Load();
+            if (settings.FeatureFlags.NewUi == value) return;
+            settings.FeatureFlags.NewUi = value;
+            SettingsStore.Save(settings);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("PC-8300", "saving new UI flag failed: " + ex.GetType().Name);
+        }
+    }
+
+    public void SwitchToNewUi()
+    {
+        if (_disposed) return;
+        if (!_dispatcher.CheckAccess())
+        {
+            _dispatcher.BeginInvoke(new Action(SwitchToNewUi));
+            return;
+        }
+        try
+        {
+            SetNewUiFlag(true);
+            if (_window is MiniHomeWindow)
+            {
+                ShowWindowCore(false, false);
+                return;
+            }
+            ReplaceWindow(useNewUi: true, showLog: false, showLogin: false);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("PC-8303", "switching to new UI failed: " + ex.GetType().Name + ": " + ex.Message);
+            ShowMessage("خطا", "باز کردن رابط تازه ممکن نشد: " + ex.Message, true);
+        }
+    }
+
+    public void OpenClassicPanel(bool showLogin = false, bool disableNewUi = false)
+    {
+        if (_disposed) return;
+        if (!_dispatcher.CheckAccess())
+        {
+            _dispatcher.BeginInvoke(new Action(() => OpenClassicPanel(showLogin, disableNewUi)));
+            return;
+        }
+        try
+        {
+            if (disableNewUi) SetNewUiFlag(false);
+            if (_window is MainWindow)
+            {
+                ShowWindowCore(false, showLogin);
+                return;
+            }
+            ReplaceWindow(useNewUi: false, showLog: false, showLogin: showLogin);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("PC-8304", "opening classic window failed: " + ex.GetType().Name + ": " + ex.Message);
+            ShowMessage("خطا", "باز کردن پنجره ممکن نشد: " + ex.Message, true);
+        }
+    }
+
+    public TrayUiSnapshot GetUiSnapshot()
+    {
+        return new TrayUiSnapshot(
+            _status ?? new QuickStatus(),
+            _statusError,
+            _busy,
+            _busyConnecting,
+            _reconnecting,
+            _cleanupRetryPending,
+            _lastConnectCode,
+            _lastConnectError,
+            _busyTargetName,
+            _userDisconnected);
     }
 
     public void ShowMainWindow()
@@ -335,6 +476,8 @@ public sealed class TrayController : IDisposable
         _monitorActive = false;
         _cleanupRetryPending = false;
         _cleanupRetryAttempt = 0;
+        _lastConnectCode = 0;
+        _lastConnectError = "";
         ResetProbeFailureState();
         StopLeaseHeartbeat();
         var output = new List<string>();
@@ -342,6 +485,7 @@ public sealed class TrayController : IDisposable
         var cm = new ConnectionManager(output.Add, errors.Add);
         var targetName = ServerNaming.ResolveDisplayName(region, preferredServerIp ?? "", "");
         if (targetName.Length == 0) targetName = ServerNaming.ResolveCountryName(region);
+        _busyTargetName = targetName;
         BeginBusy("در حال اتصال به " + targetName + "…", connecting: true);
         var cts = new CancellationTokenSource();
         _connectCts = cts;
@@ -354,10 +498,19 @@ public sealed class TrayController : IDisposable
                 _userDisconnected = false;
                 _cleanupRetryPending = false;
                 _cleanupRetryAttempt = 0;
+                _lastConnectError = "";
                 _monitorActive = true;
                 ResetProbeFailureState();
                 _nextProbeUtc = DateTime.UtcNow + HealthyProbeInterval;
                 EnsureLeaseHeartbeat("connected");
+            }
+            else if (code == 2)
+            {
+                _lastConnectError = "";
+            }
+            else
+            {
+                _lastConnectError = UserMessages.PersianError(TrayLogic.BestError(output, errors, ""));
             }
             EndBusy();
             if (code == 0)
@@ -372,7 +525,9 @@ public sealed class TrayController : IDisposable
             }
             else
             {
-                var msg = UserMessages.PersianError(TrayLogic.BestError(output, errors, ""));
+                var msg = _lastConnectError.Length > 0
+                    ? _lastConnectError
+                    : UserMessages.PersianError(TrayLogic.BestError(output, errors, ""));
                 ShowMessage("اتصال ناموفق بود",
                     msg + "\n\nاگر چیزی از اتصال باقی مانده باشد با «قطع اتصال» پاک می شود.\nجزییات در پنجره برنامه، بخش رویدادها ثبت شد.",
                     true);
@@ -382,6 +537,7 @@ public sealed class TrayController : IDisposable
         catch (OperationCanceledException)
         {
             _lastConnectCode = 2;
+            _lastConnectError = "";
             EndBusy();
             ShowToast("اتصال لغو شد.", ToastTone.Warning, 3000);
             return 2;
@@ -389,6 +545,7 @@ public sealed class TrayController : IDisposable
         catch (Exception ex)
         {
             _lastConnectCode = 1;
+            _lastConnectError = ex.Message;
             EndBusy();
             AppLog.Error("PC-8010", "tray connect failed: " + ex.GetType().Name + ": " + ex.Message);
             ShowMessage("خطا", ex.Message, true);
@@ -424,6 +581,8 @@ public sealed class TrayController : IDisposable
         _monitorActive = false;
         _cleanupRetryPending = false;
         _cleanupRetryAttempt = 0;
+        _lastConnectCode = 0;
+        _lastConnectError = "";
         ResetProbeFailureState();
         StopLeaseHeartbeat();
         var output = new List<string>();
@@ -438,6 +597,13 @@ public sealed class TrayController : IDisposable
                 _userDisconnected = true;
                 _cleanupRetryPending = false;
                 _cleanupRetryAttempt = 0;
+                _lastConnectCode = 0;
+                _lastConnectError = "";
+            }
+            else
+            {
+                _lastConnectCode = 1;
+                _lastConnectError = UserMessages.PersianError(TrayLogic.LastErrorOrDefault(errors, ""));
             }
             EndBusy();
             if (code != 0)
@@ -460,6 +626,8 @@ public sealed class TrayController : IDisposable
         }
         catch (Exception ex)
         {
+            _lastConnectCode = 1;
+            _lastConnectError = ex.Message;
             EndBusy();
             AppLog.Error("PC-8011", "tray disconnect failed: " + ex.GetType().Name + ": " + ex.Message);
             ShowMessage("خطا", ex.Message, true);
@@ -609,6 +777,7 @@ public sealed class TrayController : IDisposable
         _busy = false;
         _busyConnecting = false;
         _busyText = "";
+        _busyTargetName = "";
         var completion = _busyCompletion;
         _busyCompletion = null;
         RefreshStatus();
@@ -813,6 +982,8 @@ public sealed class TrayController : IDisposable
         _reconnecting = true;
         _cleanupRetryPending = false;
         _cleanupRetryAttempt = 0;
+        _lastConnectCode = 0;
+        _lastConnectError = "";
         StopLeaseHeartbeat();
         var prev = new ConnectionManager().GetQuickStatus();
         var settings = SettingsStore.Load();
@@ -837,6 +1008,8 @@ public sealed class TrayController : IDisposable
             if (code == 0)
             {
                 _userDisconnected = false;
+                _lastConnectCode = 0;
+                _lastConnectError = "";
                 _monitorActive = true;
                 ResetProbeFailureState();
                 _nextProbeUtc = DateTime.UtcNow + HealthyProbeInterval;
@@ -868,6 +1041,8 @@ public sealed class TrayController : IDisposable
         _cleanupRetryPending = false;
         _cleanupRetryAttempt = 0;
         _nextCleanupRetryUtc = DateTime.MinValue;
+        _lastConnectCode = 1;
+        _lastConnectError = failureDetail;
         ResetProbeFailureState();
         StopLeaseHeartbeat();
         bool restored = false;
@@ -930,6 +1105,8 @@ public sealed class TrayController : IDisposable
                 _monitorActive = false;
                 _cleanupRetryAttempt = 0;
                 _nextCleanupRetryUtc = DateTime.MinValue;
+                _lastConnectCode = 0;
+                _lastConnectError = "";
                 ResetProbeFailureState();
                 StopLeaseHeartbeat();
                 AppLog.Info("PC-8128", $"tunnel monitor: incomplete cleanup retry succeeded attempt={attempt}");
