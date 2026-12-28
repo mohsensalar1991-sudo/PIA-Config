@@ -4681,7 +4681,7 @@ internal static class Program
         Check(rowUs1.IsFavorite && rowUs1.FavoriteGlyph == "★" &&
               rowUs1.FavoriteToolTip == "حذف از علاقه مندی ها" &&
               rowUs1.DisplayName.Contains("Los Angeles 1") && rowUs1.LatencyText.Contains("180") &&
-              rowUs1.LatencyTone == StatusTone.Accent,
+              rowUs1.LatencyTone == StatusTone.Success,
             "ServerPanelViewModel builds server row names, favorite state and latency tone");
         vm.ToggleFavoritesOnlyCommand.Execute(null);
         Check(vm.IsFavoritesOnly && vm.Rows.Count == 1 && vm.Rows[0].TargetKey == us1.Key,
