@@ -403,8 +403,8 @@ public partial class MiniHomeWindow : Window
                 if (_lastStatsUtc.HasValue)
                 {
                     var elapsed = now - _lastStatsUtc.Value;
-                    _downloadSpeed = MiniHomeCardsService.ComputeTrafficSpeed(_prevRx, stats.RxBytes, elapsed);
-                    _uploadSpeed = MiniHomeCardsService.ComputeTrafficSpeed(_prevTx, stats.TxBytes, elapsed);
+                    _downloadSpeed = MiniHomeCardsService.ComputeTrafficSpeedMbps(_prevRx, stats.RxBytes, elapsed);
+                    _uploadSpeed = MiniHomeCardsService.ComputeTrafficSpeedMbps(_prevTx, stats.TxBytes, elapsed);
                     _trafficSamples = MiniHomeCardsService.AppendTrafficSample(_trafficSamples, _downloadSpeed);
                 }
                 else
