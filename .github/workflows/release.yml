@@ -17,7 +17,9 @@ jobs:
           VERSION="${GITHUB_REF_NAME}"
           zip -r "PIA-Config-${VERSION}.zip" . \
             -x ".git/*" -x "*.conf" -x "*.msi" -x "__pycache__/*" \
-            -x "account.json" -x "AWG/manifest.*" -x "AWG/build-progress.json" -x "AWG/cert-pins.json"
+            -x "account.json" -x "manifest.json" -x "manifest.csv" \
+            -x "build-progress.json" -x "cert-pins.json" \
+            -x "desktop/*/bin/*" -x "desktop/*/obj/*"
       - name: Create / update GitHub release
         uses: softprops/action-gh-release@v2
         with:

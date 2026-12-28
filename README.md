@@ -1,76 +1,82 @@
-# PIA-Config
+# PiaConfig
 
-ابزار و مستندات اتصال به **PIA VPN** روی ویندوز با روش **AmneziaWG (AWG)** — با همان اکانت PIA و بدون نیاز به باز بودن برنامه PIA.
+برنامه دسکتاپ ویندوز برای اتصال به سرورهای **AmneziaWG** سرویس **Private Internet Access (PIA)** با
+همان حساب کاربری PIA و بدون نیاز به کلاینت رسمی PIA.
+
+PiaConfig یک برنامه غیررسمی و مستقل است و وابسته به Private Internet Access یا تاییدشده توسط آن نیست.
 
 - مخزن: `https://github.com/mohsensalar1991-sudo/PIA-Config` (خصوصی)
-- نسخه: **1.1.0** (فایل `VERSION`) · تاریخچه: [docs/CHANGELOG.md](docs/CHANGELOG.md)
-- زبان: Python 3.12 (فقط stdlib) + PowerShell + `.cmd` · پلتفرم: Windows 10/11 x64
-- وضعیت: ✅ کار می‌کند — تست موفق US-Texas (Dallas)، US-California (Los Angeles)، Greenland (Tasiilaq)
+- شاخه کاری: `dev/desktop-app`
+- پلتفرم: Windows 10/11 x64
+- فناوری: C# و WPF روی .NET 10 LTS، انتشار self-contained برای win-x64 (بدون نیاز به Python،
+  ‎.NET Runtime، AmneziaWG یا کلاینت PIA روی سیستم کاربر)
+- نسخه فعلی: از فایل `desktop/src/PiaConfig/PiaConfig.csproj` خوانده می شود
 
----
+## امکانات
 
-## شروع سریع (ویندوز جدید)
+- پنجره اصلی فارسی و راست به چپ با تم روشن و تیره، فونت Vazirmatn همراه برنامه و دکمه های استاندارد ویندوز
+- ورود با نام کاربری و رمز PIA با ذخیره امن DPAPI، ورود با نشست کلاینت PIA و خروج از حساب
+- فهرست سرورهای AWG از serverlist v7 با کش یک ساعته، جستجو، فیلتر کشور، مرتب سازی، علاقه مندی ها و
+  پرچم کشورها
+- اتصال و قطع اتصال، لغو اتصال، نمایش IP عمومی و خروج، آمار ترافیک تونل و رویدادهای مهم
+- تست سلامت با همزمانی 4 و تست سرعت تک سرور و چندسروره (از تونل یا wireproxy بدون قطع اتصال)
+- آیکون tray رنگی بر اساس وضعیت، منوی سریع فارسی و اتصال مجدد خودکار همان منطقه پس از قطع تونل
+- CLI داخلی: `login`، `servers`، `connect <region>`، `disconnect`، `status`، `diagnose`
+- نصب و حذف تمیز با `Setup.exe` (Inno Setup)
 
-1. **PIA را نصب و یک بار لاگین کنید** (توکن اکانت در `C:\Program Files\Private Internet Access\data\account.json` ذخیره می‌شود).
-2. `Setup.cmd` را دابل‌کلیک کنید (UAC → Yes): نصب‌کننده AmneziaWG را نصب/دانلود می‌کند، کانفیگ‌های همه‌ی مناطق را می‌سازد و presets را آماده می‌کند.
-3. `PIA-GUI.cmd` را دابل‌کلیک کنید: پنل فارسی در `http://127.0.0.1:8765` باز می‌شود → منطقه را انتخاب کنید → **اتصال**.
+## نصب
 
-بدون پنل: `AWG-US-Texas.cmd` · `AWG-US-California.cmd` · `AWG-Greenland.cmd` · `AWG-Disconnect.cmd`
+1. فایل `Setup.exe` را از آخرین اجرای موفق workflow «Desktop setup build» (artifact با نام
+   `PiaConfig-Setup`) دانلود کنید.
+2. چون فایل امضای دیجیتال ندارد، SHA-256 آن را با مقدار گزارش‌شده مقایسه کنید و سپس اجرا کنید.
+3. پس از نصب با نام کاربری و رمز PIA خودتان وارد شوید.
 
-> ⚠️ فایل‌های `.conf` (کلید خصوصی) و `account.json` هرگز در گیت ذخیره نمی‌شوند — [docs/SECURITY.md](docs/SECURITY.md) و `.gitignore`.
+راهنمای گام به گام فارسی: [desktop/GUIDE.md](desktop/GUIDE.md)
 
-## مستندات
+## ساخت و تست
 
-همهٔ مستندات در پوشهٔ `docs/` هستند:
+```powershell
+dotnet build desktop/src/PiaConfig/PiaConfig.csproj -c Release --nologo
+dotnet run --project desktop/tests/PiaConfig.Tests/PiaConfig.Tests.csproj -c Release
+```
 
-| فایل | برای چه کسی |
-|---|---|
-| [docs/Guide.html](docs/Guide.html) | راهنمای کاربر (فارسی، راست‌چین، بخش‌بندی‌شده: چه بکنم / چه نکنم) |
-| [docs/TECHNICAL-MANIFEST.md](docs/TECHNICAL-MANIFEST.md) | سند فنی کامل — برای ایجنت بعدی یا بازسازی از صفر |
-| [docs/PROGRESS.md](docs/PROGRESS.md) | چک‌پوینت مرحله‌به‌مرحله‌ی کارها |
-| [docs/CHANGELOG.md](docs/CHANGELOG.md) | تاریخچه‌ی نسخه‌ها |
-| [docs/SECURITY.md](docs/SECURITY.md) | قواعد امنیتی و مدیریت کلیدها |
-| [docs/DEVELOPMENT_WORKFLOW.md](docs/DEVELOPMENT_WORKFLOW.md) | سیاست دائمی توسعه، بکاپ، برنچ‌ها و انتشار (برای ایجنت/توسعه‌دهنده) |
+برای انتشار self-contained و ساخت `Setup.exe` به [desktop/README.md](desktop/README.md) و
+[desktop/setup/README.md](desktop/setup/README.md) مراجعه کنید. باینری‌های شخص ثالث (`tunnel.dll`،
+`wintun.dll`، `wireproxy-awg.exe`) در زمان ساخت با نسخه و هش ثابت آماده می شوند و در
+[desktop/THIRDPARTY.md](desktop/THIRDPARTY.md) ثبت شده اند.
 
 ## ساختار مخزن
 
-روت مخزن فقط فایل‌های اجرایی (`.cmd`) و فایل‌های اصلی مخزن (README / LICENSE / AGENTS / VERSION) را دارد؛ بقیه در پوشه‌ها هستند:
-
 ```
 PIA-Config/
-├─ Setup.cmd                       نصب و راه‌اندازی خودکار روی ویندوز جدید
-├─ PIA-GUI.cmd                     اجرای پنل گرافیکی (سرور محلی 127.0.0.1:8765؛ خودش UAC می‌گیرد)
-├─ AWG-US-Texas.cmd / AWG-US-California.cmd / AWG-Greenland.cmd / AWG-Disconnect.cmd
-├─ README.md · LICENSE · AGENTS.md · VERSION · .gitignore · .gitattributes
-├─ scripts\                        موتورهای PowerShell: Setup-AWG.ps1 · AWG-Connect.ps1 · AWG-Disconnect.ps1 · Start-PIA-GUI.ps1
-├─ docs\                           Guide.html · TECHNICAL-MANIFEST.md · PROGRESS.md · CHANGELOG.md · SECURITY.md · DEVELOPMENT_WORKFLOW.md · github-workflows\
-├─ GUI\                            PIA-GUI.py · ui.html
-├─ AWG\                            example.conf.template + configs\README.md + presets\README.md (کانفیگ‌ها در گیت نیستند)
-├─ tools\                          awg_build_all.py · finalize_manifest.py · test_awg_build_all.py
-├─ installer\                      README.md + SHA256SUMS.txt (نصب‌کنندهٔ AmneziaWG 3.1.0)
-├─ legacy-pia-client\              روش قدیمی (PIA client + Shadowsocks) + ریست PIA
-└─ .github\workflows\              ci.yml · release.yml (فعال)
+├─ README.md · LICENSE · AGENTS.md · .gitignore · .gitattributes
+├─ .github/workflows/              ci.yml · release.yml · desktop-*.yml · phase0*.yml · phase1.yml · setup-integration.yml
+└─ desktop/
+   ├─ src/PiaConfig/               کد برنامه (WPF، سرویس تونل در همان EXE با کلید /service)
+   ├─ tests/PiaConfig.Tests/       تست های واحد (بدون پکیج NuGet)
+   ├─ setup/                       اسکریپت Inno Setup، تست نصب و حذف، نتایج
+   ├─ phase0/                      ابزار و نتایج بررسی امکان سنجی
+   ├─ phase1/                      ابزار و نتایج تست یکپارچه تونل واقعی
+   ├─ docs/                        مستندات داخلی و برنامه بازنویسی رابط
+   ├─ design/                      مراجع طراحی و سند تحویل
+   ├─ testing/                     تست های ایمنی و گزارش های تست
+   ├─ tools/                       ابزارهای ساخت آیکون و پرچم
+   └─ README.md · GUIDE.md · THIRDPARTY.md
 ```
-
-## نسخه‌بندی، ریلیز و برگشت به نسخه‌ی قبل
-
-- **نسخه‌بندی معنایی** (`MAJOR.MINOR.PATCH`): فایل `VERSION` + تگ git با پیشوند `v` (مثل `v1.0.0`) + GitHub Release.
-- **ساخت ریلیز جدید:** نسخه را در `VERSION` و `docs/CHANGELOG.md` به‌روز کنید و تگ `vX.Y.Z` را push کنید؛
-  ورک‌فلو `release.yml` خودش زیپ سورس (بدون `.conf`) را به Release ضمیمه می‌کند.
-  (از API گیت‌هاب هم می‌شود: ایجاد Release با `tag_name=vX.Y.Z` روی `main`.)
-- **برگشت به نسخه‌ی قبل:**
-  - در گیت: `git checkout v1.0.0` (یا `git reset --hard v1.0.0` / `git revert <commit>`),
-  - یا از صفحه‌ی Releases همان نسخه را دانلود کنید: `Source code (zip)`.
-- **فایل‌های محرمانه در تاریخچه نیستند؛** بعد از checkout/دانلود کافی است `Setup.cmd` را اجرا کنید تا کانفیگ‌ها دوباره ساخته شوند.
-
-## چرا AWG؟
-
-کلاینت PIA ویندوز 3.8.0 نسخه‌ی ساده‌ی WireGuard-NT دارد و AmneziaWG ندارد؛ روی این اینترنت WireGuard/OpenVPN ساده بلاک‌اند و
-OpenVPN روی Shadowsocks هم ناپایدار بود. اما سرورهای PIA در ۲۱۵ منطقه سرور AWG روی UDP/1338 دارند و با توکن اکانت
-می‌شود از `https://<server>:1338/add-awg-key` کلید و پارامترهای مبهم‌سازی گرفت → کلاینت رسمی AmneziaWG ویندوز 3.1.0 → اتصال پایدار.
 
 ## امنیت
 
-- `.conf`ها کلید خصوصی دارند؛ در گیت نیستند و باید در `AWG\configs\` و `AWG\presets\` محلی بمانند.
-- `account.json` (توکن PIA) بیرون از مخزن است و هرگز کپی نشود.
-- گواهی TLS سرورهای PIA (self-signed) در `awg_build_all.py` بدون verify زنجیره است، اما fingerprint گواهی هر سرور در `AWG\cert-pins.json` pin و قبل از ارسال توکن چک می‌شود؛ فقط کلید عمومی تازه + توکن ارسال می‌شود.
+- رمز عبور PIA با Windows DPAPI ذخیره می شود و فقط برای Administrators و SYSTEM قابل خواندن است.
+- توکن، رمز و کلید خصوصی هرگز در گیت، لاگ یا گزارش نوشته نمی شود.
+- فایل موقت `session.conf` فقط برای Administrators و SYSTEM قابل خواندن است و پس از قطع اتصال حذف می شود.
+- فایل های محرمانه (`*.conf`، `*.msi`، `account.json` و فایل های manifest) هرگز در گیت ذخیره نمی شوند؛
+  workflow CI این فایل ها را بررسی می کند.
+- تست تونل واقعی فقط روی ویندوز و با watchdog مستقل طبق [AGENTS.md](AGENTS.md) انجام می شود.
+
+## مستندات
+
+- [desktop/README.md](desktop/README.md) — توضیح کامل برنامه، دستورها، طراحی شبکه و تست ها
+- [desktop/GUIDE.md](desktop/GUIDE.md) — راهنمای کاربر
+- [desktop/setup/README.md](desktop/setup/README.md) — ساخت و تست Setup.exe
+- [desktop/THIRDPARTY.md](desktop/THIRDPARTY.md) — باینری ها و دارایی های شخص ثالث
+- [AGENTS.md](AGENTS.md) — قواعد کار برای توسعه دهندگان و ایجنت ها

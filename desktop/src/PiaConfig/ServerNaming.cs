@@ -17,7 +17,7 @@ public static class ServerNaming
     /// Documented city/location overrides. Sources:
     /// - tr: PIA Turkey VPN page: virtual VPN server in Istanbul.
     /// - us_california (Los Angeles), us_south_west (Dallas), greenland (Tasiilaq):
-    ///   docs/TECHNICAL-MANIFEST.md and AWG/presets/README.md.
+    ///   documented PIA server location names.
     /// - us3 (Phoenix), us-newjersey (New Jersey): PIA support server locations guide
     ///   ("US West (Phoenix)", "US East (New Jersey)").
     /// - City-named PIA region ids (nl_amsterdam, yerevan, sofia, santiago, bogota, sanjose,
