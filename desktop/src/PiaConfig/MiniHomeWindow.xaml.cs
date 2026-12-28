@@ -87,7 +87,7 @@ public partial class MiniHomeWindow : Window
         {
             RefreshView();
             _timer.Start();
-            await RefreshTargetsAsync();
+            if (_tray is not null) await RefreshTargetsAsync();
         };
         Activated += (_, _) =>
         {

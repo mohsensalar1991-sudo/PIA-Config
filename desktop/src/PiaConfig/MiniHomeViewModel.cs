@@ -334,9 +334,9 @@ public sealed class MiniHomeViewModel : INotifyPropertyChanged
 
         if (connected && state == MiniConnectionState.Connected)
         {
-            if (update.Status.StartedAtUtc.HasValue)
+            if (status.StartedAtUtc.HasValue)
             {
-                _connectedSinceUtc = update.Status.StartedAtUtc.Value;
+                _connectedSinceUtc = status.StartedAtUtc.Value;
             }
             else if (_connectedSinceUtc is null)
             {

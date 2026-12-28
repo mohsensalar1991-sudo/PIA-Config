@@ -4128,10 +4128,11 @@ internal static class Program
         vm.Update(MiniTestUpdate(status: connected, connectedDisplayName: "United States - Los Angeles 1", nowUtc: now.AddSeconds(1)));
         Check(vm.TimerText == MainLogic.Ltr("01:02:04"), "MiniHomeViewModel connection timer advances");
         var connectedNoStart = new QuickStatus { Connected = true, Region = "us_california", ServerIp = "147.90.21.29", ServerCn = "Server-1" };
-        vm.Update(MiniTestUpdate(status: connectedNoStart, connectedDisplayName: "United States - Los Angeles 1", nowUtc: now));
-        Check(vm.TimerText == MainLogic.Ltr("00:00:00"), "MiniHomeViewModel timer starts at zero without state start time");
-        vm.Update(MiniTestUpdate(status: connectedNoStart, connectedDisplayName: "United States - Los Angeles 1", nowUtc: now.AddSeconds(5)));
-        Check(vm.TimerText == MainLogic.Ltr("00:00:05"), "MiniHomeViewModel timer tracks elapsed connection time");
+        var vmNoStart = new MiniHomeViewModel("0.9.4");
+        vmNoStart.Update(MiniTestUpdate(status: connectedNoStart, connectedDisplayName: "United States - Los Angeles 1", nowUtc: now));
+        Check(vmNoStart.TimerText == MainLogic.Ltr("00:00:00"), "MiniHomeViewModel timer starts at zero without state start time");
+        vmNoStart.Update(MiniTestUpdate(status: connectedNoStart, connectedDisplayName: "United States - Los Angeles 1", nowUtc: now.AddSeconds(5)));
+        Check(vmNoStart.TimerText == MainLogic.Ltr("00:00:05"), "MiniHomeViewModel timer tracks elapsed connection time");
 
         vm.Update(MiniTestUpdate(busy: true, busyConnecting: true, reconnecting: true));
         Collect();
@@ -4187,9 +4188,12 @@ internal static class Program
 
     private static void TestMiniHomeWindow()
     {
+        MiniHomeWindow? window = null;
         try
         {
-            var window = new MiniHomeWindow();
+            window = new MiniHomeWindow();
+            window.Show();
+            window.UpdateLayout();
             Check(window.Title == "PiaConfig" && window.FlowDirection == System.Windows.FlowDirection.RightToLeft,
                 "MiniHomeWindow title and RTL layout");
             Check(window.Width == MiniHomeWindow.MiniWindowWidth && window.Height == MiniHomeWindow.MiniWindowHeight &&
@@ -4222,6 +4226,10 @@ internal static class Program
         catch (Exception ex)
         {
             Check(false, "MiniHomeWindow construction threw " + ex.GetType().Name + ": " + ex.Message);
+        }
+        finally
+        {
+            try { window?.Close(); } catch { }
         }
     }
 
