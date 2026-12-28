@@ -59,6 +59,9 @@ public static class ServerNaming
 
     private const string StreamingSuffix = " - Stream+";
     private static readonly Regex StreamingNameRegex = new(@"\s*streaming optimized\s*", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly object NumberCacheLock = new();
+    private static readonly Dictionary<string, int> NumberByRegionIp = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly Dictionary<string, int> NumberByRegionCn = new(StringComparer.OrdinalIgnoreCase);
 
     public sealed record NameInfo(string Country, string City, int Number, bool Streaming, string DisplayName, string GroupKey);
 
@@ -164,26 +167,48 @@ public static class ServerNaming
             pending.Add((target, country, city, streaming, group));
         }
 
-        var numbers = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var assigned = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var displayNumbers = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         foreach (var group in pending.GroupBy(p => p.GroupKey, StringComparer.OrdinalIgnoreCase))
         {
             var ordered = group
                 .OrderBy(p => (p.Target.RegionId ?? "").Trim(), StringComparer.OrdinalIgnoreCase)
+                .ThenBy(p => IpSortKey(p.Target))
                 .ThenBy(p => (p.Target.Server.Cn ?? "").Trim(), StringComparer.OrdinalIgnoreCase)
-                .ThenBy(p => (p.Target.Server.Ip ?? "").Trim(), StringComparer.OrdinalIgnoreCase)
                 .ThenBy(p => p.Target.Key ?? "", StringComparer.OrdinalIgnoreCase)
                 .ToList();
-            bool numbered = ordered.Count > 1;
-            for (int i = 0; i < ordered.Count; i++)
+            var chosen = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            var used = new HashSet<int>();
+            foreach (var item in ordered)
             {
-                numbers[ordered[i].Target.Key] = numbered ? i + 1 : 0;
+                if (TryGetCachedNumber(item.Target, out int cached) && cached > 0 && used.Add(cached))
+                {
+                    chosen[item.Target.Key] = cached;
+                }
+            }
+            int next = 1;
+            foreach (var item in ordered)
+            {
+                if (chosen.ContainsKey(item.Target.Key)) continue;
+                while (used.Contains(next)) next++;
+                chosen[item.Target.Key] = next;
+                used.Add(next);
+            }
+            bool numbered = ordered.Count > 1;
+            foreach (var item in ordered)
+            {
+                int number = chosen[item.Target.Key];
+                assigned[item.Target.Key] = number;
+                displayNumbers[item.Target.Key] = numbered ? number : 0;
+                StoreCachedNumber(item.Target, number);
             }
         }
 
         var result = new Dictionary<string, NameInfo>(StringComparer.OrdinalIgnoreCase);
         foreach (var item in pending)
         {
-            int number = numbers.TryGetValue(item.Target.Key, out var n) ? n : 0;
+            int number = displayNumbers.TryGetValue(item.Target.Key, out var n) ? n : 0;
+            if (!assigned.ContainsKey(item.Target.Key)) assigned[item.Target.Key] = 1;
             string text = item.Country;
             if (item.City.Length > 0) text += " - " + item.City;
             if (number > 0) text += " " + number.ToString(CultureInfo.InvariantCulture);
@@ -191,6 +216,84 @@ public static class ServerNaming
             result[item.Target.Key] = new NameInfo(item.Country, item.City, number, item.Streaming, text, item.GroupKey);
         }
         return result;
+    }
+
+    public static int StableNumberFor(ServerTarget target)
+    {
+        if (target is null) return 0;
+        if (TryGetCachedNumber(target, out int cached) && cached > 0) return cached;
+        try
+        {
+            var region = target.Region;
+            if (region is null || region.AwgServers.Count == 0) return 0;
+            string ip = (target.Server.Ip ?? "").Trim();
+            string cn = (target.Server.Cn ?? "").Trim();
+            bool member = region.AwgServers.Any(server =>
+                string.Equals((server.Ip ?? "").Trim(), ip, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals((server.Cn ?? "").Trim(), cn, StringComparison.OrdinalIgnoreCase));
+            if (!member) return 0;
+            var siblings = region.AwgServers
+                .Select(server => new ServerTarget { Region = region, Server = server })
+                .ToList();
+            Describe(siblings);
+            if (TryGetCachedNumber(target, out cached) && cached > 0) return cached;
+        }
+        catch
+        {
+        }
+        return 0;
+    }
+
+    public static void ResetNumberCache()
+    {
+        lock (NumberCacheLock)
+        {
+            NumberByRegionIp.Clear();
+            NumberByRegionCn.Clear();
+        }
+    }
+
+    private static string IpKey(string regionId, string ip) => (regionId ?? "").Trim() + "|" + (ip ?? "").Trim();
+    private static string CnKey(string regionId, string cn) => (regionId ?? "").Trim() + "|" + (cn ?? "").Trim();
+
+    private static bool TryGetCachedNumber(ServerTarget target, out int number)
+    {
+        number = 0;
+        if (target is null) return false;
+        string region = target.RegionId ?? "";
+        string ip = target.Server.Ip ?? "";
+        string cn = target.Server.Cn ?? "";
+        lock (NumberCacheLock)
+        {
+            if (ip.Length > 0 && NumberByRegionIp.TryGetValue(IpKey(region, ip), out number)) return true;
+            if (cn.Length > 0 && NumberByRegionCn.TryGetValue(CnKey(region, cn), out number)) return true;
+        }
+        number = 0;
+        return false;
+    }
+
+    private static void StoreCachedNumber(ServerTarget target, int number)
+    {
+        if (target is null || number <= 0) return;
+        string region = target.RegionId ?? "";
+        string ip = target.Server.Ip ?? "";
+        string cn = target.Server.Cn ?? "";
+        lock (NumberCacheLock)
+        {
+            if (ip.Length > 0) NumberByRegionIp[IpKey(region, ip)] = number;
+            if (cn.Length > 0) NumberByRegionCn[CnKey(region, cn)] = number;
+        }
+    }
+
+    private static long IpSortKey(ServerTarget target)
+    {
+        if (!System.Net.IPAddress.TryParse(target.Server.Ip, out var ip)) return long.MaxValue;
+        var bytes = ip.GetAddressBytes();
+        if (bytes.Length == 4)
+        {
+            return ((long)bytes[0] << 24) | ((long)bytes[1] << 16) | ((long)bytes[2] << 8) | bytes[3];
+        }
+        return long.MaxValue - 1;
     }
 
     public static string SingleName(ServerTarget target)
@@ -201,12 +304,23 @@ public static class ServerNaming
 
     // --- cache-backed lookups for tray/tooltip/menu/status, using the last good server list ---
 
+    public sealed record ResolvedServerFavorite(
+        string Key,
+        string RegionId,
+        string ServerIp,
+        string ServerCn,
+        string DisplayName,
+        string CountryCode);
+
     private sealed class Snapshot
     {
         public readonly Dictionary<string, string> ByFavoriteKey = new(StringComparer.OrdinalIgnoreCase);
         public readonly Dictionary<string, string> ByRegionIp = new(StringComparer.OrdinalIgnoreCase);
         public readonly Dictionary<string, string> ByRegion = new(StringComparer.OrdinalIgnoreCase);
         public readonly Dictionary<string, string> CountryByRegion = new(StringComparer.OrdinalIgnoreCase);
+        public readonly Dictionary<string, string> CountryCodeByRegion = new(StringComparer.OrdinalIgnoreCase);
+        public readonly Dictionary<string, ResolvedServerFavorite> ByStableKey = new(StringComparer.OrdinalIgnoreCase);
+        public readonly Dictionary<string, ResolvedServerFavorite> ByLegacyKey = new(StringComparer.OrdinalIgnoreCase);
         public string Raw = "";
     }
 
@@ -251,10 +365,24 @@ public static class ServerNaming
                     var regionId = target.RegionId ?? "";
                     var cn = target.Server.Cn ?? "";
                     var ip = target.Server.Ip ?? "";
-                    if (cn.Length > 0) snap.ByFavoriteKey[MainLogic.FavoriteKey(regionId, cn)] = info.DisplayName;
+                    var countryCode = CountryCode(target.Region);
+                    if (countryCode.Length == 0) countryCode = MainLogic.CountryCodeForRegionId(regionId);
+                    var stableKey = MainLogic.FavoriteKey(target);
+                    var resolved = new ResolvedServerFavorite(stableKey, regionId, ip, cn, info.DisplayName, countryCode);
+                    snap.ByStableKey[stableKey] = resolved;
+                    if (cn.Length > 0)
+                    {
+                        var legacyKey = MainLogic.FavoriteKey(regionId, cn);
+                        snap.ByFavoriteKey[legacyKey] = info.DisplayName;
+                        snap.ByLegacyKey[legacyKey] = resolved;
+                    }
                     if (ip.Length > 0) snap.ByRegionIp[regionId + "|" + ip] = info.DisplayName;
                     if (regionId.Length > 0 && !snap.ByRegion.ContainsKey(regionId)) snap.ByRegion[regionId] = info.DisplayName;
-                    if (regionId.Length > 0) snap.CountryByRegion[regionId] = info.Country;
+                    if (regionId.Length > 0)
+                    {
+                        snap.CountryByRegion[regionId] = info.Country;
+                        if (!snap.CountryCodeByRegion.ContainsKey(regionId)) snap.CountryCodeByRegion[regionId] = countryCode;
+                    }
                 }
                 _snapshot = snap;
                 _snapshotLoaded = true;
@@ -295,6 +423,69 @@ public static class ServerNaming
         return MainLogic.CleanRegionName(region);
     }
 
+    /// <summary>Country code taken from the server-list country field, with a safe name-based fallback.</summary>
+    public static string CountryCode(RegionInfo? region)
+    {
+        var code = (region?.Country ?? "").Trim().ToUpperInvariant();
+        if (code.Length > 0) return code;
+        return MainLogic.CountryCodeForRegionId(region?.Id);
+    }
+
+    /// <summary>Country code taken from the server-list country field, with a safe name-based fallback.</summary>
+    public static string ResolveCountryCode(string? regionId)
+    {
+        var region = (regionId ?? "").Trim();
+        if (region.Length == 0) return "";
+        var snap = GetSnapshot();
+        if (snap.CountryCodeByRegion.TryGetValue(region, out var code) && code.Length > 0) return code;
+        return MainLogic.CountryCodeForRegionId(region);
+    }
+
+    public static ResolvedServerFavorite ResolveFavoriteInfo(string? favoriteKey)
+    {
+        var key = (favoriteKey ?? "").Trim();
+        if (key.Length == 0)
+        {
+            return new ResolvedServerFavorite("", "", "", "", "", "");
+        }
+        var snap = GetSnapshot();
+        if (snap.ByStableKey.TryGetValue(key, out var byStable)) return byStable;
+        if (snap.ByLegacyKey.TryGetValue(key, out var byLegacy)) return byLegacy;
+        string region = "";
+        string city = "";
+        int number = 1;
+        string cn = "";
+        string displayName = "";
+        if (MainLogic.TryParseStableFavoriteKey(key, out var parsedRegion, out var parsedCity, out var parsedNumber))
+        {
+            region = parsedRegion;
+            city = parsedCity;
+            number = parsedNumber;
+            string countryCode = ResolveCountryCode(region);
+            string countryName = countryCode.Length > 0 ? MainLogic.CountryEnglishName(countryCode) : "";
+            if (countryName.Length == 0) countryName = MainLogic.CleanRegionName(region);
+            displayName = countryName;
+            if (city.Length > 0) displayName += " - " + city;
+            if (number > 0) displayName += " " + number.ToString(CultureInfo.InvariantCulture);
+            if (displayName.Trim().Length == 0) displayName = key;
+            return new ResolvedServerFavorite(key, region, "", "", displayName, countryCode);
+        }
+        if (MainLogic.TryParseFavoriteKey(key, out var legacyRegion, out var legacyCn))
+        {
+            region = legacyRegion;
+            cn = legacyCn;
+            displayName = ResolveDisplayName(region, "", cn);
+            if (displayName.Length == 0) displayName = ResolveRegionName(region);
+        }
+        else
+        {
+            region = key;
+            displayName = ResolveRegionName(region);
+        }
+        if (displayName.Length == 0) displayName = MainLogic.CleanRegionName(region);
+        return new ResolvedServerFavorite(key, region, "", cn, displayName, ResolveCountryCode(region));
+    }
+
     /// <summary>
     /// Readable server name for a region id when only the region is known (for example an event log
     /// line such as region=us_washington_dc). Prefers the cached server-list display name and falls
@@ -308,7 +499,7 @@ public static class ServerNaming
         if (snap.ByRegion.TryGetValue(region, out var full) && !string.IsNullOrWhiteSpace(full)) return full;
         string readable = MainLogic.CleanRegionName(region);
         if (readable.Length == 0) return "";
-        string code = MainLogic.CountryCodeForRegionId(region);
+        string code = ResolveCountryCode(region);
         string country = code.Length > 0 ? MainLogic.CountryEnglishName(code) : "";
         string[] words = readable.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         string city = readable;

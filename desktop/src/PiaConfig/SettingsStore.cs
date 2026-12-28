@@ -123,6 +123,45 @@ public static class SettingsStore
         }
     }
 
+    public static bool MigrateFavorites(UiSettings settings, IEnumerable<ServerTarget> targets, string? path = null)
+    {
+        if (settings is null) return false;
+        bool changed = MainLogic.MigrateFavorites(settings, targets);
+        if (!changed) return false;
+        var p = path ?? DefaultPath;
+        try
+        {
+            var backup = p + ".bak";
+            if (File.Exists(p) && !File.Exists(backup))
+            {
+                File.Copy(p, backup, overwrite: false);
+            }
+        }
+        catch
+        {
+            // backup is best effort; migration still saves
+        }
+        Save(settings, path);
+        return true;
+    }
+
+    public static bool MigrateFavoritesFromCache(string? path = null, string? cachePath = null)
+    {
+        try
+        {
+            var cached = ServerListCache.TryRead(cachePath);
+            if (cached is null) return false;
+            var targets = ServerHealthLogic.Flatten(PiaApi.ParseServerList(cached.Value.Raw ?? ""));
+            if (targets.Count == 0) return false;
+            var settings = Load(path);
+            return MigrateFavorites(settings, targets, path);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     public static UiSettings Sanitize(UiSettings settings)
     {
         settings.Favorites ??= new List<string>();

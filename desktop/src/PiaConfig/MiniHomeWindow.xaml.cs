@@ -122,6 +122,20 @@ public partial class MiniHomeWindow : Window
 
         _healthStore = ServerHealthStore.Load();
         LoadTargetsFromCache();
+        try
+        {
+            if (SettingsStore.MigrateFavorites(settings, _allTargets))
+            {
+                settings = SettingsStore.Load();
+                ApplyThemeResources(settings.ThemeMode);
+                ApplyCardLayout(settings);
+                Topmost = settings.AlwaysOnTop;
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("PC-8308", "mini home favorite migration failed: " + ex.GetType().Name);
+        }
         _serverPanel = new ServerPanelViewModel(
             settings,
             refreshList: RefreshTargetsAsync,
@@ -924,6 +938,15 @@ public partial class MiniHomeWindow : Window
             _allTargets = loaded.Targets;
             _displayNames = new Dictionary<string, string>(loaded.Names, StringComparer.OrdinalIgnoreCase);
             _nameInfos = new Dictionary<string, ServerNaming.NameInfo>(loaded.Infos, StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                var currentSettings = SettingsStore.Load();
+                SettingsStore.MigrateFavorites(currentSettings, _allTargets);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("PC-8308", "mini home favorite migration after refresh failed: " + ex.GetType().Name);
+            }
             _listFetchedAtUtc = list.FetchedAtUtc;
             _listFromCache = list.FromCache && !list.UsingFreshCache;
             _listNote = !list.FromCache

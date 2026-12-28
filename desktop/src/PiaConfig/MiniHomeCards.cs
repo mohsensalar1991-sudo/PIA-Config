@@ -208,7 +208,7 @@ public static class MiniHomeCardsService
         }
         var (latencyText, tone) = DescribeLatency(record, nowUtc);
         string city = ServerNaming.CityName(target.Region).Trim();
-        string country = (target.Country ?? "").Trim().ToUpperInvariant();
+        string country = ServerNaming.CountryCode(target.Region);
         string persianCountry = MainLogic.CountryDisplayName(country);
         string toolTip = persianCountry.Length > 0
             ? persianCountry + " · " + MainLogic.Ltr(displayName)
@@ -245,7 +245,7 @@ public static class MiniHomeCardsService
             records.TryGetValue(target.Key, out record);
         }
         var (latencyText, tone) = DescribeLatency(record, nowUtc);
-        string country = (target.Country ?? "").Trim().ToUpperInvariant();
+        string country = ServerNaming.CountryCode(target.Region);
         bool favorite = MainLogic.IsFavoriteTarget(settings.Favorites, target);
         bool streaming = ServerNaming.IsStreaming(target.Region);
         string toolTip = MainLogic.Ltr(displayName) + " — آخرین تست: " + MainLogic.FormatTestTime(record?.TestedAtUtc);
@@ -346,9 +346,11 @@ public static class MiniHomeCardsService
             {
                 string name = displayNameFor is null ? "" : (displayNameFor(target) ?? "");
                 if (name.Length == 0) name = ServerNaming.SingleName(target);
+                string canonicalKey = MainLogic.FavoriteKey(target);
+                if (canonicalKey.Length == 0) canonicalKey = key;
                 var tile = BuildTile(target, name, records, nowUtc, selectedKey);
                 result.Add(new MiniFavoriteSlot(
-                    i, key, false, true, tile.CountryCode, tile.Name, tile.LatencyShortText,
+                    i, canonicalKey, false, true, tile.CountryCode, tile.Name, tile.LatencyShortText,
                     tile.LatencyTone, tile.RegionId, tile.ServerIp, tile.ServerCn, tile.ToolTip, tile));
                 continue;
             }
@@ -418,21 +420,35 @@ public static class MiniHomeCardsService
         out string countryCode,
         out string toolTip)
     {
-        if (MainLogic.TryParseFavoriteKey(key, out var parsedRegion, out var parsedCn))
+        var info = ServerNaming.ResolveFavoriteInfo(key);
+        regionId = info.RegionId;
+        cn = info.ServerCn;
+        displayName = info.DisplayName;
+        countryCode = info.CountryCode;
+        if (regionId.Length == 0)
         {
-            regionId = parsedRegion;
-            cn = parsedCn;
+            if (MainLogic.TryParseStableFavoriteKey(key, out var stableRegion, out _, out _))
+            {
+                regionId = stableRegion;
+            }
+            else if (MainLogic.TryParseFavoriteKey(key, out var parsedRegion, out var parsedCn))
+            {
+                regionId = parsedRegion;
+                cn = parsedCn;
+            }
+            else
+            {
+                regionId = key.Trim();
+            }
         }
-        else
+        if (displayName.Length == 0)
         {
-            regionId = key;
-            cn = "";
+            displayName = cn.Length > 0 ? cn : MainLogic.CleanRegionName(regionId);
         }
-        string cached = ServerNaming.ResolveDisplayName(regionId, "", cn);
-        displayName = cached.Length > 0
-            ? cached
-            : (cn.Length > 0 ? cn : MainLogic.CleanRegionName(regionId));
-        countryCode = MainLogic.CountryCodeForRegionId(regionId);
+        if (countryCode.Length == 0)
+        {
+            countryCode = MainLogic.CountryCodeForRegionId(regionId);
+        }
         string persian = countryCode.Length > 0 ? MainLogic.CountryDisplayName(countryCode) : "";
         string label = persian.Length > 0 && !string.Equals(persian, countryCode, StringComparison.OrdinalIgnoreCase)
             ? persian + " · " + MainLogic.Ltr(displayName)

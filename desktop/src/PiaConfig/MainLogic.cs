@@ -354,17 +354,7 @@ public static class MainLogic
         {
             var favorite = (raw ?? "").Trim();
             if (favorite.Length == 0) continue;
-            ServerTarget? match;
-            if (TryParseFavoriteKey(favorite, out var regionId, out var cn))
-            {
-                match = all.FirstOrDefault(t =>
-                    string.Equals(t.RegionId, regionId, StringComparison.OrdinalIgnoreCase) &&
-                    string.Equals(t.Server.Cn, cn, StringComparison.OrdinalIgnoreCase));
-            }
-            else
-            {
-                match = all.FirstOrDefault(t => string.Equals(t.RegionId, favorite, StringComparison.OrdinalIgnoreCase));
-            }
+            var match = ResolveFavoriteTarget(all, favorite);
             if (match is null) continue;
             if (result.Any(t => string.Equals(t.Key, match.Key, StringComparison.OrdinalIgnoreCase))) continue;
             result.Add(match);
@@ -642,12 +632,47 @@ public static class MainLogic
         return string.Equals(target.Server.Ip, status.ServerIp, StringComparison.OrdinalIgnoreCase);
     }
 
+    private static readonly Lazy<Dictionary<string, string>> CountryCodeByEnglishName = new(BuildCountryCodeByEnglishName);
+
+    private static Dictionary<string, string> BuildCountryCodeByEnglishName()
+    {
+        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pair in EnglishNames)
+        {
+            string name = NormalizeCountryName(pair.Value);
+            if (name.Length > 0) map[name] = pair.Key;
+        }
+        map["uk"] = "GB";
+        map["england"] = "GB";
+        map["great britain"] = "GB";
+        map["britain"] = "GB";
+        map["usa"] = "US";
+        map["united states of america"] = "US";
+        map["czechia"] = "CZ";
+        map["russian federation"] = "RU";
+        map["korea"] = "KR";
+        map["holland"] = "NL";
+        return map;
+    }
+
+    private static string NormalizeCountryName(string? value)
+    {
+        return Regex.Replace((value ?? "").Trim().ToLowerInvariant().Replace('_', ' ').Replace('-', ' ').Replace('.', ' '), @"\s+", " ").Trim();
+    }
+
     public static string CountryCodeForRegionId(string? regionId)
     {
         var id = (regionId ?? "").Trim().ToLowerInvariant();
         if (id.Length == 0) return "";
-        if (id.StartsWith("greenland", StringComparison.Ordinal)) return "GL";
-        if (id.StartsWith("uk", StringComparison.Ordinal)) return "GB";
+        string normalized = NormalizeCountryName(id);
+        if (normalized.Length == 0) return "";
+        if (CountryCodeByEnglishName.Value.TryGetValue(normalized, out var byName)) return byName;
+        var words = normalized.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        for (int len = words.Length - 1; len >= 1; len--)
+        {
+            string candidate = string.Join(" ", words, 0, len);
+            if (CountryCodeByEnglishName.Value.TryGetValue(candidate, out byName)) return byName;
+        }
         int sep = id.IndexOfAny(new[] { '_', '-', '.' });
         string prefix = sep > 0 ? id.Substring(0, sep) : id;
         if (prefix.Length == 2 && IsKnownCountryCode(prefix)) return prefix.ToUpperInvariant();
@@ -660,10 +685,25 @@ public static class MainLogic
         var key = (favorite ?? "").Trim();
         if (key.Length == 0) return null;
         var all = targets.ToList();
-        if (TryParseFavoriteKey(key, out var regionId, out var cn))
+        if (TryParseStableFavoriteKey(key, out var regionId, out var city, out var number))
+        {
+            foreach (var target in all)
+            {
+                if (!string.Equals(target.RegionId, regionId, StringComparison.OrdinalIgnoreCase)) continue;
+                if (string.Equals(FavoriteKey(target), key, StringComparison.OrdinalIgnoreCase)) return target;
+                if (number > 0 &&
+                    ServerNaming.StableNumberFor(target) == number &&
+                    string.Equals(ServerNaming.CityName(target.Region), city, StringComparison.OrdinalIgnoreCase))
+                {
+                    return target;
+                }
+            }
+            return null;
+        }
+        if (TryParseFavoriteKey(key, out var legacyRegion, out var cn))
         {
             return all.FirstOrDefault(t =>
-                string.Equals(t.RegionId, regionId, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(t.RegionId, legacyRegion, StringComparison.OrdinalIgnoreCase) &&
                 string.Equals(t.Server.Cn, cn, StringComparison.OrdinalIgnoreCase));
         }
         return all.FirstOrDefault(t => string.Equals(t.RegionId, key, StringComparison.OrdinalIgnoreCase));
@@ -772,11 +812,51 @@ public static class MainLogic
         return settings.Favorites.Any(f => string.Equals(f, regionId, StringComparison.OrdinalIgnoreCase));
     }
 
-    /// <summary>Server favorite identity: region + server CN, never the mutable IP address.</summary>
-    public static string FavoriteKey(ServerTarget target) => FavoriteKey(target.RegionId, target.Server.Cn);
+    /// <summary>
+    /// Stable server favorite identity based on what the user sees: region + city + server number,
+    /// never the mutable PIA CN or IP address. Falls back to the legacy region|CN key when the target
+    /// is not part of its region's server list (for example synthetic test targets).
+    /// </summary>
+    public static string FavoriteKey(ServerTarget target)
+    {
+        if (target is null) return "";
+        if (!string.IsNullOrWhiteSpace(target.RegionId))
+        {
+            int number = ServerNaming.StableNumberFor(target);
+            if (number > 0)
+            {
+                return StableFavoriteKey(target.RegionId, ServerNaming.CityName(target.Region), number);
+            }
+        }
+        return FavoriteKey(target.RegionId, target.Server.Cn);
+    }
 
+    public static string StableFavoriteKey(string regionId, string city, int number) =>
+        (regionId ?? "").Trim() + "|" + (city ?? "").Trim().Replace('|', ' ') + "|" +
+        Math.Max(0, number).ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>Legacy per-server favorite key (region + server CN), kept for migration and compatibility.</summary>
     public static string FavoriteKey(string regionId, string cn) =>
         (regionId ?? "").Trim() + "|" + (cn ?? "").Trim();
+
+    public static bool TryParseStableFavoriteKey(string? favorite, out string regionId, out string city, out int number)
+    {
+        regionId = "";
+        city = "";
+        number = 0;
+        var text = (favorite ?? "").Trim();
+        var parts = text.Split('|');
+        if (parts.Length != 3) return false;
+        regionId = parts[0].Trim();
+        city = parts[1].Trim();
+        if (regionId.Length == 0) return false;
+        if (!int.TryParse(parts[2].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out number) || number <= 0)
+        {
+            number = 0;
+            return false;
+        }
+        return true;
+    }
 
     public static bool TryParseFavoriteKey(string? favorite, out string regionId, out string cn)
     {
@@ -785,28 +865,50 @@ public static class MainLogic
         var text = (favorite ?? "").Trim();
         int sep = text.IndexOf('|');
         if (sep <= 0 || sep >= text.Length - 1) return false;
+        if (text.IndexOf('|', sep + 1) >= 0) return false;
         regionId = text.Substring(0, sep).Trim();
         cn = text.Substring(sep + 1).Trim();
         return regionId.Length > 0 && cn.Length > 0;
     }
 
-    /// <summary>Matches new per-server favorites and legacy region-only favorites.</summary>
+    /// <summary>Matches stable per-server favorites, legacy region|CN keys and legacy region-only favorites.</summary>
     public static bool IsFavoriteTarget(IReadOnlyCollection<string>? favorites, ServerTarget target)
     {
-        if (favorites is null || favorites.Count == 0) return false;
-        string key = FavoriteKey(target);
+        if (favorites is null || favorites.Count == 0 || target is null) return false;
+        string stableKey = FavoriteKey(target);
+        string legacyKey = FavoriteKey(target.RegionId, target.Server.Cn);
+        int targetNumber = -1;
+        string targetCity = "";
         foreach (var raw in favorites)
         {
             var favorite = (raw ?? "").Trim();
             if (favorite.Length == 0) continue;
-            if (favorite.Contains('|'))
+            if (TryParseStableFavoriteKey(favorite, out var regionId, out var city, out var number))
             {
-                if (string.Equals(favorite, key, StringComparison.OrdinalIgnoreCase)) return true;
+                if (!string.Equals(regionId, target.RegionId, StringComparison.OrdinalIgnoreCase)) continue;
+                if (string.Equals(favorite, stableKey, StringComparison.OrdinalIgnoreCase)) return true;
+                if (targetNumber < 0)
+                {
+                    targetNumber = ServerNaming.StableNumberFor(target);
+                    targetCity = ServerNaming.CityName(target.Region);
+                }
+                if (targetNumber == number && string.Equals(targetCity, city, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+                continue;
             }
-            else if (string.Equals(favorite, target.RegionId, StringComparison.OrdinalIgnoreCase))
+            if (TryParseFavoriteKey(favorite, out var legacyRegion, out var cn))
             {
-                return true;
+                if (string.Equals(legacyRegion, target.RegionId, StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(cn, target.Server.Cn, StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(FavoriteKey(legacyRegion, cn), legacyKey, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+                continue;
             }
+            if (string.Equals(favorite, target.RegionId, StringComparison.OrdinalIgnoreCase)) return true;
         }
         return false;
     }
@@ -822,34 +924,241 @@ public static class MainLogic
     }
 
     /// <summary>
-    /// Keeps every stored favorite in place across server-list refreshes and PIA CN changes.
-    /// Only trims surrounding whitespace; never expands, replaces or removes entries.
-    /// Returns true when whitespace normalization changed the list.
+    /// One-time favorite migration to stable region|city|number keys. Converts legacy region|CN keys
+    /// that still match a server in the list, merges stale CN keys (PIA CN changes) and duplicates
+    /// without dropping a valid favorite, keeps keys whose region is unavailable, and migrates the
+    /// ten home slots in the same order without duplicates.
     /// </summary>
     public static bool MigrateFavorites(UiSettings settings, IEnumerable<ServerTarget> targets)
     {
-        _ = targets;
+        if (settings is null) return false;
+        var all = targets?.ToList() ?? new List<ServerTarget>();
+        var byStable = new Dictionary<string, ServerTarget>(StringComparer.OrdinalIgnoreCase);
+        var byLegacy = new Dictionary<string, ServerTarget>(StringComparer.OrdinalIgnoreCase);
+        var byRegion = new Dictionary<string, List<ServerTarget>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var target in all)
+        {
+            string region = (target.RegionId ?? "").Trim();
+            if (region.Length == 0) continue;
+            string key = FavoriteKey(target);
+            if (key.Length > 0 && !byStable.ContainsKey(key)) byStable[key] = target;
+            string legacy = FavoriteKey(region, target.Server.Cn);
+            if (legacy.Length > 0 && !byLegacy.ContainsKey(legacy)) byLegacy[legacy] = target;
+            if (!byRegion.TryGetValue(region, out var regionTargets))
+            {
+                regionTargets = new List<ServerTarget>();
+                byRegion[region] = regionTargets;
+            }
+            regionTargets.Add(target);
+        }
+        foreach (var pair in byRegion)
+        {
+            pair.Value.Sort((a, b) =>
+            {
+                string ka = FavoriteKey(a);
+                string kb = FavoriteKey(b);
+                int na = StableNumberFromFavoriteKey(ka);
+                int nb = StableNumberFromFavoriteKey(kb);
+                int compare = na.CompareTo(nb);
+                return compare != 0 ? compare : string.Compare(ka, kb, StringComparison.OrdinalIgnoreCase);
+            });
+        }
+
+        bool changed = false;
         if (settings.Favorites is null)
         {
             settings.Favorites = new List<string>();
-            return true;
+            changed = true;
         }
-        bool changed = false;
-        for (int i = 0; i < settings.Favorites.Count; i++)
+        var originalFavorites = settings.Favorites.ToList();
+        var canonicalByIndex = new string?[originalFavorites.Count];
+        var regionOnlyByIndex = new bool[originalFavorites.Count];
+        var deferredByIndex = new bool[originalFavorites.Count];
+        var deferredRegion = new string[originalFavorites.Count];
+        var claimed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var mapping = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        for (int i = 0; i < originalFavorites.Count; i++)
         {
-            var raw = settings.Favorites[i] ?? "";
-            var trimmed = raw.Trim();
-            if (TryParseFavoriteKey(trimmed, out var regionId, out var cn))
+            string trimmed = (originalFavorites[i] ?? "").Trim();
+            if (trimmed.Length == 0) continue;
+            if (TryParseStableFavoriteKey(trimmed, out var region, out var city, out var number))
             {
-                trimmed = FavoriteKey(regionId, cn);
+                string normalized = StableFavoriteKey(region, city, number);
+                string canonical = normalized;
+                if (byStable.TryGetValue(trimmed, out var target) || byStable.TryGetValue(normalized, out target))
+                {
+                    canonical = FavoriteKey(target);
+                }
+                canonicalByIndex[i] = canonical;
+                mapping[trimmed] = canonical;
+                claimed.Add(canonical);
+                continue;
             }
-            if (!string.Equals(raw, trimmed, StringComparison.Ordinal))
+            if (TryParseFavoriteKey(trimmed, out var legacyRegion, out var cn))
             {
-                settings.Favorites[i] = trimmed;
+                string legacyNorm = FavoriteKey(legacyRegion, cn);
+                if (byLegacy.TryGetValue(legacyNorm, out var target))
+                {
+                    string canonical = FavoriteKey(target);
+                    canonicalByIndex[i] = canonical;
+                    mapping[trimmed] = canonical;
+                    claimed.Add(canonical);
+                }
+                else
+                {
+                    deferredByIndex[i] = true;
+                    deferredRegion[i] = legacyRegion;
+                }
+                continue;
+            }
+            canonicalByIndex[i] = trimmed;
+            mapping[trimmed] = trimmed;
+            regionOnlyByIndex[i] = true;
+        }
+
+        for (int i = 0; i < originalFavorites.Count; i++)
+        {
+            if (!deferredByIndex[i]) continue;
+            string trimmed = (originalFavorites[i] ?? "").Trim();
+            if (byRegion.TryGetValue(deferredRegion[i], out var regionTargets) && regionTargets.Count > 0)
+            {
+                ServerTarget? chosen = null;
+                foreach (var candidate in regionTargets)
+                {
+                    string candidateKey = FavoriteKey(candidate);
+                    if (!claimed.Contains(candidateKey))
+                    {
+                        chosen = candidate;
+                        break;
+                    }
+                }
+                string canonical = chosen is not null ? FavoriteKey(chosen) : FavoriteKey(regionTargets[0]);
+                canonicalByIndex[i] = canonical;
+                mapping[trimmed] = canonical;
+                claimed.Add(canonical);
+            }
+            else
+            {
+                int sep = trimmed.IndexOf('|');
+                string cn = sep >= 0 && sep < trimmed.Length - 1 ? trimmed.Substring(sep + 1).Trim() : "";
+                string canonical = FavoriteKey(deferredRegion[i], cn);
+                canonicalByIndex[i] = canonical;
+                mapping[trimmed] = canonical;
+            }
+        }
+
+        var serverFavoriteRegions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < originalFavorites.Count; i++)
+        {
+            if (canonicalByIndex[i] is not { Length: > 0 } canonical || regionOnlyByIndex[i]) continue;
+            string region = RegionOfFavoriteKey(canonical);
+            if (region.Length > 0) serverFavoriteRegions.Add(region);
+        }
+
+        var finalFavorites = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < originalFavorites.Count; i++)
+        {
+            string? canonical = canonicalByIndex[i];
+            if (string.IsNullOrEmpty(canonical)) continue;
+            if (regionOnlyByIndex[i] && serverFavoriteRegions.Contains(canonical)) continue;
+            if (!seen.Add(canonical)) continue;
+            finalFavorites.Add(canonical);
+        }
+        if (!originalFavorites.SequenceEqual(finalFavorites, StringComparer.Ordinal))
+        {
+            settings.Favorites = finalFavorites;
+            changed = true;
+        }
+
+        if (settings.HomeFavoriteSlots is not null)
+        {
+            var originalSlots = settings.HomeFavoriteSlots.ToList();
+            var slots = new List<string>(HomeFavoriteSlotCount);
+            var slotSeen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var firstByRegion = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < originalFavorites.Count; i++)
+            {
+                string? canonical = canonicalByIndex[i];
+                if (string.IsNullOrEmpty(canonical) || regionOnlyByIndex[i]) continue;
+                string region = RegionOfFavoriteKey(canonical);
+                if (region.Length > 0 && !firstByRegion.ContainsKey(region)) firstByRegion[region] = canonical;
+            }
+            for (int i = 0; i < HomeFavoriteSlotCount; i++)
+            {
+                string raw = i < originalSlots.Count ? (originalSlots[i] ?? "").Trim() : "";
+                if (raw.Length == 0)
+                {
+                    slots.Add("");
+                    continue;
+                }
+                if (!mapping.TryGetValue(raw, out var canonical) || canonical is null)
+                {
+                    canonical = ResolveCanonicalFavoriteKey(raw, byStable, byLegacy, byRegion);
+                }
+                if (!raw.Contains('|') && firstByRegion.TryGetValue(RegionOfFavoriteKey(canonical), out var regionCanonical))
+                {
+                    canonical = regionCanonical;
+                }
+                if (canonical.Length == 0 || !slotSeen.Add(canonical))
+                {
+                    slots.Add("");
+                    continue;
+                }
+                slots.Add(canonical);
+            }
+            if (!originalSlots.SequenceEqual(slots, StringComparer.Ordinal))
+            {
+                settings.HomeFavoriteSlots = slots;
                 changed = true;
             }
         }
         return changed;
+    }
+
+    private static string ResolveCanonicalFavoriteKey(
+        string raw,
+        Dictionary<string, ServerTarget> byStable,
+        Dictionary<string, ServerTarget> byLegacy,
+        Dictionary<string, List<ServerTarget>> byRegion)
+    {
+        if (TryParseStableFavoriteKey(raw, out var region, out var city, out var number))
+        {
+            string normalized = StableFavoriteKey(region, city, number);
+            if (byStable.TryGetValue(raw, out var target) || byStable.TryGetValue(normalized, out target))
+            {
+                return FavoriteKey(target);
+            }
+            return normalized;
+        }
+        if (TryParseFavoriteKey(raw, out var legacyRegion, out var cn))
+        {
+            string legacyNorm = FavoriteKey(legacyRegion, cn);
+            if (byLegacy.TryGetValue(legacyNorm, out var target)) return FavoriteKey(target);
+            if (byRegion.TryGetValue(legacyRegion, out var regionTargets) && regionTargets.Count > 0)
+            {
+                return FavoriteKey(regionTargets[0]);
+            }
+            return legacyNorm;
+        }
+        if (byRegion.TryGetValue(raw, out var regionOnlyTargets) && regionOnlyTargets.Count > 0)
+        {
+            return FavoriteKey(regionOnlyTargets[0]);
+        }
+        return raw;
+    }
+
+    private static int StableNumberFromFavoriteKey(string key)
+    {
+        return TryParseStableFavoriteKey(key, out _, out _, out var number) ? number : int.MaxValue;
+    }
+
+    private static string RegionOfFavoriteKey(string key)
+    {
+        if (TryParseStableFavoriteKey(key, out var region, out _, out _)) return region;
+        if (TryParseFavoriteKey(key, out var legacyRegion, out _)) return legacyRegion;
+        return (key ?? "").Trim();
     }
 
     private static bool Contains(string value, string term)

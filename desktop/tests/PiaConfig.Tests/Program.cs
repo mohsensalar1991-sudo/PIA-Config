@@ -50,6 +50,7 @@ internal static class Program
         TestWindowPlacement();
         TestTrayLogic();
         TestServerNaming();
+        TestStableFavorites();
         TestTunnelMonitorLogic();
         TestTunnelStatsAndProbePolicy();
         TestDeadServerAndIdleTunnelHealth();
@@ -948,6 +949,7 @@ internal static class Program
 
     private static void TestServerNaming()
     {
+        ServerNaming.ResetNumberCache();
         var tr = new RegionInfo
         {
             Id = "tr", Name = "Turkey", Country = "TR",
@@ -1078,6 +1080,259 @@ internal static class Program
         Check(MainLogic.FormatBytes(0) == "0 B" && MainLogic.FormatBytes(1024) == "1.0 KB" &&
               MainLogic.FormatBytes(1024 * 1024) == "1.0 MB" && MainLogic.FormatBytes(-1) == "—",
             "Tunnel stats byte formatting");
+    }
+
+    private static void TestStableFavorites()
+    {
+        ServerNaming.ResetNumberCache();
+        try
+        {
+            bool allCodes = true;
+            bool allNames = true;
+            foreach (var code in MainLogic.KnownCountryCodes())
+            {
+                if (MainLogic.CountryCodeForRegionId(code) != code)
+                {
+                    allCodes = false;
+                    Console.WriteLine("COUNTRY CODE FAIL " + code + " -> " + MainLogic.CountryCodeForRegionId(code));
+                }
+                string english = MainLogic.CountryEnglishName(code);
+                string nameId = Regex.Replace(english.ToLowerInvariant(), @"[^a-z0-9]+", "_").Trim('_');
+                string resolved = MainLogic.CountryCodeForRegionId(nameId);
+                if (resolved != code)
+                {
+                    allNames = false;
+                    Console.WriteLine("COUNTRY NAME FAIL " + code + " " + nameId + " -> " + resolved);
+                }
+            }
+            Check(allCodes, "CountryCodeForRegionId resolves every known country code");
+            Check(allNames, "CountryCodeForRegionId resolves every full English country name");
+            Check(MainLogic.CountryCodeForRegionId("austria") == "AT" &&
+                  MainLogic.CountryCodeForRegionId("armenia") == "AM" &&
+                  MainLogic.CountryCodeForRegionId("israel") == "IL" &&
+                  MainLogic.CountryCodeForRegionId("greenland") == "GL" &&
+                  MainLogic.CountryCodeForRegionId("uk") == "GB" &&
+                  MainLogic.CountryCodeForRegionId("ukraine") == "UA" &&
+                  MainLogic.CountryCodeForRegionId("us_california") == "US",
+                "CountryCodeForRegionId fixes Austria, Armenia, Israel, Greenland, UK and Ukraine flags");
+
+            var austriaRegion = new RegionInfo { Id = "austria", Name = "Austria", Country = "AT" };
+            var emptyCountryRegion = new RegionInfo { Id = "austria", Name = "Austria", Country = "" };
+            Check(ServerNaming.CountryCode(austriaRegion) == "AT" &&
+                  ServerNaming.CountryName(austriaRegion) == "Austria" &&
+                  ServerNaming.CountryCode(emptyCountryRegion) == "AT",
+                "server-list country field supplies the flag and falls back to the fixed region mapping");
+
+            IReadOnlyList<TrayMenuEntry> BuildTray(UiSettings traySettings, IReadOnlyList<ServerTarget> list)
+            {
+                var described = ServerNaming.Describe(list);
+                var map = new Dictionary<string, ServerNaming.ResolvedServerFavorite>(StringComparer.OrdinalIgnoreCase);
+                foreach (var item in list)
+                {
+                    if (!described.TryGetValue(item.Key, out var info)) continue;
+                    string stable = MainLogic.FavoriteKey(item);
+                    var resolved = new ServerNaming.ResolvedServerFavorite(
+                        stable, item.RegionId, item.Server.Ip, item.Server.Cn, info.DisplayName, ServerNaming.CountryCode(item.Region));
+                    map[stable] = resolved;
+                    map[MainLogic.FavoriteKey(item.RegionId, item.Server.Cn)] = resolved;
+                }
+                return TrayMenuBuilder.Build(new QuickStatus(), busy: false, canCancelConnect: false, traySettings,
+                    key => map.TryGetValue(key, out var found)
+                        ? found
+                        : new ServerNaming.ResolvedServerFavorite(key, "", "", "", "", ""));
+            }
+
+            var austriaTargets = ServerHealthLogic.Flatten(new[]
+            {
+                new RegionInfo
+                {
+                    Id = "austria", Name = "Austria", Country = "AT",
+                    AwgServers = new List<ServerEntry> { new("198.51.100.50", "AT-1", 1338) },
+                },
+            });
+            var austriaKey = MainLogic.FavoriteKey(austriaTargets[0]);
+            var austriaSettings = new UiSettings
+            {
+                Favorites = new List<string> { austriaKey },
+                HomeFavoriteSlots = new List<string> { austriaKey },
+            };
+            var austriaMenu = BuildTray(austriaSettings, austriaTargets);
+            Check(austriaKey == "austria||1" &&
+                  austriaMenu.First(e => e.Kind == TrayMenuEntryKind.Favorite).CountryCode == "AT" &&
+                  austriaMenu.First(e => e.Kind == TrayMenuEntryKind.Favorite).Text == "Austria",
+                "stable key supports a country without a city and the tray flag uses the server-list country");
+
+            var oldRegion = new RegionInfo
+            {
+                Id = "nl_amsterdam", Name = "NL Amsterdam", Country = "NL",
+                AwgServers = new List<ServerEntry>
+                {
+                    new("198.51.100.2", "CN-old-2", 1338),
+                    new("198.51.100.1", "CN-old-1", 1338),
+                },
+            };
+            var oldTargets = ServerHealthLogic.Flatten(new[] { oldRegion });
+            var oldInfos = ServerNaming.Describe(oldTargets);
+            var oldOne = oldTargets.Single(t => t.Server.Ip == "198.51.100.1");
+            var oldTwo = oldTargets.Single(t => t.Server.Ip == "198.51.100.2");
+            string keyOne = MainLogic.FavoriteKey(oldOne);
+            string keyTwo = MainLogic.FavoriteKey(oldTwo);
+            Check(keyOne == "nl_amsterdam|Amsterdam|1" && keyTwo == "nl_amsterdam|Amsterdam|2" &&
+                  oldInfos[oldOne.Key].DisplayName == "Netherlands - Amsterdam 1" &&
+                  MainLogic.TryParseStableFavoriteKey(keyOne, out var parsedRegion, out var parsedCity, out var parsedNumber) &&
+                  parsedRegion == "nl_amsterdam" && parsedCity == "Amsterdam" && parsedNumber == 1 &&
+                  !MainLogic.TryParseFavoriteKey(keyOne, out _, out _) &&
+                  !MainLogic.TryParseStableFavoriteKey("nl_amsterdam|CN-old-1", out _, out _, out _),
+                "stable favorite key uses the visible city and number and parses distinctly from legacy keys");
+
+            var stableSettings = new UiSettings
+            {
+                Favorites = new List<string> { keyOne, keyTwo },
+                HomeFavoriteSlots = new List<string> { keyOne, keyTwo },
+            };
+            var newRegion = new RegionInfo
+            {
+                Id = "nl_amsterdam", Name = "NL Amsterdam", Country = "NL",
+                AwgServers = new List<ServerEntry>
+                {
+                    new("198.51.100.2", "CN-new-2", 1338),
+                    new("198.51.100.1", "CN-new-1", 1338),
+                },
+            };
+            var newTargets = ServerHealthLogic.Flatten(new[] { newRegion });
+            var newInfos = ServerNaming.Describe(newTargets);
+            var newOne = newTargets.Single(t => t.Server.Ip == "198.51.100.1");
+            var newTwo = newTargets.Single(t => t.Server.Ip == "198.51.100.2");
+            Check(MainLogic.FavoriteKey(newOne) == keyOne && MainLogic.FavoriteKey(newTwo) == keyTwo &&
+                  newInfos[newOne.Key].DisplayName == "Netherlands - Amsterdam 1" &&
+                  newInfos[newTwo.Key].DisplayName == "Netherlands - Amsterdam 2" &&
+                  MainLogic.IsFavorite(stableSettings, newOne) && MainLogic.IsFavorite(stableSettings, newTwo),
+                "numbering and stable keys stay unchanged after PIA changes server CNs");
+            var stableSnapshot = stableSettings.Favorites.ToList();
+            var stableSlotsSnapshot = stableSettings.HomeFavoriteSlots!.ToList();
+            Check(!MainLogic.MigrateFavorites(stableSettings, newTargets) &&
+                  stableSettings.Favorites.SequenceEqual(stableSnapshot) &&
+                  stableSettings.HomeFavoriteSlots!.SequenceEqual(stableSlotsSnapshot),
+                "favorite migration changes nothing after a CN change and re-run");
+            ServerNaming.ResetNumberCache();
+            var restartInfos = ServerNaming.Describe(newTargets);
+            Check(restartInfos[newOne.Key].DisplayName == newInfos[newOne.Key].DisplayName &&
+                  restartInfos[newTwo.Key].DisplayName == newInfos[newTwo.Key].DisplayName &&
+                  MainLogic.FavoriteKey(newOne) == keyOne && MainLogic.FavoriteKey(newTwo) == keyTwo,
+                "numbering stays unchanged after clearing the cache and re-running the naming pass");
+
+            var legacySettings = new UiSettings
+            {
+                Favorites = new List<string>
+                {
+                    "nl_amsterdam|CN-old-1", "nl_amsterdam|CN-old-2", "nl_amsterdam|CN-old-1", "missing|CN-x",
+                },
+                HomeFavoriteSlots = new List<string>
+                {
+                    "nl_amsterdam|CN-old-1", "nl_amsterdam|CN-old-2", "nl_amsterdam|CN-old-1", "missing|CN-x",
+                },
+            };
+            Check(MainLogic.MigrateFavorites(legacySettings, newTargets) &&
+                  legacySettings.Favorites.SequenceEqual(new[] { keyOne, keyTwo, "missing|CN-x" }) &&
+                  legacySettings.HomeFavoriteSlots!.Take(4).SequenceEqual(new[] { keyOne, keyTwo, "", "missing|CN-x" }) &&
+                  legacySettings.HomeFavoriteSlots.Skip(4).All(s => s.Length == 0),
+                "legacy CN favorites and duplicates merge once to stable keys without dropping valid or unavailable favorites");
+            var mixedSettings = new UiSettings
+            {
+                Favorites = new List<string> { keyTwo, "nl_amsterdam|CN-old-1", "nl_amsterdam|CN-old-1" },
+            };
+            Check(MainLogic.MigrateFavorites(mixedSettings, newTargets) &&
+                  mixedSettings.Favorites.SequenceEqual(new[] { keyTwo, keyOne }),
+                "favorite migration keeps a valid favorite and merges a stale duplicate into the remaining server");
+
+            var dir = Path.Combine(Path.GetTempPath(), "PiaConfigFavTests-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            try
+            {
+                string settingsPath = Path.Combine(dir, "settings.json");
+                string cachePath = Path.Combine(dir, "serverlist-v7.json");
+                File.WriteAllText(settingsPath,
+                    "{\"favorites\":[\"nl_amsterdam|CN-old-1\",\"nl_amsterdam|CN-old-2\",\"nl_amsterdam|CN-old-1\"]," +
+                    "\"homeFavoriteSlots\":[\"nl_amsterdam|CN-old-1\",\"nl_amsterdam|CN-old-2\",\"nl_amsterdam|CN-old-1\",\"\",\"\",\"\",\"\",\"\",\"\",\"\"]}",
+                    new UTF8Encoding(false));
+                string rawList =
+                    "{\"regions\":[{\"id\":\"nl_amsterdam\",\"name\":\"NL Amsterdam\",\"country\":\"NL\",\"servers\":{\"awg\":[" +
+                    "{\"ip\":\"198.51.100.1\",\"cn\":\"CN-new-1\"},{\"ip\":\"198.51.100.2\",\"cn\":\"CN-new-2\"}]}}]}";
+                ServerListCache.Write(rawList, DateTimeOffset.UtcNow, cachePath);
+                bool firstMigration = SettingsStore.MigrateFavoritesFromCache(settingsPath, cachePath);
+                var saved = SettingsStore.Load(settingsPath);
+                Check(firstMigration &&
+                      saved.Favorites.SequenceEqual(new[] { keyOne, keyTwo }) &&
+                      saved.HomeFavoriteSlots!.Take(3).SequenceEqual(new[] { keyOne, keyTwo, "" }) &&
+                      File.Exists(settingsPath + ".bak") &&
+                      File.ReadAllText(settingsPath + ".bak").Contains("CN-old-1", StringComparison.Ordinal),
+                    "settings favorite migration backs up settings.json once and saves stable keys");
+                Check(!SettingsStore.MigrateFavoritesFromCache(settingsPath, cachePath) &&
+                      SettingsStore.Load(settingsPath).Favorites.SequenceEqual(new[] { keyOne, keyTwo }),
+                    "settings favorite migration is idempotent on later starts");
+            }
+            finally
+            {
+                try { Directory.Delete(dir, true); } catch { }
+            }
+
+            var twelveServers = new List<ServerEntry>();
+            var twelveNewServers = new List<ServerEntry>();
+            for (int i = 1; i <= 12; i++)
+            {
+                twelveServers.Add(new ServerEntry("203.0.113." + i.ToString(CultureInfo.InvariantCulture), "T-old-" + i, 1338));
+                twelveNewServers.Add(new ServerEntry("203.0.113." + i.ToString(CultureInfo.InvariantCulture), "T-new-" + i, 1338));
+            }
+            var twelveTargets = ServerHealthLogic.Flatten(new[]
+            {
+                new RegionInfo { Id = "tr", Name = "Turkey", Country = "TR", AwgServers = twelveServers },
+            });
+            ServerNaming.Describe(twelveTargets);
+            var twelveKeys = twelveTargets
+                .Select(t => MainLogic.FavoriteKey(t))
+                .OrderBy(k => int.Parse(k.Split('|')[2], CultureInfo.InvariantCulture))
+                .ToList();
+            var twelveSettings = new UiSettings
+            {
+                Favorites = twelveKeys.ToList(),
+                HomeFavoriteSlots = twelveKeys.Take(10).ToList(),
+            };
+            var twelveMenu = BuildTray(twelveSettings, twelveTargets);
+            var twelveFavorites = twelveMenu.Where(e => e.Kind == TrayMenuEntryKind.Favorite).ToList();
+            Check(twelveKeys.Count == 12 && twelveKeys.Distinct(StringComparer.OrdinalIgnoreCase).Count() == 12 &&
+                  twelveFavorites.Count == 10 &&
+                  twelveFavorites.Select(e => e.FavoriteKey).SequenceEqual(twelveKeys.Take(10)) &&
+                  twelveFavorites.Select(e => e.Text).Distinct(StringComparer.OrdinalIgnoreCase).Count() == 10 &&
+                  twelveFavorites.All(e => e.CountryCode == "TR"),
+                "tray menu shows only the ten home slots in order with no duplicates");
+            var duplicateSlotSettings = new UiSettings
+            {
+                Favorites = twelveKeys.ToList(),
+                HomeFavoriteSlots = new List<string> { twelveKeys[0], twelveKeys[0], twelveKeys[1] },
+            };
+            var duplicateSlotMenu = BuildTray(duplicateSlotSettings, twelveTargets);
+            Check(duplicateSlotMenu.Where(e => e.Kind == TrayMenuEntryKind.Favorite)
+                      .Select(e => e.FavoriteKey).SequenceEqual(new[] { twelveKeys[0], twelveKeys[1] }),
+                "tray menu skips duplicate and empty home slots");
+
+            var twelveNewTargets = ServerHealthLogic.Flatten(new[]
+            {
+                new RegionInfo { Id = "tr", Name = "Turkey", Country = "TR", AwgServers = twelveNewServers },
+            });
+            var twelveNewMenu = BuildTray(twelveSettings, twelveNewTargets);
+            var twelveNewFavorites = twelveNewMenu.Where(e => e.Kind == TrayMenuEntryKind.Favorite).ToList();
+            Check(twelveNewFavorites.Count == 10 &&
+                  twelveNewFavorites.Select(e => e.FavoriteKey).SequenceEqual(twelveFavorites.Select(e => e.FavoriteKey)) &&
+                  twelveNewFavorites.Select(e => e.Text).SequenceEqual(twelveFavorites.Select(e => e.Text)) &&
+                  !MainLogic.MigrateFavorites(twelveSettings, twelveNewTargets) &&
+                  twelveSettings.Favorites.SequenceEqual(twelveKeys) &&
+                  twelveSettings.HomeFavoriteSlots!.SequenceEqual(twelveKeys.Take(10)),
+                "tray menu and home slots stay unchanged after PIA changes every server CN");
+        }
+        finally
+        {
+            ServerNaming.ResetNumberCache();
+        }
     }
 
     private static void TestTrayLogic()

@@ -16,7 +16,8 @@ public sealed record TrayMenuEntry(
     string FavoriteKey = "",
     string FavoriteRegion = "",
     string FavoriteCn = "",
-    string CountryCode = "");
+    string CountryCode = "",
+    string FavoriteIp = "");
 
 /// <summary>
 /// Pure model for the WinForms tray context menu, kept separate from WinForms so tests can verify
@@ -33,11 +34,16 @@ public static class TrayMenuBuilder
     public const string ChooseServerText = "انتخاب سرور و اتصال…";
 
     public static IReadOnlyList<TrayMenuEntry> Build(
-        QuickStatus status, bool busy, bool canCancelConnect, UiSettings settings)
+        QuickStatus status,
+        bool busy,
+        bool canCancelConnect,
+        UiSettings settings,
+        Func<string, ServerNaming.ResolvedServerFavorite>? resolveFavorite = null)
     {
         var entries = new List<TrayMenuEntry>();
         var safeStatus = status ?? new QuickStatus();
         settings ??= new UiSettings();
+        resolveFavorite ??= ServerNaming.ResolveFavoriteInfo;
 
         if (safeStatus.Connected)
         {
@@ -66,38 +72,38 @@ public static class TrayMenuBuilder
         entries.Add(new TrayMenuEntry(TrayMenuEntryKind.Separator));
         entries.Add(new TrayMenuEntry(TrayMenuEntryKind.Label, FavoritesLabel, false, "muted"));
 
-        var favorites = (settings.Favorites ?? new List<string>())
-            .Where(f => !string.IsNullOrWhiteSpace(f))
-            .Select(f => f.Trim())
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
-        if (favorites.Count == 0)
+        var slots = MainLogic.NormalizeHomeFavoriteSlots(settings.HomeFavoriteSlots, settings.Favorites);
+        var favoriteEntries = new List<TrayMenuEntry>();
+        var seenFavorites = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var slotKey in slots)
+        {
+            string favorite = (slotKey ?? "").Trim();
+            if (favorite.Length == 0) continue;
+            var info = resolveFavorite(favorite) ?? new ServerNaming.ResolvedServerFavorite(favorite, "", "", "", "", "");
+            string identity = info.Key.Length > 0 ? info.Key : favorite;
+            if (!seenFavorites.Add(identity)) continue;
+            string label = info.DisplayName;
+            if (string.IsNullOrWhiteSpace(label)) label = ServerNaming.ResolveRegionName(info.RegionId);
+            if (string.IsNullOrWhiteSpace(label)) label = MainLogic.CleanRegionName(info.RegionId);
+            string countryCode = info.CountryCode;
+            if (string.IsNullOrWhiteSpace(countryCode)) countryCode = MainLogic.CountryCodeForRegionId(info.RegionId);
+            favoriteEntries.Add(new TrayMenuEntry(
+                TrayMenuEntryKind.Favorite,
+                label,
+                !busy,
+                FavoriteKey: favorite,
+                FavoriteRegion: info.RegionId,
+                FavoriteCn: info.ServerCn,
+                CountryCode: countryCode,
+                FavoriteIp: info.ServerIp));
+        }
+        if (favoriteEntries.Count == 0)
         {
             entries.Add(new TrayMenuEntry(TrayMenuEntryKind.Label, NoFavoritesText, false, "muted"));
         }
         else
         {
-            foreach (var favorite in favorites)
-            {
-                string region = favorite;
-                string cn = "";
-                if (MainLogic.TryParseFavoriteKey(favorite, out var parsedRegion, out var parsedCn))
-                {
-                    region = parsedRegion;
-                    cn = parsedCn;
-                }
-                string label = ServerNaming.ResolveDisplayName(region, "", cn);
-                if (label.Length == 0) label = ServerNaming.ResolveRegionName(region);
-                if (label.Length == 0) label = MainLogic.CleanRegionName(region);
-                entries.Add(new TrayMenuEntry(
-                    TrayMenuEntryKind.Favorite,
-                    label,
-                    !busy,
-                    FavoriteKey: favorite,
-                    FavoriteRegion: region,
-                    FavoriteCn: cn,
-                    CountryCode: MainLogic.CountryCodeForRegionId(region)));
-            }
+            entries.AddRange(favoriteEntries);
         }
 
         entries.Add(new TrayMenuEntry(TrayMenuEntryKind.Separator));

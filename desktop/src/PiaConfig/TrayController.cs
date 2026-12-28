@@ -290,7 +290,8 @@ public sealed class TrayController : IDisposable
                     }
                     string region = entry.FavoriteRegion;
                     string cn = entry.FavoriteCn;
-                    item.Click += async (_, _) => await ConnectFavoriteAsync(region, cn);
+                    string ip = entry.FavoriteIp;
+                    item.Click += async (_, _) => await ConnectFavoriteAsync(region, cn, ip);
                     _menu.Items.Add(item);
                     break;
                 }
@@ -864,10 +865,10 @@ public sealed class TrayController : IDisposable
         }
     }
 
-    private async Task ConnectFavoriteAsync(string region, string cn)
+    private async Task ConnectFavoriteAsync(string region, string cn, string ip = "")
     {
-        string? preferredIp = null;
-        if (!string.IsNullOrWhiteSpace(cn))
+        string? preferredIp = !string.IsNullOrWhiteSpace(ip) ? ip.Trim() : null;
+        if (preferredIp is null && !string.IsNullOrWhiteSpace(cn))
         {
             preferredIp = ResolveFavoriteServerIp(region, cn, ServerListCache.TryRead());
         }

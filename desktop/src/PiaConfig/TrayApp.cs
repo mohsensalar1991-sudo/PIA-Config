@@ -25,6 +25,8 @@ public static class TrayApp
         RegisteredWaitHandle? showWait = null;
         app.Startup += (_, _) =>
         {
+            try { SettingsStore.MigrateFavoritesFromCache(); }
+            catch (Exception ex) { AppLog.Warn("PC-8316", "favorite migration failed: " + ex.GetType().Name); }
             controller = new TrayController(app.Dispatcher);
             showWait = ThreadPool.RegisterWaitForSingleObject(showEvent, (_, _) =>
             {
