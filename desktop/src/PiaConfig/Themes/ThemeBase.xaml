@@ -467,6 +467,7 @@
     <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}"/>
     <Setter Property="FontSize" Value="12.5"/>
     <Setter Property="TextOptions.TextFormattingMode" Value="Ideal"/>
+    <Setter Property="MinWidth" Value="190"/>
     <Setter Property="Foreground" Value="{DynamicResource UiTextBrush}"/>
     <Setter Property="Background" Value="{DynamicResource UiWindowBrush}"/>
     <Setter Property="BorderBrush" Value="{DynamicResource UiLineBrush}"/>
@@ -477,7 +478,8 @@
       <Setter.Value>
         <ControlTemplate TargetType="ContextMenu">
           <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                  BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="10" Padding="4" MinWidth="190">
+                  BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="10" Padding="4"
+                  MinWidth="{TemplateBinding MinWidth}">
             <Border.Effect>
               <DropShadowEffect BlurRadius="24" ShadowDepth="8" Opacity="0.38" Color="Black"/>
             </Border.Effect>
@@ -486,6 +488,10 @@
         </ControlTemplate>
       </Setter.Value>
     </Setter>
+  </Style>
+
+  <Style x:Key="CompactContextMenuStyle" TargetType="ContextMenu" BasedOn="{StaticResource {x:Type ContextMenu}}">
+    <Setter Property="MinWidth" Value="0"/>
   </Style>
 
   <Style TargetType="MenuItem">

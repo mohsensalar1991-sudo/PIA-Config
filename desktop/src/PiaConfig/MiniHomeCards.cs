@@ -453,7 +453,7 @@ public static class MiniHomeCardsService
         string label = persian.Length > 0 && !string.Equals(persian, countryCode, StringComparison.OrdinalIgnoreCase)
             ? persian + " · " + MainLogic.Ltr(displayName)
             : MainLogic.Ltr(displayName);
-        toolTip = label + " — در فهرست سرورها موجود نیست";
+        toolTip = label + " — در فهرست فعلی سرورها موجود نیست؛ ممکن است سرور در PIA جابه جا یا حذف شده باشد. برای انتخاب جایگزین راست کلیک کنید";
     }
 
     public static string BuildProtectionToolTip()

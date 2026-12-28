@@ -91,13 +91,13 @@
     </Style>
 
     <Style x:Key="MiniPowerStyle" TargetType="Button">
-      <Setter Property="Width" Value="84"/>
-      <Setter Property="Height" Value="84"/>
+      <Setter Property="Width" Value="105"/>
+      <Setter Property="Height" Value="105"/>
       <Setter Property="Padding" Value="0"/>
       <Setter Property="Background" Value="{DynamicResource UiCardBrush}"/>
       <Setter Property="Foreground" Value="{DynamicResource UiMutedBrush}"/>
       <Setter Property="BorderBrush" Value="{DynamicResource UiMutedBrush}"/>
-      <Setter Property="BorderThickness" Value="5"/>
+      <Setter Property="BorderThickness" Value="6"/>
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="SnapsToDevicePixels" Value="True"/>
       <Setter Property="Template">
@@ -113,10 +113,10 @@
                        Fill="{TemplateBinding Background}"
                        Stroke="{TemplateBinding BorderBrush}"
                        StrokeThickness="{TemplateBinding BorderThickness}"/>
-              <local:IconPath Width="36" Height="36"
+              <local:IconPath Width="45" Height="45"
                     Data="M 12,2 L 12,12 M 18.36,6.64 A 9,9 0 1 1 5.64,6.64"
                     Stroke="{TemplateBinding Foreground}"
-                    StrokeThickness="3"
+                    StrokeThickness="3.8"
                     StrokeStartLineCap="Round"
                     StrokeEndLineCap="Round"
                     StrokeLineJoin="Round"
@@ -142,8 +142,8 @@
       </Setter>
       <Style.Triggers>
         <DataTrigger Binding="{Binding State}" Value="{x:Static local:MiniConnectionState.Connected}">
-          <Setter Property="Width" Value="68"/>
-          <Setter Property="Height" Value="68"/>
+          <Setter Property="Width" Value="85"/>
+          <Setter Property="Height" Value="85"/>
         </DataTrigger>
         <DataTrigger Binding="{Binding Tone}" Value="{x:Static local:StatusTone.Accent}">
           <Setter Property="Foreground" Value="{DynamicResource UiWarningBrush}"/>
@@ -897,11 +897,11 @@
                       Focusable="False" Padding="0">
           <StackPanel Margin="10,2,10,2" HorizontalAlignment="Stretch">
             <StackPanel x:Name="HeroPanel" HorizontalAlignment="Center">
-              <Grid Width="98" Height="98" HorizontalAlignment="Center">
-                <local:IconPath x:Name="SpinRing" Width="98" Height="98"
+              <Grid Width="122" Height="122" HorizontalAlignment="Center">
+                <local:IconPath x:Name="SpinRing" Width="122" Height="122"
                       Style="{StaticResource SpinRingStyle}"
-                      Data="M 49,7 A 42,42 0 1 1 8,49"
-                      StrokeThickness="4.2"
+                      Data="M 61,8.5 A 52.5,52.5 0 1 1 8.5,61"
+                      StrokeThickness="5.2"
                       StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                       Fill="Transparent" IsHitTestVisible="False"
                       Visibility="{Binding IsSpinning, Converter={StaticResource BoolToVis}}"
@@ -1151,15 +1151,16 @@
                     </StackPanel>
                   </Grid>
                   <Border Height="1" Background="{DynamicResource UiLineBrush}" Margin="0,5,0,4"/>
-                  <Grid>
+                  <Grid Margin="0,5,0,0">
                     <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="Auto"/>
                       <ColumnDefinition Width="Auto"/>
                       <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
                     <TextBlock Grid.Column="0" Text="ترافیک لحظه ای" Style="{DynamicResource UiCaptionText}"
                                VerticalAlignment="Center"/>
                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"
-                                HorizontalAlignment="Right" FlowDirection="LeftToRight">
+                                FlowDirection="LeftToRight" Margin="6,0,0,0">
                       <local:IconPath Width="10" Height="10" Data="M 6,3 L 6,17 M 3,14 L 6,17 L 9,14"
                             Stroke="{DynamicResource UiSuccessBrush}" StrokeThickness="2"
                             StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
@@ -1172,10 +1173,11 @@
                             Stretch="Uniform" VerticalAlignment="Center"/>
                       <TextBlock Text="{Binding UploadSpeedText}" Style="{DynamicResource UiLtrText}"
                                  FontSize="12" VerticalAlignment="Center" Margin="3,0,0,0"/>
-                      <local:Sparkline Width="86" Height="20" Margin="5,0,0,0"
-                                       Stroke="{DynamicResource UiAccentBrush}"
-                                       Values="{Binding TrafficSamples}"/>
                     </StackPanel>
+                    <local:Sparkline Grid.Column="2" Height="22" Margin="8,0,0,0"
+                                     HorizontalAlignment="Stretch" VerticalAlignment="Center"
+                                     Stroke="{DynamicResource UiAccentBrush}"
+                                     Values="{Binding TrafficSamples}"/>
                   </Grid>
                 </StackPanel>
               </Border>

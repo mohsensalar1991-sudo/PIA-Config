@@ -4368,6 +4368,14 @@ internal static class Program
               UsesIdealTextFormatting(typeof(System.Windows.Controls.ComboBox)) &&
               UsesIdealTextFormatting(typeof(System.Windows.Controls.ComboBoxItem)),
             "ThemeBase tooltip, context menu and combo styles use Ideal text formatting");
+        var compactMenu = baseStyles["CompactContextMenuStyle"] as System.Windows.Style;
+        Check(compactMenu is not null &&
+              compactMenu.Setters.OfType<System.Windows.Setter>().Any(s =>
+                  s.Property == System.Windows.FrameworkElement.MinWidthProperty && Equals(s.Value, 0.0)) &&
+              ((System.Windows.Style)baseStyles[typeof(System.Windows.Controls.ContextMenu)]).Setters
+                  .OfType<System.Windows.Setter>().Any(s =>
+                      s.Property == System.Windows.FrameworkElement.MinWidthProperty && Equals(s.Value, 190.0)),
+            "ThemeBase provides a compact context menu style that sizes to its text");
         var designTokensLight = new Dictionary<string, string>
         {
             ["UiBgBrush"] = "#FFE6EAF2", ["UiWindowBrush"] = "#FFFFFFFF", ["UiWindowAltBrush"] = "#FFFFFFFF",
@@ -5124,6 +5132,7 @@ internal static class Program
               !favoriteSlots[1].IsAvailable && favoriteSlots[1].IsDimmed &&
               favoriteSlots[1].LatencyShortText == "—" &&
               favoriteSlots[1].ToolTip.Contains("موجود نیست") &&
+              favoriteSlots[1].ToolTip.Contains("راست کلیک") &&
               favoriteSlots[2].IsEmpty && favoriteSlots[2].LatencyShortText == "+" &&
               favoriteSlots[2].ToolTip.Contains("جایگاه خالی") &&
               favoriteSlots.Skip(3).All(s => s.IsEmpty),
@@ -6770,8 +6779,18 @@ internal static class Program
             window.UpdateLayout();
             var power = window.FindName("PowerButton") as System.Windows.Controls.Button;
             var serverName = window.FindName("ServerText") as System.Windows.Controls.TextBlock;
-            Check(power is not null && power.Width == 68 && power.Height == 68,
-                "MiniHomeWindow shrinks the connected power button to 68px");
+            Check(power is not null && power.Width == 85 && power.Height == 85,
+                "MiniHomeWindow shrinks the connected power button to 85px");
+            var powerStyle = window.FindResource("MiniPowerStyle") as System.Windows.Style;
+            Check(powerStyle is not null &&
+                  powerStyle.Setters.OfType<System.Windows.Setter>().Any(s =>
+                      s.Property == System.Windows.FrameworkElement.WidthProperty && Equals(s.Value, 105.0)) &&
+                  powerStyle.Setters.OfType<System.Windows.Setter>().Any(s =>
+                      s.Property == System.Windows.FrameworkElement.HeightProperty && Equals(s.Value, 105.0)) &&
+                  powerStyle.Setters.OfType<System.Windows.Setter>().Any(s =>
+                      s.Property == System.Windows.Controls.Border.BorderThicknessProperty &&
+                      s.Value is System.Windows.Thickness border && Math.Abs(border.Left - 6) < 0.01),
+                "MiniHomeWindow uses a larger bolder power button and ring");
             Check(serverName is not null && serverName.FontSize == 14 &&
                   serverName.FontWeight == System.Windows.FontWeights.SemiBold,
                 "MiniHomeWindow shows the connected server name in the stronger style");
@@ -6793,6 +6812,18 @@ internal static class Program
             Check(smallCardTexts.Count >= 3 && smallCardTexts.All(t => t.FontSize >= 11.5) &&
                   version is not null && version.FontSize >= 11.5,
                 "MiniHomeWindow card, traffic and footer small text uses readable sizes without clipping");
+            var sparkline = FindVisualChildren<Sparkline>(trafficCard).FirstOrDefault();
+            var speedLabels = FindVisualChildren<System.Windows.Controls.TextBlock>(trafficCard)
+                .Where(t => (t.Text == window.ViewModel.DownloadSpeedText || t.Text == window.ViewModel.UploadSpeedText) &&
+                            System.Windows.Media.VisualTreeHelper.GetParent(t) is System.Windows.Controls.StackPanel parent &&
+                            parent.Orientation == System.Windows.Controls.Orientation.Horizontal)
+                .ToList();
+            Check(trafficCard is not null && sparkline is not null && double.IsNaN(sparkline.Width) &&
+                  sparkline.HorizontalAlignment == System.Windows.HorizontalAlignment.Stretch &&
+                  sparkline.ActualWidth > 86 &&
+                  speedLabels.Count == 2 && speedLabels.All(t => t.FontSize >= 12) &&
+                  window.TryFindResource("CompactContextMenuStyle") is System.Windows.Style,
+                "Traffic card keeps numbers next to the label, fills with the sparkline and sizes its menu to the text");
 
             window.SettingsPanel.SetCardVisible("usage", false);
             window.UpdateLayout();

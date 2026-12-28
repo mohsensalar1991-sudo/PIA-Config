@@ -1211,7 +1211,7 @@ public partial class MiniHomeWindow : Window
             FlowDirection = FlowDirection.RightToLeft,
             PlacementTarget = sender as UIElement,
             Placement = PlacementMode.MousePoint,
-            Style = FindResource(typeof(ContextMenu)) as Style,
+            Style = TryFindResource("CompactContextMenuStyle") as Style ?? FindResource(typeof(ContextMenu)) as Style,
         };
         menu.Items.Add(BuildRowMenuItem("جایگزینی", () => OpenFavoriteSlotPicker(slot.Index)));
         menu.IsOpen = true;
