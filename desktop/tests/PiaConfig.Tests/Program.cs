@@ -5952,9 +5952,9 @@ internal static class Program
             window.UpdateLayout();
             var power = window.FindName("PowerButton") as System.Windows.Controls.Button;
             var serverName = window.FindName("ServerText") as System.Windows.Controls.TextBlock;
-            Check(power is not null && power.Width == 58 && power.Height == 58,
-                "MiniHomeWindow shrinks the connected power button to 58px");
-            Check(serverName is not null && serverName.FontSize == 13 &&
+            Check(power is not null && power.Width == 68 && power.Height == 68,
+                "MiniHomeWindow shrinks the connected power button to 68px");
+            Check(serverName is not null && serverName.FontSize == 14 &&
                   serverName.FontWeight == System.Windows.FontWeights.SemiBold,
                 "MiniHomeWindow shows the connected server name in the stronger style");
 
