@@ -59,6 +59,7 @@ public sealed class UiSettings
     public string TrayClickAction { get; set; } = "window";
     public bool NotificationsEnabled { get; set; } = true;
     public bool NotificationSound { get; set; }
+    public string WindowSize { get; set; } = "standard";
     public string Hotkey { get; set; } = HotkeyLogic.DefaultText;
     public bool WindowMaximized { get; set; }
     public List<double> ColumnWidths { get; set; } = new();
@@ -175,6 +176,7 @@ public static class SettingsStore
         }
         settings.ThemeMode = UiTheme.NormalizeThemeMode(settings.ThemeMode);
         settings.TrayClickAction = NormalizeTrayClickAction(settings.TrayClickAction);
+        settings.WindowSize = NormalizeWindowSize(settings.WindowSize);
         settings.CardOrder = MiniCardLayout.NormalizeOrder(settings.CardOrder);
         settings.HiddenCards = MiniCardLayout.NormalizeHidden(settings.HiddenCards);
         if (string.IsNullOrWhiteSpace(settings.Hotkey))
@@ -197,6 +199,12 @@ public static class SettingsStore
         return string.Equals((value ?? "").Trim(), "toggle", StringComparison.OrdinalIgnoreCase)
             ? "toggle"
             : "window";
+    }
+
+    public static string NormalizeWindowSize(string? value)
+    {
+        string normalized = (value ?? "").Trim().ToLowerInvariant();
+        return normalized is "small" or "large" ? normalized : "standard";
     }
 
     private static double? SanitizeDimension(double? value)

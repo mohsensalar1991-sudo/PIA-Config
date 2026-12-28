@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -23,6 +24,17 @@ public partial class MiniHomeWindow : Window
 {
     public const double MiniWindowWidth = MiniHomeLayout.MiniWidth;
     public const double MiniWindowHeight = MiniHomeLayout.MiniHeight;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Margins { public int Left, Right, Top, Bottom; }
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmExtendFrameIntoClientArea(IntPtr hwnd, ref Margins margins);
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr CreateRoundRectRgn(int left, int top, int right, int bottom, int cornerWidth, int cornerHeight);
+    [DllImport("user32.dll")]
+    private static extern int SetWindowRgn(IntPtr hwnd, IntPtr region, bool redraw);
 
     private readonly TrayController? _tray;
     private readonly ServerPanelViewModel _serverPanel;
@@ -101,7 +113,8 @@ public partial class MiniHomeWindow : Window
         {
             System.Windows.Shell.WindowChrome.SetIsHitTestVisibleInChrome(button, true);
         }
-        StateChanged += (_, _) => UpdateMaximizeGlyph();
+        StateChanged += (_, _) => { UpdateMaximizeGlyph(); ApplyNativeWindowFrame(); };
+        SizeChanged += (_, _) => ApplyNativeWindowFrame();
 
         _healthStore = ServerHealthStore.Load();
         LoadTargetsFromCache();
@@ -135,7 +148,8 @@ public partial class MiniHomeWindow : Window
             startInTrayChanged: _ => PersistUiSettings(),
             trayClickChanged: _ => PersistUiSettings(),
             notificationsChanged: _ => PersistUiSettings(),
-            notificationSoundChanged: _ => PersistUiSettings());
+            notificationSoundChanged: _ => PersistUiSettings(),
+            windowSizeChanged: _ => OnSettingsWindowSizeChanged());
         AccountContent.DataContext = _accountPanel;
         EventsContent.DataContext = _eventsPanel;
         SettingsContent.DataContext = _settingsPanel;
@@ -317,6 +331,86 @@ public partial class MiniHomeWindow : Window
         {
             Resources.MergedDictionaries[0] = theme;
         }
+        UpdateThemeToggleVisual(themeMode);
+    }
+
+    private void UpdateThemeToggleVisual(string? themeMode)
+    {
+        bool dark = UiTheme.ResolveThemeMode(themeMode) == UiThemeMode.Dark;
+        if (ThemeGlyph is not null)
+        {
+            ThemeGlyph.Data = Geometry.Parse(dark
+                ? "M20 14A8 8 0 1 1 10 4a7 7 0 0 0 10 10z"
+                : "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8 M12 2v2 M12 20v2 M2 12h2 M20 12h2 M5 5l1.5 1.5 M17.5 17.5 19 19 M5 19l1.5-1.5 M17.5 6.5 19 5");
+        }
+        if (ThemeToggleButton is not null)
+        {
+            ThemeToggleButton.ToolTip = dark ? "تم روز" : "تم شب";
+        }
+    }
+
+    private void ThemeToggle_Click(object sender, RoutedEventArgs e)
+    {
+        var settings = SettingsStore.Load();
+        bool dark = UiTheme.ResolveThemeMode(settings.ThemeMode) == UiThemeMode.Dark;
+        _settingsPanel.SetThemeMode(dark ? "light" : "dark");
+    }
+
+    private void CardsLayout_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_viewModel.ShowCards && !_viewModel.PanelOpen)
+        {
+            _viewModel.ToggleCardsCommand.Execute(null);
+        }
+        _viewModel.SelectPanelTab(MiniPanelTab.Settings);
+        _settingsPanel.SelectTab(SettingsPageTab.Appearance);
+        _settingsPanel.SetNote("چیدمان کارت ها را از این بخش تغییر دهید.", StatusTone.Muted);
+    }
+
+    private void OnSettingsWindowSizeChanged()
+    {
+        PersistUiSettings();
+        ApplyLayout(initial: false, null, null);
+    }
+
+    private void SettingsWindowSize_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button button) return;
+        _settingsPanel.SetWindowSize(button.CommandParameter?.ToString());
+    }
+
+    private void ApplyNativeWindowFrame()
+    {
+        try
+        {
+            var hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd == IntPtr.Zero) return;
+            bool windows11 = Environment.OSVersion.Version.Build >= 22000;
+            if (windows11)
+            {
+                int round = 2;
+                DwmSetWindowAttribute(hwnd, 33, ref round, sizeof(int));
+            }
+            else if (WindowState == WindowState.Normal && ActualWidth > 1 && ActualHeight > 1)
+            {
+                int width = (int)Math.Round(ActualWidth);
+                int height = (int)Math.Round(ActualHeight);
+                IntPtr region = CreateRoundRectRgn(0, 0, width + 1, height + 1, 14, 14);
+                if (region != IntPtr.Zero) SetWindowRgn(hwnd, region, true);
+            }
+            else
+            {
+                SetWindowRgn(hwnd, IntPtr.Zero, true);
+            }
+            if (WindowState == WindowState.Normal)
+            {
+                var margins = new Margins { Left = 1, Right = 1, Top = 1, Bottom = 1 };
+                DwmExtendFrameIntoClientArea(hwnd, ref margins);
+            }
+        }
+        catch
+        {
+        }
     }
 
     private void OnSettingsThemeChanged(string mode)
@@ -346,6 +440,7 @@ public partial class MiniHomeWindow : Window
 
     private void OnWindowSourceInitialized(object? sender, EventArgs e)
     {
+        ApplyNativeWindowFrame();
         var handle = new WindowInteropHelper(this).Handle;
         if (handle != IntPtr.Zero)
         {
@@ -491,12 +586,14 @@ public partial class MiniHomeWindow : Window
 
     private void ApplyLayout(bool initial, double? savedLeft, double? savedTop)
     {
+        string windowSize = SettingsStore.Load().WindowSize;
         var spec = MiniHomeLayout.Compute(
             _viewModel.CardsExpanded,
             _viewModel.PanelOpen,
             SystemParameters.VirtualScreenWidth,
             SystemParameters.VirtualScreenHeight,
-            _cardLayoutHeight);
+            _cardLayoutHeight,
+            windowSize);
         if (WindowState == WindowState.Maximized) WindowState = WindowState.Normal;
         double? left = initial ? savedLeft : (double.IsFinite(Left) ? Left : null);
         double? top = initial ? savedTop : (double.IsFinite(Top) ? Top : null);
@@ -513,7 +610,7 @@ public partial class MiniHomeWindow : Window
             spec.MinHeight,
             spec.Width,
             spec.Height);
-        MiniColumn.Width = spec.PanelVisible ? new GridLength(MiniHomeLayout.CardsWidth) : new GridLength(1, GridUnitType.Star);
+        MiniColumn.Width = spec.PanelVisible ? new GridLength(MiniHomeLayout.CardsWidthFor(windowSize)) : new GridLength(1, GridUnitType.Star);
         PanelColumn.Width = spec.PanelVisible ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
         ResizeMode = spec.CanResize ? ResizeMode.CanResize : ResizeMode.NoResize;
         MinWidth = spec.MinWidth;

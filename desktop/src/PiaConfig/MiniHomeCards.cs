@@ -50,21 +50,48 @@ public static class MiniHomeLayout
         double screenHeight,
         double cardsHeight)
     {
+        return Compute(cardsExpanded, panelOpen, screenWidth, screenHeight, cardsHeight, "standard");
+    }
+
+    public static double SizeScale(string? windowSize)
+    {
+        return SettingsStore.NormalizeWindowSize(windowSize) switch
+        {
+            "small" => 0.88,
+            "large" => 1.15,
+            _ => 1.0,
+        };
+    }
+
+    public static double CardsWidthFor(string? windowSize)
+    {
+        return Math.Round(CardsWidth * SizeScale(windowSize));
+    }
+
+    public static MiniWindowSpec Compute(
+        bool cardsExpanded,
+        bool panelOpen,
+        double screenWidth,
+        double screenHeight,
+        double cardsHeight,
+        string? windowSize)
+    {
         if (!cardsExpanded && !panelOpen)
         {
             return new MiniWindowSpec(MiniWidth, MiniHeight, MiniWidth, MiniHeight, false, false, false, false);
         }
+        double scale = SizeScale(windowSize);
         double availableWidth = double.IsFinite(screenWidth) && screenWidth > 0 ? screenWidth : PanelWidth;
         double availableHeight = double.IsFinite(screenHeight) && screenHeight > 0 ? screenHeight : PanelHeight;
-        double desiredWidth = panelOpen ? PanelWidth : CardsWidth;
+        double desiredWidth = Math.Round((panelOpen ? PanelWidth : CardsWidth) * scale);
         double clampedCardsHeight = double.IsFinite(cardsHeight) && cardsHeight > 0
             ? Math.Clamp(cardsHeight, MiniCardLayout.MinCardsHeight, CardsHeight)
             : CardsHeight;
-        double desiredHeight = panelOpen ? PanelHeight : clampedCardsHeight;
+        double desiredHeight = Math.Round((panelOpen ? PanelHeight : clampedCardsHeight) * scale);
         double width = Math.Min(desiredWidth, Math.Max(200, availableWidth - 16));
         double height = Math.Min(desiredHeight, Math.Max(200, availableHeight - 16));
-        double minWidth = Math.Min(panelOpen ? PanelMinWidth : CardsMinWidth, width);
-        double minHeight = Math.Min(PanelMinHeight, height);
+        double minWidth = Math.Min(Math.Round((panelOpen ? PanelMinWidth : CardsMinWidth) * scale), width);
+        double minHeight = Math.Min(Math.Round(PanelMinHeight * scale), height);
         return new MiniWindowSpec(width, height, minWidth, minHeight, true, true, true, panelOpen);
     }
 }

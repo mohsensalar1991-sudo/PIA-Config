@@ -39,6 +39,7 @@
   <Style x:Key="UiButtonBase" TargetType="Button">
     <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}"/>
     <Setter Property="FontSize" Value="12.5"/>
+    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
     <Setter Property="FontWeight" Value="SemiBold"/>
     <Setter Property="Height" Value="30"/>
     <Setter Property="Padding" Value="11,0"/>
@@ -147,6 +148,7 @@
   <Style x:Key="UiChip" TargetType="Button">
     <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}"/>
     <Setter Property="FontSize" Value="12"/>
+    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
     <Setter Property="Foreground" Value="{DynamicResource UiMutedBrush}"/>
     <Setter Property="Background" Value="{DynamicResource UiWindowBrush}"/>
     <Setter Property="BorderBrush" Value="{DynamicResource UiLineBrush}"/>
@@ -386,7 +388,8 @@
 
   <Style TargetType="ScrollBar">
     <Setter Property="Background" Value="Transparent"/>
-    <Setter Property="Width" Value="8"/>
+    <Setter Property="Width" Value="6"/>
+    <Setter Property="MinWidth" Value="6"/>
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="ScrollBar">
@@ -410,7 +413,7 @@
                 <Thumb>
                   <Thumb.Template>
                     <ControlTemplate TargetType="Thumb">
-                      <Border Background="{DynamicResource UiScrollThumbBrush}" CornerRadius="4" Margin="1"/>
+                      <Border Background="{DynamicResource UiScrollThumbBrush}" CornerRadius="3" Margin="1,1,1,1"/>
                     </ControlTemplate>
                   </Thumb.Template>
                 </Thumb>
@@ -424,8 +427,8 @@
       <Trigger Property="Orientation" Value="Horizontal">
         <Setter Property="Width" Value="Auto"/>
         <Setter Property="MinWidth" Value="0"/>
-        <Setter Property="Height" Value="8"/>
-        <Setter Property="MinHeight" Value="8"/>
+        <Setter Property="Height" Value="6"/>
+        <Setter Property="MinHeight" Value="6"/>
       </Trigger>
     </Style.Triggers>
   </Style>

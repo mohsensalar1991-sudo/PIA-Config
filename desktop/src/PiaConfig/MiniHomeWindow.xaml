@@ -7,6 +7,7 @@
         Width="312" Height="312"
         MinWidth="312" MaxWidth="312" MinHeight="312" MaxHeight="312"
         ResizeMode="NoResize"
+        WindowStyle="None"
         WindowStartupLocation="Manual"
         FlowDirection="RightToLeft"
         Background="{DynamicResource UiBgBrush}"
@@ -20,7 +21,7 @@
     <shell:WindowChrome CaptionHeight="44"
                         ResizeBorderThickness="6"
                         CornerRadius="0"
-                        GlassFrameThickness="0"
+                        GlassFrameThickness="0,0,0,1"
                         UseAeroCaptionButtons="False"/>
   </shell:WindowChrome.WindowChrome>
 
@@ -177,6 +178,7 @@
     <Style x:Key="MiniTitleButton" TargetType="Button">
       <Setter Property="Width" Value="30"/>
       <Setter Property="Height" Value="28"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="Background" Value="Transparent"/>
       <Setter Property="Foreground" Value="{DynamicResource UiMutedBrush}"/>
       <Setter Property="Cursor" Value="Hand"/>
@@ -224,9 +226,54 @@
       </Setter>
     </Style>
 
+    <Style x:Key="TopBarButtonStyle" TargetType="Button">
+      <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}"/>
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Height" Value="28"/>
+      <Setter Property="Padding" Value="8,0"/>
+      <Setter Property="Foreground" Value="{DynamicResource UiTextBrush}"/>
+      <Setter Property="Background" Value="{DynamicResource UiCardBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource UiLineBrush}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="SnapsToDevicePixels" Value="True"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8" Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource UiAccentBrush}"/>
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource UiAccentBrush}"/>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="Bd" Property="Opacity" Value="0.8"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="Bd" Property="Opacity" Value="0.45"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="TopBarIconButtonStyle" TargetType="Button" BasedOn="{StaticResource TopBarButtonStyle}">
+      <Setter Property="Width" Value="28"/>
+      <Setter Property="Padding" Value="0"/>
+    </Style>
+
     <Style x:Key="MiniTileStyle" TargetType="Button">
       <Setter Property="Height" Value="44"/>
       <Setter Property="Margin" Value="2"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="Padding" Value="2,2"/>
       <Setter Property="Background" Value="{DynamicResource UiWindowBrush}"/>
       <Setter Property="BorderBrush" Value="{DynamicResource UiLineBrush}"/>
@@ -264,14 +311,16 @@
     </Style>
 
     <Style x:Key="MiniNavButtonStyle" TargetType="Button">
-      <Setter Property="Width" Value="66"/>
-      <Setter Property="Height" Value="62"/>
+      <Setter Property="Width" Value="54"/>
+      <Setter Property="Height" Value="54"/>
       <Setter Property="Margin" Value="0,0,0,4"/>
-      <Setter Property="Padding" Value="0,5"/>
+      <Setter Property="Padding" Value="0,4"/>
       <Setter Property="Foreground" Value="{DynamicResource UiMutedBrush}"/>
       <Setter Property="Background" Value="Transparent"/>
-      <Setter Property="BorderThickness" Value="0"/>
-      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="BorderBrush" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="FontSize" Value="10.5"/>
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="SnapsToDevicePixels" Value="True"/>
       <Setter Property="Template">
@@ -279,6 +328,8 @@
           <ControlTemplate TargetType="Button">
             <Border x:Name="Bd"
                     Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}"
                     CornerRadius="10"
                     Padding="{TemplateBinding Padding}">
               <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
@@ -287,6 +338,9 @@
               <Trigger Property="IsMouseOver" Value="True">
                 <Setter TargetName="Bd" Property="Background" Value="{DynamicResource UiCardHoverBrush}"/>
                 <Setter Property="Foreground" Value="{DynamicResource UiTextBrush}"/>
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource UiAccentBrush}"/>
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -741,14 +795,40 @@
                    Style="{StaticResource ToneTextStyle}"
                    FontSize="13.5" FontWeight="Bold"/>
 
-        <Button x:Name="PanelButton" Content="پنل"
-                FlowDirection="RightToLeft"
-                HorizontalAlignment="Left" VerticalAlignment="Center" Margin="6,0,0,0"
-                Style="{DynamicResource UiButtonGhost}"
-                Height="26" Padding="6,0" FontSize="11.5"
-                Command="{Binding PanelCommand}"
-                ToolTip="{Binding PanelToolTip}"
-                AutomationProperties.Name="پنل"/>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center"
+                    FlowDirection="RightToLeft" Margin="6,0,0,0">
+          <Button x:Name="PanelButton"
+                  Style="{StaticResource TopBarButtonStyle}"
+                  Command="{Binding PanelCommand}"
+                  ToolTip="{Binding PanelToolTip}"
+                  AutomationProperties.Name="پنل">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <Path Width="14" Height="14" Data="M4 4h16v16H4z M15 4v16"
+                    Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                    StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                    StrokeLineJoin="Round" Stretch="Uniform" Margin="0,0,5,0"/>
+              <TextBlock Text="پنل" VerticalAlignment="Center"
+                         Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"/>
+            </StackPanel>
+          </Button>
+          <Button x:Name="CardsLayoutButton" Style="{StaticResource TopBarIconButtonStyle}"
+                  Click="CardsLayout_Click" ToolTip="چیدمان کارت ها" Margin="4,0,0,0"
+                  AutomationProperties.Name="چیدمان کارت ها">
+            <Path Width="14" Height="14" Data="M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z"
+                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                  StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                  StrokeLineJoin="Round" Stretch="Uniform"/>
+          </Button>
+          <Button x:Name="ThemeToggleButton" Style="{StaticResource TopBarIconButtonStyle}"
+                  Click="ThemeToggle_Click" ToolTip="تم شب" Margin="4,0,0,0"
+                  AutomationProperties.Name="تغییر تم روز و شب">
+            <Path x:Name="ThemeGlyph" Width="14" Height="14"
+                  Data="M20 14A8 8 0 1 1 10 4a7 7 0 0 0 10 10z"
+                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                  StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                  StrokeLineJoin="Round" Stretch="Uniform"/>
+          </Button>
+        </StackPanel>
       </Grid>
     </Border>
 
@@ -762,7 +842,7 @@
       <Grid Grid.Column="0">
         <Grid.RowDefinitions>
           <RowDefinition Height="*"/>
-          <RowDefinition Height="32"/>
+          <RowDefinition Height="38"/>
         </Grid.RowDefinitions>
 
         <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
@@ -1061,31 +1141,36 @@
           </StackPanel>
         </ScrollViewer>
 
-        <!-- Bottom bar inside the mini column: version bottom-left, cards arrow centered -->
-        <Grid Grid.Row="1" FlowDirection="LeftToRight">
-          <TextBlock x:Name="VersionText" Text="{Binding VersionText}"
-                     FlowDirection="RightToLeft"
-                     FontFamily="{DynamicResource UiFontFamily}"
-                     FontSize="10.5" Foreground="{DynamicResource UiMutedBrush}" Opacity="0.65"
-                     HorizontalAlignment="Left" VerticalAlignment="Center" Margin="12,0,0,0"/>
+        <!-- Footer: separate bar with a clear top border so the window end is visible -->
+        <Border Grid.Row="1" Background="{DynamicResource UiWindowAltBrush}"
+                BorderBrush="{DynamicResource UiLineBrush}" BorderThickness="0,1,0,0"
+                MinHeight="38">
+          <Grid FlowDirection="LeftToRight">
+            <TextBlock x:Name="VersionText" Text="{Binding VersionText}"
+                       FlowDirection="RightToLeft"
+                       FontFamily="{DynamicResource UiFontFamily}"
+                       FontSize="10.5" Foreground="{DynamicResource UiMutedBrush}" Opacity="0.8"
+                       HorizontalAlignment="Left" VerticalAlignment="Center" Margin="12,0,0,0"/>
 
-          <Button x:Name="CardsArrowButton" Style="{DynamicResource UiButtonGhost}"
-                  Width="30" Height="26" Padding="0"
-                  HorizontalAlignment="Center" VerticalAlignment="Center"
-                  Command="{Binding ToggleCardsCommand}"
-                  ToolTip="{Binding ToggleCardsToolTip}"
-                  AutomationProperties.Name="نمایش یا بستن کارت ها">
-            <Path x:Name="CardsArrowGlyph" Width="12" Height="12"
-                  Data="M 3,5 L 9,11 L 15,5"
-                  Stroke="{DynamicResource UiMutedBrush}" StrokeThickness="1.6"
-                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
-                  Stretch="Uniform" SnapsToDevicePixels="True" RenderTransformOrigin="0.5,0.5">
-              <Path.RenderTransform>
-                <RotateTransform Angle="0"/>
-              </Path.RenderTransform>
-            </Path>
-          </Button>
-        </Grid>
+            <Button x:Name="CardsArrowButton" Style="{DynamicResource UiButtonGhost}"
+                    Width="44" Height="26" Padding="0"
+                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                    Foreground="{DynamicResource UiAccentBrush}"
+                    Command="{Binding ToggleCardsCommand}"
+                    ToolTip="{Binding ToggleCardsToolTip}"
+                    AutomationProperties.Name="نمایش یا بستن کارت ها">
+              <Path x:Name="CardsArrowGlyph" Width="13" Height="13"
+                    Data="M 3,5 L 9,11 L 15,5"
+                    Stroke="{DynamicResource UiAccentBrush}" StrokeThickness="1.8"
+                    StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                    Stretch="Uniform" SnapsToDevicePixels="True" RenderTransformOrigin="0.5,0.5">
+                <Path.RenderTransform>
+                  <RotateTransform Angle="0"/>
+                </Path.RenderTransform>
+              </Path>
+            </Button>
+          </Grid>
+        </Border>
       </Grid>
 
       <!-- Panel column -->
@@ -1096,66 +1181,63 @@
               BorderThickness="0,0,1,0">
         <Grid FlowDirection="RightToLeft">
           <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="88"/>
+            <ColumnDefinition Width="64"/>
             <ColumnDefinition Width="*"/>
           </Grid.ColumnDefinitions>
 
           <Border Grid.Column="0" Background="{DynamicResource UiWindowBrush}"
-                  BorderBrush="{DynamicResource UiLineBrush}" BorderThickness="1,0,0,0">
-            <StackPanel Margin="8,10,8,0">
+                  BorderBrush="{DynamicResource UiLineBrush}" BorderThickness="1"
+                  CornerRadius="12" Margin="6,8,4,8" Padding="4,8">
+            <StackPanel>
               <Button Style="{StaticResource MiniNavButtonStyle}"
                       Tag="{Binding IsServersTab}"
                       Click="PanelServers_Click"
-                      ToolTip="سرورها"
                       AutomationProperties.Name="سرورها">
                 <StackPanel HorizontalAlignment="Center">
-                  <Path Width="20" Height="20" Data="M 5,6 L 19,6 M 5,12 L 19,12 M 5,18 L 15,18"
+                  <Path Width="18" Height="18" Data="M 5,6 L 19,6 M 5,12 L 19,12 M 5,18 L 15,18"
                         Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
                         StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                         Stretch="Uniform" HorizontalAlignment="Center"/>
-                  <TextBlock Text="سرورها" FontSize="11.5" HorizontalAlignment="Center" Margin="0,4,0,0"
+                  <TextBlock Text="سرورها" FontSize="10.5" HorizontalAlignment="Center" Margin="0,4,0,0"
                              Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"/>
                 </StackPanel>
               </Button>
               <Button Style="{StaticResource MiniNavButtonStyle}"
                       Tag="{Binding IsAccountTab}"
                       Click="PanelAccount_Click"
-                      ToolTip="حساب"
                       AutomationProperties.Name="حساب">
                 <StackPanel HorizontalAlignment="Center">
-                  <Path Width="20" Height="20" Data="M 12,12 A 4,4 0 1 0 12,4 A 4,4 0 1 0 12,12 M 4,21 A 8,8 0 0 1 20,21"
+                  <Path Width="18" Height="18" Data="M 12,12 A 4,4 0 1 0 12,4 A 4,4 0 1 0 12,12 M 4,21 A 8,8 0 0 1 20,21"
                         Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
                         StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                         Stretch="Uniform" HorizontalAlignment="Center"/>
-                  <TextBlock Text="حساب" FontSize="11.5" HorizontalAlignment="Center" Margin="0,4,0,0"
+                  <TextBlock Text="حساب" FontSize="10.5" HorizontalAlignment="Center" Margin="0,4,0,0"
                              Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"/>
                 </StackPanel>
               </Button>
               <Button Style="{StaticResource MiniNavButtonStyle}"
                       Tag="{Binding IsSettingsTab}"
                       Click="PanelSettings_Click"
-                      ToolTip="تنظیمات"
                       AutomationProperties.Name="تنظیمات">
                 <StackPanel HorizontalAlignment="Center">
-                  <Path Width="20" Height="20" Data="M 4,7 L 12,7 M 16,7 L 20,7 M 4,12 L 16,12 M 4,17 L 8,17 M 12,17 L 20,17 M 14,5 L 14,9 M 18,10 L 18,14 M 10,15 L 10,19"
+                  <Path Width="18" Height="18" Data="M 4,7 L 12,7 M 16,7 L 20,7 M 4,12 L 16,12 M 4,17 L 8,17 M 12,17 L 20,17 M 14,5 L 14,9 M 18,10 L 18,14 M 10,15 L 10,19"
                         Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
                         StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                         Stretch="Uniform" HorizontalAlignment="Center"/>
-                  <TextBlock Text="تنظیمات" FontSize="11.5" HorizontalAlignment="Center" Margin="0,4,0,0"
+                  <TextBlock Text="تنظیمات" FontSize="10.5" HorizontalAlignment="Center" Margin="0,4,0,0"
                              Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"/>
                 </StackPanel>
               </Button>
               <Button Style="{StaticResource MiniNavButtonStyle}"
                       Tag="{Binding IsEventsTab}"
                       Click="PanelEvents_Click"
-                      ToolTip="رویدادها"
                       AutomationProperties.Name="رویدادها">
                 <StackPanel HorizontalAlignment="Center">
-                  <Path Width="20" Height="20" Data="M 12,3 A 9,9 0 1 0 12,21 A 9,9 0 1 0 12,3 M 12,8 L 12,13 L 15,15"
+                  <Path Width="18" Height="18" Data="M 12,3 A 9,9 0 1 0 12,21 A 9,9 0 1 0 12,3 M 12,8 L 12,13 L 15,15"
                         Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
                         StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                         StrokeLineJoin="Round" Stretch="Uniform" HorizontalAlignment="Center"/>
-                  <TextBlock Text="رویدادها" FontSize="11.5" HorizontalAlignment="Center" Margin="0,4,0,0"
+                  <TextBlock Text="رویدادها" FontSize="10.5" HorizontalAlignment="Center" Margin="0,4,0,0"
                              Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"/>
                 </StackPanel>
               </Button>
@@ -2077,6 +2159,21 @@
                                        Style="{DynamicResource UiCaptionText}" VerticalAlignment="Center"/>
                           </Grid>
                           <TextBlock Text="{Binding ScaleNote}" Style="{DynamicResource UiCaptionText}"
+                                     TextWrapping="Wrap" Margin="0,2,0,0"/>
+                          <Border Height="1" Background="{DynamicResource UiLineBrush}" Margin="0,7,0,6"/>
+                          <TextBlock Text="{Binding WindowSizeLabel}" Style="{DynamicResource UiBodyText}"/>
+                          <WrapPanel Margin="0,4,0,0">
+                            <Button x:Name="SettingsWindowSizeSmallButton" Style="{StaticResource PanelChipStyle}"
+                                    Tag="{Binding IsWindowSizeSmall}" Content="{Binding WindowSizeSmallLabel}"
+                                    Click="SettingsWindowSize_Click" CommandParameter="small" Margin="0,0,5,4"/>
+                            <Button x:Name="SettingsWindowSizeStandardButton" Style="{StaticResource PanelChipStyle}"
+                                    Tag="{Binding IsWindowSizeStandard}" Content="{Binding WindowSizeStandardLabel}"
+                                    Click="SettingsWindowSize_Click" CommandParameter="standard" Margin="0,0,5,4"/>
+                            <Button x:Name="SettingsWindowSizeLargeButton" Style="{StaticResource PanelChipStyle}"
+                                    Tag="{Binding IsWindowSizeLarge}" Content="{Binding WindowSizeLargeLabel}"
+                                    Click="SettingsWindowSize_Click" CommandParameter="large" Margin="0,0,5,4"/>
+                          </WrapPanel>
+                          <TextBlock Text="{Binding WindowSizeNote}" Style="{DynamicResource UiCaptionText}"
                                      TextWrapping="Wrap" Margin="0,2,0,0"/>
                           <Border Height="1" Background="{DynamicResource UiLineBrush}" Margin="0,7,0,6"/>
                           <CheckBox x:Name="SettingsAlwaysOnTopCheckBox"

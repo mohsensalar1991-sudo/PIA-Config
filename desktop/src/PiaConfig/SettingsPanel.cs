@@ -53,6 +53,7 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
     private readonly Action<string>? _trayClickChanged;
     private readonly Action<bool>? _notificationsChanged;
     private readonly Action<bool>? _notificationSoundChanged;
+    private readonly Action<string>? _windowSizeChanged;
     private readonly MiniRelayCommand _themeAutoCommand;
     private readonly MiniRelayCommand _themeLightCommand;
     private readonly MiniRelayCommand _themeDarkCommand;
@@ -69,6 +70,7 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
     private string _trayClickAction = "window";
     private bool _notificationsEnabled = true;
     private bool _notificationSound;
+    private string _windowSize = "standard";
     private List<string> _cardOrder = MiniCardLayout.NormalizeOrder(null);
     private List<string> _hiddenCards = new();
     private IReadOnlyList<SettingsCardRow> _cardRows = Array.Empty<SettingsCardRow>();
@@ -113,7 +115,8 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
         Action<bool>? startInTrayChanged = null,
         Action<string>? trayClickChanged = null,
         Action<bool>? notificationsChanged = null,
-        Action<bool>? notificationSoundChanged = null)
+        Action<bool>? notificationSoundChanged = null,
+        Action<string>? windowSizeChanged = null)
     {
         _themeChanged = themeChanged;
         _speedSizeChanged = speedSizeChanged;
@@ -128,6 +131,7 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
         _trayClickChanged = trayClickChanged;
         _notificationsChanged = notificationsChanged;
         _notificationSoundChanged = notificationSoundChanged;
+        _windowSizeChanged = windowSizeChanged;
         var settings = initialSettings ?? new UiSettings();
         _themeMode = UiTheme.NormalizeThemeMode(settings.ThemeMode);
         long bytes = settings.SpeedTestSizeBytes > 0 ? settings.SpeedTestSizeBytes : SpeedTester.DefaultDownloadBytes;
@@ -141,6 +145,7 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
         _trayClickAction = SettingsStore.NormalizeTrayClickAction(settings.TrayClickAction);
         _notificationsEnabled = settings.NotificationsEnabled;
         _notificationSound = settings.NotificationSound;
+        _windowSize = SettingsStore.NormalizeWindowSize(settings.WindowSize);
         _cardOrder = MiniCardLayout.NormalizeOrder(settings.CardOrder);
         _hiddenCards = MiniCardLayout.NormalizeHidden(settings.HiddenCards);
         RebuildCardRows();
@@ -195,6 +200,15 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
     public string ScaleLabel => "مقیاس رابط";
     public string ScaleValue => "خودکار";
     public string ScaleNote => "برنامه از مقیاس نمایش ویندوز پیروی می کند.";
+    public string WindowSizeLabel => "اندازه پنجره";
+    public string WindowSizeSmallLabel => "کوچک";
+    public string WindowSizeStandardLabel => "استاندارد";
+    public string WindowSizeLargeLabel => "بزرگ";
+    public string WindowSizeNote => "اندازه انتخاب شده ذخیره می شود و پنجره همیشه با همین اندازه و بدون تغییر کشیدگی باز می شود.";
+    public string WindowSize => _windowSize;
+    public bool IsWindowSizeSmall => _windowSize == "small";
+    public bool IsWindowSizeStandard => _windowSize == "standard";
+    public bool IsWindowSizeLarge => _windowSize == "large";
     public string CardsNote => "کارت ها را با دکمه های بالا و پایین مرتب کنید و نمایش هر کارت را روشن یا خاموش کنید. ارتفاع پنجره با کارت های نمایان تنظیم می شود.";
     public string ResetCardsLabel => "بازنشانی ترتیب پیش فرض";
     public IReadOnlyList<SettingsCardRow> CardRows => _cardRows;
@@ -421,6 +435,18 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
         _notificationSoundChanged?.Invoke(value);
     }
 
+    public void SetWindowSize(string? value)
+    {
+        string next = SettingsStore.NormalizeWindowSize(value);
+        if (_windowSize == next) return;
+        _windowSize = next;
+        OnPropertyChanged(nameof(WindowSize));
+        OnPropertyChanged(nameof(IsWindowSizeSmall));
+        OnPropertyChanged(nameof(IsWindowSizeStandard));
+        OnPropertyChanged(nameof(IsWindowSizeLarge));
+        _windowSizeChanged?.Invoke(next);
+    }
+
     public void SetStartWithWindows(bool value)
     {
         if (_startWithWindows == value) return;
@@ -566,6 +592,11 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(NotificationsEnabled));
         _notificationSound = settings.NotificationSound;
         OnPropertyChanged(nameof(NotificationSound));
+        _windowSize = SettingsStore.NormalizeWindowSize(settings.WindowSize);
+        OnPropertyChanged(nameof(WindowSize));
+        OnPropertyChanged(nameof(IsWindowSizeSmall));
+        OnPropertyChanged(nameof(IsWindowSizeStandard));
+        OnPropertyChanged(nameof(IsWindowSizeLarge));
         _cardOrder = MiniCardLayout.NormalizeOrder(settings.CardOrder);
         _hiddenCards = MiniCardLayout.NormalizeHidden(settings.HiddenCards);
         RebuildCardRows();
@@ -687,6 +718,7 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
         settings.TrayClickAction = _trayClickAction;
         settings.NotificationsEnabled = _notificationsEnabled;
         settings.NotificationSound = _notificationSound;
+        settings.WindowSize = _windowSize;
         settings.Hotkey = _hotkey;
         settings.CardOrder = _cardOrder.ToList();
         settings.HiddenCards = _hiddenCards.ToList();

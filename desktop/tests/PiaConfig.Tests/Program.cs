@@ -683,7 +683,8 @@ internal static class Program
                   defaults.Hotkey == HotkeyLogic.DefaultText && defaults.TaskbarProgress &&
                   !defaults.StartWithWindows &&
                   !defaults.CloseToTray && !defaults.StartInTray && defaults.TrayClickAction == "window" &&
-                  defaults.NotificationsEnabled && !defaults.NotificationSound,
+                  defaults.NotificationsEnabled && !defaults.NotificationSound &&
+                  defaults.WindowSize == "standard",
                 "SettingsStore defaults for missing file");
             Check(defaults.ColumnWidths.Count == 7 && defaults.ColumnOrder.SequenceEqual(new[] { 0, 1, 2, 3, 4, 5, 6 }) &&
                   defaults.SortMode == "Default" && defaults.SpeedTestSizeBytes == SpeedTester.DefaultDownloadBytes &&
@@ -770,6 +771,7 @@ internal static class Program
                 TrayClickAction = "toggle",
                 NotificationsEnabled = false,
                 NotificationSound = true,
+                WindowSize = "large",
             };
             SettingsStore.Save(custom, path);
             var restored = SettingsStore.Load(path);
@@ -785,7 +787,7 @@ internal static class Program
             Check(restored.Hotkey == "Ctrl+Shift+F5" && !restored.TaskbarProgress && restored.StartWithWindows,
                 "SettingsStore round trips hotkey, taskbar progress and start with Windows");
             Check(restored.CloseToTray && restored.StartInTray && restored.TrayClickAction == "toggle" &&
-                  !restored.NotificationsEnabled && restored.NotificationSound,
+                  !restored.NotificationsEnabled && restored.NotificationSound && restored.WindowSize == "large",
                 "SettingsStore round trips tray behavior and notification settings");
             Check(restored.ColumnWidths.SequenceEqual(custom.ColumnWidths) &&
                   restored.ColumnOrder.SequenceEqual(custom.ColumnOrder), "SettingsStore round trips columns");
@@ -844,6 +846,12 @@ internal static class Program
             SettingsStore.Sanitize(toggleTrayClick);
             Check(badTrayClick.TrayClickAction == "window" && toggleTrayClick.TrayClickAction == "toggle",
                 "SettingsStore normalizes the tray click action");
+            var badWindowSize = new UiSettings { WindowSize = "huge" };
+            SettingsStore.Sanitize(badWindowSize);
+            Check(badWindowSize.WindowSize == "standard" &&
+                  SettingsStore.NormalizeWindowSize("SMALL") == "small" &&
+                  SettingsStore.NormalizeWindowSize(null) == "standard",
+                "SettingsStore normalizes the window size preset");
             Check(hotkeySettings.Hotkey == "Ctrl+Alt+Q" &&
                   badHotkey.Hotkey == HotkeyLogic.DefaultText &&
                   emptyHotkey.Hotkey == "",
@@ -4359,6 +4367,14 @@ internal static class Program
         Check(reducedCardsSpec.Height == 625 && smallScreenReducedSpec.Height == 584 &&
               reducedPanelSpec.Height == 744,
             "MiniHomeLayout uses dynamic card height, clamps to the screen and keeps panel height");
+        var smallSpec = MiniHomeLayout.Compute(false, true, 1920, 1080, 744, "small");
+        var largeSpec = MiniHomeLayout.Compute(false, true, 1920, 1080, 744, "large");
+        var largeCards = MiniHomeLayout.Compute(true, false, 1920, 1080, 744, "large");
+        Check(smallSpec.Width == (int)Math.Round(1020 * 0.88) &&
+              largeSpec.Width == (int)Math.Round(1020 * 1.15) &&
+              largeCards.Width == (int)Math.Round(380 * 1.15) &&
+              MiniHomeLayout.CardsWidthFor("small") == (int)Math.Round(380 * 0.88),
+            "MiniHomeLayout applies saved window size presets");
         Check(HotkeyLogic.TryParse("Ctrl+Alt+Q", out var defaultHotkey) &&
               defaultHotkey.Modifiers == (HotkeyLogic.ModControl | HotkeyLogic.ModAlt) &&
               defaultHotkey.VirtualKey == 'Q' && defaultHotkey.NormalizedText == "Ctrl+Alt+Q" &&
@@ -5252,18 +5268,21 @@ internal static class Program
         trayVm.SetTrayClickAction("toggle");
         trayVm.SetNotificationsEnabled(false);
         trayVm.SetNotificationSound(true);
+        trayVm.SetWindowSize("large");
         Check(trayVm.CloseToTray && closeTrayCalls == 1 && trayVm.StartInTray && startInTrayCalls == 1 &&
               trayVm.IsTrayClickToggle && !trayVm.IsTrayClickWindow && trayClickValue == "toggle" &&
-              !trayVm.NotificationsEnabled && notifCalls == 1 && trayVm.NotificationSound && soundCalls == 1,
+              !trayVm.NotificationsEnabled && notifCalls == 1 && trayVm.NotificationSound && soundCalls == 1 &&
+              trayVm.IsWindowSizeLarge && trayVm.WindowSize == "large",
             "SettingsPanelViewModel toggles tray behavior and notification settings");
         var traySaved = new UiSettings();
         trayVm.SaveTo(traySaved);
         Check(traySaved.CloseToTray && traySaved.StartInTray && traySaved.TrayClickAction == "toggle" &&
-              !traySaved.NotificationsEnabled && traySaved.NotificationSound,
+              !traySaved.NotificationsEnabled && traySaved.NotificationSound && traySaved.WindowSize == "large",
             "SettingsPanelViewModel saves tray behavior and notification settings");
         var trayReloaded = new SettingsPanelViewModel(traySaved);
         Check(trayReloaded.CloseToTray && trayReloaded.StartInTray && trayReloaded.IsTrayClickToggle &&
-              !trayReloaded.NotificationsEnabled && trayReloaded.NotificationSound,
+              !trayReloaded.NotificationsEnabled && trayReloaded.NotificationSound &&
+              trayReloaded.IsWindowSizeLarge,
             "SettingsPanelViewModel restores tray behavior and notification settings");
         var trayTexts = new List<string>
         {
@@ -5808,6 +5827,7 @@ internal static class Program
             baseSettings.TrayClickAction = "window";
             baseSettings.NotificationsEnabled = true;
             baseSettings.NotificationSound = false;
+            baseSettings.WindowSize = "standard";
             SettingsStore.Save(baseSettings);
             window = new MiniHomeWindow();
             window.Show();
@@ -5828,8 +5848,14 @@ internal static class Program
                   ReferenceEquals(title.Style, status.Style),
                 "MiniHomeWindow centers PiaConfig and shares the status colour style");
             var panelButton = window.FindName("PanelButton") as System.Windows.Controls.Button;
-            Check(panelButton is not null && (panelButton.Content as string) == "پنل" && panelButton.Command is not null,
-                "MiniHomeWindow title bar has the panel button");
+            var layoutButton = window.FindName("CardsLayoutButton") as System.Windows.Controls.Button;
+            var themeToggleButton = window.FindName("ThemeToggleButton") as System.Windows.Controls.Button;
+            Check(panelButton is not null && !string.IsNullOrEmpty(panelButton.Command?.ToString()) &&
+                  panelButton.Content is System.Windows.Controls.StackPanel &&
+                  System.Windows.Automation.AutomationProperties.GetName(panelButton) == "پنل" &&
+                  layoutButton is not null && themeToggleButton is not null &&
+                  window.WindowStyle == System.Windows.WindowStyle.None,
+                "MiniHomeWindow title bar has panel, cards layout and theme buttons without native caption");
             var cards = window.FindName("CardsArrowButton") as System.Windows.Controls.Button;
             Check(cards is not null && cards.IsEnabled && cards.Command is not null &&
                   cards.ToolTip?.ToString() == "نمایش کارت ها",
@@ -6035,6 +6061,9 @@ internal static class Program
             var soundBox = window.FindName("SettingsNotificationSoundCheckBox") as System.Windows.Controls.CheckBox;
             var trayClickWindowButton = window.FindName("SettingsTrayClickWindowButton") as System.Windows.Controls.Button;
             var trayClickToggleButton = window.FindName("SettingsTrayClickToggleButton") as System.Windows.Controls.Button;
+            var windowSizeSmall = window.FindName("SettingsWindowSizeSmallButton") as System.Windows.Controls.Button;
+            var windowSizeStandard = window.FindName("SettingsWindowSizeStandardButton") as System.Windows.Controls.Button;
+            var windowSizeLarge = window.FindName("SettingsWindowSizeLargeButton") as System.Windows.Controls.Button;
             Check(diagnosticButton is not null && backupButton is not null && restoreButton is not null &&
                   resetDataButton is not null &&
                   usageDayButton is not null && usageWeekButton is not null && usageMonthButton is not null &&
@@ -6044,6 +6073,7 @@ internal static class Program
                   notificationsBox is not null && soundBox is not null &&
                   trayClickWindowButton is not null && trayClickToggleButton is not null &&
                   trayClickWindowButton.CommandParameter is null &&
+                  windowSizeSmall is not null && windowSizeStandard is not null && windowSizeLarge is not null &&
                   hotkeyBox is not null && hotkeyBox.Text == window.SettingsPanel.Hotkey &&
                   applyHotkeyButton is not null && checkUpdateButton is not null &&
                   window.TaskbarItemInfo is not null,
@@ -6287,6 +6317,7 @@ internal static class Program
                 baseSettings.TrayClickAction = "window";
                 baseSettings.NotificationsEnabled = true;
                 baseSettings.NotificationSound = false;
+                baseSettings.WindowSize = "standard";
                 SettingsStore.Save(baseSettings);
                 string prefix = themeMode + "-";
                 foreach (var item in states)
