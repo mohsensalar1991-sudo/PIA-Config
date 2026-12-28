@@ -166,6 +166,30 @@ begin
     Log('could not remove PIAConfigTunnelWatchdog scheduled task');
 end;
 
+function StartupTaskExists(): Boolean;
+begin
+  Result := ExecHiddenAndWait(ExpandConstant('{sys}\schtasks.exe'), '/query /tn PIAConfigStartup') = 0;
+end;
+
+function RemoveStartupTask(): Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 0 to 1 do
+  begin
+    RunHiddenAndWait(ExpandConstant('{sys}\schtasks.exe'), '/delete /tn PIAConfigStartup /f');
+    if not StartupTaskExists() then
+    begin
+      Result := True;
+      Break;
+    end;
+    Sleep(500);
+  end;
+  if not Result then
+    Log('could not remove PIAConfigStartup scheduled task');
+end;
+
 function TunnelAdapterExists(): Boolean;
 var
   Code: Integer;
@@ -304,6 +328,8 @@ begin
     Log('watchdog task removal incomplete');
     NotifyCleanupWarning('حذف تسک watchdog انجام نشد؛ ممکن است بعد از حذف برنامه نیز باقی بماند.');
   end;
+  if not RemoveStartupTask() then
+    Log('startup task removal incomplete');
   Result := True;
 end;
 

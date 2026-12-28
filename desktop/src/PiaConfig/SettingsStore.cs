@@ -53,6 +53,9 @@ public sealed class UiSettings
     public List<string> CardOrder { get; set; } = new();
     public List<string> HiddenCards { get; set; } = new();
     public bool AlwaysOnTop { get; set; }
+    public bool TaskbarProgress { get; set; } = true;
+    public bool StartWithWindows { get; set; }
+    public string Hotkey { get; set; } = HotkeyLogic.DefaultText;
     public bool WindowMaximized { get; set; }
     public List<double> ColumnWidths { get; set; } = new();
     public List<int> ColumnOrder { get; set; } = new();
@@ -169,6 +172,18 @@ public static class SettingsStore
         settings.ThemeMode = UiTheme.NormalizeThemeMode(settings.ThemeMode);
         settings.CardOrder = MiniCardLayout.NormalizeOrder(settings.CardOrder);
         settings.HiddenCards = MiniCardLayout.NormalizeHidden(settings.HiddenCards);
+        if (string.IsNullOrWhiteSpace(settings.Hotkey))
+        {
+            settings.Hotkey = "";
+        }
+        else if (HotkeyLogic.TryParse(settings.Hotkey, out var hotkeySpec))
+        {
+            settings.Hotkey = hotkeySpec.NormalizedText;
+        }
+        else
+        {
+            settings.Hotkey = HotkeyLogic.DefaultText;
+        }
         return settings;
     }
 

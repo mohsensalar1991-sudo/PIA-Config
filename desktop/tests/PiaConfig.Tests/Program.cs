@@ -664,7 +664,9 @@ internal static class Program
             Check(defaults.LastRegion == "" && defaults.Favorites.Count == 0 && defaults.RecentServers.Count == 0 &&
                   !defaults.NewUiCardsExpanded && defaults.ThemeMode == "auto" &&
                   defaults.CardOrder.SequenceEqual(MiniCardLayout.DefaultOrder) &&
-                  defaults.HiddenCards.Count == 0 && !defaults.AlwaysOnTop,
+                  defaults.HiddenCards.Count == 0 && !defaults.AlwaysOnTop &&
+                  defaults.Hotkey == HotkeyLogic.DefaultText && defaults.TaskbarProgress &&
+                  !defaults.StartWithWindows,
                 "SettingsStore defaults for missing file");
             Check(defaults.ColumnWidths.Count == 7 && defaults.ColumnOrder.SequenceEqual(new[] { 0, 1, 2, 3, 4, 5, 6 }) &&
                   defaults.SortMode == "Default" && defaults.SpeedTestSizeBytes == SpeedTester.DefaultDownloadBytes &&
@@ -742,6 +744,9 @@ internal static class Program
                 ShowLogTab = true,
                 SpeedTestSizeBytes = 50_000_000,
                 ThemeMode = "dark",
+                Hotkey = "ctrl+shift+f5",
+                TaskbarProgress = false,
+                StartWithWindows = true,
             };
             SettingsStore.Save(custom, path);
             var restored = SettingsStore.Load(path);
@@ -753,8 +758,9 @@ internal static class Program
             Check(restored.LastServerRegion == "tr" && restored.LastServerIp == "1.1.1.1" && restored.LastServerCn == "Server-A",
                 "SettingsStore round trips last connected server identity");
             Check(restored.RecentServers.SequenceEqual(custom.RecentServers) && restored.NewUiCardsExpanded &&
-                  restored.ThemeMode == "dark",
-                "SettingsStore round trips recent servers, new UI display state and theme");
+                  restored.ThemeMode == "dark", "SettingsStore round trips recent servers, new UI display state and theme");
+            Check(restored.Hotkey == "Ctrl+Shift+F5" && !restored.TaskbarProgress && restored.StartWithWindows,
+                "SettingsStore round trips hotkey, taskbar progress and start with Windows");
             Check(restored.ColumnWidths.SequenceEqual(custom.ColumnWidths) &&
                   restored.ColumnOrder.SequenceEqual(custom.ColumnOrder), "SettingsStore round trips columns");
             Check(restored.SortMode == "Latency" && restored.SortDescending && restored.SearchText == "istanbul" &&
@@ -800,6 +806,16 @@ internal static class Program
                   layoutSettings.HiddenCards.SequenceEqual(new[] { "favorites" }) &&
                   layoutSettings.AlwaysOnTop,
                 "SettingsStore sanitizes card order, hidden cards and always-on-top");
+            var hotkeySettings = new UiSettings { Hotkey = "alt+control+q" };
+            SettingsStore.Sanitize(hotkeySettings);
+            var badHotkey = new UiSettings { Hotkey = "Ctrl+Alt+" };
+            SettingsStore.Sanitize(badHotkey);
+            var emptyHotkey = new UiSettings { Hotkey = "   " };
+            SettingsStore.Sanitize(emptyHotkey);
+            Check(hotkeySettings.Hotkey == "Ctrl+Alt+Q" &&
+                  badHotkey.Hotkey == HotkeyLogic.DefaultText &&
+                  emptyHotkey.Hotkey == "",
+                "SettingsStore normalizes, defaults and disables invalid hotkeys");
         }
         finally
         {
@@ -4294,6 +4310,27 @@ internal static class Program
         Check(reducedCardsSpec.Height == 625 && smallScreenReducedSpec.Height == 584 &&
               reducedPanelSpec.Height == 744,
             "MiniHomeLayout uses dynamic card height, clamps to the screen and keeps panel height");
+        Check(HotkeyLogic.TryParse("Ctrl+Alt+Q", out var defaultHotkey) &&
+              defaultHotkey.Modifiers == (HotkeyLogic.ModControl | HotkeyLogic.ModAlt) &&
+              defaultHotkey.VirtualKey == 'Q' && defaultHotkey.NormalizedText == "Ctrl+Alt+Q" &&
+              HotkeyLogic.Normalize("alt + control + f12") == "Ctrl+Alt+F12" &&
+              HotkeyLogic.TryParse("Shift+Win+9", out var winHotkey) &&
+              winHotkey.VirtualKey == '9' && winHotkey.NormalizedText == "Shift+Win+9",
+            "HotkeyLogic parses modifiers, keys and normalizes the hotkey text");
+        Check(!HotkeyLogic.TryParse("", out _) && !HotkeyLogic.TryParse("Q", out _) &&
+              !HotkeyLogic.TryParse("Ctrl", out _) && !HotkeyLogic.TryParse("Ctrl+Alt", out _) &&
+              !HotkeyLogic.TryParse("Ctrl+Alt+Q+W", out _) && !HotkeyLogic.TryParse("Ctrl+Alt+!", out _) &&
+              HotkeyLogic.Normalize("bad") == "",
+            "HotkeyLogic rejects malformed hotkeys");
+        var taskbarOff = TaskbarProgressLogic.Compute(false, true, 40, false, 0);
+        var taskbarHealth = TaskbarProgressLogic.Compute(true, true, 40, false, 0);
+        var taskbarSpeed = TaskbarProgressLogic.Compute(true, false, 0, true, 120);
+        var taskbarIdle = TaskbarProgressLogic.Compute(true, false, 0, false, 0);
+        Check(!taskbarOff.Visible && taskbarOff.Value == 0 &&
+              taskbarHealth.Visible && Math.Abs(taskbarHealth.Value - 0.4) < 0.001 &&
+              taskbarSpeed.Visible && Math.Abs(taskbarSpeed.Value - 1.0) < 0.001 &&
+              !taskbarIdle.Visible && taskbarIdle.Value == 0,
+            "TaskbarProgressLogic computes taskbar progress visibility and value");
 
         var now = new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero);
         var (untestedText, untestedTone) = MiniHomeCardsService.DescribeLatency(null, now);
@@ -5328,12 +5365,13 @@ internal static class Program
                   !DataMaintenanceService.TryParseBackup("{\"kind\":\"PiaConfigBackup\",\"version\":1}").Ok,
                 "DataMaintenanceService rejects invalid or unsupported backups");
             string backupPath = Path.Combine(dataDir, "backup.json");
-            Check(DataMaintenanceService.WriteBackupFile(backupSource, backupPath, out _) &&
-                  File.Exists(backupPath) &&
-                  DataMaintenanceService.TryReadBackupFile(backupPath, out var fileParsed) &&
-                  fileParsed.Ok && fileParsed.Settings is not null && fileParsed.Settings.LastRegion == "tr" &&
-                  !DataMaintenanceService.TryReadBackupFile(Path.Combine(dataDir, "missing.json"), out var missingParsed) &&
-                  !missingParsed.Ok && missingParsed.Error.Length > 0,
+            bool backupWritten = DataMaintenanceService.WriteBackupFile(backupSource, backupPath, out _);
+            bool backupRead = DataMaintenanceService.TryReadBackupFile(backupPath, out var fileParsed);
+            bool missingRead = DataMaintenanceService.TryReadBackupFile(Path.Combine(dataDir, "missing.json"), out var missingParsed);
+            Check(backupWritten && File.Exists(backupPath) &&
+                  backupRead && fileParsed.Ok && fileParsed.Settings is not null &&
+                  fileParsed.Settings.LastRegion == "tr" &&
+                  !missingRead && !missingParsed.Ok && missingParsed.Error.Length > 0,
                 "DataMaintenanceService writes and reads backup files");
 
             string diagnosticsFileName = DiagnosticReportService.BuildFileName(
@@ -5404,6 +5442,64 @@ internal static class Program
             };
             Check(dataTexts.All(t => !t.Contains('\u200c') && !t.Contains('\u064a') && !t.Contains('\u0643')),
                 "Data maintenance texts contain no ZWNJ or Arabic letter forms");
+
+            string? hotkeyRequest = null;
+            int taskbarCallbackCount = 0;
+            string? startupError = null;
+            var integrationVm = new SettingsPanelViewModel(
+                new UiSettings { Hotkey = "Ctrl+Alt+Q", TaskbarProgress = true, StartWithWindows = false },
+                hotkeyChanged: value =>
+                {
+                    hotkeyRequest = value;
+                    return value == "Ctrl+Alt+Z" ? "خطای ثبت" : null;
+                },
+                startWithWindowsChanged: _ => startupError,
+                taskbarProgressChanged: _ => taskbarCallbackCount++);
+            Check(integrationVm.Hotkey == "Ctrl+Alt+Q" && integrationVm.TaskbarProgress &&
+                  !integrationVm.StartWithWindows,
+                "SettingsPanelViewModel restores hotkey, taskbar and startup settings");
+            Check(integrationVm.ApplyHotkey("ctrl+shift+f5") &&
+                  integrationVm.Hotkey == "Ctrl+Shift+F5" && hotkeyRequest == "Ctrl+Shift+F5" &&
+                  integrationVm.NoteText == integrationVm.HotkeySavedMessage,
+                "SettingsPanelViewModel applies and normalizes a global hotkey");
+            Check(!integrationVm.ApplyHotkey("bad") &&
+                  integrationVm.Hotkey == "Ctrl+Shift+F5" &&
+                  integrationVm.NoteText == integrationVm.HotkeyInvalidMessage &&
+                  integrationVm.NoteTone == StatusTone.Error,
+                "SettingsPanelViewModel rejects an invalid hotkey");
+            Check(!integrationVm.ApplyHotkey("Ctrl+Alt+Z") &&
+                  integrationVm.Hotkey == "Ctrl+Shift+F5" && integrationVm.NoteText == "خطای ثبت",
+                "SettingsPanelViewModel keeps the previous hotkey when registration fails");
+            Check(integrationVm.ApplyHotkey("") && integrationVm.Hotkey == "" &&
+                  integrationVm.NoteText == integrationVm.HotkeyDisabledMessage,
+                "SettingsPanelViewModel disables the global hotkey when cleared");
+            integrationVm.SetTaskbarProgress(false);
+            Check(!integrationVm.TaskbarProgress && taskbarCallbackCount == 1,
+                "SettingsPanelViewModel taskbar progress toggles and notifies");
+            startupError = "خطای اجرای خودکار";
+            integrationVm.SetStartWithWindows(true);
+            Check(!integrationVm.StartWithWindows && integrationVm.NoteText == "خطای اجرای خودکار" &&
+                  integrationVm.NoteTone == StatusTone.Error,
+                "SettingsPanelViewModel reverts start with Windows on failure");
+            startupError = null;
+            integrationVm.SetStartWithWindows(true);
+            Check(integrationVm.StartWithWindows,
+                "SettingsPanelViewModel enables start with Windows on success");
+            var integrationSaved = new UiSettings();
+            integrationVm.SaveTo(integrationSaved);
+            Check(integrationSaved.Hotkey == "" && !integrationSaved.TaskbarProgress &&
+                  integrationSaved.StartWithWindows,
+                "SettingsPanelViewModel saves hotkey, taskbar and startup settings");
+            var integrationTexts = new List<string>
+            {
+                integrationVm.HotkeyLabel, integrationVm.HotkeyNote, integrationVm.HotkeyApplyLabel,
+                integrationVm.HotkeyInvalidMessage, integrationVm.HotkeySavedMessage,
+                integrationVm.HotkeyDisabledMessage, integrationVm.StartWithWindowsLabel,
+                integrationVm.StartWithWindowsNote, integrationVm.TaskbarProgressLabel,
+                integrationVm.TaskbarProgressNote,
+            };
+            Check(integrationTexts.All(t => !t.Contains('\u200c') && !t.Contains('\u064a') && !t.Contains('\u0643')),
+                "Window integration texts contain no ZWNJ or Arabic letter forms");
         }
         finally
         {
@@ -5521,6 +5617,9 @@ internal static class Program
             baseSettings.CardOrder = new List<string>();
             baseSettings.HiddenCards = new List<string>();
             baseSettings.AlwaysOnTop = false;
+            baseSettings.Hotkey = HotkeyLogic.DefaultText;
+            baseSettings.TaskbarProgress = true;
+            baseSettings.StartWithWindows = false;
             SettingsStore.Save(baseSettings);
             window = new MiniHomeWindow();
             window.Show();
@@ -5728,6 +5827,32 @@ internal static class Program
                   openDataFolderButton is not null && settingsVersionText is not null &&
                   settingsVersionText.Text.Contains(AppPaths.Version),
                 "MiniHomeWindow settings page is bound to the settings view model");
+            var diagnosticButton = window.FindName("SettingsDiagnosticButton") as System.Windows.Controls.Button;
+            var backupButton = window.FindName("SettingsBackupButton") as System.Windows.Controls.Button;
+            var restoreButton = window.FindName("SettingsRestoreButton") as System.Windows.Controls.Button;
+            var resetDataButton = window.FindName("SettingsResetDataButton") as System.Windows.Controls.Button;
+            var usageDayButton = window.FindName("SettingsUsageDayButton") as System.Windows.Controls.Button;
+            var usageWeekButton = window.FindName("SettingsUsageWeekButton") as System.Windows.Controls.Button;
+            var usageMonthButton = window.FindName("SettingsUsageMonthButton") as System.Windows.Controls.Button;
+            var usageRowsList = window.FindName("SettingsUsageRowsList") as System.Windows.Controls.ItemsControl;
+            var resetUsageButton = window.FindName("SettingsResetUsageButton") as System.Windows.Controls.Button;
+            var startWithWindowsBox = window.FindName("SettingsStartWithWindowsCheckBox") as System.Windows.Controls.CheckBox;
+            var taskbarProgressBox = window.FindName("SettingsTaskbarProgressCheckBox") as System.Windows.Controls.CheckBox;
+            var hotkeyBox = window.FindName("SettingsHotkeyBox") as System.Windows.Controls.TextBox;
+            var applyHotkeyButton = window.FindName("SettingsApplyHotkeyButton") as System.Windows.Controls.Button;
+            Check(diagnosticButton is not null && backupButton is not null && restoreButton is not null &&
+                  resetDataButton is not null &&
+                  usageDayButton is not null && usageWeekButton is not null && usageMonthButton is not null &&
+                  usageRowsList is not null && resetUsageButton is not null &&
+                  startWithWindowsBox is not null && taskbarProgressBox is not null &&
+                  hotkeyBox is not null && hotkeyBox.Text == window.SettingsPanel.Hotkey &&
+                  applyHotkeyButton is not null && window.TaskbarItemInfo is not null,
+                "MiniHomeWindow exposes usage, backup, diagnostic and window integration controls");
+            Check(!window.SettingsPanel.ApplyHotkey("bad") &&
+                  window.SettingsPanel.Hotkey == HotkeyLogic.DefaultText &&
+                  window.SettingsPanel.NoteTone == StatusTone.Error,
+                "MiniHomeWindow settings rejects an invalid hotkey without changing it");
+            window.SettingsPanel.ClearNote();
             window.SettingsPanel.SetThemeMode("dark");
             window.UpdateLayout();
             var darkColors = window.Resources.MergedDictionaries[0].MergedDictionaries[0];
@@ -6755,6 +6880,44 @@ internal static class Program
             "Watchdog task validator accepts task XML where default Enabled is omitted");
         Check(WatchdogTaskManager.ValidateTaskXml(xml.Replace("<Command>" + expected + "</Command>", "<Command>\"" + expected + "\"</Command>"), expected, out _),
             "Watchdog task validator accepts a quoted command path");
+
+        const string startupExe = @"C:\Program Files\PiaConfig\PiaConfig.exe";
+        string startupXml = StartupTaskManager.BuildTaskXml(startupExe, "TEST\\user");
+        bool startupXmlValid = StartupTaskManager.ValidateTaskXml(startupXml, startupExe, out var startupReason);
+        Check(startupXmlValid,
+            "Generated startup task XML passes validation" + (startupReason.Length > 0 ? " (" + startupReason + ")" : ""));
+        Check(startupXml.Contains("<LogonTrigger>") && startupXml.Contains("<LogonType>InteractiveToken</LogonType>") &&
+              startupXml.Contains("<RunLevel>HighestAvailable</RunLevel>") &&
+              startupXml.Contains("<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>") &&
+              startupXml.Contains("<MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>") &&
+              startupXml.Contains("<UserId>TEST\\user</UserId>"),
+            "Startup task XML uses a logon trigger, interactive token and no time limit");
+        Check(startupXml.Contains(startupExe) && !startupXml.Contains("<Arguments>") &&
+              StartupTaskManager.TaskName == "PiaConfigStartup",
+            "Startup task XML runs the executable without arguments");
+        Check(!StartupTaskManager.ValidateTaskXml(startupXml, devPath, out var startupWrongPath) &&
+              startupWrongPath.Contains("command"),
+            "Startup task validator rejects a wrong executable path");
+        Check(!StartupTaskManager.ValidateTaskXml(
+                  startupXml.Replace("<LogonType>InteractiveToken</LogonType>", "<LogonType>Password</LogonType>"),
+                  startupExe, out var startupLogonReason) && startupLogonReason.Contains("InteractiveToken"),
+            "Startup task validator rejects a non-interactive logon type");
+        Check(!StartupTaskManager.ValidateTaskXml(
+                  startupXml.Replace("<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>", "<ExecutionTimeLimit>PT72H</ExecutionTimeLimit>"),
+                  startupExe, out _),
+            "Startup task validator rejects a finite execution time limit");
+        Check(!StartupTaskManager.ValidateTaskXml(
+                  startupXml.Replace("<LogonTrigger>", "<TimeTrigger>").Replace("</LogonTrigger>", "</TimeTrigger>"),
+                  startupExe, out var startupTriggerReason) && startupTriggerReason.Contains("LogonTrigger"),
+            "Startup task validator requires a logon trigger");
+        Check(!StartupTaskManager.ValidateTaskXml(
+                  startupXml.Replace("<UserId>TEST\\user</UserId>", "<UserId></UserId>"),
+                  startupExe, out var startupUserReason) && startupUserReason.Contains("UserId"),
+            "Startup task validator requires a principal user");
+        Check(StartupTaskManager.ValidateTaskXml(
+                  StartupTaskManager.BuildTaskXml(@"C:\Program Files\Pia&Config\PiaConfig.exe", "TEST\\user"),
+                  @"C:\Program Files\Pia&Config\PiaConfig.exe", out _),
+            "Startup task XML escapes special characters in the executable path");
     }
 
     private static void TestNamedMutexGuard()

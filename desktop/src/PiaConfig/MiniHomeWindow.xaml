@@ -2162,7 +2162,42 @@
                     </StackPanel>
 
                     <StackPanel Visibility="{Binding IsGeneralTab, Converter={StaticResource BoolToVis}}">
-                      <TextBlock Text="شروع، اعلان ها، tray و زبان" Style="{StaticResource SettingsSectionTitle}"/>
+                      <TextBlock Text="شروع، پنجره و میانبر" Style="{StaticResource SettingsSectionTitle}"/>
+                      <Border Style="{DynamicResource UiCardFlat}" Padding="10">
+                        <StackPanel>
+                          <CheckBox x:Name="SettingsStartWithWindowsCheckBox"
+                                    Content="{Binding StartWithWindowsLabel}"
+                                    IsChecked="{Binding StartWithWindows, Mode=OneWay}"
+                                    Click="SettingsStartWithWindows_Click"
+                                    ToolTip="{Binding StartWithWindowsNote}"/>
+                          <TextBlock Text="{Binding StartWithWindowsNote}" Style="{DynamicResource UiCaptionText}"
+                                     TextWrapping="Wrap" Margin="0,3,0,0"/>
+                          <Border Height="1" Background="{DynamicResource UiLineBrush}" Margin="0,7,0,6"/>
+                          <CheckBox x:Name="SettingsTaskbarProgressCheckBox"
+                                    Content="{Binding TaskbarProgressLabel}"
+                                    IsChecked="{Binding TaskbarProgress, Mode=OneWay}"
+                                    Click="SettingsTaskbarProgress_Click"
+                                    ToolTip="{Binding TaskbarProgressNote}"/>
+                          <TextBlock Text="{Binding TaskbarProgressNote}" Style="{DynamicResource UiCaptionText}"
+                                     TextWrapping="Wrap" Margin="0,3,0,0"/>
+                          <Border Height="1" Background="{DynamicResource UiLineBrush}" Margin="0,7,0,6"/>
+                          <TextBlock Text="{Binding HotkeyLabel}" Style="{DynamicResource UiBodyText}"/>
+                          <TextBlock Text="{Binding HotkeyNote}" Style="{DynamicResource UiCaptionText}"
+                                     TextWrapping="Wrap" Margin="0,2,0,0"/>
+                          <WrapPanel Margin="0,5,0,0">
+                            <TextBox x:Name="SettingsHotkeyBox"
+                                     Style="{DynamicResource UiInputTextBox}"
+                                     Text="{Binding Hotkey, Mode=OneWay}"
+                                     FlowDirection="LeftToRight"
+                                     Width="140" Margin="0,0,6,0"/>
+                            <Button x:Name="SettingsApplyHotkeyButton" Style="{StaticResource PanelChipStyle}"
+                                    Content="{Binding HotkeyApplyLabel}"
+                                    Click="SettingsApplyHotkey_Click"
+                                    ToolTip="ثبت میانبر سراسری اتصال و قطع"/>
+                          </WrapPanel>
+                        </StackPanel>
+                      </Border>
+                      <TextBlock Text="اعلان ها، tray و زبان" Style="{StaticResource SettingsSectionTitle}"/>
                       <Border Style="{DynamicResource UiCardFlat}" Padding="6">
                         <ItemsControl ItemsSource="{Binding GeneralFeatureRows}"
                                       ItemTemplate="{StaticResource FeatureRowTemplate}"/>

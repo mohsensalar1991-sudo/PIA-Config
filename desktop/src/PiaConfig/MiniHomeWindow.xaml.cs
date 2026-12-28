@@ -5,8 +5,10 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Shell;
 using System.Windows.Threading;
 using Microsoft.Win32;
 
@@ -62,6 +64,9 @@ public partial class MiniHomeWindow : Window
     private double _uploadSpeed;
     private double _cardLayoutHeight = MiniCardLayout.DefaultCardsHeight;
     private IReadOnlyList<double> _trafficSamples = new double[MiniHomeCardsService.TrafficSampleCount];
+    private readonly GlobalHotkey _globalHotkey = new();
+    private HwndSource? _hotkeySource;
+    private TaskBarItemInfo? _taskbarItemInfo;
 
     public MiniHomeViewModel ViewModel => _viewModel;
     public ServerPanelViewModel ServerPanel => _serverPanel;
@@ -113,7 +118,10 @@ public partial class MiniHomeWindow : Window
             OnSettingsThemeChanged,
             OnSettingsSpeedSizeChanged,
             OnSettingsAlwaysOnTopChanged,
-            OnSettingsCardsChanged);
+            OnSettingsCardsChanged,
+            hotkeyChanged: OnSettingsHotkeyChanged,
+            startWithWindowsChanged: OnSettingsStartWithWindowsChanged,
+            taskbarProgressChanged: OnSettingsTaskbarProgressChanged);
         AccountContent.DataContext = _accountPanel;
         EventsContent.DataContext = _eventsPanel;
         SettingsContent.DataContext = _settingsPanel;
@@ -128,6 +136,9 @@ public partial class MiniHomeWindow : Window
             cardsExpanded: settings.NewUiCardsExpanded);
         DataContext = _viewModel;
         _viewModel.PropertyChanged += ViewModel_PropertyChanged;
+        _taskbarItemInfo = new TaskBarItemInfo { ProgressState = TaskbarItemProgressState.None };
+        TaskbarItemInfo = _taskbarItemInfo;
+        SourceInitialized += OnWindowSourceInitialized;
         ApplyLayout(initial: true, settings.MiniWindowLeft, settings.MiniWindowTop);
 
         _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
@@ -173,6 +184,10 @@ public partial class MiniHomeWindow : Window
             _timer.Stop();
             _ipTimer.Stop();
             _viewModel.PropertyChanged -= ViewModel_PropertyChanged;
+            _globalHotkey.Pressed -= ToggleConnectionFromHotkey;
+            _globalHotkey.Dispose();
+            try { _hotkeySource?.RemoveHook(WndProc); } catch { }
+            _hotkeySource = null;
             StopSpinner();
             UsageStatsTracker.Default.Flush();
         };
@@ -251,6 +266,122 @@ public partial class MiniHomeWindow : Window
         PersistUiSettings();
         ApplyCardLayout();
         ApplyLayout(initial: false, null, null);
+    }
+
+    private void OnWindowSourceInitialized(object? sender, EventArgs e)
+    {
+        var handle = new WindowInteropHelper(this).Handle;
+        if (handle != IntPtr.Zero)
+        {
+            _hotkeySource = HwndSource.FromHwnd(handle);
+            _hotkeySource?.AddHook(WndProc);
+        }
+        _globalHotkey.Pressed -= ToggleConnectionFromHotkey;
+        _globalHotkey.Pressed += ToggleConnectionFromHotkey;
+        if (!ApplyHotkeyRegistration(_settingsPanel.Hotkey, out var error))
+        {
+            AppLog.Warn("PC-8314", "hotkey registration failed: " + error);
+        }
+        UpdateTaskbarProgress();
+    }
+
+    private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (_globalHotkey.HandleMessage(msg, wParam)) handled = true;
+        return IntPtr.Zero;
+    }
+
+    private bool ApplyHotkeyRegistration(string? text, out string error)
+    {
+        error = "";
+        _globalHotkey.Unregister();
+        if (string.IsNullOrWhiteSpace(text)) return true;
+        if (!HotkeyLogic.TryParse(text, out var spec))
+        {
+            error = "میانبر معتبر نیست. نمونه درست: Ctrl+Alt+Q";
+            return false;
+        }
+        var handle = new WindowInteropHelper(this).Handle;
+        if (handle == IntPtr.Zero)
+        {
+            error = "پنجره برای ثبت میانبر آماده نیست.";
+            return false;
+        }
+        if (!_globalHotkey.TryRegister(handle, spec))
+        {
+            error = "ثبت میانبر سراسری ممکن نشد؛ ممکن است برنامه دیگری از آن استفاده کند.";
+            return false;
+        }
+        return true;
+    }
+
+    private string? OnSettingsHotkeyChanged(string normalized)
+    {
+        string previous = _settingsPanel.Hotkey;
+        if (!ApplyHotkeyRegistration(normalized, out var error))
+        {
+            ApplyHotkeyRegistration(previous, out _);
+            return error;
+        }
+        PersistUiSettings();
+        return null;
+    }
+
+    private string? OnSettingsStartWithWindowsChanged(bool enabled)
+    {
+        if (!StartupTaskManager.SetEnabled(enabled, AppPaths.ExePath, out var error))
+        {
+            AppLog.Warn("PC-8315", "startup task change failed: " + error);
+            return "تغییر اجرای خودکار برنامه ممکن نشد.";
+        }
+        PersistUiSettings();
+        return null;
+    }
+
+    private void OnSettingsTaskbarProgressChanged(bool value)
+    {
+        UpdateTaskbarProgress();
+        PersistUiSettings();
+    }
+
+    private void ToggleConnectionFromHotkey()
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(new Action(ToggleConnectionFromHotkey));
+            return;
+        }
+        switch (_viewModel.State)
+        {
+            case MiniConnectionState.Connected:
+            case MiniConnectionState.IncompleteCleanup:
+                _ = DisconnectAsync();
+                break;
+            case MiniConnectionState.Connecting:
+                _ = CancelConnectAsync();
+                break;
+            case MiniConnectionState.Disconnected:
+            case MiniConnectionState.Error:
+                _ = ConnectQuickAsync();
+                break;
+            case MiniConnectionState.NotLoggedIn:
+                _tray?.ShowMainWindow();
+                OpenLogin();
+                break;
+        }
+    }
+
+    private void UpdateTaskbarProgress()
+    {
+        if (_taskbarItemInfo is null) return;
+        var info = TaskbarProgressLogic.Compute(
+            _settingsPanel.TaskbarProgress,
+            _healthTesting,
+            _serverPanel.HealthProgressPercent,
+            _speedTesting,
+            _serverPanel.SpeedProgressPercent);
+        _taskbarItemInfo.ProgressState = info.Visible ? TaskbarItemProgressState.Normal : TaskbarItemProgressState.None;
+        _taskbarItemInfo.ProgressValue = info.Value;
     }
 
     private void ApplyCardLayout(UiSettings? settings = null)
@@ -1121,6 +1252,25 @@ public partial class MiniHomeWindow : Window
         _settingsPanel.SetAlwaysOnTop(box.IsChecked == true);
     }
 
+    private void SettingsTaskbarProgress_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not CheckBox box) return;
+        _settingsPanel.SetTaskbarProgress(box.IsChecked == true);
+    }
+
+    private void SettingsStartWithWindows_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not CheckBox box) return;
+        _settingsPanel.SetStartWithWindows(box.IsChecked == true);
+    }
+
+    private void SettingsApplyHotkey_Click(object sender, RoutedEventArgs e)
+    {
+        if (SettingsHotkeyBox is null) return;
+        _settingsPanel.ApplyHotkey(SettingsHotkeyBox.Text);
+        SettingsHotkeyBox.Text = _settingsPanel.Hotkey;
+    }
+
     private void SettingsCardMoveUp_Click(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.DataContext is not SettingsCardRow row) return;
@@ -1286,6 +1436,23 @@ public partial class MiniHomeWindow : Window
         Topmost = settings.AlwaysOnTop;
         _serverPanel.SetSpeedDownloadBytes(settings.SpeedTestSizeBytes);
         _settingsPanel.LoadFrom(settings);
+        if (!ApplyHotkeyRegistration(settings.Hotkey, out var hotkeyError))
+        {
+            AppLog.Warn("PC-8314", "hotkey registration failed: " + hotkeyError);
+        }
+        try
+        {
+            if (!StartupTaskManager.SetEnabled(settings.StartWithWindows, AppPaths.ExePath, out var startupError) &&
+                startupError is not null)
+            {
+                AppLog.Warn("PC-8315", "startup task sync failed: " + startupError);
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("PC-8315", "startup task sync failed: " + ex.GetType().Name);
+        }
+        UpdateTaskbarProgress();
         ApplyLayout(initial: false, null, null);
     }
 
@@ -1487,7 +1654,12 @@ public partial class MiniHomeWindow : Window
         var cts = new CancellationTokenSource();
         _healthCts = cts;
         _serverPanel.BeginHealthTest(label, targets.Count);
-        var progress = new Progress<HealthProgress>(p => _serverPanel.UpdateHealthProgress(label, p));
+        UpdateTaskbarProgress();
+        var progress = new Progress<HealthProgress>(p =>
+        {
+            _serverPanel.UpdateHealthProgress(label, p);
+            UpdateTaskbarProgress();
+        });
         List<HealthTestResult> results = new();
         string? errorText = null;
         bool canceled = false;
@@ -1513,6 +1685,7 @@ public partial class MiniHomeWindow : Window
         _healthStore.Save();
         _serverPanel.UpdateHealth(_healthStore.Records, now);
         _serverPanel.EndHealthTest(MainWindowService.BuildHealthFinalStatus(label, targets.Count, results, errorText, canceled));
+        UpdateTaskbarProgress();
         RefreshView();
     }
 
@@ -1588,6 +1761,7 @@ public partial class MiniHomeWindow : Window
         var cts = new CancellationTokenSource();
         _speedCts = cts;
         _serverPanel.BeginSpeedTest(bytes);
+        UpdateTaskbarProgress();
         var summary = new List<string>();
         var failures = new List<string>();
         var successesForStore = new List<(ServerTarget Target, SpeedTestResult Result)>();
@@ -1611,7 +1785,10 @@ public partial class MiniHomeWindow : Window
                     MainLogic.Ltr(targets.Count.ToString(CultureInfo.InvariantCulture)) + ": " +
                     MainLogic.Ltr(targetLabel));
                 var progress = new Progress<SpeedTestProgress>(p =>
-                    _serverPanel.UpdateSpeedProgress(targetLabel, index, targets.Count, bytes, p));
+                {
+                    _serverPanel.UpdateSpeedProgress(targetLabel, index, targets.Count, bytes, p);
+                    UpdateTaskbarProgress();
+                });
                 SpeedTestResult result;
                 try
                 {
@@ -1661,6 +1838,7 @@ public partial class MiniHomeWindow : Window
                     TotalBytes = bytes,
                     Mbps = result.Ok ? result.DownloadMbps : 0,
                 });
+                UpdateTaskbarProgress();
             }
         }
         finally
@@ -1674,6 +1852,7 @@ public partial class MiniHomeWindow : Window
             var now = DateTimeOffset.UtcNow;
             _serverPanel.UpdateHealth(_healthStore.Records, now);
             _serverPanel.EndSpeedTest(finalStatus);
+            UpdateTaskbarProgress();
             RefreshView();
         }
     }

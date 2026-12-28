@@ -45,6 +45,24 @@ public static class TrayApp
                     AppLog.Warn("PC-2002", "startup server list refresh failed: " + ex.GetType().Name);
                 }
             });
+            // Keep the optional Windows startup scheduled task in sync with the saved setting.
+            _ = Task.Run(() =>
+            {
+                try
+                {
+                    var settings = SettingsStore.Load();
+                    if (!settings.StartWithWindows) return;
+                    if (StartupTaskManager.VerifyInstalled(AppPaths.ExePath, out _)) return;
+                    if (!StartupTaskManager.SetEnabled(true, AppPaths.ExePath, out var error))
+                    {
+                        AppLog.Warn("PC-8315", "startup task sync failed: " + error);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Warn("PC-8315", "startup task sync failed: " + ex.GetType().Name);
+                }
+            });
         };
         app.DispatcherUnhandledException += (_, e) =>
         {

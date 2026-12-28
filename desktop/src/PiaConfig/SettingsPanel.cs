@@ -45,6 +45,9 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
     private readonly Action<bool>? _alwaysOnTopChanged;
     private readonly Action? _cardsChanged;
     private readonly string _usagePath;
+    private readonly Func<string, string?>? _hotkeyChanged;
+    private readonly Func<bool, string?>? _startWithWindowsChanged;
+    private readonly Action<bool>? _taskbarProgressChanged;
     private readonly MiniRelayCommand _themeAutoCommand;
     private readonly MiniRelayCommand _themeLightCommand;
     private readonly MiniRelayCommand _themeDarkCommand;
@@ -53,6 +56,9 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
     private SettingsPageTab _activeTab = SettingsPageTab.Appearance;
     private long _speedDownloadBytes = SpeedTester.DefaultDownloadBytes;
     private bool _alwaysOnTop;
+    private string _hotkey = HotkeyLogic.DefaultText;
+    private bool _startWithWindows;
+    private bool _taskbarProgress = true;
     private List<string> _cardOrder = MiniCardLayout.NormalizeOrder(null);
     private List<string> _hiddenCards = new();
     private IReadOnlyList<SettingsCardRow> _cardRows = Array.Empty<SettingsCardRow>();
@@ -84,18 +90,27 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
         Action<long>? speedSizeChanged = null,
         Action<bool>? alwaysOnTopChanged = null,
         Action? cardsChanged = null,
-        string? usagePath = null)
+        string? usagePath = null,
+        Func<string, string?>? hotkeyChanged = null,
+        Func<bool, string?>? startWithWindowsChanged = null,
+        Action<bool>? taskbarProgressChanged = null)
     {
         _themeChanged = themeChanged;
         _speedSizeChanged = speedSizeChanged;
         _alwaysOnTopChanged = alwaysOnTopChanged;
         _cardsChanged = cardsChanged;
         _usagePath = usagePath ?? UsageStatsStore.DefaultPath;
+        _hotkeyChanged = hotkeyChanged;
+        _startWithWindowsChanged = startWithWindowsChanged;
+        _taskbarProgressChanged = taskbarProgressChanged;
         var settings = initialSettings ?? new UiSettings();
         _themeMode = UiTheme.NormalizeThemeMode(settings.ThemeMode);
         long bytes = settings.SpeedTestSizeBytes > 0 ? settings.SpeedTestSizeBytes : SpeedTester.DefaultDownloadBytes;
         _speedDownloadBytes = SpeedTester.ClampBytes(bytes);
         _alwaysOnTop = settings.AlwaysOnTop;
+        _hotkey = NormalizeHotkeySetting(settings.Hotkey);
+        _startWithWindows = settings.StartWithWindows;
+        _taskbarProgress = settings.TaskbarProgress;
         _cardOrder = MiniCardLayout.NormalizeOrder(settings.CardOrder);
         _hiddenCards = MiniCardLayout.NormalizeHidden(settings.HiddenCards);
         RebuildCardRows();
@@ -159,6 +174,19 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
     public bool AlwaysOnTop => _alwaysOnTop;
     public string AlwaysOnTopLabel => "پنجره همیشه جلو";
     public string AlwaysOnTopNote => "پنجره روی همه پنجره های دیگر نمایش داده می شود.";
+    public string Hotkey => _hotkey;
+    public string HotkeyLabel => "میانبر سراسری اتصال و قطع";
+    public string HotkeyNote => "مثال: Ctrl+Alt+Q؛ برای خاموش کردن میانبر، کادر را خالی کنید و اعمال را بزنید.";
+    public string HotkeyApplyLabel => "اعمال میانبر";
+    public string HotkeyInvalidMessage => "میانبر معتبر نیست. نمونه درست: Ctrl+Alt+Q";
+    public string HotkeySavedMessage => "میانبر سراسری ثبت شد.";
+    public string HotkeyDisabledMessage => "میانبر سراسری خاموش شد.";
+    public bool StartWithWindows => _startWithWindows;
+    public string StartWithWindowsLabel => "اجرای برنامه هنگام شروع ویندوز";
+    public string StartWithWindowsNote => "با Task Scheduler ثبت می شود چون برنامه Administrator است.";
+    public bool TaskbarProgress => _taskbarProgress;
+    public string TaskbarProgressLabel => "نمایش پیشرفت تست روی نوار وظیفه";
+    public string TaskbarProgressNote => "درصد تست سلامت و سرعت روی آیکون نوار وظیفه نمایش داده می شود.";
 
     public ICommand ThemeAutoCommand => _themeAutoCommand;
     public ICommand ThemeLightCommand => _themeLightCommand;
@@ -289,6 +317,59 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
         _alwaysOnTopChanged?.Invoke(value);
     }
 
+    public void SetTaskbarProgress(bool value)
+    {
+        if (_taskbarProgress == value) return;
+        _taskbarProgress = value;
+        OnPropertyChanged(nameof(TaskbarProgress));
+        _taskbarProgressChanged?.Invoke(value);
+    }
+
+    public void SetStartWithWindows(bool value)
+    {
+        if (_startWithWindows == value) return;
+        bool previous = _startWithWindows;
+        _startWithWindows = value;
+        OnPropertyChanged(nameof(StartWithWindows));
+        string? error = _startWithWindowsChanged?.Invoke(value);
+        if (error is null) return;
+        _startWithWindows = previous;
+        OnPropertyChanged(nameof(StartWithWindows));
+        SetNote(error, StatusTone.Error);
+    }
+
+    public bool ApplyHotkey(string? text)
+    {
+        string trimmed = (text ?? "").Trim();
+        string normalized;
+        if (trimmed.Length == 0)
+        {
+            normalized = "";
+        }
+        else if (HotkeyLogic.TryParse(trimmed, out var spec))
+        {
+            normalized = spec.NormalizedText;
+        }
+        else
+        {
+            SetNote(HotkeyInvalidMessage, StatusTone.Error);
+            return false;
+        }
+        string? error = _hotkeyChanged?.Invoke(normalized);
+        if (error is not null)
+        {
+            SetNote(error, StatusTone.Error);
+            return false;
+        }
+        if (!string.Equals(_hotkey, normalized, StringComparison.Ordinal))
+        {
+            _hotkey = normalized;
+            OnPropertyChanged(nameof(Hotkey));
+        }
+        SetNote(normalized.Length == 0 ? HotkeyDisabledMessage : HotkeySavedMessage, StatusTone.Muted);
+        return true;
+    }
+
     public void SetUsageRange(UsageReportRange range, DateTimeOffset? nowUtc = null)
     {
         if (_usageRange == range)
@@ -334,6 +415,12 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
         SyncSpeedDownloadBytes(settings.SpeedTestSizeBytes);
         _alwaysOnTop = settings.AlwaysOnTop;
         OnPropertyChanged(nameof(AlwaysOnTop));
+        _hotkey = NormalizeHotkeySetting(settings.Hotkey);
+        OnPropertyChanged(nameof(Hotkey));
+        _startWithWindows = settings.StartWithWindows;
+        OnPropertyChanged(nameof(StartWithWindows));
+        _taskbarProgress = settings.TaskbarProgress;
+        OnPropertyChanged(nameof(TaskbarProgress));
         _cardOrder = MiniCardLayout.NormalizeOrder(settings.CardOrder);
         _hiddenCards = MiniCardLayout.NormalizeHidden(settings.HiddenCards);
         RebuildCardRows();
@@ -443,8 +530,18 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
         settings.ThemeMode = _themeMode;
         settings.SpeedTestSizeBytes = _speedDownloadBytes;
         settings.AlwaysOnTop = _alwaysOnTop;
+        settings.TaskbarProgress = _taskbarProgress;
+        settings.StartWithWindows = _startWithWindows;
+        settings.Hotkey = _hotkey;
         settings.CardOrder = _cardOrder.ToList();
         settings.HiddenCards = _hiddenCards.ToList();
+    }
+
+    private static string NormalizeHotkeySetting(string? value)
+    {
+        string trimmed = (value ?? "").Trim();
+        if (trimmed.Length == 0) return "";
+        return HotkeyLogic.TryParse(trimmed, out var spec) ? spec.NormalizedText : HotkeyLogic.DefaultText;
     }
 
     private static IReadOnlyList<SettingsFeatureRow> BuildConnectionAutoRows()
@@ -591,10 +688,6 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
                 "نیازمند هسته",
                 "نیازمند هسته: اعلان ویندوز با دکمه هنوز پیاده سازی نشده است.",
                 "windowsNotifications"),
-            Row("اجرای برنامه هنگام شروع ویندوز",
-                "با Task Scheduler چون برنامه Administrator است",
-                "به زودی",
-                "به زودی: راه اندازی خودکار برنامه نیاز به Task Scheduler دارد."),
             Row("شروع فقط در tray",
                 "باز نشدن پنجره در شروع برنامه",
                 "به زودی",
@@ -603,10 +696,6 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
                 "پنهان شدن پنجره هنگام بستن",
                 "به زودی",
                 "به زودی: بستن به tray در نسخه بعد فعال می شود."),
-            Row("نمایش پیشرفت تست روی نوار وظیفه",
-                "نمایش درصد تست سلامت و سرعت روی نوار وظیفه",
-                "به زودی",
-                "به زودی: پیشرفت تست روی نوار وظیفه در نسخه بعد اضافه می شود."),
             Row("اعلان خطاها و هشدارها",
                 "نمایش اعلان برای خطاها و هشدارهای مهم",
                 "به زودی",
@@ -619,10 +708,6 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
                 "باز کردن پنجره یا اتصال و قطع",
                 "به زودی",
                 "به زودی: انتخاب رفتار کلیک روی tray در نسخه بعد اضافه می شود."),
-            Row("میانبر سراسری اتصال و قطع",
-                "تعریف کلید میانبر برای اتصال و قطع",
-                "به زودی",
-                "به زودی: میانبر سراسری در نسخه بعد اضافه می شود."),
             Row("زبان انگلیسی",
                 "زبان فعلی فارسی است",
                 "به زودی",
