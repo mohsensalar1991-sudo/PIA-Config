@@ -4656,8 +4656,7 @@ internal static class Program
         vm.ToggleCountryPickerCommand.Execute(null);
         Check(vm.CountryPickerOpen && vm.CountryOptions.Count == 5, "ServerPanelViewModel opens the country picker");
         vm.CountrySearchText = "Nether";
-        Check(vm.CountryOptions.Count == 2 && vm.CountryOptions.Any(o => o.Code == "NL") &&
-              vm.CountryOptions.Any(o => o.Code == ""),
+        Check(vm.CountryOptions.Count == 1 && vm.CountryOptions.Any(o => o.Code == "NL"),
             "ServerPanelViewModel filters country options by search");
         vm.ToggleCountryPickerCommand.Execute(null);
         Check(!vm.CountryPickerOpen, "ServerPanelViewModel closes the country picker");

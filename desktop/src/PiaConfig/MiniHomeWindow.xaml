@@ -1386,7 +1386,7 @@
                 <Grid x:Name="ServerListHeader"
                       Grid.Row="5"
                       Height="26"
-                      Margin="0,0,0,2"
+                      Margin="7,0,7,2"
                       Visibility="{Binding ShowFlatHeader, Converter={StaticResource BoolToVis}}">
                   <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>

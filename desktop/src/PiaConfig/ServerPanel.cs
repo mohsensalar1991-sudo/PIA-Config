@@ -1454,10 +1454,9 @@ public sealed class ServerPanelViewModel : INotifyPropertyChanged
                     CountryCode = code,
                     GroupEnglishName = MainLogic.Ltr(english),
                     GroupPersianName = persian,
-                    GroupHealthyCount = counts.Healthy,
-                    GroupServerCount = groupTargets.Count,
                     IsExpanded = expanded,
                 };
+                groupRow.SetGroupCounts(counts.Healthy, groupTargets.Count);
                 rows.Add(groupRow);
                 if (!expanded) continue;
                 foreach (var target in groupTargets)
