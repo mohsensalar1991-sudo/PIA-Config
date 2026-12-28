@@ -64,6 +64,17 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
     public const string UsageResetConfirmMessage = "آمار ذخیره شده مصرف پاک شود؟";
     public const string UsageResetDoneMessage = "آمار ذخیره شده مصرف پاک شد.";
     public const string UsageResetEmptyMessage = "آماری برای پاک کردن نیست.";
+    public const string BackupSavedMessage = "فایل پشتیبان ذخیره شد.";
+    public const string BackupFailedMessage = "ذخیره فایل پشتیبان ناموفق بود.";
+    public const string RestoreConfirmMessage = "تنظیمات فعلی با فایل پشتیبان جایگزین شود؟";
+    public const string RestoreDoneMessage = "تنظیمات از فایل پشتیبان بازیابی شد.";
+    public const string RestoreFailedMessage = "بازیابی از فایل پشتیبان ناموفق بود.";
+    public const string ResetConfirmMessage = "تنظیمات، علاقه مندی ها، نتایج تست و کش پاک شوند؟ حساب کاربری و رمز عبور حذف نمی شوند.";
+    public const string ResetDoneMessage = "تنظیمات و داده ها بازنشانی شد.";
+    public const string ResetFailedMessage = "بازنشانی تنظیمات و داده ها ناموفق بود.";
+    public const string DiagnosticBusyMessage = "در حال تهیه گزارش تشخیصی…";
+    public const string DiagnosticSavedMessage = "گزارش تشخیصی ذخیره شد.";
+    public const string DiagnosticFailedMessage = "تهیه گزارش تشخیصی ناموفق بود.";
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -174,7 +185,19 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
     public string AccessText => "فقط مدیران و SYSTEM";
     public string OpenDataFolderLabel => "باز کردن پوشه داده";
     public string DataNote => "پوشه داده و لاگ فقط برای مدیران و SYSTEM قابل دسترسی است.";
-    public string BackupNote => "پشتیبان شامل تنظیمات، علاقه مندی ها، سرورهای اخیر و چیدمان ستون ها است؛ رمز و توکن در آن نیست.";
+    public string BackupNote => "پشتیبان شامل تنظیمات، علاقه مندی ها، سرورهای اخیر، چیدمان کارت ها و ستون ها است؛ رمز و توکن در آن نیست.";
+    public string BackupLabel => "پشتیبان گیری (JSON)";
+    public string RestoreLabel => "بازیابی از فایل";
+    public string ResetDataLabel => "بازنشانی تنظیمات و داده ها";
+    public string DiagnosticLabel => "دریافت گزارش تشخیصی";
+    public string DiagnosticToolTip => "تهیه گزارش تشخیصی بدون رمز و توکن";
+    public string BackupRestoreSectionTitle => "پشتیبان گیری و بازنشانی";
+    public string BackupToolTip => "ذخیره تنظیمات و داده ها در فایل JSON";
+    public string RestoreToolTip => "جایگزینی تنظیمات از فایل پشتیبان JSON";
+    public string ResetDataToolTip => "پاک کردن تنظیمات، علاقه مندی ها، نتایج تست و کش بدون حذف حساب";
+    public string BackupDialogTitle => "ذخیره فایل پشتیبان";
+    public string RestoreDialogTitle => "انتخاب فایل پشتیبان";
+    public string DiagnosticDialogTitle => "ذخیره گزارش تشخیصی";
 
     public string UsageNoteText => "آمار از ترافیک تونل محاسبه و روزانه جمع می شود و در فایل usage.json ذخیره می شود.";
     public string UsageTimeRangeNote => "گزارش روزانه، هفتگی و ماهانه از ترافیک ثبت شده ساخته می شود.";
@@ -298,6 +321,23 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
         bool deleted = UsageStatsStore.Reset(_usagePath);
         RefreshUsage();
         return deleted;
+    }
+
+    public void LoadFrom(UiSettings? settings)
+    {
+        if (settings is null) return;
+        _themeMode = UiTheme.NormalizeThemeMode(settings.ThemeMode);
+        OnPropertyChanged(nameof(ThemeMode));
+        OnPropertyChanged(nameof(IsThemeAuto));
+        OnPropertyChanged(nameof(IsThemeLight));
+        OnPropertyChanged(nameof(IsThemeDark));
+        SyncSpeedDownloadBytes(settings.SpeedTestSizeBytes);
+        _alwaysOnTop = settings.AlwaysOnTop;
+        OnPropertyChanged(nameof(AlwaysOnTop));
+        _cardOrder = MiniCardLayout.NormalizeOrder(settings.CardOrder);
+        _hiddenCards = MiniCardLayout.NormalizeHidden(settings.HiddenCards);
+        RebuildCardRows();
+        RefreshUsage();
     }
 
     public void MoveCard(string key, int delta)
@@ -599,22 +639,6 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
                 "نیازمند هسته",
                 "نیازمند هسته: خروجی امن کانفیگ با کلید خصوصی هنوز پیاده سازی نشده است.",
                 "awgExport"),
-            Row("گزارش تشخیصی",
-                "ذخیره گزارش بدون رمز و توکن",
-                "به زودی",
-                "به زودی: دریافت گزارش تشخیصی در نسخه بعد به دکمه متصل می شود."),
-            Row("پشتیبان گیری JSON",
-                "ذخیره تنظیمات و علاقه مندی ها در فایل",
-                "به زودی",
-                "به زودی: پشتیبان گیری در نسخه بعد فعال می شود."),
-            Row("بازیابی از فایل",
-                "جایگزینی تنظیمات از فایل پشتیبان",
-                "به زودی",
-                "به زودی: بازیابی از فایل در نسخه بعد فعال می شود."),
-            Row("بازنشانی تنظیمات و داده ها",
-                "پاک کردن تنظیمات، علاقه مندی ها، نتایج تست و کش",
-                "به زودی",
-                "به زودی: بازنشانی تنظیمات و داده ها در نسخه بعد فعال می شود."),
         };
     }
 

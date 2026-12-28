@@ -2348,11 +2348,16 @@
                           </Grid>
                           <TextBlock Text="{Binding DataNote}" Style="{DynamicResource UiCaptionText}"
                                      TextWrapping="Wrap" Margin="0,0,0,6"/>
-                          <Button x:Name="SettingsOpenDataFolderButton" Style="{StaticResource PanelChipStyle}"
-                                  Content="{Binding OpenDataFolderLabel}"
-                                  Click="SettingsOpenDataFolder_Click"
-                                  ToolTip="باز کردن پوشه داده برنامه"
-                                  HorizontalAlignment="Left"/>
+                          <WrapPanel>
+                            <Button x:Name="SettingsOpenDataFolderButton" Style="{StaticResource PanelChipStyle}"
+                                    Content="{Binding OpenDataFolderLabel}"
+                                    Click="SettingsOpenDataFolder_Click"
+                                    ToolTip="باز کردن پوشه داده برنامه" Margin="0,0,5,0"/>
+                            <Button x:Name="SettingsDiagnosticButton" Style="{StaticResource PanelChipStyle}"
+                                    Content="{Binding DiagnosticLabel}"
+                                    Click="SettingsDiagnostic_Click"
+                                    ToolTip="{Binding DiagnosticToolTip}"/>
+                          </WrapPanel>
                         </StackPanel>
                       </Border>
                       <TextBlock Text="پشتیبان گیری و داده ها" Style="{StaticResource SettingsSectionTitle}"/>
@@ -2360,8 +2365,27 @@
                         <ItemsControl ItemsSource="{Binding DataFeatureRows}"
                                       ItemTemplate="{StaticResource FeatureRowTemplate}"/>
                       </Border>
-                      <TextBlock Text="{Binding BackupNote}" Style="{DynamicResource UiCaptionText}"
-                                 TextWrapping="Wrap" Margin="2,4,2,0"/>
+                      <Border Style="{DynamicResource UiCardFlat}" Padding="10" Margin="0,8,0,0">
+                        <StackPanel>
+                          <TextBlock Text="{Binding BackupRestoreSectionTitle}" Style="{StaticResource SettingsSectionTitle}"/>
+                          <WrapPanel Margin="0,6,0,0">
+                            <Button x:Name="SettingsBackupButton" Style="{StaticResource PanelChipStyle}"
+                                    Content="{Binding BackupLabel}"
+                                    Click="SettingsBackup_Click"
+                                    ToolTip="{Binding BackupToolTip}" Margin="0,0,5,4"/>
+                            <Button x:Name="SettingsRestoreButton" Style="{StaticResource PanelChipStyle}"
+                                    Content="{Binding RestoreLabel}"
+                                    Click="SettingsRestore_Click"
+                                    ToolTip="{Binding RestoreToolTip}" Margin="0,0,5,4"/>
+                            <Button x:Name="SettingsResetDataButton" Style="{StaticResource PanelChipStyle}"
+                                    Content="{Binding ResetDataLabel}"
+                                    Click="SettingsResetData_Click"
+                                    ToolTip="{Binding ResetDataToolTip}" Margin="0,0,0,4"/>
+                          </WrapPanel>
+                          <TextBlock Text="{Binding BackupNote}" Style="{DynamicResource UiCaptionText}"
+                                     TextWrapping="Wrap" Margin="0,4,0,0"/>
+                        </StackPanel>
+                      </Border>
                     </StackPanel>
 
                     <StackPanel Visibility="{Binding IsAboutTab, Converter={StaticResource BoolToVis}}">

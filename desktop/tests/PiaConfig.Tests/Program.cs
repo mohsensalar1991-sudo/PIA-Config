@@ -5290,6 +5290,125 @@ internal static class Program
         {
             try { Directory.Delete(usageDir, true); } catch { }
         }
+
+        string dataDir = Path.Combine(Path.GetTempPath(), "PiaConfigDataTests-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dataDir);
+        try
+        {
+            var backupSource = new UiSettings
+            {
+                LastRegion = "tr",
+                Favorites = new List<string> { "tr|Server-A" },
+                RecentServers = new List<string> { "tr|Server-A" },
+                CardOrder = new List<string> { "usage", "protection" },
+                HiddenCards = new List<string> { "ip" },
+                AlwaysOnTop = true,
+                ThemeMode = "dark",
+                SpeedTestSizeBytes = 50_000_000,
+                FeatureFlags = new FeatureFlags { NewUi = true },
+            };
+            string backupJson = DataMaintenanceService.BuildBackupJson(backupSource);
+            var backupParsed = DataMaintenanceService.TryParseBackup(backupJson);
+            Check(backupParsed.Ok && backupParsed.Settings is not null &&
+                  backupParsed.Settings.LastRegion == "tr" &&
+                  backupParsed.Settings.Favorites.SequenceEqual(new[] { "tr|Server-A" }) &&
+                  backupParsed.Settings.CardOrder[0] == "usage" &&
+                  backupParsed.Settings.HiddenCards.SequenceEqual(new[] { "ip" }) &&
+                  backupParsed.Settings.AlwaysOnTop && backupParsed.Settings.ThemeMode == "dark" &&
+                  backupParsed.Settings.SpeedTestSizeBytes == 50_000_000 &&
+                  backupParsed.Settings.FeatureFlags.NewUi &&
+                  !backupJson.Contains("password", StringComparison.OrdinalIgnoreCase) &&
+                  !backupJson.Contains("token", StringComparison.OrdinalIgnoreCase) &&
+                  !backupJson.Contains("credentials", StringComparison.OrdinalIgnoreCase),
+                "DataMaintenanceService backup round trip excludes credentials and token");
+            Check(!DataMaintenanceService.TryParseBackup("").Ok &&
+                  !DataMaintenanceService.TryParseBackup("{bad").Ok &&
+                  !DataMaintenanceService.TryParseBackup("{\"kind\":\"Other\"}").Ok &&
+                  !DataMaintenanceService.TryParseBackup("{\"kind\":\"PiaConfigBackup\",\"version\":2,\"settings\":{}}").Ok &&
+                  !DataMaintenanceService.TryParseBackup("{\"kind\":\"PiaConfigBackup\",\"version\":1}").Ok,
+                "DataMaintenanceService rejects invalid or unsupported backups");
+            string backupPath = Path.Combine(dataDir, "backup.json");
+            Check(DataMaintenanceService.WriteBackupFile(backupSource, backupPath, out _) &&
+                  File.Exists(backupPath) &&
+                  DataMaintenanceService.TryReadBackupFile(backupPath, out var fileParsed) &&
+                  fileParsed.Ok && fileParsed.Settings is not null && fileParsed.Settings.LastRegion == "tr" &&
+                  !DataMaintenanceService.TryReadBackupFile(Path.Combine(dataDir, "missing.json"), out var missingParsed) &&
+                  !missingParsed.Ok && missingParsed.Error.Length > 0,
+                "DataMaintenanceService writes and reads backup files");
+
+            string diagnosticsFileName = DiagnosticReportService.BuildFileName(
+                new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero));
+            Check(diagnosticsFileName == "PiaConfig-diagnostics-20260102-030405.json",
+                "DiagnosticReportService builds a timestamped report file name");
+            var diagnosticResult = DiagnosticReportService.CaptureAsync(outLine =>
+            {
+                outLine("{\"app\":\"PiaConfig\"}");
+                return Task.FromResult(0);
+            }).GetAwaiter().GetResult();
+            Check(diagnosticResult.Ok && diagnosticResult.Text.Contains("\"app\"") &&
+                  diagnosticResult.Error.Length == 0,
+                "DiagnosticReportService captures DiagnosticAsync output");
+            var failedDiagnostic = DiagnosticReportService.CaptureAsync(_ => Task.FromResult(1)).GetAwaiter().GetResult();
+            Check(!failedDiagnostic.Ok && failedDiagnostic.Error.Length > 0,
+                "DiagnosticReportService reports a failed diagnostic run");
+            string diagnosticPath = Path.Combine(dataDir, "report.json");
+            Check(DiagnosticReportService.Save(diagnosticResult.Text, diagnosticPath, out _) &&
+                  File.Exists(diagnosticPath) && File.ReadAllText(diagnosticPath).Contains("PiaConfig"),
+                "DiagnosticReportService writes the report file");
+
+            var resetPaths = DataFilePaths.ForDataDir(dataDir);
+            SettingsStore.Save(backupSource, resetPaths.Settings);
+            File.WriteAllText(resetPaths.Health, "{}");
+            File.WriteAllText(resetPaths.Cache, "cache-data");
+            File.WriteAllText(ServerListCache.MetaPathFor(resetPaths.Cache), "{}");
+            File.WriteAllText(resetPaths.Usage, "{}");
+            File.WriteAllText(resetPaths.Credentials, "cred-data");
+            File.WriteAllText(resetPaths.Token, "tok-data");
+            Directory.CreateDirectory(Path.GetDirectoryName(resetPaths.LogFile)!);
+            File.WriteAllText(resetPaths.LogFile, "log-data");
+            var resetResult = DataMaintenanceService.ResetData(resetPaths);
+            var resetSettings = SettingsStore.Load(resetPaths.Settings);
+            Check(resetResult.Ok && resetResult.DeletedFiles.Count == 4 &&
+                  !File.Exists(resetPaths.Health) && !File.Exists(resetPaths.Cache) &&
+                  !File.Exists(ServerListCache.MetaPathFor(resetPaths.Cache)) && !File.Exists(resetPaths.Usage) &&
+                  resetSettings.LastRegion == "" && resetSettings.Favorites.Count == 0 &&
+                  resetSettings.ThemeMode == "auto" && !resetSettings.AlwaysOnTop &&
+                  File.Exists(resetPaths.Credentials) && File.ReadAllText(resetPaths.Credentials) == "cred-data" &&
+                  File.Exists(resetPaths.Token) && File.ReadAllText(resetPaths.Token) == "tok-data" &&
+                  File.Exists(resetPaths.LogFile) && File.ReadAllText(resetPaths.LogFile) == "log-data",
+                "DataMaintenanceService resets settings and data while keeping credentials, token and logs");
+
+            var settingsLoadTarget = new SettingsPanelViewModel(backupSource);
+            settingsLoadTarget.LoadFrom(new UiSettings());
+            Check(settingsLoadTarget.IsThemeAuto && !settingsLoadTarget.AlwaysOnTop &&
+                  settingsLoadTarget.CardRows.All(r => r.IsVisible) &&
+                  settingsLoadTarget.CardRows.Select(r => r.Key).SequenceEqual(MiniCardLayout.DefaultOrder) &&
+                  settingsLoadTarget.IsSpeedSize20,
+                "SettingsPanelViewModel reloads defaults after restore or reset");
+
+            var dataTexts = new List<string>
+            {
+                settingsLoadTarget.BackupLabel, settingsLoadTarget.RestoreLabel,
+                settingsLoadTarget.ResetDataLabel, settingsLoadTarget.DiagnosticLabel,
+                settingsLoadTarget.DiagnosticToolTip, settingsLoadTarget.BackupRestoreSectionTitle,
+                settingsLoadTarget.BackupToolTip, settingsLoadTarget.RestoreToolTip,
+                settingsLoadTarget.ResetDataToolTip, settingsLoadTarget.BackupDialogTitle,
+                settingsLoadTarget.RestoreDialogTitle, settingsLoadTarget.DiagnosticDialogTitle,
+                settingsLoadTarget.BackupNote, SettingsPanelViewModel.BackupSavedMessage,
+                SettingsPanelViewModel.BackupFailedMessage, SettingsPanelViewModel.RestoreConfirmMessage,
+                SettingsPanelViewModel.RestoreDoneMessage, SettingsPanelViewModel.RestoreFailedMessage,
+                SettingsPanelViewModel.ResetConfirmMessage, SettingsPanelViewModel.ResetDoneMessage,
+                SettingsPanelViewModel.ResetFailedMessage, SettingsPanelViewModel.DiagnosticBusyMessage,
+                SettingsPanelViewModel.DiagnosticSavedMessage, SettingsPanelViewModel.DiagnosticFailedMessage,
+                backupParsed.Error, missingParsed.Error, diagnosticResult.Text, failedDiagnostic.Error,
+            };
+            Check(dataTexts.All(t => !t.Contains('\u200c') && !t.Contains('\u064a') && !t.Contains('\u0643')),
+                "Data maintenance texts contain no ZWNJ or Arabic letter forms");
+        }
+        finally
+        {
+            try { Directory.Delete(dataDir, true); } catch { }
+        }
         Check(settingsVm.DataFolderText.Contains(AppPaths.DataDir) &&
               settingsVm.LogFileText.Contains("pia-config.log") &&
               settingsVm.VersionText.Contains(AppPaths.Version) &&

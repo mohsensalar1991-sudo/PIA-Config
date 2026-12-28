@@ -8,6 +8,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
+using Microsoft.Win32;
 
 namespace PiaConfig;
 
@@ -1155,6 +1156,179 @@ public partial class MiniHomeWindow : Window
         {
             AppLog.Warn("PC-8308", "opening data folder failed: " + ex.GetType().Name);
             _settingsPanel.SetNote("باز کردن پوشه داده ممکن نشد.", StatusTone.Error);
+        }
+    }
+
+    private void SettingsBackup_Click(object sender, RoutedEventArgs e)
+    {
+        var settings = SettingsStore.Load();
+        _serverPanel.SaveTo(settings);
+        _settingsPanel.SaveTo(settings);
+        var dialog = new SaveFileDialog
+        {
+            Title = _settingsPanel.BackupDialogTitle,
+            Filter = "JSON|*.json",
+            DefaultExt = ".json",
+            AddExtension = true,
+            OverwritePrompt = true,
+            FileName = DataMaintenanceService.BuildBackupFileName(DateTimeOffset.Now),
+        };
+        try
+        {
+            if (Directory.Exists(AppPaths.DataDir)) dialog.InitialDirectory = AppPaths.DataDir;
+        }
+        catch
+        {
+        }
+        if (dialog.ShowDialog(this) != true) return;
+        if (DataMaintenanceService.WriteBackupFile(settings, dialog.FileName, out var error))
+        {
+            _settingsPanel.SetNote(SettingsPanelViewModel.BackupSavedMessage, StatusTone.Muted);
+        }
+        else
+        {
+            AppLog.Warn("PC-8310", "backup failed: " + error);
+            _settingsPanel.SetNote(SettingsPanelViewModel.BackupFailedMessage, StatusTone.Error);
+        }
+    }
+
+    private void SettingsRestore_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = _settingsPanel.RestoreDialogTitle,
+            Filter = "JSON|*.json",
+            CheckFileExists = true,
+            Multiselect = false,
+        };
+        try
+        {
+            if (Directory.Exists(AppPaths.DataDir)) dialog.InitialDirectory = AppPaths.DataDir;
+        }
+        catch
+        {
+        }
+        if (dialog.ShowDialog(this) != true) return;
+        if (!DataMaintenanceService.TryReadBackupFile(dialog.FileName, out var parsed))
+        {
+            _settingsPanel.SetNote(
+                string.IsNullOrWhiteSpace(parsed.Error) ? SettingsPanelViewModel.RestoreFailedMessage : parsed.Error,
+                StatusTone.Error);
+            return;
+        }
+        bool confirmed = AppDialog.Confirm(
+            this,
+            "بازیابی پشتیبان",
+            SettingsPanelViewModel.RestoreConfirmMessage,
+            defaultYes: false,
+            yesText: "بازیابی",
+            noText: "انصراف");
+        if (!confirmed) return;
+        try
+        {
+            var restored = parsed.Settings ?? new UiSettings();
+            SettingsStore.Save(restored);
+            ApplySettingsToWindow(restored);
+            _serverPanel.SetFavorites(restored.Favorites);
+            _serverPanel.SetRecent(restored.RecentServers);
+            SyncServerPanelSource(DateTimeOffset.UtcNow, restored);
+            RefreshView();
+            _settingsPanel.SetNote(SettingsPanelViewModel.RestoreDoneMessage, StatusTone.Muted);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("PC-8311", "restore failed: " + ex.GetType().Name);
+            _settingsPanel.SetNote(SettingsPanelViewModel.RestoreFailedMessage, StatusTone.Error);
+        }
+    }
+
+    private void SettingsResetData_Click(object sender, RoutedEventArgs e)
+    {
+        bool confirmed = AppDialog.Confirm(
+            this,
+            "بازنشانی تنظیمات و داده ها",
+            SettingsPanelViewModel.ResetConfirmMessage,
+            defaultYes: false,
+            yesText: "بازنشانی",
+            noText: "انصراف",
+            danger: true);
+        if (!confirmed) return;
+        var result = DataMaintenanceService.ResetData(DataFilePaths.Default);
+        if (!result.Ok)
+        {
+            AppLog.Warn("PC-8313", "reset data failed: " + result.Error);
+            _settingsPanel.SetNote(SettingsPanelViewModel.ResetFailedMessage, StatusTone.Error);
+            return;
+        }
+        try
+        {
+            var defaults = SettingsStore.Load();
+            ApplySettingsToWindow(defaults);
+            _serverPanel.SetFavorites(defaults.Favorites);
+            _serverPanel.SetRecent(defaults.RecentServers);
+            _healthStore = ServerHealthStore.Load();
+            LoadTargetsFromCache();
+            SyncServerPanelSource(DateTimeOffset.UtcNow, defaults);
+            RefreshView();
+            _settingsPanel.SetNote(SettingsPanelViewModel.ResetDoneMessage, StatusTone.Muted);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("PC-8313", "reset UI failed: " + ex.GetType().Name);
+            _settingsPanel.SetNote(SettingsPanelViewModel.ResetFailedMessage, StatusTone.Error);
+        }
+    }
+
+    private void ApplySettingsToWindow(UiSettings settings)
+    {
+        ApplyThemeResources(settings.ThemeMode);
+        ApplyCardLayout(settings);
+        Topmost = settings.AlwaysOnTop;
+        _serverPanel.SetSpeedDownloadBytes(settings.SpeedTestSizeBytes);
+        _settingsPanel.LoadFrom(settings);
+        ApplyLayout(initial: false, null, null);
+    }
+
+    private async void SettingsDiagnostic_Click(object sender, RoutedEventArgs e)
+    {
+        _settingsPanel.SetNote(SettingsPanelViewModel.DiagnosticBusyMessage, StatusTone.Muted);
+        var result = await DiagnosticReportService.CaptureAsync();
+        if (!result.Ok)
+        {
+            _settingsPanel.SetNote(
+                string.IsNullOrWhiteSpace(result.Error) ? SettingsPanelViewModel.DiagnosticFailedMessage : result.Error,
+                StatusTone.Error);
+            return;
+        }
+        var dialog = new SaveFileDialog
+        {
+            Title = _settingsPanel.DiagnosticDialogTitle,
+            Filter = "JSON|*.json",
+            DefaultExt = ".json",
+            AddExtension = true,
+            OverwritePrompt = true,
+            FileName = DiagnosticReportService.BuildFileName(DateTimeOffset.Now),
+        };
+        try
+        {
+            if (Directory.Exists(AppPaths.DataDir)) dialog.InitialDirectory = AppPaths.DataDir;
+        }
+        catch
+        {
+        }
+        if (dialog.ShowDialog(this) != true)
+        {
+            _settingsPanel.ClearNote();
+            return;
+        }
+        if (DiagnosticReportService.Save(result.Text, dialog.FileName, out var error))
+        {
+            _settingsPanel.SetNote(SettingsPanelViewModel.DiagnosticSavedMessage, StatusTone.Muted);
+        }
+        else
+        {
+            AppLog.Warn("PC-8312", "diagnostic save failed: " + error);
+            _settingsPanel.SetNote(SettingsPanelViewModel.DiagnosticFailedMessage, StatusTone.Error);
         }
     }
 
