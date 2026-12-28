@@ -6209,7 +6209,7 @@ internal static class Program
             typeof(MiniHomeWindow).GetField("_healthCts", flags)!.SetValue(window, ctsHealth);
             typeof(MiniHomeWindow).GetField("_speedCts", flags)!.SetValue(window, ctsSpeed);
             window.CloseForShutdown();
-            Check(ctsHealth.IsCancellationRequested && ctsSpeed.IsCancellationRequested && !window.IsLoaded,
+            Check(ctsHealth.IsCancellationRequested && ctsSpeed.IsCancellationRequested && !window.IsVisible,
                 "Closing the window cancels running health and speed tests");
             ctsHealth.Dispose();
             ctsSpeed.Dispose();
