@@ -425,7 +425,7 @@ public static class AppDialog
             Style = (Style)window.FindResource("UiButtonGhost"),
             Foreground = accentBrush,
             Height = 26,
-            Padding = new Thickness(8, 0),
+            Padding = new Thickness(8, 0, 8, 0),
             FontSize = 12,
         };
         Grid.SetColumn(clearButton, 1);

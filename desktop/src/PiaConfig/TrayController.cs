@@ -77,7 +77,7 @@ public sealed class TrayController : IDisposable
         _trayFont = CreateTrayFont(Drawing.FontStyle.Regular);
         _trayFontBold = CreateTrayFont(Drawing.FontStyle.Bold);
         _menu = new WF.ContextMenuStrip { RightToLeft = WF.RightToLeft.Yes, Font = _trayFont, ShowImageMargin = false };
-        _menu.Renderer = new DarkMenuRenderer();
+        _menu.Renderer = new TrayMenuRenderer(TrayMenuPalette.FromSettings());
         _menu.Opening += (_, _) =>
         {
             try
