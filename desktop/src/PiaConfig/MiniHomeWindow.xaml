@@ -337,6 +337,282 @@
         </StackPanel>
       </Button>
     </DataTemplate>
+
+    <Style TargetType="ToolTip">
+      <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}"/>
+      <Setter Property="FontSize" Value="11.5"/>
+      <Setter Property="Foreground" Value="{DynamicResource UiTextBrush}"/>
+      <Setter Property="Background" Value="{DynamicResource UiWindowBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource UiLineBrush}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Padding" Value="7,4"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ToolTip">
+            <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+              <ContentPresenter/>
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="PanelChipStyle" TargetType="Button">
+      <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}"/>
+      <Setter Property="FontSize" Value="11.5"/>
+      <Setter Property="Foreground" Value="{DynamicResource UiMutedBrush}"/>
+      <Setter Property="Background" Value="{DynamicResource UiWindowBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource UiLineBrush}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Height" Value="26"/>
+      <Setter Property="Padding" Value="8,0"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="SnapsToDevicePixels" Value="True"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8" Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="Foreground" Value="{DynamicResource UiTextBrush}"/>
+                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource UiAccentBrush}"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="Bd" Property="Opacity" Value="0.45"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="True">
+          <Setter Property="Foreground" Value="{DynamicResource UiOnAccentBrush}"/>
+          <Setter Property="Background" Value="{DynamicResource UiAccentBrush}"/>
+          <Setter Property="BorderBrush" Value="{DynamicResource UiAccentBrush}"/>
+          <Setter Property="FontWeight" Value="SemiBold"/>
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+
+    <Style x:Key="HeaderSortButtonStyle" TargetType="Button">
+      <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}"/>
+      <Setter Property="FontSize" Value="11.5"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Foreground" Value="{DynamicResource UiMutedBrush}"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Height" Value="24"/>
+      <Setter Property="Padding" Value="3,0"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="HorizontalContentAlignment" Value="Center"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border Background="Transparent" Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+      <Style.Triggers>
+        <Trigger Property="IsMouseOver" Value="True">
+          <Setter Property="Foreground" Value="{DynamicResource UiTextBrush}"/>
+        </Trigger>
+        <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="True">
+          <Setter Property="Foreground" Value="{DynamicResource UiAccentBrush}"/>
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+
+    <Style x:Key="RowIconButtonStyle" TargetType="Button">
+      <Setter Property="Width" Value="24"/>
+      <Setter Property="Height" Value="26"/>
+      <Setter Property="Padding" Value="0"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Foreground" Value="{DynamicResource UiMutedBrush}"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="SnapsToDevicePixels" Value="True"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="6">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource UiCardHoverBrush}"/>
+                <Setter Property="Foreground" Value="{DynamicResource UiTextBrush}"/>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="Bd" Property="Opacity" Value="0.75"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="0.4"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="RowFavoriteButtonStyle" TargetType="Button" BasedOn="{StaticResource RowIconButtonStyle}">
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding IsFavorite}" Value="True">
+          <Setter Property="Foreground" Value="{DynamicResource UiAccentBrush}"/>
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+
+    <Style x:Key="ServerFlatRowStyle" TargetType="Border">
+      <Setter Property="Height" Value="40"/>
+      <Setter Property="Padding" Value="7,0"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource UiLineBrush}"/>
+      <Setter Property="BorderThickness" Value="0,0,0,1"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="SnapsToDevicePixels" Value="True"/>
+      <Style.Triggers>
+        <Trigger Property="IsMouseOver" Value="True">
+          <Setter Property="Background" Value="{DynamicResource UiCardHoverBrush}"/>
+        </Trigger>
+        <DataTrigger Binding="{Binding IsSpeedSelected}" Value="True">
+          <Setter Property="Background" Value="{DynamicResource UiWindowAltBrush}"/>
+        </DataTrigger>
+        <DataTrigger Binding="{Binding IsSelected}" Value="True">
+          <Setter Property="Background" Value="{DynamicResource UiSelectionBrush}"/>
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+
+    <Style x:Key="ServerTreeRowStyle" TargetType="Border">
+      <Setter Property="Margin" Value="0,0,0,4"/>
+      <Setter Property="Padding" Value="8,6"/>
+      <Setter Property="MinHeight" Value="50"/>
+      <Setter Property="Background" Value="{DynamicResource UiWindowBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource UiLineBrush}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="10"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="SnapsToDevicePixels" Value="True"/>
+      <Style.Triggers>
+        <Trigger Property="IsMouseOver" Value="True">
+          <Setter Property="BorderBrush" Value="{DynamicResource UiAccentBrush}"/>
+          <Setter Property="Background" Value="{DynamicResource UiCardHoverBrush}"/>
+        </Trigger>
+        <DataTrigger Binding="{Binding IsSpeedSelected}" Value="True">
+          <Setter Property="BorderBrush" Value="{DynamicResource UiAccentBrush}"/>
+        </DataTrigger>
+        <DataTrigger Binding="{Binding IsSelected}" Value="True">
+          <Setter Property="BorderBrush" Value="{DynamicResource UiAccentBrush}"/>
+          <Setter Property="Background" Value="{DynamicResource UiSelectionBrush}"/>
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+
+    <Style x:Key="GroupRowButtonStyle" TargetType="Button">
+      <Setter Property="Height" Value="52"/>
+      <Setter Property="Margin" Value="0,0,0,4"/>
+      <Setter Property="Padding" Value="10,0"/>
+      <Setter Property="Background" Value="{DynamicResource UiWindowBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource UiLineBrush}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Foreground" Value="{DynamicResource UiTextBrush}"/>
+      <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="SnapsToDevicePixels" Value="True"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="10" Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource UiCardHoverBrush}"/>
+                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource UiAccentBrush}"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="Bd" Property="Opacity" Value="0.5"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="ServerListItemStyle" TargetType="ListBoxItem">
+      <Setter Property="Focusable" Value="False"/>
+      <Setter Property="Padding" Value="0"/>
+      <Setter Property="Margin" Value="0"/>
+      <Setter Property="MinHeight" Value="0"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ListBoxItem">
+            <Border Background="Transparent">
+              <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center"/>
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="SpeedCellStyle" TargetType="TextBlock">
+      <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}"/>
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="Foreground" Value="{DynamicResource UiMutedBrush}"/>
+      <Setter Property="HorizontalAlignment" Value="Center"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding HasSpeed}" Value="True">
+          <Setter Property="Foreground" Value="{DynamicResource UiTextBrush}"/>
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+
+    <Style x:Key="StreamPlusRowBadgeStyle" TargetType="Border">
+      <Setter Property="Visibility" Value="Collapsed"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource UiAccentBrush}"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="10"/>
+      <Setter Property="Padding" Value="5,0"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding IsStreamPlus}" Value="True">
+          <Setter Property="Visibility" Value="Visible"/>
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+
+    <Style x:Key="PanelProgressStyle" TargetType="ProgressBar">
+      <Setter Property="Background" Value="{DynamicResource UiLineBrush}"/>
+      <Setter Property="Foreground" Value="{DynamicResource UiAccentBrush}"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Height" Value="4"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ProgressBar">
+            <Grid x:Name="TemplateRoot" ClipToBounds="True">
+              <Border x:Name="PART_Track" Background="{TemplateBinding Background}" CornerRadius="2"/>
+              <Border x:Name="PART_Indicator" HorizontalAlignment="Left"
+                      Background="{TemplateBinding Foreground}" CornerRadius="2"/>
+            </Grid>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
   </Window.Resources>
 
   <Grid x:Name="Root" Background="{DynamicResource UiBgBrush}">
@@ -818,19 +1094,668 @@
           </Border>
 
           <Grid Grid.Column="1" Margin="12,10,12,10">
-            <Grid Visibility="{Binding IsServersTab, Converter={StaticResource BoolToVis}}">
-              <Grid.RowDefinitions>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="*"/>
-              </Grid.RowDefinitions>
-              <TextBlock Grid.Row="0" Text="سرورها" Style="{DynamicResource UiSectionTitle}" Margin="0,0,0,8"/>
-              <Border Grid.Row="1" Style="{DynamicResource UiCardFlat}">
-                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                  <TextBlock Text="فهرست سرورها، جستجو، فیلتر و تست ها در نسخه بعد در همین پنل اضافه می شود."
-                             Style="{DynamicResource UiBodyText}" TextWrapping="Wrap" TextAlignment="Center"/>
-                  <TextBlock Text="به زودی" Style="{DynamicResource UiCaptionText}" HorizontalAlignment="Center" Margin="0,6,0,0"/>
+            <Grid x:Name="ServersPage" Visibility="{Binding IsServersTab, Converter={StaticResource BoolToVis}}">
+              <Grid x:Name="ServersContent" FlowDirection="RightToLeft">
+                <Grid.RowDefinitions>
+                  <RowDefinition Height="Auto"/>
+                  <RowDefinition Height="Auto"/>
+                  <RowDefinition Height="Auto"/>
+                  <RowDefinition Height="Auto"/>
+                  <RowDefinition Height="Auto"/>
+                  <RowDefinition Height="Auto"/>
+                  <RowDefinition Height="*"/>
+                  <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <!-- Search, country and filter toggle -->
+                <Grid Grid.Row="0" Margin="0,0,0,6">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="126"/>
+                    <ColumnDefinition Width="Auto"/>
+                  </Grid.ColumnDefinitions>
+                  <Grid Grid.Column="0">
+                    <TextBox x:Name="ServerSearchBox"
+                             Style="{DynamicResource UiInputTextBox}"
+                             Height="32"
+                             Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
+                             ToolTip="جستجو: کشور، شهر، نام سرور یا IP"
+                             AutomationProperties.Name="جستجو در سرورها"/>
+                    <TextBlock x:Name="SearchPlaceholder"
+                               Text="جستجو: کشور، شهر، نام سرور یا IP"
+                               IsHitTestVisible="False"
+                               Visibility="{Binding SearchPlaceholderVisible, Converter={StaticResource BoolToVis}}"
+                               Foreground="{DynamicResource UiMutedBrush}"
+                               VerticalAlignment="Center"
+                               Margin="10,0"
+                               FontSize="11.5"
+                               TextTrimming="CharacterEllipsis"/>
+                  </Grid>
+                  <Button x:Name="CountryFilterButton"
+                          Grid.Column="1"
+                          Margin="6,0,0,0"
+                          Style="{DynamicResource UiButtonSecondary}"
+                          Height="32"
+                          Padding="8,0"
+                          FontSize="11.5"
+                          Content="{Binding CountryButtonText}"
+                          Command="{Binding ToggleCountryPickerCommand}"
+                          ToolTip="فیلتر کشور"
+                          AutomationProperties.Name="فیلتر کشور"/>
+                  <Button x:Name="FilterToggleButton"
+                          Grid.Column="2"
+                          Margin="6,0,0,0"
+                          Style="{StaticResource PanelChipStyle}"
+                          Tag="{Binding IsFilterMenuActive}"
+                          Content="{Binding FilterButtonText}"
+                          Command="{Binding ToggleFilterMenuCommand}"
+                          ToolTip="فیلتر وضعیت، تاخیر، استریم و اخیرها"
+                          AutomationProperties.Name="فیلتر سرورها"/>
+                </Grid>
+
+                <!-- Main filter chips -->
+                <WrapPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,6">
+                  <Button x:Name="AllChipButton"
+                          Style="{StaticResource PanelChipStyle}"
+                          Tag="{Binding IsAllChipActive}"
+                          Content="همه"
+                          Command="{Binding ToggleAllCommand}"
+                          Margin="0,0,5,0"/>
+                  <Button x:Name="Top20Button"
+                          Style="{StaticResource PanelChipStyle}"
+                          Tag="{Binding IsTop20Active}"
+                          Content="{Binding Top20Label}"
+                          Command="{Binding ToggleTop20Command}"
+                          ToolTip="نمایش 20 سرور سالم با کمترین تاخیر"
+                          Margin="0,0,5,0"/>
+                  <Button x:Name="FavoritesChipButton"
+                          Style="{StaticResource PanelChipStyle}"
+                          Tag="{Binding IsFavoritesOnly}"
+                          Content="علاقه مندی ها"
+                          Command="{Binding ToggleFavoritesOnlyCommand}"
+                          Margin="0,0,5,0"/>
+                  <Button x:Name="TreeViewButton"
+                          Style="{StaticResource PanelChipStyle}"
+                          Tag="{Binding IsTreeView}"
+                          Content="نمای درختی کشورها"
+                          Command="{Binding ToggleTreeViewCommand}"
+                          ToolTip="نمایش شاخه ای کشورها و سرورهایشان"
+                          Margin="0,0,5,0"/>
+                </WrapPanel>
+
+                <!-- Country picker panel -->
+                <Border x:Name="CountryPickerPanel"
+                        Grid.Row="2"
+                        Style="{DynamicResource UiCardFlat}"
+                        Padding="6"
+                        Margin="0,0,0,6"
+                        Visibility="{Binding CountryPickerOpen, Converter={StaticResource BoolToVis}}">
+                  <StackPanel>
+                    <Grid Margin="0,0,0,4">
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                      </Grid.ColumnDefinitions>
+                      <TextBox Grid.Column="0"
+                               Style="{DynamicResource UiInputTextBox}"
+                               Height="28"
+                               Text="{Binding CountrySearchText, UpdateSourceTrigger=PropertyChanged}"
+                               ToolTip="جستجوی کشور"
+                               AutomationProperties.Name="جستجوی کشور"/>
+                      <Button Grid.Column="1"
+                              Margin="5,0,0,0"
+                              Style="{StaticResource PanelChipStyle}"
+                              Content="بستن"
+                              Command="{Binding ToggleCountryPickerCommand}"/>
+                    </Grid>
+                    <ListBox x:Name="CountryListBox"
+                             Style="{DynamicResource UiListBox}"
+                             Height="158"
+                             ItemsSource="{Binding CountryOptions}"
+                             SelectionChanged="CountryList_SelectionChanged"
+                             AutomationProperties.Name="فهرست کشورها">
+                      <ListBox.ItemTemplate>
+                        <DataTemplate>
+                          <TextBlock Text="{Binding DisplayText}"
+                                     FontSize="12"
+                                     Foreground="{DynamicResource UiTextBrush}"
+                                     VerticalAlignment="Center"
+                                     TextTrimming="CharacterEllipsis"/>
+                        </DataTemplate>
+                      </ListBox.ItemTemplate>
+                    </ListBox>
+                  </StackPanel>
+                </Border>
+
+                <!-- Collapsible filter menu -->
+                <Border x:Name="FiltersPanel"
+                        Grid.Row="3"
+                        Style="{DynamicResource UiCardFlat}"
+                        Padding="8,6"
+                        Margin="0,0,0,6"
+                        Visibility="{Binding FilterMenuOpen, Converter={StaticResource BoolToVis}}">
+                  <StackPanel>
+                    <TextBlock Text="وضعیت" Style="{DynamicResource UiCaptionText}" Margin="0,0,0,3"/>
+                    <WrapPanel Orientation="Horizontal" Margin="0,0,0,3">
+                      <Button x:Name="StatusAllButton" Style="{StaticResource PanelChipStyle}" Tag="{Binding IsStatusAll}"
+                              Content="همه وضعیت ها" Command="{Binding StatusAllCommand}" Margin="0,0,5,4"/>
+                      <Button x:Name="StatusHealthyButton" Style="{StaticResource PanelChipStyle}" Tag="{Binding IsStatusHealthy}"
+                              Content="سالم" Command="{Binding StatusHealthyCommand}" Margin="0,0,5,4"/>
+                      <Button x:Name="StatusFailedButton" Style="{StaticResource PanelChipStyle}" Tag="{Binding IsStatusFailed}"
+                              Content="خراب" Command="{Binding StatusFailedCommand}" Margin="0,0,5,4"/>
+                      <Button x:Name="StatusUntestedButton" Style="{StaticResource PanelChipStyle}" Tag="{Binding IsStatusUntested}"
+                              Content="تست نشده" Command="{Binding StatusUntestedCommand}" Margin="0,0,5,4"/>
+                    </WrapPanel>
+                    <WrapPanel Orientation="Horizontal">
+                      <Button x:Name="FastChipButton" Style="{StaticResource PanelChipStyle}" Tag="{Binding IsFastOnly}"
+                              Content="{Binding FastFilterLabel}" Command="{Binding ToggleFastCommand}" Margin="0,0,5,4"/>
+                      <Button x:Name="StreamChipButton" Style="{StaticResource PanelChipStyle}" Tag="{Binding IsStreamOnly}"
+                              Content="استریم" Command="{Binding ToggleStreamCommand}"
+                              ToolTip="سرورهای بهینه استریم (Stream+)" Margin="0,0,5,4"/>
+                      <Button x:Name="RecentChipButton" Style="{StaticResource PanelChipStyle}" Tag="{Binding IsRecentOnly}"
+                              Content="اخیرها" Command="{Binding ToggleRecentCommand}" Margin="0,0,5,4"/>
+                      <Button x:Name="GamePresetButton" Style="{StaticResource PanelChipStyle}"
+                              Content="بازی" Command="{Binding PresetGameCommand}"
+                              ToolTip="مرتب سازی بر اساس کمترین تاخیر" Margin="0,0,5,4"/>
+                      <Button x:Name="DownloadPresetButton" Style="{StaticResource PanelChipStyle}"
+                              Content="دانلود" Command="{Binding PresetDownloadCommand}"
+                              ToolTip="مرتب سازی بر اساس بیشترین سرعت" Margin="0,0,5,4"/>
+                      <Button x:Name="ClearFiltersButton" Style="{StaticResource PanelChipStyle}"
+                              Content="پاک کردن فیلترها" Command="{Binding ClearFiltersCommand}"
+                              Visibility="{Binding HasActiveFilters, Converter={StaticResource BoolToVis}}"
+                              Margin="0,0,5,4"/>
+                    </WrapPanel>
+                  </StackPanel>
+                </Border>
+
+                <!-- Health tests, summary and speed test controls -->
+                <Border x:Name="HealthCard"
+                        Grid.Row="4"
+                        Style="{DynamicResource UiCardFlat}"
+                        Padding="8,6"
+                        Margin="0,0,0,6">
+                  <StackPanel>
+                    <Grid>
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                      </Grid.ColumnDefinitions>
+                      <TextBlock x:Name="HealthSummaryText"
+                                 Grid.Column="0"
+                                 Text="{Binding HealthSummaryText}"
+                                 Style="{DynamicResource UiCaptionText}"
+                                 VerticalAlignment="Center"
+                                 TextTrimming="CharacterEllipsis"
+                                 ToolTip="{Binding HealthSummaryText}"/>
+                      <Button x:Name="HealthDefaultButton"
+                              Grid.Column="1"
+                              Margin="5,0,0,0"
+                              Style="{StaticResource PanelChipStyle}"
+                              Content="تست پیش فرض"
+                              Command="{Binding HealthDefaultCommand}"
+                              IsEnabled="{Binding HealthDefaultEnabled}"
+                              ToolTip="تست علاقه مندی ها و یک سرور از هر کشور"/>
+                      <Button x:Name="HealthAllButton"
+                              Grid.Column="2"
+                              Margin="5,0,0,0"
+                              Style="{StaticResource PanelChipStyle}"
+                              Tag="{Binding IsHealthTesting}"
+                              Content="{Binding HealthAllButtonText}"
+                              Command="{Binding HealthAllOrCancelCommand}"
+                              IsEnabled="{Binding HealthAllEnabled}"
+                              ToolTip="تست همه سرورها با تایید"/>
+                    </Grid>
+                    <local:StackedBar x:Name="HealthBar"
+                                      Height="6"
+                                      Margin="0,6,0,0"
+                                      HealthyCount="{Binding HealthyCount}"
+                                      FailedCount="{Binding FailedCount}"
+                                      TotalCount="{Binding HealthTotalCount}"
+                                      TrackBrush="{DynamicResource UiLineBrush}"
+                                      HealthyBrush="{DynamicResource UiSuccessBrush}"
+                                      FailedBrush="{DynamicResource UiErrorBrush}"/>
+                    <ProgressBar x:Name="HealthProgressBar"
+                                 Height="4"
+                                 Margin="0,4,0,0"
+                                 Minimum="0"
+                                 Maximum="100"
+                                 Value="{Binding HealthProgressPercent}"
+                                 Style="{StaticResource PanelProgressStyle}"
+                                 Visibility="{Binding IsHealthTesting, Converter={StaticResource BoolToVis}}"/>
+                    <TextBlock x:Name="HealthStatusText"
+                               Text="{Binding HealthStatusText}"
+                               Visibility="{Binding HasHealthStatus, Converter={StaticResource BoolToVis}}"
+                               Style="{DynamicResource UiCaptionText}"
+                               TextWrapping="Wrap"
+                               Margin="0,4,0,0"/>
+                    <Border Height="1" Background="{DynamicResource UiLineBrush}" Margin="0,6,0,5"/>
+                    <Grid>
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                      </Grid.ColumnDefinitions>
+                      <TextBlock Grid.Column="0"
+                                 Text="حجم تست سرعت"
+                                 Style="{DynamicResource UiCaptionText}"
+                                 VerticalAlignment="Center"
+                                 Margin="0,0,5,0"/>
+                      <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="SpeedSize5Button" Style="{StaticResource PanelChipStyle}" Tag="{Binding IsSpeedSize5}"
+                                Content="{Binding SpeedSize5Label}" CommandParameter="5" Click="SpeedSize_Click"
+                                IsEnabled="{Binding SpeedSizeEnabled}" ToolTip="5 مگابایت" Margin="0,0,4,0"/>
+                        <Button x:Name="SpeedSize20Button" Style="{StaticResource PanelChipStyle}" Tag="{Binding IsSpeedSize20}"
+                                Content="{Binding SpeedSize20Label}" CommandParameter="20" Click="SpeedSize_Click"
+                                IsEnabled="{Binding SpeedSizeEnabled}" ToolTip="20 مگابایت" Margin="0,0,4,0"/>
+                        <Button x:Name="SpeedSize50Button" Style="{StaticResource PanelChipStyle}" Tag="{Binding IsSpeedSize50}"
+                                Content="{Binding SpeedSize50Label}" CommandParameter="50" Click="SpeedSize_Click"
+                                IsEnabled="{Binding SpeedSizeEnabled}" ToolTip="50 مگابایت" Margin="0,0,4,0"/>
+                        <Button x:Name="SpeedSize100Button" Style="{StaticResource PanelChipStyle}" Tag="{Binding IsSpeedSize100}"
+                                Content="{Binding SpeedSize100Label}" CommandParameter="100" Click="SpeedSize_Click"
+                                IsEnabled="{Binding SpeedSizeEnabled}" ToolTip="100 مگابایت" Margin="0,0,4,0"/>
+                        <TextBlock Text="{Binding SpeedUnitLabel}" Style="{DynamicResource UiCaptionText}"
+                                   VerticalAlignment="Center"/>
+                      </StackPanel>
+                      <Button x:Name="SpeedCancelButton"
+                              Grid.Column="2"
+                              Margin="5,0,0,0"
+                              Style="{StaticResource PanelChipStyle}"
+                              Content="لغو تست سرعت"
+                              Command="{Binding SpeedCancelCommand}"
+                              Visibility="{Binding IsSpeedTesting, Converter={StaticResource BoolToVis}}"/>
+                    </Grid>
+                    <ProgressBar x:Name="SpeedProgressBar"
+                                 Height="4"
+                                 Margin="0,5,0,0"
+                                 Minimum="0"
+                                 Maximum="100"
+                                 Value="{Binding SpeedProgressPercent}"
+                                 Style="{StaticResource PanelProgressStyle}"
+                                 Visibility="{Binding SpeedProgressVisible, Converter={StaticResource BoolToVis}}"/>
+                    <TextBlock x:Name="SpeedStatusText"
+                               Text="{Binding SpeedStatusText}"
+                               Visibility="{Binding HasSpeedStatus, Converter={StaticResource BoolToVis}}"
+                               Style="{DynamicResource UiCaptionText}"
+                               TextWrapping="Wrap"
+                               Margin="0,4,0,0"/>
+                  </StackPanel>
+                </Border>
+
+                <!-- Flat list column headers -->
+                <Grid x:Name="ServerListHeader"
+                      Grid.Row="5"
+                      Height="26"
+                      Margin="0,0,0,2"
+                      Visibility="{Binding ShowFlatHeader, Converter={StaticResource BoolToVis}}">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="62"/>
+                    <ColumnDefinition Width="58"/>
+                    <ColumnDefinition Width="98"/>
+                  </Grid.ColumnDefinitions>
+                  <Button Grid.Column="0"
+                          Style="{StaticResource HeaderSortButtonStyle}"
+                          HorizontalContentAlignment="Right"
+                          Tag="{Binding IsSortName}"
+                          Content="{Binding SortNameHeader}"
+                          Command="{Binding SortNameCommand}"
+                          ToolTip="مرتب سازی بر اساس نام سرور"/>
+                  <Button Grid.Column="1"
+                          Style="{StaticResource HeaderSortButtonStyle}"
+                          Tag="{Binding IsSortLatency}"
+                          Content="{Binding SortLatencyHeader}"
+                          Command="{Binding SortLatencyCommand}"
+                          ToolTip="مرتب سازی بر اساس تاخیر"/>
+                  <Button Grid.Column="2"
+                          Style="{StaticResource HeaderSortButtonStyle}"
+                          Tag="{Binding IsSortSpeed}"
+                          Content="{Binding SortSpeedHeader}"
+                          Command="{Binding SortSpeedCommand}"
+                          ToolTip="مرتب سازی بر اساس سرعت"/>
+                  <TextBlock Grid.Column="3"
+                             Text="عملیات"
+                             Style="{DynamicResource UiListHeader}"
+                             HorizontalAlignment="Center"
+                             VerticalAlignment="Center"/>
+                </Grid>
+
+                <!-- Virtualized server list and empty state -->
+                <Grid Grid.Row="6" MinHeight="0">
+                  <ListBox x:Name="ServerList"
+                           Style="{DynamicResource UiListBox}"
+                           ItemsSource="{Binding Rows}"
+                           ItemContainerStyle="{StaticResource ServerListItemStyle}"
+                           SelectionMode="Single"
+                           Focusable="False"
+                           ScrollViewer.CanContentScroll="True"
+                           VirtualizingPanel.IsVirtualizing="True"
+                           VirtualizingPanel.VirtualizationMode="Recycling"
+                           VirtualizingPanel.ScrollUnit="Pixel"
+                           AutomationProperties.Name="فهرست سرورها">
+                    <ListBox.ItemTemplate>
+                      <DataTemplate>
+                        <Grid>
+                          <!-- Flat server row -->
+                          <Border x:Name="FlatRow"
+                                  Style="{StaticResource ServerFlatRowStyle}"
+                                  Visibility="{Binding IsFlatServer, Converter={StaticResource BoolToVis}}"
+                                  MouseLeftButtonDown="ServerRow_MouseLeftButtonDown"
+                                  ToolTip="{Binding ToolTip}">
+                            <Grid>
+                              <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="62"/>
+                                <ColumnDefinition Width="58"/>
+                                <ColumnDefinition Width="98"/>
+                              </Grid.ColumnDefinitions>
+                              <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Image Width="24" Height="16" Stretch="Fill" Margin="0,0,6,0"
+                                       Source="{Binding CountryCode, Converter={StaticResource FlagConverter}}"/>
+                                <TextBlock Text="{Binding DisplayName}"
+                                           Style="{DynamicResource UiListRowText}"
+                                           FontWeight="SemiBold"
+                                           FontSize="12.5"
+                                           MaxWidth="190"
+                                           VerticalAlignment="Center"/>
+                                <Border Style="{StaticResource StreamPlusRowBadgeStyle}" Margin="5,0,0,0">
+                                  <TextBlock Text="{Binding StreamPlusText}" FontSize="10"
+                                             Foreground="{DynamicResource UiAccentBrush}"/>
+                                </Border>
+                              </StackPanel>
+                              <TextBlock Grid.Column="1"
+                                         Text="{Binding LatencyText}"
+                                         Tag="{Binding LatencyTone}"
+                                         Style="{StaticResource ToneTagTextStyle}"
+                                         FontSize="12"
+                                         FontWeight="SemiBold"
+                                         HorizontalAlignment="Center"
+                                         VerticalAlignment="Center"/>
+                              <TextBlock Grid.Column="2"
+                                         Text="{Binding SpeedText}"
+                                         Style="{StaticResource SpeedCellStyle}"
+                                         ToolTip="{Binding SpeedToolTip}"/>
+                              <StackPanel Grid.Column="3" Orientation="Horizontal"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <Button Style="{StaticResource RowIconButtonStyle}"
+                                        IsEnabled="{Binding ActionsEnabled}"
+                                        Click="ServerRowConnect_Click"
+                                        ToolTip="اتصال به این سرور"
+                                        AutomationProperties.Name="اتصال به سرور">
+                                  <Path Width="12" Height="12" Data="M 8,1 L 8,7 M 12.2,4.2 A 6,6 0 1 1 3.8,4.2"
+                                        Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                        StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                        Stretch="Uniform" SnapsToDevicePixels="True"/>
+                                </Button>
+                                <Button Style="{StaticResource RowFavoriteButtonStyle}"
+                                        Click="ServerRowFavorite_Click"
+                                        ToolTip="{Binding FavoriteToolTip}"
+                                        AutomationProperties.Name="علاقه مندی">
+                                  <TextBlock Text="{Binding FavoriteGlyph}" FontSize="15"
+                                             Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                             HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Button>
+                                <Button Style="{StaticResource RowIconButtonStyle}"
+                                        IsEnabled="{Binding ActionsEnabled}"
+                                        Click="ServerRowSpeed_Click"
+                                        ToolTip="تست سرعت این سرور"
+                                        AutomationProperties.Name="تست سرعت سرور">
+                                  <Path Width="12" Height="12" Data="M 13,2 L 4,14 L 11,14 L 10,22 L 20,10 L 13,10 Z"
+                                        Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                        StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                        StrokeLineJoin="Round" Stretch="Uniform" SnapsToDevicePixels="True"/>
+                                </Button>
+                                <Button Style="{StaticResource RowIconButtonStyle}"
+                                        IsEnabled="{Binding ActionsEnabled}"
+                                        Click="ServerRowPing_Click"
+                                        ToolTip="تست سلامت و تاخیر"
+                                        AutomationProperties.Name="تست سلامت سرور">
+                                  <Path Width="12" Height="12" Data="M 5,20 L 5,16 M 10,20 L 10,12 M 15,20 L 15,8 M 20,20 L 20,4"
+                                        Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                        StrokeThickness="2" StrokeStartLineCap="Round" Stretch="Uniform"
+                                        SnapsToDevicePixels="True"/>
+                                </Button>
+                              </StackPanel>
+                            </Grid>
+                          </Border>
+
+                          <!-- Tree server row -->
+                          <Border x:Name="TreeRow"
+                                  Style="{StaticResource ServerTreeRowStyle}"
+                                  Visibility="{Binding IsTreeServer, Converter={StaticResource BoolToVis}}"
+                                  MouseLeftButtonDown="ServerRow_MouseLeftButtonDown"
+                                  ToolTip="{Binding ToolTip}">
+                            <Grid>
+                              <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="56"/>
+                                <ColumnDefinition Width="46"/>
+                                <ColumnDefinition Width="98"/>
+                              </Grid.ColumnDefinitions>
+                              <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                  <TextBlock Text="{Binding DisplayName}"
+                                             Style="{DynamicResource UiListRowText}"
+                                             FontWeight="SemiBold"
+                                             FontSize="12.5"
+                                             MaxWidth="200"
+                                             VerticalAlignment="Center"/>
+                                  <Border Style="{StaticResource StreamPlusRowBadgeStyle}" Margin="5,0,0,0">
+                                    <TextBlock Text="{Binding StreamPlusText}" FontSize="10"
+                                               Foreground="{DynamicResource UiAccentBrush}"/>
+                                  </Border>
+                                </StackPanel>
+                                <Grid Margin="0,2,0,0">
+                                  <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                  </Grid.ColumnDefinitions>
+                                  <StackPanel Grid.Column="0" Orientation="Horizontal">
+                                    <TextBlock Text="{Binding CountryPersianName}" FontSize="11"
+                                               Foreground="{DynamicResource UiMutedBrush}"/>
+                                    <TextBlock Text=" · " FontSize="11"
+                                               Foreground="{DynamicResource UiMutedBrush}"
+                                               Visibility="{Binding HasCity, Converter={StaticResource BoolToVis}}"/>
+                                    <TextBlock Text="{Binding CityText}" FontSize="11"
+                                               Foreground="{DynamicResource UiMutedBrush}"
+                                               Visibility="{Binding HasCity, Converter={StaticResource BoolToVis}}"/>
+                                  </StackPanel>
+                                  <TextBlock Grid.Column="1" Text="{Binding IpText}" FontSize="11"
+                                             Foreground="{DynamicResource UiMutedBrush}"/>
+                                </Grid>
+                              </StackPanel>
+                              <TextBlock Grid.Column="1"
+                                         Text="{Binding LatencyText}"
+                                         Tag="{Binding LatencyTone}"
+                                         Style="{StaticResource ToneTagTextStyle}"
+                                         FontSize="12"
+                                         FontWeight="SemiBold"
+                                         HorizontalAlignment="Center"
+                                         VerticalAlignment="Center"/>
+                              <TextBlock Grid.Column="2"
+                                         Text="{Binding SpeedText}"
+                                         Style="{StaticResource SpeedCellStyle}"
+                                         ToolTip="{Binding SpeedToolTip}"/>
+                              <StackPanel Grid.Column="3" Orientation="Horizontal"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <Button Style="{StaticResource RowIconButtonStyle}"
+                                        IsEnabled="{Binding ActionsEnabled}"
+                                        Click="ServerRowConnect_Click"
+                                        ToolTip="اتصال به این سرور"
+                                        AutomationProperties.Name="اتصال به سرور">
+                                  <Path Width="12" Height="12" Data="M 8,1 L 8,7 M 12.2,4.2 A 6,6 0 1 1 3.8,4.2"
+                                        Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                        StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                        Stretch="Uniform" SnapsToDevicePixels="True"/>
+                                </Button>
+                                <Button Style="{StaticResource RowFavoriteButtonStyle}"
+                                        Click="ServerRowFavorite_Click"
+                                        ToolTip="{Binding FavoriteToolTip}"
+                                        AutomationProperties.Name="علاقه مندی">
+                                  <TextBlock Text="{Binding FavoriteGlyph}" FontSize="15"
+                                             Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                             HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Button>
+                                <Button Style="{StaticResource RowIconButtonStyle}"
+                                        IsEnabled="{Binding ActionsEnabled}"
+                                        Click="ServerRowSpeed_Click"
+                                        ToolTip="تست سرعت این سرور"
+                                        AutomationProperties.Name="تست سرعت سرور">
+                                  <Path Width="12" Height="12" Data="M 13,2 L 4,14 L 11,14 L 10,22 L 20,10 L 13,10 Z"
+                                        Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                        StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                        StrokeLineJoin="Round" Stretch="Uniform" SnapsToDevicePixels="True"/>
+                                </Button>
+                                <Button Style="{StaticResource RowIconButtonStyle}"
+                                        IsEnabled="{Binding ActionsEnabled}"
+                                        Click="ServerRowPing_Click"
+                                        ToolTip="تست سلامت و تاخیر"
+                                        AutomationProperties.Name="تست سلامت سرور">
+                                  <Path Width="12" Height="12" Data="M 5,20 L 5,16 M 10,20 L 10,12 M 15,20 L 15,8 M 20,20 L 20,4"
+                                        Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                        StrokeThickness="2" StrokeStartLineCap="Round" Stretch="Uniform"
+                                        SnapsToDevicePixels="True"/>
+                                </Button>
+                              </StackPanel>
+                            </Grid>
+                          </Border>
+
+                          <!-- Country group row -->
+                          <Button x:Name="GroupRow"
+                                  Style="{StaticResource GroupRowButtonStyle}"
+                                  Visibility="{Binding IsGroup, Converter={StaticResource BoolToVis}}"
+                                  Click="CountryGroup_Click"
+                                  ToolTip="باز یا بسته کردن سرورهای کشور"
+                                  AutomationProperties.Name="گروه کشور">
+                            <Grid>
+                              <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
+                              </Grid.ColumnDefinitions>
+                              <TextBlock Grid.Column="0"
+                                         Text="{Binding GroupChevron}"
+                                         FontSize="13"
+                                         Foreground="{DynamicResource UiMutedBrush}"
+                                         VerticalAlignment="Center"
+                                         Margin="0,0,6,0"/>
+                              <Image Grid.Column="1" Width="26" Height="19" Stretch="Fill"
+                                     Source="{Binding CountryCode, Converter={StaticResource FlagConverter}}"/>
+                              <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="7,0,0,0">
+                                <TextBlock Text="{Binding GroupEnglishName}"
+                                           Style="{DynamicResource UiListRowText}"
+                                           FontWeight="SemiBold"
+                                           FontSize="12.5"
+                                           MaxWidth="180"
+                                           VerticalAlignment="Center"/>
+                                <TextBlock Text="{Binding GroupPersianName}"
+                                           FontSize="11.5"
+                                           Foreground="{DynamicResource UiMutedBrush}"
+                                           VerticalAlignment="Center"
+                                           Margin="6,0,0,0"/>
+                              </StackPanel>
+                              <TextBlock Grid.Column="3"
+                                         Text="{Binding GroupHealthyText}"
+                                         FontSize="11.5"
+                                         Foreground="{DynamicResource UiSuccessBrush}"
+                                         VerticalAlignment="Center"
+                                         Margin="6,0,0,0"/>
+                              <TextBlock Grid.Column="4"
+                                         Text="{Binding GroupServerText}"
+                                         FontSize="11.5"
+                                         Foreground="{DynamicResource UiMutedBrush}"
+                                         VerticalAlignment="Center"
+                                         Margin="8,0,0,0"/>
+                            </Grid>
+                          </Button>
+                        </Grid>
+                      </DataTemplate>
+                    </ListBox.ItemTemplate>
+                  </ListBox>
+                  <Border Style="{DynamicResource UiCardFlat}"
+                          Padding="10"
+                          VerticalAlignment="Top"
+                          Margin="0,4,0,0"
+                          Visibility="{Binding EmptyStateVisible, Converter={StaticResource BoolToVis}}">
+                    <TextBlock x:Name="EmptyStateText"
+                               Text="{Binding EmptyStateText}"
+                               Style="{DynamicResource UiBodyText}"
+                               Foreground="{DynamicResource UiMutedBrush}"
+                               TextWrapping="Wrap"
+                               TextAlignment="Center"/>
+                  </Border>
+                </Grid>
+
+                <!-- Footer with counts, refresh and last update -->
+                <StackPanel Grid.Row="7" Margin="0,5,0,0">
+                  <Grid>
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*"/>
+                      <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="FooterSummaryText"
+                               Grid.Column="0"
+                               Text="{Binding FooterSummaryText}"
+                               Style="{DynamicResource UiCaptionText}"
+                               VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis"/>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                      <Button x:Name="GroupSpeedButton"
+                              Style="{StaticResource PanelChipStyle}"
+                              Content="تست گروهی"
+                              Command="{Binding GroupSpeedCommand}"
+                              IsEnabled="{Binding GroupSpeedEnabled}"
+                              Visibility="{Binding GroupSpeedVisible, Converter={StaticResource BoolToVis}}"
+                              ToolTip="تست سرعت سرورهای انتخاب شده (Ctrl+کلیک)"
+                              Margin="4,0,0,0"/>
+                      <Button x:Name="CloseAllCountriesButton"
+                              Style="{StaticResource PanelChipStyle}"
+                              Content="بستن همه کشورها"
+                              Command="{Binding CloseAllCountriesCommand}"
+                              Visibility="{Binding ShowCloseAllCountries, Converter={StaticResource BoolToVis}}"
+                              Margin="4,0,0,0"/>
+                      <Button x:Name="FlatViewButton"
+                              Style="{StaticResource PanelChipStyle}"
+                              Content="فهرست ساده"
+                              Command="{Binding FlatViewCommand}"
+                              Visibility="{Binding ShowTreeActions, Converter={StaticResource BoolToVis}}"
+                              Margin="4,0,0,0"/>
+                    </StackPanel>
+                  </Grid>
+                  <Grid Margin="0,4,0,0">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*"/>
+                      <ColumnDefinition Width="Auto"/>
+                      <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="ListNoteText"
+                               Grid.Column="0"
+                               Text="{Binding ListNoteText}"
+                               Visibility="{Binding HasListNote, Converter={StaticResource BoolToVis}}"
+                               Style="{DynamicResource UiCaptionText}"
+                               VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis"
+                               ToolTip="{Binding ListNoteText}"/>
+                    <TextBlock x:Name="LastUpdatedText"
+                               Grid.Column="1"
+                               Text="{Binding LastUpdatedText}"
+                               Style="{DynamicResource UiCaptionText}"
+                               VerticalAlignment="Center"
+                               Margin="6,0,0,0"
+                               ToolTip="{Binding LastUpdatedToolTip}"/>
+                    <Button x:Name="RefreshButton"
+                            Grid.Column="2"
+                            Style="{StaticResource PanelChipStyle}"
+                            Content="{Binding RefreshButtonText}"
+                            Command="{Binding RefreshCommand}"
+                            IsEnabled="{Binding RefreshEnabled}"
+                            ToolTip="بروزرسانی فهرست سرورها"
+                            Margin="6,0,0,0"/>
+                  </Grid>
                 </StackPanel>
-              </Border>
+              </Grid>
             </Grid>
             <Grid Visibility="{Binding IsAccountTab, Converter={StaticResource BoolToVis}}">
               <Grid.RowDefinitions>

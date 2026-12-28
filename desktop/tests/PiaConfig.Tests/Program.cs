@@ -85,6 +85,7 @@ internal static class Program
         TestMainWindowConstruction();
         TestMiniHomeViewModel();
         TestMiniHomeCards();
+        TestServerPanel();
         TestMiniHomeWindow();
         TestHealthLogic();
         TestSpeedLogic();
@@ -4044,14 +4045,14 @@ internal static class Program
 
         int connects = 0, cancels = 0, disconnects = 0, panels = 0, logins = 0, backs = 0;
         var vm = new MiniHomeViewModel(
-            "0.9.5",
+            "0.9.6",
             connect: () => { connects++; return Task.CompletedTask; },
             cancelConnect: () => { cancels++; return Task.CompletedTask; },
             disconnect: () => { disconnects++; return Task.CompletedTask; },
             openPanel: () => panels++,
             openLogin: () => logins++,
             returnToClassic: () => backs++);
-        Check(vm.VersionText == "نسخه " + MainLogic.Ltr("0.9.5"), "MiniHomeViewModel version text comes from the app and uses Ltr");
+        Check(vm.VersionText == "نسخه " + MainLogic.Ltr("0.9.6"), "MiniHomeViewModel version text comes from the app and uses Ltr");
 
         var texts = new List<string>();
         void Collect()
@@ -4158,7 +4159,7 @@ internal static class Program
         vm.Update(MiniTestUpdate(status: connected, connectedDisplayName: "United States - Los Angeles 1", nowUtc: now.AddSeconds(1)));
         Check(vm.TimerText == MainLogic.Ltr("01:02:04"), "MiniHomeViewModel connection timer advances");
         var connectedNoStart = new QuickStatus { Connected = true, Region = "us_california", ServerIp = "147.90.21.29", ServerCn = "Server-1" };
-        var vmNoStart = new MiniHomeViewModel("0.9.5");
+        var vmNoStart = new MiniHomeViewModel("0.9.6");
         vmNoStart.Update(MiniTestUpdate(status: connectedNoStart, connectedDisplayName: "United States - Los Angeles 1", nowUtc: now));
         Check(vmNoStart.TimerText == MainLogic.Ltr("00:00:00"), "MiniHomeViewModel timer starts at zero without state start time");
         vmNoStart.Update(MiniTestUpdate(status: connectedNoStart, connectedDisplayName: "United States - Los Angeles 1", nowUtc: now.AddSeconds(5)));
@@ -4331,7 +4332,7 @@ internal static class Program
               MiniHomeCardsService.ComputeTrafficSpeedMbps(0, 100, TimeSpan.Zero) == 0,
             "MiniHomeCardsService computes live traffic speed safely");
 
-        var vm = new MiniHomeViewModel("0.9.5");
+        var vm = new MiniHomeViewModel("0.9.6");
         var cards = new MiniCardsUpdate(
             new MiniSelectedServer(true, MainLogic.Ltr("United States - Los Angeles 1"), "US",
                 MainLogic.Ltr("120 ms"), StatusTone.Success, true, true, "selected tooltip"),
@@ -4391,6 +4392,515 @@ internal static class Program
         };
         Check(cardTexts.All(t => !t.Contains('\u200c') && !t.Contains('\u064a') && !t.Contains('\u0643')),
             "MiniHomeViewModel card texts contain no ZWNJ or Arabic letter forms");
+    }
+
+    private static ServerTarget MakeServerPanelTarget(
+        string regionId, string regionName, string country, string ip, string cn)
+    {
+        return new ServerTarget
+        {
+            Region = new RegionInfo { Id = regionId, Name = regionName, Country = country },
+            Server = new ServerEntry(ip, cn, 1338),
+        };
+    }
+
+    private static (
+        List<ServerTarget> Targets,
+        Dictionary<string, string> Names,
+        Dictionary<string, ServerNaming.NameInfo> Infos,
+        Dictionary<string, ServerHealthRecord> Records) BuildServerPanelSample(DateTimeOffset now)
+    {
+        var targets = new List<ServerTarget>
+        {
+            MakeServerPanelTarget("us_california", "US California", "US", "10.0.0.1", "Server-1"),
+            MakeServerPanelTarget("us_california", "US California", "US", "10.0.0.2", "Server-2"),
+            MakeServerPanelTarget("nl_amsterdam", "NL Amsterdam", "NL", "10.0.0.3", "Server-3"),
+            MakeServerPanelTarget("de_frankfurt", "DE Frankfurt", "DE", "10.0.0.4", "Server-4"),
+            MakeServerPanelTarget("tr_so", "TR Istanbul Streaming Optimized", "TR", "10.0.0.5", "Server-5"),
+        };
+        var infos = ServerNaming.Describe(targets);
+        var names = infos.ToDictionary(kv => kv.Key, kv => kv.Value.DisplayName, StringComparer.OrdinalIgnoreCase);
+        var records = new Dictionary<string, ServerHealthRecord>(StringComparer.OrdinalIgnoreCase)
+        {
+            [targets[0].Key] = new ServerHealthRecord
+            {
+                ServerKey = targets[0].Key, Healthy = true, LatencyMs = 180,
+                TestedAtUtc = now.AddMinutes(-5),
+            },
+            [targets[1].Key] = new ServerHealthRecord
+            {
+                ServerKey = targets[1].Key, Healthy = true, LatencyMs = 90,
+                TestedAtUtc = now.AddMinutes(-5),
+            },
+            [targets[2].Key] = new ServerHealthRecord
+            {
+                ServerKey = targets[2].Key, Healthy = true, LatencyMs = 400,
+                TestedAtUtc = now.AddMinutes(-5),
+            },
+            [targets[3].Key] = new ServerHealthRecord
+            {
+                ServerKey = targets[3].Key, Healthy = false, LatencyMs = 0,
+                TestedAtUtc = now.AddMinutes(-5), Error = "PC-6003: failed",
+            },
+        };
+        return (targets, names, infos, records);
+    }
+
+    private static void TestServerPanel()
+    {
+        var now = new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero);
+        var sample = BuildServerPanelSample(now);
+        var targets = sample.Targets;
+        var names = sample.Names;
+        var infos = sample.Infos;
+        var records = sample.Records;
+        var us1 = targets[0];
+        var us2 = targets[1];
+        var nl1 = targets[2];
+        var de1 = targets[3];
+        var trStream = targets[4];
+
+        var emptyFav = Array.Empty<string>();
+        var noRecent = Array.Empty<string>();
+        Check(ServerPanelService.FilterTargets(
+                targets, null, null, ServerPanelStatusFilter.All, false, false, false, false,
+                emptyFav, noRecent, records, now).Count == 5,
+            "ServerPanelService keeps every server with no filters");
+        Check(ServerPanelService.FilterTargets(
+                targets, "Amsterdam", null, ServerPanelStatusFilter.All, false, false, false, false,
+                emptyFav, noRecent, records, now).Single().Key == nl1.Key &&
+              ServerPanelService.FilterTargets(
+                targets, "10.0.0.4", null, ServerPanelStatusFilter.All, false, false, false, false,
+                emptyFav, noRecent, records, now).Single().Key == de1.Key &&
+              ServerPanelService.FilterTargets(
+                targets, MainLogic.CountryDisplayName("DE"), null, ServerPanelStatusFilter.All, false, false, false, false,
+                emptyFav, noRecent, records, now).Single().Key == de1.Key,
+            "ServerPanelService search matches city, IP and Persian country");
+        Check(ServerPanelService.FilterTargets(
+                targets, null, "NL", ServerPanelStatusFilter.All, false, false, false, false,
+                emptyFav, noRecent, records, now).Single().Key == nl1.Key &&
+              ServerPanelService.FilterTargets(
+                targets, null, null, ServerPanelStatusFilter.Healthy, false, false, false, false,
+                emptyFav, noRecent, records, now).Count == 3 &&
+              ServerPanelService.FilterTargets(
+                targets, null, null, ServerPanelStatusFilter.Failed, false, false, false, false,
+                emptyFav, noRecent, records, now).Single().Key == de1.Key &&
+              ServerPanelService.FilterTargets(
+                targets, null, null, ServerPanelStatusFilter.Untested, false, false, false, false,
+                emptyFav, noRecent, records, now).Single().Key == trStream.Key,
+            "ServerPanelService country and status filters");
+        Check(ServerPanelService.FilterTargets(
+                targets, null, null, ServerPanelStatusFilter.All, true, false, false, false,
+                new[] { MainLogic.FavoriteKey(us1) }, noRecent, records, now).Single().Key == us1.Key &&
+              ServerPanelService.FilterTargets(
+                targets, null, null, ServerPanelStatusFilter.All, false, true, false, false,
+                emptyFav, noRecent, records, now).Select(t => t.Key).OrderBy(k => k).SequenceEqual(
+                    new[] { us1.Key, us2.Key }.OrderBy(k => k)) &&
+              ServerPanelService.FilterTargets(
+                targets, null, null, ServerPanelStatusFilter.All, false, false, true, false,
+                emptyFav, noRecent, records, now).Single().Key == trStream.Key &&
+              ServerPanelService.FilterTargets(
+                targets, null, null, ServerPanelStatusFilter.All, false, false, false, true,
+                emptyFav, new[] { MainLogic.FavoriteKey(nl1) }, records, now).Single().Key == nl1.Key,
+            "ServerPanelService favorite, fast, stream and recent filters");
+
+        var sortedName = ServerPanelService.SortTargets(
+            targets, records, infos, names, ServerPanelSortMode.Name, false, false, now);
+        Check(sortedName.Select(t => t.Key).SequenceEqual(new[] { de1.Key, nl1.Key, trStream.Key, us1.Key, us2.Key }),
+            "ServerPanelService name sort orders by English country alphabetically");
+        var sortedNameDesc = ServerPanelService.SortTargets(
+            targets, records, infos, names, ServerPanelSortMode.Name, true, false, now);
+        Check(sortedNameDesc.Select(t => t.Key).SequenceEqual(new[] { us2.Key, us1.Key, trStream.Key, nl1.Key, de1.Key }),
+            "ServerPanelService name sort supports descending");
+        var numericA = MakeServerPanelTarget("us_california", "US California", "US", "10.0.0.11", "A");
+        var numericB = MakeServerPanelTarget("us_california", "US California", "US", "10.0.0.12", "B");
+        var numericInfos = new Dictionary<string, ServerNaming.NameInfo>(StringComparer.OrdinalIgnoreCase)
+        {
+            [numericA.Key] = new("United States", "Los Angeles", 2, false, "United States - Los Angeles 2", "city|US|los angeles"),
+            [numericB.Key] = new("United States", "Los Angeles", 10, false, "United States - Los Angeles 10", "city|US|los angeles"),
+        };
+        var numericNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            [numericA.Key] = "United States - Los Angeles 2",
+            [numericB.Key] = "United States - Los Angeles 10",
+        };
+        var numericOrder = ServerPanelService.SortTargets(
+            new[] { numericB, numericA }, null, numericInfos, numericNames, ServerPanelSortMode.Name, false, false, now);
+        Check(numericOrder[0].Key == numericA.Key && numericOrder[1].Key == numericB.Key,
+            "ServerPanelService name sort uses numeric server numbers");
+
+        var latencyAsc = ServerPanelService.SortTargets(
+            targets, records, infos, names, ServerPanelSortMode.Latency, false, false, now);
+        Check(latencyAsc.Select(t => t.Key).Take(3).SequenceEqual(new[] { us2.Key, us1.Key, nl1.Key }) &&
+              latencyAsc[3].Key == de1.Key && latencyAsc[4].Key == trStream.Key,
+            "ServerPanelService latency sort puts healthy low latency first and untested/failed alphabetically last");
+        var latencyDesc = ServerPanelService.SortTargets(
+            targets, records, infos, names, ServerPanelSortMode.Latency, true, false, now);
+        Check(latencyDesc.Select(t => t.Key).Take(3).SequenceEqual(new[] { nl1.Key, us1.Key, us2.Key }) &&
+              latencyDesc[3].Key == de1.Key && latencyDesc[4].Key == trStream.Key,
+            "ServerPanelService latency sort descending keeps untested and failed at the end");
+
+        var speedRecords = new Dictionary<string, ServerHealthRecord>(StringComparer.OrdinalIgnoreCase)(records);
+        speedRecords[us1.Key] = new ServerHealthRecord { ServerKey = us1.Key, Healthy = true, LatencyMs = 180, DownloadMbps = 20, TestedAtUtc = now.AddMinutes(-5) };
+        speedRecords[us2.Key] = new ServerHealthRecord { ServerKey = us2.Key, Healthy = true, LatencyMs = 90, DownloadMbps = 50, TestedAtUtc = now.AddMinutes(-5) };
+        var speedAsc = ServerPanelService.SortTargets(
+            targets, speedRecords, infos, names, ServerPanelSortMode.Speed, false, false, now);
+        Check(speedAsc.Take(2).Select(t => t.Key).SequenceEqual(new[] { us1.Key, us2.Key }) &&
+              speedAsc[2].Key == de1.Key && speedAsc[3].Key == nl1.Key && speedAsc[4].Key == trStream.Key,
+            "ServerPanelService speed sort ascending keeps untested servers alphabetical");
+        var speedDesc = ServerPanelService.SortTargets(
+            targets, speedRecords, infos, names, ServerPanelSortMode.Speed, true, false, now);
+        Check(speedDesc.Take(2).Select(t => t.Key).SequenceEqual(new[] { us2.Key, us1.Key }) &&
+              speedDesc[2].Key == de1.Key,
+            "ServerPanelService speed sort descending lists fastest first");
+        Check(!ServerPanelService.DefaultSortDescending(ServerPanelSortMode.Name) &&
+              !ServerPanelService.DefaultSortDescending(ServerPanelSortMode.Latency) &&
+              ServerPanelService.DefaultSortDescending(ServerPanelSortMode.Speed),
+            "ServerPanelService default sort direction matches the design");
+        Check(ServerPanelService.BuildSortHeader("سرور", false, false) == "سرور" &&
+              ServerPanelService.BuildSortHeader("سرور", true, false).Contains("↑") &&
+              ServerPanelService.BuildSortHeader("Mbps", true, true).Contains("↓"),
+            "ServerPanelService sort headers show the direction arrow only when active");
+
+        var manyTargets = new List<ServerTarget>();
+        var manyRecords = new Dictionary<string, ServerHealthRecord>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 1; i <= 25; i++)
+        {
+            var item = MakeServerPanelTarget("us_california", "US California", "US", "10.1.0." + i, "T-" + i);
+            manyTargets.Add(item);
+            manyRecords[item.Key] = new ServerHealthRecord { ServerKey = item.Key, Healthy = true, LatencyMs = i, TestedAtUtc = now.AddMinutes(-5) };
+        }
+        var untestedMany = MakeServerPanelTarget("nl_amsterdam", "NL Amsterdam", "NL", "10.1.0.99", "T-99");
+        manyTargets.Add(untestedMany);
+        var manyInfos = ServerNaming.Describe(manyTargets);
+        var top20 = ServerPanelService.SortTargets(
+            manyTargets, manyRecords, manyInfos, null, ServerPanelSortMode.Name, false, true, now);
+        Check(top20.Count == 20 && top20[0].Key == manyTargets[0].Key && top20[19].Key == manyTargets[19].Key &&
+              top20.All(t => records.ContainsKey(t.Key) || manyRecords.ContainsKey(t.Key)),
+            "ServerPanelService top 20 low latency picks the 20 fastest healthy servers");
+        Check(ServerPanelService.FilterTargets(
+                manyTargets, null, null, ServerPanelStatusFilter.Healthy, false, false, false, false,
+                emptyFav, noRecent, manyRecords, now).Count == 25,
+            "ServerPanelService filters very large healthy lists without losing entries");
+
+        var counts = ServerPanelService.CountHealth(targets, records, now);
+        string summary = ServerPanelService.BuildHealthSummaryText(counts, false);
+        Check(counts.Healthy == 3 && counts.Failed == 1 && counts.Tested == 4 && counts.Total == 5 &&
+              summary.Contains("3") && summary.Contains("1") && summary.Contains("5") &&
+              ServerPanelService.BuildHealthSummaryText(counts, true).Contains("در حال تست"),
+            "ServerPanelService health summary counts and running text");
+        Check(ServerPanelService.FormatSpeedValue(null) == "—" &&
+              ServerPanelService.FormatSpeedValue(new ServerHealthRecord { DownloadMbps = 42.54 }) == MainLogic.Ltr("42.5"),
+            "ServerPanelService formats measured speed values");
+        double progressPercent = ServerPanelService.ComputeSpeedProgressPercent(0, 10_000_000, 20_000_000, 40_000_000);
+        string downloadText = ServerPanelService.BuildSpeedProgressText("NL Amsterdam", 0, 2, new SpeedTestProgress
+        {
+            Phase = "download", SourceHost = "speed.example", BytesRead = 10_000_000, TotalBytes = 20_000_000, Mbps = 42.5,
+        });
+        string connectText = ServerPanelService.BuildSpeedProgressText("NL Amsterdam", 1, 2, new SpeedTestProgress { Phase = "connect" });
+        Check(Math.Abs(progressPercent - 25) < 0.001 &&
+              downloadText.Contains("دانلود") && downloadText.Contains("Mbps") &&
+              connectText.Contains("در حال اتصال"),
+            "ServerPanelService builds speed test progress text and percent");
+
+        var countryOptions = ServerPanelService.BuildCountryOptions(targets);
+        Check(countryOptions[0].Code == "" && countryOptions[0].DisplayText == "همه کشورها" &&
+              countryOptions.Count == 5 &&
+              countryOptions.Skip(1).Select(o => o.EnglishName).SequenceEqual(
+                  new[] { "Germany", "Netherlands", "Turkey", "United States" },
+                  StringComparer.OrdinalIgnoreCase),
+            "ServerPanelService country picker starts with all countries and sorts by English name");
+        Check(ServerPanelService.FilterCountryOptions(countryOptions, "Nether").Single().Code == "NL" &&
+              ServerPanelService.FilterCountryOptions(countryOptions, MainLogic.CountryDisplayName("TR")).Any(o => o.Code == "TR"),
+            "ServerPanelService country picker search matches English and Persian names");
+
+        int defaultTests = 0, allTests = 0, cancelTests = 0, groupSpeeds = 0, cancelSpeeds = 0, refreshes = 0;
+        var initialSettings = new UiSettings
+        {
+            SortMode = "Latency",
+            SpeedTestSizeBytes = 50_000_000,
+            Favorites = new List<string> { MainLogic.FavoriteKey(us1) },
+        };
+        var vm = new ServerPanelViewModel(
+            initialSettings,
+            refreshList: () => { refreshes++; return Task.CompletedTask; },
+            runHealthDefault: () => defaultTests++,
+            runHealthAll: () => allTests++,
+            cancelHealth: () => cancelTests++,
+            runGroupSpeed: () => groupSpeeds++,
+            cancelSpeed: () => cancelSpeeds++);
+        int selectionEvents = 0;
+        vm.TargetSelected += _ => selectionEvents++;
+        vm.UpdateSource(targets, names, infos, records, now);
+        Check(vm.SortMode == ServerPanelSortMode.Latency && !vm.SortDescending && vm.IsSpeedSize50 &&
+              vm.SpeedDownloadBytes == 50_000_000 && vm.Rows.Count == 5 && vm.Rows[0].TargetKey == us2.Key &&
+              vm.TotalCount == 5 && vm.HealthTotalCount == 5 && vm.HealthyCount == 3 && vm.FailedCount == 1,
+            "ServerPanelViewModel restores settings and starts with latency-sorted rows and health counts");
+        Check(vm.FooterSummaryText.Contains("5") && vm.ShowFlatHeader && !vm.IsTreeView &&
+              vm.GroupSpeedVisible && vm.GroupSpeedEnabled,
+            "ServerPanelViewModel flat footer and header state");
+
+        vm.SearchText = "Amsterdam";
+        Check(vm.Rows.Count == 1 && vm.Rows[0].TargetKey == nl1.Key && !vm.SearchPlaceholderVisible &&
+              vm.HasActiveFilters,
+            "ServerPanelViewModel search filters rows and hides the placeholder");
+        vm.ClearSearchCommand.Execute(null);
+        Check(vm.Rows.Count == 5 && vm.SearchPlaceholderVisible, "ServerPanelViewModel clear search restores rows");
+        vm.SetCountry("NL");
+        Check(vm.Rows.Count == 1 && vm.Rows[0].TargetKey == nl1.Key &&
+              vm.CountryButtonText.Contains("Netherlands") && vm.HasActiveFilters,
+            "ServerPanelViewModel country filter updates rows and button text");
+        vm.SetCountry("ZZ");
+        Check(vm.CountryCode == "" && vm.Rows.Count == 5 && vm.CountryButtonText == "همه کشورها",
+            "ServerPanelViewModel resets an unknown country code to all countries");
+        vm.ToggleCountryPickerCommand.Execute(null);
+        Check(vm.CountryPickerOpen && vm.CountryOptions.Count == 5, "ServerPanelViewModel opens the country picker");
+        vm.CountrySearchText = "Nether";
+        Check(vm.CountryOptions.Count == 2 && vm.CountryOptions.Any(o => o.Code == "NL") &&
+              vm.CountryOptions.Any(o => o.Code == ""),
+            "ServerPanelViewModel filters country options by search");
+        vm.ToggleCountryPickerCommand.Execute(null);
+        Check(!vm.CountryPickerOpen, "ServerPanelViewModel closes the country picker");
+
+        vm.StatusHealthyCommand.Execute(null);
+        Check(vm.IsStatusHealthy && vm.Rows.Count == 3 && vm.IsFilterMenuActive && vm.FilterButtonText == "فیلتر فعال",
+            "ServerPanelViewModel healthy status filter");
+        vm.StatusFailedCommand.Execute(null);
+        Check(vm.IsStatusFailed && vm.Rows.Count == 1 && vm.Rows[0].TargetKey == de1.Key,
+            "ServerPanelViewModel failed status filter");
+        vm.StatusUntestedCommand.Execute(null);
+        Check(vm.IsStatusUntested && vm.Rows.Count == 1 && vm.Rows[0].TargetKey == trStream.Key,
+            "ServerPanelViewModel untested status filter");
+        vm.StatusAllCommand.Execute(null);
+        Check(vm.Rows.Count == 5, "ServerPanelViewModel all status filter restores rows");
+        vm.ToggleFilterMenuCommand.Execute(null);
+        Check(vm.FilterMenuOpen, "ServerPanelViewModel opens the filter menu");
+        vm.ToggleFilterMenuCommand.Execute(null);
+        Check(!vm.FilterMenuOpen, "ServerPanelViewModel closes the filter menu");
+
+        var rowUs1 = vm.Rows.First(r => r.TargetKey == us1.Key);
+        Check(rowUs1.IsFavorite && rowUs1.FavoriteGlyph == "★" &&
+              rowUs1.FavoriteToolTip == "حذف از علاقه مندی ها" &&
+              rowUs1.DisplayName.Contains("Los Angeles 1") && rowUs1.LatencyText.Contains("180") &&
+              rowUs1.LatencyTone == StatusTone.Accent,
+            "ServerPanelViewModel builds server row names, favorite state and latency tone");
+        vm.ToggleFavoritesOnlyCommand.Execute(null);
+        Check(vm.IsFavoritesOnly && vm.Rows.Count == 1 && vm.Rows[0].TargetKey == us1.Key,
+            "ServerPanelViewModel favorites-only filter");
+        vm.ToggleFastCommand.Execute(null);
+        Check(!vm.IsTop20Active && vm.IsFastOnly && !vm.IsFavoritesOnly && vm.Rows.Count == 1 &&
+              vm.Rows[0].TargetKey == us1.Key,
+            "ServerPanelViewModel fast filter combines with favorites");
+        vm.ClearFiltersCommand.Execute(null);
+        Check(!vm.IsFavoritesOnly && !vm.IsFastOnly && !vm.IsStreamOnly && !vm.IsRecentOnly &&
+              !vm.IsTop20Active && vm.IsAllChipActive && vm.Rows.Count == 5,
+            "ServerPanelViewModel clear filters restores all chips and rows");
+        vm.ToggleFastCommand.Execute(null);
+        Check(vm.Rows.Count == 2 && vm.Rows.Any(r => r.TargetKey == us1.Key) && vm.Rows.Any(r => r.TargetKey == us2.Key),
+            "ServerPanelViewModel fast filter keeps healthy servers under 250 ms");
+        vm.ClearFiltersCommand.Execute(null);
+        vm.ToggleStreamCommand.Execute(null);
+        Check(vm.IsStreamOnly && vm.Rows.Count == 1 && vm.Rows[0].TargetKey == trStream.Key &&
+              vm.Rows[0].IsStreamPlus,
+            "ServerPanelViewModel stream filter keeps Stream+ servers");
+        vm.ClearFiltersCommand.Execute(null);
+        vm.SetRecent(new[] { MainLogic.FavoriteKey(nl1) });
+        vm.ToggleRecentCommand.Execute(null);
+        Check(vm.IsRecentOnly && vm.Rows.Count == 1 && vm.Rows[0].TargetKey == nl1.Key,
+            "ServerPanelViewModel recent filter uses recorded recent servers");
+        vm.SetRecent(Array.Empty<string>());
+        vm.ToggleTop20Command.Execute(null);
+        Check(vm.IsTop20Active && !vm.IsFastOnly && !vm.IsStreamOnly && !vm.IsRecentOnly &&
+              vm.Rows.Count == 3 && vm.Rows[0].TargetKey == us2.Key,
+            "ServerPanelViewModel top 20 low latency chip sorts healthy servers by latency");
+        vm.ToggleAllCommand.Execute(null);
+        Check(vm.IsAllChipActive && !vm.IsTop20Active && vm.Rows.Count == 5,
+            "ServerPanelViewModel all chip clears view and extra filters");
+
+        vm.PresetGameCommand.Execute(null);
+        Check(vm.SortMode == ServerPanelSortMode.Latency && !vm.SortDescending &&
+              vm.SortLatencyHeader.Contains("↑"),
+            "ServerPanelViewModel game preset sorts by lowest latency");
+        vm.PresetDownloadCommand.Execute(null);
+        Check(vm.SortMode == ServerPanelSortMode.Speed && vm.SortDescending &&
+              vm.SortSpeedHeader.Contains("↓"),
+            "ServerPanelViewModel download preset sorts by highest speed");
+        vm.SortNameCommand.Execute(null);
+        Check(vm.SortMode == ServerPanelSortMode.Name && !vm.SortDescending, "ServerPanelViewModel name sort starts ascending");
+        vm.SortNameCommand.Execute(null);
+        Check(vm.SortDescending && vm.SortNameHeader.Contains("↓"), "ServerPanelViewModel name sort toggles descending");
+
+        vm.ClearFiltersCommand.Execute(null);
+        vm.SyncSelection(us1.Key);
+        Check(vm.Rows.First(r => r.TargetKey == us1.Key).IsSelected &&
+              !vm.Rows.First(r => r.TargetKey == us2.Key).IsSelected,
+            "ServerPanelViewModel sync selection highlights the selected row");
+        vm.SyncSelection(us2.Key);
+        Check(!vm.Rows.First(r => r.TargetKey == us1.Key).IsSelected &&
+              vm.Rows.First(r => r.TargetKey == us2.Key).IsSelected,
+            "ServerPanelViewModel moves the selection highlight");
+        vm.SelectTarget(us1.Key);
+        Check(selectionEvents == 1 && vm.SelectedTargetKey == us1.Key &&
+              vm.Rows.First(r => r.TargetKey == us1.Key).IsSelected,
+            "ServerPanelViewModel selecting a row raises the selection event");
+        vm.SyncLive(us1.Key, busy: false, loggedIn: true);
+        Check(vm.ConnectedTargetKey == us1.Key && vm.Rows.First(r => r.TargetKey == us1.Key).IsConnected &&
+              vm.Rows.All(r => r.ActionsEnabled) && vm.CanRunRowActions && vm.IsLoggedIn,
+            "ServerPanelViewModel marks the connected row and enabled actions");
+        vm.SyncLive(us1.Key, busy: true, loggedIn: true);
+        Check(vm.Rows.All(r => !r.ActionsEnabled) && !vm.CanStartHealthTest && !vm.CanStartSpeedTest &&
+              !vm.HealthDefaultEnabled,
+            "ServerPanelViewModel disables row and test actions while busy");
+        vm.SyncLive(us1.Key, busy: false, loggedIn: true);
+        vm.ToggleSpeedSelection(nl1.Key);
+        vm.ToggleSpeedSelection(de1.Key);
+        Check(vm.HasSpeedSelection && vm.SpeedSelectionKeys.Count == 2 &&
+              vm.Rows.First(r => r.TargetKey == nl1.Key).IsSpeedSelected &&
+              vm.Rows.First(r => r.TargetKey == de1.Key).IsSpeedSelected,
+            "ServerPanelViewModel Ctrl speed selection marks multiple rows");
+        vm.SelectTarget(us1.Key);
+        Check(!vm.HasSpeedSelection && vm.Rows.All(r => !r.IsSpeedSelected),
+            "ServerPanelViewModel normal selection clears speed selection");
+
+        vm.SetTreeView(true);
+        var groupCodes = vm.Rows.Where(r => r.IsGroup).Select(r => r.CountryCode).ToList();
+        Check(vm.IsTreeView && !vm.ShowFlatHeader && !vm.GroupSpeedVisible && vm.ShowCloseAllCountries &&
+              groupCodes.SequenceEqual(new[] { "DE", "NL", "TR", "US" }) &&
+              vm.VisibleCountryCount == 4 && vm.FooterSummaryText.Contains("4") && vm.FooterSummaryText.Contains("5") &&
+              vm.Rows.Count == 6 &&
+              vm.Rows.Any(r => r.IsTreeServer && r.TargetKey == us1.Key) &&
+              vm.Rows.Any(r => r.IsTreeServer && r.TargetKey == us2.Key),
+            "ServerPanelViewModel tree view sorts countries by English name and opens the selected country");
+        var usGroup = vm.Rows.First(r => r.IsGroup && r.CountryCode == "US");
+        Check(usGroup.GroupServerCount == 2 && usGroup.GroupHealthyCount == 2 &&
+              usGroup.GroupServerText.Contains("2") && usGroup.GroupHealthyText.Contains("2") &&
+              usGroup.IsExpanded && usGroup.GroupChevron == "▾" &&
+              vm.Rows.Any(r => r.IsTreeServer && r.TargetKey == us1.Key && r.CountryPersianName.Length > 0),
+            "ServerPanelViewModel tree group rows show counts and expanded state");
+        vm.ToggleCountry("DE");
+        Check(vm.Rows.Any(r => r.IsTreeServer && r.TargetKey == de1.Key) && vm.Rows.Count == 7,
+            "ServerPanelViewModel expands another country group");
+        vm.CloseAllCountriesCommand.Execute(null);
+        Check(vm.Rows.Count == 4 && !vm.ShowCloseAllCountries, "ServerPanelViewModel closes all country groups");
+        vm.FlatViewCommand.Execute(null);
+        Check(!vm.IsTreeView && vm.Rows.Count == 5 && vm.ShowFlatHeader, "ServerPanelViewModel switches back to flat list");
+
+        Check(vm.HealthSummaryText.Contains("4") && vm.HealthSummaryText.Contains("5") &&
+              vm.HealthDefaultCommand.CanExecute(null) && vm.HealthAllButtonText == "تست همه",
+            "ServerPanelViewModel health card summary and button text");
+        vm.HealthDefaultCommand.Execute(null);
+        vm.HealthAllOrCancelCommand.Execute(null);
+        Check(defaultTests == 1 && allTests == 1, "ServerPanelViewModel health commands invoke the window callbacks");
+        vm.BeginHealthTest("تست همه", 2);
+        Check(vm.IsHealthTesting && vm.HealthAllButtonText == "توقف" && !vm.HealthDefaultEnabled &&
+              vm.HealthAllEnabled && !vm.CanStartHealthTest && vm.HealthSummaryText.Contains("در حال تست") &&
+              vm.Rows.All(r => !r.ActionsEnabled),
+            "ServerPanelViewModel begins a health test with cancel state");
+        vm.UpdateHealthProgress("تست همه", new HealthProgress
+        {
+            Completed = 1, Total = 2, HealthyCount = 1, FailedCount = 0,
+        });
+        Check(Math.Abs(vm.HealthProgressPercent - 50) < 0.001 && vm.HealthStatusText.Contains("1") &&
+              vm.HealthStatusText.Contains("2") && vm.HasHealthStatus,
+            "ServerPanelViewModel health progress updates text and percent");
+        vm.HealthAllOrCancelCommand.Execute(null);
+        Check(cancelTests == 1, "ServerPanelViewModel health all button cancels while testing");
+        vm.EndHealthTest("تست همه پایان یافت");
+        Check(!vm.IsHealthTesting && vm.HealthAllButtonText == "تست همه" && vm.HealthDefaultEnabled &&
+              vm.HealthStatusText == "تست همه پایان یافت" && vm.Rows.All(r => r.ActionsEnabled),
+            "ServerPanelViewModel ends a health test and restores actions");
+
+        vm.GroupSpeedCommand.Execute(null);
+        Check(groupSpeeds == 1, "ServerPanelViewModel group speed command invokes the window callback");
+        vm.BeginSpeedTest(20_000_000);
+        Check(vm.IsSpeedTesting && vm.SpeedProgressVisible && !vm.SpeedSizeEnabled &&
+              !vm.GroupSpeedEnabled && vm.HasSpeedStatus && vm.Rows.All(r => !r.ActionsEnabled),
+            "ServerPanelViewModel begins a speed test and disables row actions");
+        vm.SetSpeedBusyTarget(nl1.Key);
+        Check(vm.Rows.First(r => r.TargetKey == nl1.Key).SpeedText == "…",
+            "ServerPanelViewModel marks the busy speed row with an ellipsis");
+        vm.UpdateSpeedProgress("Amsterdam", 0, 2, 20_000_000, new SpeedTestProgress
+        {
+            Phase = "download", SourceHost = "speed.example", BytesRead = 10_000_000, TotalBytes = 20_000_000, Mbps = 42.5,
+        });
+        Check(Math.Abs(vm.SpeedProgressPercent - 25) < 0.001 && vm.SpeedStatusText.Contains("دانلود") &&
+              vm.SpeedStatusText.Contains("Mbps"),
+            "ServerPanelViewModel speed progress updates text and percent");
+        vm.SpeedCancelCommand.Execute(null);
+        Check(cancelSpeeds == 1, "ServerPanelViewModel speed cancel button invokes the window callback");
+        vm.EndSpeedTest("موفق");
+        Check(!vm.IsSpeedTesting && !vm.SpeedProgressVisible && vm.SpeedStatusText == "موفق" &&
+              vm.HasSpeedStatus && vm.Rows.First(r => r.TargetKey == nl1.Key).SpeedText != "…" &&
+              vm.Rows.All(r => r.ActionsEnabled) && vm.SpeedSizeEnabled,
+            "ServerPanelViewModel ends a speed test and restores the busy row");
+
+        vm.SetSpeedSizeMb(5);
+        Check(vm.IsSpeedSize5 && !vm.IsSpeedSize20 && !vm.IsSpeedSize50 && !vm.IsSpeedSize100 &&
+              vm.SpeedDownloadBytes == 5_000_000,
+            "ServerPanelViewModel speed size chip selects 5 MB");
+        vm.SetSpeedSizeMb(100);
+        Check(vm.IsSpeedSize100 && vm.SpeedDownloadBytes == 100_000_000,
+            "ServerPanelViewModel speed size chip selects 100 MB");
+        vm.SearchText = "Los Angeles";
+        vm.SetCountry("US");
+        vm.ToggleFavoritesOnlyCommand.Execute(null);
+        vm.SortSpeedCommand.Execute(null);
+        var saved = new UiSettings();
+        vm.SaveTo(saved);
+        Check(saved.SearchText == "Los Angeles" && saved.SelectedCountryCode == "US" && saved.FavoritesOnly &&
+              saved.SortMode == "Speed" && saved.SortDescending && saved.SpeedTestSizeBytes == 100_000_000,
+            "ServerPanelViewModel saves search, country, favorite filter, sort and speed size");
+        var restored = new ServerPanelViewModel(saved);
+        Check(restored.SearchText == "Los Angeles" && restored.CountryCode == "US" && restored.IsFavoritesOnly &&
+              restored.SortMode == ServerPanelSortMode.Speed && restored.SortDescending &&
+              restored.IsSpeedSize100,
+            "ServerPanelViewModel restores saved panel state");
+        vm.ClearFiltersCommand.Execute(null);
+        vm.SortLatencyCommand.Execute(null);
+        vm.SetListMeta(now, fromCache: true, note: "فهرست از کش خوانده شد.");
+        Check(vm.HasListNote && vm.ListNoteText == "فهرست از کش خوانده شد." &&
+              vm.LastUpdatedText.Contains("ذخیره شده") && !string.IsNullOrWhiteSpace(vm.LastUpdatedToolTip),
+            "ServerPanelViewModel shows list refresh note and cached last update");
+        vm.SetRefreshing(true);
+        Check(vm.IsRefreshing && !vm.RefreshEnabled && vm.RefreshButtonText == "در حال بروزرسانی…",
+            "ServerPanelViewModel refreshing state disables the refresh button");
+        vm.SetRefreshing(false);
+        Check(vm.RefreshEnabled && vm.RefreshButtonText == "بروزرسانی",
+            "ServerPanelViewModel refresh state restores the button");
+        vm.RefreshCommand.Execute(null);
+        Check(refreshes == 1, "ServerPanelViewModel refresh command invokes the window callback");
+        vm.UpdateHealth(new Dictionary<string, ServerHealthRecord>(StringComparer.OrdinalIgnoreCase)
+        {
+            [us1.Key] = new ServerHealthRecord { ServerKey = us1.Key, Healthy = true, LatencyMs = 100, DownloadMbps = 12.5, TestedAtUtc = now },
+        }, now);
+        Check(vm.Rows.First(r => r.TargetKey == us1.Key).SpeedText == MainLogic.Ltr("12.5") &&
+              vm.Rows.First(r => r.TargetKey == us1.Key).HasSpeed,
+            "ServerPanelViewModel shows saved speed values on rows");
+        vm.EndHealthTest("");
+        var noTexts = new List<string>
+        {
+            vm.HealthSummaryText, vm.HealthStatusText, vm.SpeedStatusText, vm.EmptyStateText,
+            vm.FooterSummaryText, vm.LastUpdatedText, vm.ListNoteText, vm.CountryButtonText,
+            vm.FilterButtonText, vm.RefreshButtonText, vm.Top20Label, vm.FastFilterLabel,
+            vm.SpeedSize5Label, vm.SpeedSize20Label, vm.SpeedSize50Label, vm.SpeedSize100Label,
+            vm.SpeedUnitLabel,
+        };
+        foreach (var row in vm.Rows)
+        {
+            noTexts.Add(row.DisplayName);
+            noTexts.Add(row.LatencyText);
+            noTexts.Add(row.SpeedText);
+            noTexts.Add(row.ToolTip);
+            noTexts.Add(row.FavoriteToolTip);
+            noTexts.Add(row.CountryPersianName);
+            noTexts.Add(row.CityText);
+            noTexts.Add(row.GroupEnglishName);
+            noTexts.Add(row.GroupPersianName);
+            noTexts.Add(row.GroupHealthyText);
+            noTexts.Add(row.GroupServerText);
+        }
+        Check(noTexts.All(t => !t.Contains('\u200c') && !t.Contains('\u064a') && !t.Contains('\u0643')),
+            "ServerPanelViewModel UI texts contain no ZWNJ or Arabic letter forms");
     }
 
     private static MiniCardsUpdate MiniTestCardsUpdate(DateTimeOffset now)
@@ -4536,6 +5046,56 @@ internal static class Program
                   cardsPanel.Visibility == System.Windows.Visibility.Visible &&
                   Math.Abs(window.Width - panelSpec.Width) < 0.5 && Math.Abs(window.Height - panelSpec.Height) < 0.5,
                 "MiniHomeWindow opens the panel beside the cards");
+            var serversContent = window.FindName("ServersContent") as System.Windows.Controls.Grid;
+            var serverList = window.FindName("ServerList") as System.Windows.Controls.ListBox;
+            Check(serversContent is not null && ReferenceEquals(serversContent.DataContext, window.ServerPanel) &&
+                  serverList is not null &&
+                  System.Windows.Controls.VirtualizingPanel.GetIsVirtualizing(serverList) &&
+                  System.Windows.Controls.VirtualizingPanel.GetVirtualizationMode(serverList) == System.Windows.Controls.VirtualizationMode.Recycling &&
+                  serverList.ItemsSource is IEnumerable<ServerPanelRow>,
+                "MiniHomeWindow binds the virtualized server list to the server panel view model");
+            var searchBox = window.FindName("ServerSearchBox") as System.Windows.Controls.TextBox;
+            var countryButton = window.FindName("CountryFilterButton") as System.Windows.Controls.Button;
+            var filterToggle = window.FindName("FilterToggleButton") as System.Windows.Controls.Button;
+            var top20Button = window.FindName("Top20Button") as System.Windows.Controls.Button;
+            var treeButton = window.FindName("TreeViewButton") as System.Windows.Controls.Button;
+            var healthDefaultButton = window.FindName("HealthDefaultButton") as System.Windows.Controls.Button;
+            var healthAllButton = window.FindName("HealthAllButton") as System.Windows.Controls.Button;
+            var groupSpeedButton = window.FindName("GroupSpeedButton") as System.Windows.Controls.Button;
+            var refreshButton = window.FindName("RefreshButton") as System.Windows.Controls.Button;
+            var speedSize5Button = window.FindName("SpeedSize5Button") as System.Windows.Controls.Button;
+            var speedCancelButton = window.FindName("SpeedCancelButton") as System.Windows.Controls.Button;
+            var healthSummaryText = window.FindName("HealthSummaryText") as System.Windows.Controls.TextBlock;
+            Check(searchBox is not null && countryButton is not null && filterToggle is not null &&
+                  top20Button is not null && treeButton is not null && healthDefaultButton is not null &&
+                  healthAllButton is not null && groupSpeedButton is not null && refreshButton is not null &&
+                  speedSize5Button is not null && speedCancelButton is not null &&
+                  healthSummaryText is not null &&
+                  searchBox.Text == window.ServerPanel.SearchText &&
+                  countryButton.Content?.ToString() == window.ServerPanel.CountryButtonText &&
+                  healthAllButton.Content?.ToString() == "تست همه" &&
+                  refreshButton.Content?.ToString() == "بروزرسانی" &&
+                  healthSummaryText.Text == window.ServerPanel.HealthSummaryText &&
+                  top20Button.Command is not null && treeButton.Command is not null &&
+                  healthDefaultButton.Command is not null && healthAllButton.Command is not null &&
+                  groupSpeedButton.Command is not null && refreshButton.Command is not null &&
+                  speedSize5Button.CommandParameter?.ToString() == "5" &&
+                  speedCancelButton.Command is not null,
+                "MiniHomeWindow server page controls are named and bound");
+            var samplePanel = BuildServerPanelSample(now);
+            window.ServerPanel.UpdateSource(samplePanel.Targets, samplePanel.Names, samplePanel.Infos, samplePanel.Records, now);
+            window.UpdateLayout();
+            Check(serverList is not null && serverList.Items.Count == 5 &&
+                  window.ServerPanel.Rows.Count == 5 &&
+                  healthSummaryText is not null && healthSummaryText.Text == window.ServerPanel.HealthSummaryText,
+                "MiniHomeWindow server list shows loaded servers");
+            window.ServerPanel.SearchText = "Amsterdam";
+            window.UpdateLayout();
+            Check(serverList is not null && serverList.Items.Count == 1 && searchBox is not null &&
+                  searchBox.Text == "Amsterdam",
+                "MiniHomeWindow server search binding updates the list");
+            window.ServerPanel.ClearFiltersCommand.Execute(null);
+            window.ServerPanel.SyncSelection("");
             window.ViewModel.SelectPanelTab(MiniPanelTab.Settings);
             window.UpdateLayout();
             Check(window.ViewModel.IsSettingsTab && !window.ViewModel.IsServersTab &&
@@ -4643,6 +5203,17 @@ internal static class Program
                 connectedDisplayName: "United States - Los Angeles 1", nowUtc: now));
             cardsWindow.ViewModel.UpdateCards(MiniTestCardsUpdate(now));
             SaveWindowContent(cardsWindow, Path.Combine(dir, "mini-panel.png"));
+            var sample = BuildServerPanelSample(now);
+            cardsWindow.ServerPanel.UpdateSource(sample.Targets, sample.Names, sample.Infos, sample.Records, now);
+            cardsWindow.ServerPanel.SetFavorites(new[] { MainLogic.FavoriteKey(sample.Targets[0]) });
+            cardsWindow.ServerPanel.SyncLive(sample.Targets[0].Key, busy: false, loggedIn: true);
+            cardsWindow.ServerPanel.SyncSelection(sample.Targets[0].Key);
+            cardsWindow.ViewModel.SelectPanelTab(MiniPanelTab.Servers);
+            cardsWindow.UpdateLayout();
+            SaveWindowContent(cardsWindow, Path.Combine(dir, "mini-panel-servers.png"));
+            cardsWindow.ServerPanel.SetTreeView(true);
+            cardsWindow.UpdateLayout();
+            SaveWindowContent(cardsWindow, Path.Combine(dir, "mini-panel-tree.png"));
         }
         catch (Exception ex)
         {

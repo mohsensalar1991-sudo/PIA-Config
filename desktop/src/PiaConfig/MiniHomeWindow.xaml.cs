@@ -1,5 +1,8 @@
 using System.ComponentModel;
+using System.Globalization;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
@@ -16,13 +19,19 @@ public partial class MiniHomeWindow : Window
     public const double MiniWindowHeight = MiniHomeLayout.MiniHeight;
 
     private readonly TrayController? _tray;
+    private readonly ServerPanelViewModel _serverPanel;
     private readonly MiniHomeViewModel _viewModel;
     private readonly DispatcherTimer _timer;
     private readonly DispatcherTimer _ipTimer;
     private ServerHealthStore _healthStore;
     private List<ServerTarget> _allTargets = new();
     private Dictionary<string, string> _displayNames = new(StringComparer.OrdinalIgnoreCase);
+    private Dictionary<string, ServerNaming.NameInfo> _nameInfos = new(StringComparer.OrdinalIgnoreCase);
     private ServerTarget? _selectedTarget;
+    private string _lastConnectedTargetKey = "";
+    private DateTimeOffset? _listFetchedAtUtc;
+    private bool _listFromCache;
+    private string _listNote = "";
     private bool _cancelRequested;
     private bool _refreshingTargets;
     private bool _spinRunning;
@@ -31,6 +40,11 @@ public partial class MiniHomeWindow : Window
     private bool _loadingIp;
     private bool _statsLoading;
     private bool _trafficActive;
+    private bool _healthTesting;
+    private bool _speedTesting;
+    private CancellationTokenSource? _healthCts;
+    private CancellationTokenSource? _speedCts;
+    private bool _syncingCountrySelection;
     private long _rxBytes;
     private long _txBytes;
     private long _prevRx;
@@ -41,6 +55,7 @@ public partial class MiniHomeWindow : Window
     private IReadOnlyList<double> _trafficSamples = new double[MiniHomeCardsService.TrafficSampleCount];
 
     public MiniHomeViewModel ViewModel => _viewModel;
+    public ServerPanelViewModel ServerPanel => _serverPanel;
 
     public MiniHomeWindow(TrayController? tray = null)
     {
@@ -62,6 +77,21 @@ public partial class MiniHomeWindow : Window
         _healthStore = ServerHealthStore.Load();
         LoadTargetsFromCache();
         var settings = SettingsStore.Load();
+        _serverPanel = new ServerPanelViewModel(
+            settings,
+            refreshList: RefreshTargetsAsync,
+            runHealthDefault: () => _ = RunHealthDefaultAsync(),
+            runHealthAll: () => _ = RunHealthAllAsync(),
+            cancelHealth: CancelHealthTest,
+            runGroupSpeed: () => _ = RunGroupSpeedTestAsync(),
+            cancelSpeed: CancelSpeedTest);
+        _serverPanel.TargetSelected += target =>
+        {
+            _selectedTarget = target;
+            RefreshView();
+        };
+        ServersContent.DataContext = _serverPanel;
+        SyncServerPanelSource(DateTimeOffset.UtcNow, settings);
         _viewModel = new MiniHomeViewModel(
             AppPaths.Version,
             connect: ConnectQuickAsync,
@@ -182,6 +212,7 @@ public partial class MiniHomeWindow : Window
         var settings = SettingsStore.Load();
         var quick = MiniHomeService.SelectQuickTarget(_allTargets, _healthStore.Records, settings, _displayNames);
         bool loggedIn = !string.IsNullOrEmpty(CredentialStore.LoadUsername());
+        var now = DateTimeOffset.UtcNow;
         var update = new MiniHomeUpdate(
             snapshot.Status,
             snapshot.StatusError,
@@ -196,32 +227,59 @@ public partial class MiniHomeWindow : Window
             snapshot.ConnectingTargetName,
             quick,
             ResolveConnectedName(snapshot.Status),
-            DateTimeOffset.UtcNow);
+            now);
         _viewModel.Update(update);
         UpdateWindowIcon(_viewModel.State);
         UpdateSpinner(_viewModel.IsSpinning);
-        UpdateCards(snapshot, quick, settings);
+        UpdateCards(snapshot, quick, settings, now);
+        _serverPanel.SyncLive(FindConnectedKey(snapshot.Status), snapshot.Busy, loggedIn);
+        _serverPanel.SyncSelection(_selectedTarget?.Key ?? "");
+        _serverPanel.SetFavorites(settings.Favorites);
+        _serverPanel.SetRecent(settings.RecentServers);
+        if (_viewModel.PanelOpen && _viewModel.IsServersTab)
+        {
+            _serverPanel.RefreshTime(now);
+        }
     }
 
-    private void UpdateCards(TrayUiSnapshot snapshot, MiniQuickTarget quick, UiSettings settings)
+    private void UpdateCards(TrayUiSnapshot snapshot, MiniQuickTarget quick, UiSettings settings, DateTimeOffset now)
     {
         var status = snapshot.Status;
-        var now = DateTimeOffset.UtcNow;
-        ServerTarget? selected = null;
-        if (status.Connected)
+        ServerTarget? connected = status.Connected
+            ? _allTargets.FirstOrDefault(t => MainLogic.MatchesConnectedServer(t, status))
+            : null;
+        if (connected is not null)
         {
-            selected = _allTargets.FirstOrDefault(t => MainLogic.MatchesConnectedServer(t, status));
+            string connectedKey = connected.Key;
+            if (!string.Equals(_lastConnectedTargetKey, connectedKey, StringComparison.OrdinalIgnoreCase))
+            {
+                _lastConnectedTargetKey = connectedKey;
+                _selectedTarget = connected;
+            }
         }
+        else
+        {
+            _lastConnectedTargetKey = "";
+        }
+        if (_selectedTarget is not null &&
+            !_allTargets.Any(t => string.Equals(t.Key, _selectedTarget.Key, StringComparison.OrdinalIgnoreCase)))
+        {
+            _selectedTarget = null;
+        }
+        ServerTarget? selected = _selectedTarget;
+        if (selected is null && connected is not null) selected = connected;
         if (selected is null && quick.Available)
         {
             selected = _allTargets.FirstOrDefault(t =>
-                string.Equals(t.RegionId, quick.RegionId, StringComparison.OrdinalIgnoreCase) &&
-                string.Equals(t.Server.Ip, quick.ServerIp, StringComparison.OrdinalIgnoreCase));
+                           string.Equals(t.RegionId, quick.RegionId, StringComparison.OrdinalIgnoreCase) &&
+                           string.Equals(t.Server.Ip, quick.ServerIp, StringComparison.OrdinalIgnoreCase)) ??
+                       _allTargets.FirstOrDefault(t =>
+                           string.Equals(t.RegionId, quick.RegionId, StringComparison.OrdinalIgnoreCase));
         }
         _selectedTarget = selected;
-        if (status.Connected && selected is not null)
+        if (connected is not null)
         {
-            var recentKey = MainLogic.FavoriteKey(selected);
+            var recentKey = MainLogic.FavoriteKey(connected);
             if (MiniHomeCardsService.RecordRecentServer(settings, recentKey))
             {
                 SettingsStore.Save(settings);
@@ -243,8 +301,8 @@ public partial class MiniHomeWindow : Window
         string publicIp = !string.IsNullOrWhiteSpace(_publicIp)
             ? _publicIp
             : (status.Connected ? status.ExitIp : "");
-        bool connected = status.Connected;
-        if (!connected && _trafficActive)
+        bool connectedNow = status.Connected;
+        if (!connectedNow && _trafficActive)
         {
             ResetTraffic();
         }
@@ -253,14 +311,14 @@ public partial class MiniHomeWindow : Window
             recentTiles,
             favoriteTiles,
             publicIp,
-            connected,
+            connectedNow,
             _rxBytes,
             _txBytes,
             _downloadSpeed,
             _uploadSpeed,
             _trafficSamples,
-            connected,
-            connected,
+            connectedNow,
+            connectedNow,
             MiniHomeCardsService.BuildProtectionToolTip());
         _viewModel.UpdateCards(cards);
     }
@@ -318,54 +376,117 @@ public partial class MiniHomeWindow : Window
             var cached = ServerListCache.TryRead();
             if (cached is null)
             {
-                _allTargets = new List<ServerTarget>();
-                _displayNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                ResetTargets();
+                _listFetchedAtUtc = null;
+                _listFromCache = false;
                 return;
             }
             var regions = PiaApi.ParseServerList(cached.Value.Raw);
             var targets = ServerHealthLogic.Flatten(regions);
-            var names = ServerNaming.BuildNames(targets);
+            var infos = ServerNaming.Describe(targets);
+            var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var pair in infos) names[pair.Key] = pair.Value.DisplayName;
             _allTargets = targets;
-            _displayNames = new Dictionary<string, string>(names, StringComparer.OrdinalIgnoreCase);
+            _displayNames = names;
+            _nameInfos = new Dictionary<string, ServerNaming.NameInfo>(infos, StringComparer.OrdinalIgnoreCase);
+            _listFetchedAtUtc = cached.Value.FetchedAtUtc;
+            _listFromCache = true;
         }
         catch (Exception ex)
         {
             AppLog.Warn("PC-8301", "mini home could not read cached server list: " + ex.GetType().Name);
-            _allTargets = new List<ServerTarget>();
-            _displayNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            ResetTargets();
+            _listFetchedAtUtc = null;
+            _listFromCache = false;
         }
+    }
+
+    private void ResetTargets()
+    {
+        _allTargets = new List<ServerTarget>();
+        _displayNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        _nameInfos = new Dictionary<string, ServerNaming.NameInfo>(StringComparer.OrdinalIgnoreCase);
     }
 
     private void ReloadLocalState()
     {
         _healthStore = ServerHealthStore.Load();
         LoadTargetsFromCache();
+        SyncServerPanelSource(DateTimeOffset.UtcNow, SettingsStore.Load());
+    }
+
+    private void SyncServerPanelSource(DateTimeOffset now, UiSettings? settings = null)
+    {
+        var current = settings ?? SettingsStore.Load();
+        _serverPanel.UpdateSource(_allTargets, _displayNames, _nameInfos, _healthStore.Records, now);
+        _serverPanel.SetFavorites(current.Favorites);
+        _serverPanel.SetRecent(current.RecentServers);
+        _serverPanel.SetListMeta(_listFetchedAtUtc, _listFromCache, _listNote);
+    }
+
+    private string FindConnectedKey(QuickStatus? status)
+    {
+        if (status is null || !status.Connected) return "";
+        return _allTargets.FirstOrDefault(t => MainLogic.MatchesConnectedServer(t, status))?.Key ?? "";
+    }
+
+    private ServerTarget? FindTarget(string? key)
+    {
+        if (string.IsNullOrWhiteSpace(key)) return null;
+        return _allTargets.FirstOrDefault(t => string.Equals(t.Key, key, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private ServerTarget? TargetFromSender(object sender)
+    {
+        return (sender as FrameworkElement)?.DataContext is ServerPanelRow row ? FindTarget(row.TargetKey) : null;
     }
 
     private async Task RefreshTargetsAsync()
     {
         if (_refreshingTargets) return;
         _refreshingTargets = true;
+        _serverPanel.SetRefreshing(true);
         try
         {
             var list = await Task.Run(() => PiaApi.GetServerListAsync());
             var loaded = await Task.Run(() =>
             {
                 var targets = ServerHealthLogic.Flatten(list.Regions);
-                var names = ServerNaming.BuildNames(targets);
-                return (Targets: targets, Names: names);
+                var infos = ServerNaming.Describe(targets);
+                var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var pair in infos) names[pair.Key] = pair.Value.DisplayName;
+                return (Targets: targets, Names: names, Infos: infos);
             });
             _allTargets = loaded.Targets;
             _displayNames = new Dictionary<string, string>(loaded.Names, StringComparer.OrdinalIgnoreCase);
+            _nameInfos = new Dictionary<string, ServerNaming.NameInfo>(loaded.Infos, StringComparer.OrdinalIgnoreCase);
+            var settings = SettingsStore.Load();
+            if (MainLogic.MigrateFavorites(settings, _allTargets))
+            {
+                SettingsStore.Save(settings);
+            }
+            _listFetchedAtUtc = list.FetchedAtUtc;
+            _listFromCache = list.FromCache && !list.UsingFreshCache;
+            _listNote = !list.FromCache
+                ? "فهرست سرورها بروزرسانی شد."
+                : (list.UsingFreshCache
+                    ? "فهرست سرورها از نسخه ذخیره شده تازه بارگذاری شد."
+                    : "بروزرسانی آنلاین ناموفق بود؛ آخرین نسخه ذخیره شده استفاده شد.");
+            SyncServerPanelSource(DateTimeOffset.UtcNow, settings);
             RefreshView();
         }
         catch (Exception ex)
         {
             AppLog.Warn("PC-8302", "mini home server list refresh failed: " + ex.GetType().Name);
+            _listNote = _allTargets.Count > 0
+                ? "بروزرسانی فهرست سرورها ناموفق بود؛ فهرست قبلی حفظ شد."
+                : "بروزرسانی فهرست سرورها ناموفق بود.";
+            _serverPanel.SetListMeta(_listFetchedAtUtc, _listFromCache, _listNote);
         }
         finally
         {
             _refreshingTargets = false;
+            _serverPanel.SetRefreshing(false);
         }
     }
 
@@ -500,12 +621,18 @@ public partial class MiniHomeWindow : Window
 
     private async void ServerTile_Click(object sender, RoutedEventArgs e)
     {
-        if ((sender as FrameworkElement)?.DataContext is not MiniServerTile tile || _tray is null) return;
+        if ((sender as FrameworkElement)?.DataContext is not MiniServerTile tile) return;
         var target = _allTargets.FirstOrDefault(t =>
             string.Equals(t.RegionId, tile.RegionId, StringComparison.OrdinalIgnoreCase) &&
             string.Equals(t.Server.Ip, tile.ServerIp, StringComparison.OrdinalIgnoreCase) &&
             string.Equals(t.Server.Cn, tile.ServerCn, StringComparison.OrdinalIgnoreCase));
         if (target is null) return;
+        await ConnectToTargetAsync(target);
+    }
+
+    private async Task ConnectToTargetAsync(ServerTarget target)
+    {
+        if (_tray is null) return;
         try
         {
             var snapshot = _tray.GetUiSnapshot();
@@ -538,10 +665,367 @@ public partial class MiniHomeWindow : Window
         }
         catch (Exception ex)
         {
-            AppLog.Warn("PC-8306", "mini home tile connect failed: " + ex.GetType().Name);
+            AppLog.Warn("PC-8306", "mini home server connect failed: " + ex.GetType().Name);
         }
         finally
         {
+            RefreshView();
+        }
+    }
+
+    private void ServerRow_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not ServerPanelRow row || !row.IsServer) return;
+        if ((Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
+        {
+            _serverPanel.ToggleSpeedSelection(row.TargetKey);
+            e.Handled = true;
+            return;
+        }
+        _serverPanel.SelectTarget(row.TargetKey);
+        if (e.ClickCount == 2)
+        {
+            e.Handled = true;
+            var target = FindTarget(row.TargetKey);
+            if (target is not null) _ = ConnectToTargetAsync(target);
+        }
+    }
+
+    private async void ServerRowConnect_Click(object sender, RoutedEventArgs e)
+    {
+        var target = TargetFromSender(sender);
+        if (target is null) return;
+        _serverPanel.SelectTarget(target.Key);
+        await ConnectToTargetAsync(target);
+    }
+
+    private void ServerRowFavorite_Click(object sender, RoutedEventArgs e)
+    {
+        var target = TargetFromSender(sender);
+        if (target is null) return;
+        try
+        {
+            var settings = SettingsStore.Load();
+            MainLogic.ToggleFavorite(settings, target);
+            SettingsStore.Save(settings);
+            _serverPanel.SetFavorites(settings.Favorites);
+            RefreshView();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("PC-8307", "mini home favorite toggle failed: " + ex.GetType().Name);
+        }
+    }
+
+    private async void ServerRowPing_Click(object sender, RoutedEventArgs e)
+    {
+        var target = TargetFromSender(sender);
+        if (target is null) return;
+        _serverPanel.SelectTarget(target.Key);
+        await RunHealthTestsAsync(new List<ServerTarget> { target }, "تست پینگ " + DisplayNameFor(target));
+    }
+
+    private async void ServerRowSpeed_Click(object sender, RoutedEventArgs e)
+    {
+        var target = TargetFromSender(sender);
+        if (target is null) return;
+        _serverPanel.SelectTarget(target.Key);
+        await RunSpeedTestsAsync(new List<ServerTarget> { target });
+    }
+
+    private void CountryGroup_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not ServerPanelRow row || !row.IsGroup) return;
+        _serverPanel.ToggleCountry(row.CountryCode);
+    }
+
+    private void CountryList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_syncingCountrySelection) return;
+        if (sender is not ListBox list || list.SelectedItem is not ServerPanelCountryOption option) return;
+        _serverPanel.SetCountry(option.Code);
+        _serverPanel.CloseCountryPicker();
+        _syncingCountrySelection = true;
+        try
+        {
+            list.SelectedIndex = -1;
+        }
+        finally
+        {
+            _syncingCountrySelection = false;
+        }
+    }
+
+    private void SpeedSize_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button button) return;
+        if (!long.TryParse(button.CommandParameter?.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var mb) || mb <= 0) return;
+        _serverPanel.SetSpeedSizeMb(mb);
+        PersistServerPanelSettings();
+    }
+
+    private void PersistServerPanelSettings()
+    {
+        try
+        {
+            var settings = SettingsStore.Load();
+            _serverPanel.SaveTo(settings);
+            SettingsStore.Save(settings);
+        }
+        catch
+        {
+            // settings persistence is best effort
+        }
+    }
+
+    private async Task RunHealthDefaultAsync()
+    {
+        if (_healthTesting || _speedTesting) return;
+        var settings = SettingsStore.Load();
+        var targets = ServerHealthLogic.BuildDefaultTestSet(
+            _allTargets,
+            settings.Favorites,
+            _healthStore.Records,
+            DateTimeOffset.UtcNow,
+            ServerHealthLogic.FailureCooldown);
+        if (targets.Count == 0)
+        {
+            _serverPanel.SetHealthStatus("سروری برای تست پیش فرض انتخاب نشد؛ فهرست خالی است یا همه سرورها اخیرا ناموفق بوده اند.");
+            return;
+        }
+        await RunHealthTestsAsync(targets, "تست پیش فرض");
+    }
+
+    private async Task RunHealthAllAsync()
+    {
+        if (_healthTesting || _speedTesting) return;
+        var targets = ServerHealthLogic.BuildFullTestSet(_allTargets);
+        if (targets.Count == 0)
+        {
+            _serverPanel.SetHealthStatus("فهرست سرورها خالی است.");
+            return;
+        }
+        bool answer = AppDialog.Confirm(
+            this,
+            "تست همه",
+            "همه " + MainLogic.Ltr(targets.Count.ToString(CultureInfo.InvariantCulture)) +
+            " سرور تست می شوند و ممکن است چند دقیقه طول بکشد. ادامه می دهید؟",
+            defaultYes: false,
+            yesText: "شروع تست",
+            noText: "انصراف");
+        if (!answer) return;
+        await RunHealthTestsAsync(targets, "تست همه");
+    }
+
+    private void CancelHealthTest()
+    {
+        if (!_healthTesting) return;
+        var cts = _healthCts;
+        if (cts is null) return;
+        try
+        {
+            cts.Cancel();
+        }
+        catch
+        {
+        }
+        _serverPanel.SetHealthStatus("در حال لغو تست…");
+    }
+
+    private async Task RunHealthTestsAsync(List<ServerTarget> targets, string label)
+    {
+        if (_healthTesting || _speedTesting || targets.Count == 0) return;
+        _healthTesting = true;
+        var cts = new CancellationTokenSource();
+        _healthCts = cts;
+        _serverPanel.BeginHealthTest(label, targets.Count);
+        var progress = new Progress<HealthProgress>(p => _serverPanel.UpdateHealthProgress(label, p));
+        List<HealthTestResult> results = new();
+        string? errorText = null;
+        bool canceled = false;
+        try
+        {
+            var tester = new HealthTester();
+            results = await Task.Run(() => tester.RunAsync(targets, progress, cts.Token, 4));
+        }
+        catch (Exception ex)
+        {
+            errorText = ex is PiaStepException p ? UserMessages.PersianError(p.Code) : "خطای نامشخص";
+            AppLog.Error("PC-6010", "health test run failed: " + ex.GetType().Name);
+        }
+        finally
+        {
+            canceled = cts.IsCancellationRequested;
+            try { cts.Dispose(); } catch { }
+            _healthCts = null;
+            _healthTesting = false;
+        }
+        var now = DateTimeOffset.UtcNow;
+        MainWindowService.ApplyHealthResults(_healthStore, results, now);
+        _healthStore.Save();
+        _serverPanel.UpdateHealth(_healthStore.Records, now);
+        _serverPanel.EndHealthTest(MainWindowService.BuildHealthFinalStatus(label, targets.Count, results, errorText, canceled));
+        RefreshView();
+    }
+
+    private async Task RunGroupSpeedTestAsync()
+    {
+        if (_healthTesting || _speedTesting) return;
+        var targets = MainWindowService.SelectSpeedTargets(
+            _allTargets,
+            _serverPanel.SpeedSelectionKeys.ToList(),
+            _selectedTarget);
+        if (targets.Count == 0)
+        {
+            _serverPanel.SetSpeedStatus("برای تست سرعت یک یا چند سرور را انتخاب کنید.");
+            return;
+        }
+        await RunSpeedTestsAsync(targets);
+    }
+
+    private void CancelSpeedTest()
+    {
+        if (!_speedTesting) return;
+        var cts = _speedCts;
+        if (cts is null) return;
+        try
+        {
+            cts.Cancel();
+        }
+        catch
+        {
+        }
+        _serverPanel.SetSpeedStatus("در حال لغو تست سرعت…");
+    }
+
+    private async Task RunSpeedTestsAsync(List<ServerTarget> targets)
+    {
+        if (_speedTesting || _healthTesting || targets.Count == 0) return;
+        long bytes = SpeedTester.ClampBytes(_serverPanel.SpeedDownloadBytes);
+        var snapshot = _tray?.GetUiSnapshot() ?? ReadStandaloneSnapshot();
+        var status = snapshot.Status;
+        bool loggedIn = !string.IsNullOrEmpty(CredentialStore.LoadUsername());
+        bool singleConnected = targets.Count == 1 && MainLogic.MatchesConnectedServer(targets[0], status);
+        if (!singleConnected)
+        {
+            if (!loggedIn)
+            {
+                _serverPanel.SetSpeedStatus("برای تست سرورهای دیگر ابتدا وارد حساب کاربری شوید.");
+                return;
+            }
+            if (!File.Exists(Path.Combine(AppPaths.BaseDir, "wireproxy-awg.exe")))
+            {
+                _serverPanel.SetSpeedStatus("ابزار wireproxy-awg.exe در کنار برنامه پیدا نشد.");
+                return;
+            }
+        }
+        if (targets.Count > 1)
+        {
+            string approx = SpeedTester.FormatSizeMb(bytes * targets.Count);
+            bool go = AppDialog.Confirm(
+                this,
+                "تست سرعت چند سرور",
+                "تست سرعت " + MainLogic.Ltr(targets.Count.ToString(CultureInfo.InvariantCulture)) +
+                " سرور به صورت پشت سر هم انجام می شود." + "\n" +
+                "حجم هر سرور: " + MainLogic.Ltr(SpeedTester.FormatSizeMb(bytes)) + " مگابایت" + "\n" +
+                "مصرف تقریبی کل: " + MainLogic.Ltr(approx) + " مگابایت" + "\n" +
+                "تست از طریق wireproxy-awg انجام می شود و اتصال فعلی قطع نمی شود." + "\n" +
+                "ادامه می دهید؟",
+                defaultYes: true,
+                yesText: "شروع تست",
+                noText: "انصراف");
+            if (!go) return;
+        }
+        _speedTesting = true;
+        var cts = new CancellationTokenSource();
+        _speedCts = cts;
+        _serverPanel.BeginSpeedTest(bytes);
+        var summary = new List<string>();
+        var failures = new List<string>();
+        var successesForStore = new List<(ServerTarget Target, SpeedTestResult Result)>();
+        bool canceled = false;
+        string finalStatus = "";
+        try
+        {
+            for (int i = 0; i < targets.Count; i++)
+            {
+                if (cts.IsCancellationRequested)
+                {
+                    canceled = true;
+                    break;
+                }
+                var target = targets[i];
+                int index = i;
+                string targetLabel = DisplayNameFor(target) + " — " + target.Server.Ip;
+                _serverPanel.SetSpeedBusyTarget(target.Key);
+                _serverPanel.SetSpeedStatus(
+                    "تست سرعت " + MainLogic.Ltr((i + 1).ToString(CultureInfo.InvariantCulture)) + " از " +
+                    MainLogic.Ltr(targets.Count.ToString(CultureInfo.InvariantCulture)) + ": " +
+                    MainLogic.Ltr(targetLabel));
+                var progress = new Progress<SpeedTestProgress>(p =>
+                    _serverPanel.UpdateSpeedProgress(targetLabel, index, targets.Count, bytes, p));
+                SpeedTestResult result;
+                try
+                {
+                    var token = cts.Token;
+                    if (singleConnected)
+                    {
+                        result = await Task.Run(() => new SpeedTester(bytes).RunAsync(progress, token), token);
+                    }
+                    else
+                    {
+                        result = await Task.Run(() => new WireproxySpeedTester(bytes).RunAsync(target, progress, token), token);
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    canceled = true;
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    result = new SpeedTestResult { Ok = false, Error = ex.GetType().Name + ": " + ex.Message };
+                }
+                if (result.Canceled)
+                {
+                    canceled = true;
+                    break;
+                }
+                if (result.Ok)
+                {
+                    summary.Add(MainLogic.Ltr(targetLabel) + ": " +
+                                MainLogic.Ltr(result.DownloadMbps.ToString("0.00", CultureInfo.InvariantCulture) + " Mbps") +
+                                " — تاخیر " +
+                                MainLogic.Ltr(result.LatencyMs.ToString(CultureInfo.InvariantCulture) + " ms"));
+                    successesForStore.Add((target, result));
+                    AppLog.Info("PC-6101", $"speed test ok target={target.RegionId}/{target.Server.Ip} mbps={result.DownloadMbps.ToString("0.00", CultureInfo.InvariantCulture)} latencyMs={result.LatencyMs}");
+                }
+                else
+                {
+                    string err = MainWindowService.DescribeSpeedError(result.Error);
+                    failures.Add(MainLogic.Ltr(targetLabel) + ": " + err);
+                    AppLog.Warn("PC-6100", $"speed test failed target={target.RegionId}/{target.Server.Ip} error={result.Error}");
+                }
+                _serverPanel.UpdateSpeedProgress(targetLabel, index, targets.Count, bytes, new SpeedTestProgress
+                {
+                    Phase = "download",
+                    BytesRead = bytes,
+                    TotalBytes = bytes,
+                    Mbps = result.Ok ? result.DownloadMbps : 0,
+                });
+            }
+        }
+        finally
+        {
+            MainWindowService.ApplySpeedResults(_healthStore, successesForStore, DateTimeOffset.UtcNow);
+            if (successesForStore.Count > 0) _healthStore.Save();
+            finalStatus = MainWindowService.BuildSpeedSummary(canceled, summary, failures);
+            _speedTesting = false;
+            _speedCts = null;
+            try { cts.Dispose(); } catch { }
+            var now = DateTimeOffset.UtcNow;
+            _serverPanel.UpdateHealth(_healthStore.Records, now);
+            _serverPanel.EndSpeedTest(finalStatus);
             RefreshView();
         }
     }
@@ -555,6 +1039,7 @@ public partial class MiniHomeWindow : Window
             var settings = SettingsStore.Load();
             MainLogic.ToggleFavorite(settings, target);
             SettingsStore.Save(settings);
+            _serverPanel.SetFavorites(settings.Favorites);
             RefreshView();
         }
         catch (Exception ex)
@@ -650,6 +1135,7 @@ public partial class MiniHomeWindow : Window
                 settings.MiniWindowTop = bounds.Top;
             }
             settings.NewUiCardsExpanded = _viewModel.CardsExpanded || _viewModel.PanelOpen;
+            _serverPanel.SaveTo(settings);
             SettingsStore.Save(settings);
         }
         catch

@@ -96,7 +96,7 @@ and Setup smoke tests.
 
 ## Main window
 
-### Experimental new UI (0.9.5)
+### Experimental new UI (0.9.6)
 
 A new XAML/MVVM window (design reference `desktop/design/PiaConfig-Design-v6_1.html`) lives beside
 the current window behind the `featureFlags.newUi` setting in `settings.json` (all flags are off by
@@ -112,8 +112,13 @@ the new window has «رابط قبلی» to switch back, and only one main windo
   successful connections). The cards arrow collapses back to Mini Home. The selected view mode and
   window position are saved in `settings.json`; the panel always starts closed.
 - **Panel (1020x744):** the «پنل» button opens the panel beside the cards with the server, account,
-  settings and events tabs; page contents are filled in the following planned milestones while the
-  current window remains available as the fallback.
+  settings and events tabs. The servers page provides a virtualized continuous list and a country
+  tree view, search, country/status/favorites/fast/stream/recent/top-20-low-latency filters and clear
+  filters, name/latency/speed sorting, connect/favorite/ping/speed row actions, background health
+  tests (default and all) with progress and cancel, single and group speed tests with 5/20/50/100 MB
+  size options and cancel, server list refresh with last-updated text, and favorite/recent
+  persistence. The account, settings and events pages are filled in the following planned milestones
+  while the current window remains available as the fallback.
 - Tray click, close to tray, single-instance show and saved window position work for the new window.
 
 The tray menu's «باز کردن پنجرهٔ اصلی» opens the main window (Persian RTL):
