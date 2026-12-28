@@ -68,6 +68,12 @@ jobs:
             @{ Name = 'mini-panel-servers'; State = 'on'; Logged = $true; Mode = 'panel'; Tab = 0; Tree = $false; W = 1020; H = 744 },
             @{ Name = 'mini-panel-tree'; State = 'on'; Logged = $true; Mode = 'panel'; Tab = 0; Tree = $true; W = 1020; H = 744 },
             @{ Name = 'mini-panel-settings'; State = 'on'; Logged = $true; Mode = 'panel'; Tab = 3; Tree = $false; W = 1020; H = 744 },
+            @{ Name = 'mini-panel-settings-connection'; State = 'on'; Logged = $true; Mode = 'panel'; Tab = 3; Tree = $false; W = 1020; H = 744; SetTab = 1 },
+            @{ Name = 'mini-panel-settings-bypass'; State = 'on'; Logged = $true; Mode = 'panel'; Tab = 3; Tree = $false; W = 1020; H = 744; SetTab = 2 },
+            @{ Name = 'mini-panel-settings-general'; State = 'on'; Logged = $true; Mode = 'panel'; Tab = 3; Tree = $false; W = 1020; H = 744; SetTab = 3 },
+            @{ Name = 'mini-panel-settings-usage'; State = 'on'; Logged = $true; Mode = 'panel'; Tab = 3; Tree = $false; W = 1020; H = 744; SetTab = 4 },
+            @{ Name = 'mini-panel-settings-data'; State = 'on'; Logged = $true; Mode = 'panel'; Tab = 3; Tree = $false; W = 1020; H = 744; SetTab = 5 },
+            @{ Name = 'mini-panel-settings-about'; State = 'on'; Logged = $true; Mode = 'panel'; Tab = 3; Tree = $false; W = 1020; H = 744; SetTab = 6 },
             @{ Name = 'mini-panel-account'; State = 'on'; Logged = $true; Mode = 'panel'; Tab = 2; Tree = $false; W = 1020; H = 744 },
             @{ Name = 'mini-panel-events'; State = 'on'; Logged = $true; Mode = 'panel'; Tab = 1; Tree = $false; W = 1020; H = 744 }
           )
@@ -77,7 +83,8 @@ jobs:
               $treeJs = if ($item.Tree) { 'true' } else { 'false' }
               $cardsJs = if ($item.Mode -ne 'mini') { 'true' } else { 'false' }
               $openJs = if ($item.Mode -eq 'panel') { 'true' } else { 'false' }
-              $script = "setTheme('$theme'); logged=$loggedJs; demoSet('$($item.State)'); viewMode='$($item.Mode)'; cardsExpanded=$cardsJs; openP=$openJs; panelFrom='mini'; tab=$($item.Tab); treeView=$treeJs; setTab=0; draw();"
+              $setTab = if ($item.ContainsKey('SetTab')) { $item.SetTab } else { 0 }
+              $script = "setTheme('$theme'); logged=$loggedJs; demoSet('$($item.State)'); viewMode='$($item.Mode)'; cardsExpanded=$cardsJs; openP=$openJs; panelFrom='mini'; tab=$($item.Tab); treeView=$treeJs; setTab=$setTab; draw();"
               $injected = "<style>body{padding:16px !important;gap:0 !important}.demo,.note,.dnote,.showcase{display:none !important}</style><script>localStorage.clear();$script</script></body>"
               $src = Join-Path $designDir ("design-{0}-{1}.html" -f $theme, $item.Name)
               $out = Join-Path $outDir ("design-{0}-{1}.png" -f $theme, $item.Name)

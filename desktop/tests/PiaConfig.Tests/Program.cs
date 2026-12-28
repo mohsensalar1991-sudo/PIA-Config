@@ -4395,13 +4395,13 @@ internal static class Program
 
         int connects = 0, cancels = 0, disconnects = 0, panels = 0, logins = 0;
         var vm = new MiniHomeViewModel(
-            "0.10.0",
+            "0.11.0",
             connect: () => { connects++; return Task.CompletedTask; },
             cancelConnect: () => { cancels++; return Task.CompletedTask; },
             disconnect: () => { disconnects++; return Task.CompletedTask; },
             openPanel: () => panels++,
             openLogin: () => logins++);
-        Check(vm.VersionText == "نسخه " + MainLogic.Ltr("0.10.0"), "MiniHomeViewModel version text comes from the app and uses Ltr");
+        Check(vm.VersionText == "نسخه " + MainLogic.Ltr("0.11.0"), "MiniHomeViewModel version text comes from the app and uses Ltr");
 
         var texts = new List<string>();
         void Collect()
@@ -6094,27 +6094,39 @@ internal static class Program
         };
     }
 
-    private static MiniCardsUpdate MiniTestCardsUpdate(DateTimeOffset now)
+    private static MiniCardsUpdate MiniTestCardsUpdate(DateTimeOffset now, int favoriteCount = 1, bool highPing = false)
     {
+        string latencyA = highPing ? MainLogic.Ltr("720 ms") : MainLogic.Ltr("120 ms");
+        string latencyB = highPing ? MainLogic.Ltr("430 ms") : MainLogic.Ltr("220 ms");
+        StatusTone toneA = highPing ? StatusTone.Error : StatusTone.Success;
+        StatusTone toneB = highPing ? StatusTone.Accent : StatusTone.Accent;
         string nameA = "United States - Los Angeles 1";
         string nameB = "Netherlands - Amsterdam 1";
         var selected = new MiniSelectedServer(true, MainLogic.Ltr(nameA), "US",
-            MainLogic.Ltr("120 ms"), StatusTone.Success, true, false, MainLogic.Ltr(nameA));
+            latencyA, toneA, true, false, MainLogic.Ltr(nameA));
         var recent = new[]
         {
             new MiniServerTile(MainLogic.Ltr(nameA), MainLogic.Ltr("Los Angeles"), "US",
-                MainLogic.Ltr("120 ms"), StatusTone.Success, "us_california", "147.90.21.29", "Server-1", true,
+                latencyA, toneA, "us_california", "147.90.21.29", "Server-1", true,
                 MainLogic.Ltr(nameA)),
             new MiniServerTile(MainLogic.Ltr(nameB), MainLogic.Ltr("Amsterdam"), "NL",
-                MainLogic.Ltr("220 ms"), StatusTone.Accent, "nl_amsterdam", "1.2.3.4", "Server-2", false,
+                latencyB, toneB, "nl_amsterdam", "1.2.3.4", "Server-2", false,
                 MainLogic.Ltr(nameB)),
         };
-        var favorites = new[]
+        string[] favCountries = { "US", "NL", "DE", "TR", "GB", "CA", "FR", "JP", "SE", "CH" };
+        string[] favRegions = { "us_california", "nl_amsterdam", "de_berlin", "tr", "uk_london", "ca_toronto", "fr_paris", "jp_tokyo", "se_stockholm", "ch_zurich" };
+        string[] favNames = { "United States - Los Angeles 1", "Netherlands - Amsterdam 1", "Germany - Berlin 1", "Turkey - Istanbul 1", "United Kingdom - London 1", "Canada - Toronto 1", "France - Paris 1", "Japan - Tokyo 1", "Sweden - Stockholm 1", "Switzerland - Zurich 1" };
+        var favorites = new List<MiniServerTile>();
+        int count = Math.Clamp(favoriteCount, 1, 10);
+        for (int i = 0; i < count; i++)
         {
-            new MiniServerTile(MainLogic.Ltr(nameA), MainLogic.Ltr("Los Angeles"), "US",
-                MainLogic.Ltr("120 ms"), StatusTone.Success, "us_california", "147.90.21.29", "Server-1", true,
-                MainLogic.Ltr(nameA)),
-        };
+            string name = favNames[i];
+            string latency = highPing ? MainLogic.Ltr((680 + i * 45) + " ms") : MainLogic.Ltr((110 + i * 35) + " ms");
+            StatusTone tone = highPing ? (i < 3 ? StatusTone.Accent : StatusTone.Error) : (i < 3 ? StatusTone.Success : StatusTone.Accent);
+            favorites.Add(new MiniServerTile(MainLogic.Ltr(name), MainLogic.Ltr("City"), favCountries[i],
+                latency, tone, favRegions[i], "203.0.113." + (i + 10), "Server-" + (i + 1), i == 0,
+                MainLogic.Ltr(name)));
+        }
         return new MiniCardsUpdate(
             selected,
             recent,
@@ -6131,7 +6143,7 @@ internal static class Program
             MiniHomeCardsService.BuildProtectionToolTip());
     }
 
-    private static void SaveWindowContent(MiniHomeWindow window, string path)
+    private static void SaveWindowContent(Window window, string path)
     {
         window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Render);
         window.UpdateLayout();
@@ -6756,6 +6768,10 @@ internal static class Program
                         connectedDisplayName: "United States - Los Angeles 1", nowUtc: now));
                     cardsWindow.ViewModel.UpdateCards(MiniTestCardsUpdate(now));
                     SaveWindowContent(cardsWindow, Path.Combine(dir, prefix + "mini-cards.png"));
+                    cardsWindow.ViewModel.UpdateCards(MiniTestCardsUpdate(now, favoriteCount: 10));
+                    SaveWindowContent(cardsWindow, Path.Combine(dir, prefix + "mini-cards-10-favorites.png"));
+                    cardsWindow.ViewModel.UpdateCards(MiniTestCardsUpdate(now, highPing: true));
+                    SaveWindowContent(cardsWindow, Path.Combine(dir, prefix + "mini-cards-high-ping.png"));
                     cardsWindow.ViewModel.PanelCommand.Execute(null);
                     cardsWindow.UpdateLayout();
                     cardsWindow.ViewModel.Update(MiniTestUpdate(status: connected,
@@ -6773,10 +6789,73 @@ internal static class Program
                     cardsWindow.ServerPanel.SetTreeView(true);
                     cardsWindow.UpdateLayout();
                     SaveWindowContent(cardsWindow, Path.Combine(dir, prefix + "mini-panel-tree.png"));
+                    cardsWindow.ServerPanel.SetTreeView(false);
+                    var highRecords = new Dictionary<string, ServerHealthRecord>(StringComparer.OrdinalIgnoreCase);
+                    int latencyIndex = 0;
+                    foreach (var kv in sample.Records)
+                    {
+                        long ms = 340 + latencyIndex * 145;
+                        highRecords[kv.Key] = new ServerHealthRecord
+                        {
+                            ServerKey = kv.Value.ServerKey,
+                            Healthy = kv.Value.Healthy,
+                            LatencyMs = ms,
+                            TestedAtUtc = now.AddMinutes(-5),
+                        };
+                        latencyIndex++;
+                    }
+                    cardsWindow.ServerPanel.UpdateSource(sample.Targets, sample.Names, sample.Infos, highRecords, now);
+                    cardsWindow.UpdateLayout();
+                    SaveWindowContent(cardsWindow, Path.Combine(dir, prefix + "mini-panel-servers-high-ping.png"));
+                    var manyTargets = new List<ServerTarget>();
+                    string[] favCodes = { "US", "NL", "DE", "TR", "GB", "CA", "FR", "JP", "SE", "CH", "IT", "ES", "AT", "BE", "AU", "BR", "IN", "SG", "KR", "MX" };
+                    for (int i = 0; i < 40; i++)
+                    {
+                        string code = favCodes[i % favCodes.Length];
+                        manyTargets.Add(MakeServerPanelTarget(code.ToLowerInvariant() + "_favorite_" + i,
+                            code + " Favorite " + (i + 1), code, "10.9." + (i + 1) + ".1", "Fav-" + (i + 1)));
+                    }
+                    var manyNames = ServerNaming.BuildNames(manyTargets);
+                    var manyInfos = ServerNaming.Describe(manyTargets);
+                    var manyRecords = new Dictionary<string, ServerHealthRecord>(StringComparer.OrdinalIgnoreCase);
+                    for (int i = 0; i < manyTargets.Count; i++)
+                    {
+                        manyRecords[manyTargets[i].Key] = new ServerHealthRecord
+                        {
+                            ServerKey = manyTargets[i].Key,
+                            Healthy = true,
+                            LatencyMs = 80 + (i % 8) * 65,
+                            TestedAtUtc = now.AddMinutes(-5),
+                        };
+                    }
+                    cardsWindow.ServerPanel.UpdateSource(manyTargets, manyNames, manyInfos, manyRecords, now);
+                    cardsWindow.ServerPanel.SetFavorites(manyTargets.Select(MainLogic.FavoriteKey).ToList());
+                    cardsWindow.ServerPanel.ClearFiltersCommand.Execute(null);
+                    cardsWindow.ServerPanel.ToggleFavoritesOnlyCommand.Execute(null);
+                    cardsWindow.UpdateLayout();
+                    SaveWindowContent(cardsWindow, Path.Combine(dir, prefix + "mini-panel-favorites-40.png"));
+                    cardsWindow.ServerPanel.ClearFiltersCommand.Execute(null);
+                    cardsWindow.ServerPanel.UpdateSource(sample.Targets, sample.Names, sample.Infos, sample.Records, now);
+                    cardsWindow.ServerPanel.SetFavorites(new[] { MainLogic.FavoriteKey(sample.Targets[0]) });
                     cardsWindow.ViewModel.SelectPanelTab(MiniPanelTab.Settings);
                     cardsWindow.SettingsPanel.SelectTab(SettingsPageTab.Appearance);
                     cardsWindow.UpdateLayout();
                     SaveWindowContent(cardsWindow, Path.Combine(dir, prefix + "mini-panel-settings.png"));
+                    foreach (var settingsTab in new[]
+                    {
+                        (SettingsPageTab.Connection, "connection"),
+                        (SettingsPageTab.Bypass, "bypass"),
+                        (SettingsPageTab.General, "general"),
+                        (SettingsPageTab.Usage, "usage"),
+                        (SettingsPageTab.Data, "data"),
+                        (SettingsPageTab.About, "about"),
+                    })
+                    {
+                        cardsWindow.SettingsPanel.SelectTab(settingsTab.Item1);
+                        if (settingsTab.Item1 == SettingsPageTab.Usage) cardsWindow.SettingsPanel.RefreshUsage(now);
+                        cardsWindow.UpdateLayout();
+                        SaveWindowContent(cardsWindow, Path.Combine(dir, prefix + "mini-panel-settings-" + settingsTab.Item2 + ".png"));
+                    }
                     cardsWindow.ViewModel.SelectPanelTab(MiniPanelTab.Account);
                     cardsWindow.AccountPanel.SyncLogin("sample-user", now.AddHours(-2), now);
                     cardsWindow.UpdateLayout();
@@ -6786,9 +6865,30 @@ internal static class Program
                     {
                         new ImportantEvent(now.AddMinutes(-5), "INFO", "PC-3100", "اتصال برقرار شد — IP خروج: 203.0.113.5"),
                         new ImportantEvent(now.AddMinutes(-10), "ERR", "PC-3006", "تایید اتصال تونل در زمان مقرر انجام نشد"),
+                        new ImportantEvent(now.AddMinutes(-12), "INFO", "PC-8120", ImportantEvents.SelectImportant(new[]
+                        {
+                            "2026-01-02T03:00:00Z [WARN] [PC-8120] tunnel monitor: reconnecting reason=dead-server region=us_washington_dc previous_server=203.0.113.9",
+                        }, 1)[0].Text),
                     }, resetPage: true);
                     cardsWindow.UpdateLayout();
                     SaveWindowContent(cardsWindow, Path.Combine(dir, prefix + "mini-panel-events.png"));
+                    try
+                    {
+                        MessageCenter.Clear();
+                        MessageCenter.Add("اتصال برقرار شد", "United States - Los Angeles 1", ToastTone.Success);
+                        MessageCenter.Add("بروزرسانی فهرست سرورها", "فهرست ذخیره شده تازه بارگذاری شد.", ToastTone.Warning);
+                        MessageCenter.Add("اتصال قطع شد", "تنظیمات اینترنت به حالت عادی برگشت.", ToastTone.Info);
+                        var dialog = AppDialog.CreateMessageCenterWindow(cardsWindow);
+                        dialog.Show();
+                        dialog.UpdateLayout();
+                        SaveWindowContent(dialog, Path.Combine(dir, prefix + "message-center-dialog.png"));
+                        dialog.Close();
+                        MessageCenter.Clear();
+                    }
+                    catch (Exception ex)
+                    {
+                        Console.WriteLine("SCREENSHOT FAIL " + prefix + "message-center-dialog: " + ex.GetType().Name + ": " + ex.Message);
+                    }
                 }
                 catch (Exception ex)
                 {

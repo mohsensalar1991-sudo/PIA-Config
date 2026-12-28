@@ -354,6 +354,12 @@ public static class AppDialog
     /// <summary>Themed "پیام ها" message center dialog listing the toasts shown in this session.</summary>
     public static void ShowMessageCenter(Window? owner)
     {
+        var window = CreateMessageCenterWindow(owner);
+        window.ShowDialog();
+    }
+
+    internal static Window CreateMessageCenterWindow(Window? owner)
+    {
         var settings = SettingsStore.Load();
         var theme = UiTheme.LoadThemeResources(UiTheme.ResolveThemeMode(settings.ThemeMode));
         var windowBg = ResourceBrush(theme, "UiWindowBrush", Brushes.Black);
@@ -593,7 +599,7 @@ public static class AppDialog
             }
         };
         Refresh();
-        window.ShowDialog();
+        return window;
     }
 
     private static int Show(Window? owner, string title, string message, Tone tone, IReadOnlyList<ButtonSpec> buttons, int cancelResult)
