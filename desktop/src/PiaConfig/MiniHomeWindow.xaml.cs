@@ -242,9 +242,9 @@ public partial class MiniHomeWindow : Window
 
     private void OnSettingsCardsChanged()
     {
+        PersistUiSettings();
         ApplyCardLayout();
         ApplyLayout(initial: false, null, null);
-        PersistUiSettings();
     }
 
     private void ApplyCardLayout(UiSettings? settings = null)
