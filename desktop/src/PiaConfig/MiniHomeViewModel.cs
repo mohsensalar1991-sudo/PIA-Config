@@ -140,13 +140,14 @@ public sealed class MiniHomeViewModel : INotifyPropertyChanged
     private readonly Func<Task>? _connect;
     private readonly Func<Task>? _cancelConnect;
     private readonly Func<Task>? _disconnect;
-    private readonly Action? _openPanel;
     private readonly Action? _openLogin;
     private readonly Action? _returnToClassic;
     private readonly MiniRelayCommand _powerCommand;
     private readonly MiniRelayCommand _primaryActionCommand;
     private readonly MiniRelayCommand _panelCommand;
     private readonly MiniRelayCommand _backCommand;
+    private readonly MiniRelayCommand _toggleCardsCommand;
+    private readonly MiniRelayCommand _openServersPanelCommand;
 
     private DateTimeOffset? _connectedSinceUtc;
     private MiniConnectionState _state = MiniConnectionState.Disconnected;
@@ -164,6 +165,24 @@ public sealed class MiniHomeViewModel : INotifyPropertyChanged
     private bool _powerEnabled;
     private string _powerToolTip = "اتصال";
     private bool _isSpinning;
+    private bool _cardsExpanded;
+    private bool _panelOpen;
+    private bool _showCards;
+    private bool _maximizeEnabled;
+    private string _toggleCardsToolTip = "نمایش کارت ها";
+    private string _panelToolTip = "پنل: سرورها، حساب، تنظیمات و رویدادها";
+    private MiniPanelTab _activePanelTab = MiniPanelTab.Servers;
+    private MiniSelectedServer _selectedServer = new(false, "", "", "—", StatusTone.Muted, false, false, "سروری برای اتصال موجود نیست.");
+    private IReadOnlyList<MiniServerTile> _recentServers = Array.Empty<MiniServerTile>();
+    private IReadOnlyList<MiniServerTile> _favoriteServers = Array.Empty<MiniServerTile>();
+    private string _publicIpText = "—";
+    private string _downloadText = "—";
+    private string _uploadText = "—";
+    private string _speedSummaryText = MainLogic.Ltr("↓ 0.00 · ↑ 0.00 MB/s");
+    private IReadOnlyList<double> _trafficSamples = new double[MiniHomeCardsService.TrafficSampleCount];
+    private bool _ipv6Blocked;
+    private bool _dnsFromTunnel;
+    private string _protectionToolTip = "";
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -267,6 +286,102 @@ public sealed class MiniHomeViewModel : INotifyPropertyChanged
     public ICommand PrimaryActionCommand => _primaryActionCommand;
     public ICommand PanelCommand => _panelCommand;
     public ICommand BackCommand => _backCommand;
+    public ICommand ToggleCardsCommand => _toggleCardsCommand;
+    public ICommand TogglePanelCommand => _panelCommand;
+    public ICommand OpenServersPanelCommand => _openServersPanelCommand;
+
+    public bool CardsExpanded => _cardsExpanded;
+    public bool PanelOpen => _panelOpen;
+    public bool ShowCards => _showCards;
+    public bool MaximizeEnabled => _maximizeEnabled;
+    public string ToggleCardsToolTip => _toggleCardsToolTip;
+    public string PanelToolTip => _panelToolTip;
+    public MiniPanelTab ActivePanelTab => _activePanelTab;
+    public bool IsServersTab => _activePanelTab == MiniPanelTab.Servers;
+    public bool IsAccountTab => _activePanelTab == MiniPanelTab.Account;
+    public bool IsSettingsTab => _activePanelTab == MiniPanelTab.Settings;
+    public bool IsEventsTab => _activePanelTab == MiniPanelTab.Events;
+
+    public MiniSelectedServer SelectedServer
+    {
+        get => _selectedServer;
+        private set => SetField(ref _selectedServer, value);
+    }
+
+    public IReadOnlyList<MiniServerTile> RecentServers
+    {
+        get => _recentServers;
+        private set => SetField(ref _recentServers, value);
+    }
+
+    public IReadOnlyList<MiniServerTile> FavoriteServers
+    {
+        get => _favoriteServers;
+        private set => SetField(ref _favoriteServers, value);
+    }
+
+    public bool HasRecentServers => _recentServers.Count > 0;
+    public bool HasFavoriteServers => _favoriteServers.Count > 0;
+
+    public string PublicIpText
+    {
+        get => _publicIpText;
+        private set => SetField(ref _publicIpText, value);
+    }
+
+    public string DownloadText
+    {
+        get => _downloadText;
+        private set => SetField(ref _downloadText, value);
+    }
+
+    public string UploadText
+    {
+        get => _uploadText;
+        private set => SetField(ref _uploadText, value);
+    }
+
+    public string SpeedSummaryText
+    {
+        get => _speedSummaryText;
+        private set => SetField(ref _speedSummaryText, value);
+    }
+
+    public IReadOnlyList<double> TrafficSamples
+    {
+        get => _trafficSamples;
+        private set => SetField(ref _trafficSamples, value);
+    }
+
+    public bool Ipv6Blocked
+    {
+        get => _ipv6Blocked;
+        private set => SetField(ref _ipv6Blocked, value);
+    }
+
+    public bool DnsFromTunnel
+    {
+        get => _dnsFromTunnel;
+        private set => SetField(ref _dnsFromTunnel, value);
+    }
+
+    public string ProtectionToolTip
+    {
+        get => _protectionToolTip;
+        private set => SetField(ref _protectionToolTip, value);
+    }
+
+    public string KillSwitchLabel => MainLogic.Ltr("Kill-switch");
+    public string Ipv6Label => MainLogic.Ltr("IPv6");
+    public string DnsLabel => MainLogic.Ltr("DNS");
+    public string BypassLabel => MainLogic.Ltr("Bypass");
+    public string KillSwitchText => "خاموش";
+    public string BypassText => "به زودی";
+    public string Ipv6Text => _ipv6Blocked ? "مسدود" : "—";
+    public string DnsText => _dnsFromTunnel ? "از تونل" : "—";
+    public string StreamPlusText => MainLogic.Ltr("Stream+");
+    public string SelectedFavoriteToolTip => _selectedServer.IsFavorite ? "حذف از علاقه مندی ها" : "افزودن به علاقه مندی ها";
+    public bool SelectedServerAvailable => _selectedServer.Available;
 
     public MiniHomeViewModel(
         string version,
@@ -275,19 +390,108 @@ public sealed class MiniHomeViewModel : INotifyPropertyChanged
         Func<Task>? disconnect = null,
         Action? openPanel = null,
         Action? openLogin = null,
-        Action? returnToClassic = null)
+        Action? returnToClassic = null,
+        bool cardsExpanded = false)
     {
         VersionText = "نسخه " + MainLogic.Ltr(version ?? "");
         _connect = connect;
         _cancelConnect = cancelConnect;
         _disconnect = disconnect;
-        _openPanel = openPanel;
         _openLogin = openLogin ?? openPanel;
         _returnToClassic = returnToClassic;
+        _cardsExpanded = cardsExpanded;
+        _panelOpen = false;
+        _showCards = cardsExpanded;
+        _maximizeEnabled = cardsExpanded;
+        _toggleCardsToolTip = cardsExpanded ? "بستن کارت ها و برگشت به Mini Home" : "نمایش کارت ها";
         _powerCommand = new MiniRelayCommand(ExecutePower, () => PowerEnabled);
         _primaryActionCommand = new MiniRelayCommand(ExecutePrimary, () => ShowPrimaryAction && PrimaryActionEnabled);
-        _panelCommand = new MiniRelayCommand(() => _openPanel?.Invoke());
+        _panelCommand = new MiniRelayCommand(TogglePanel);
         _backCommand = new MiniRelayCommand(() => _returnToClassic?.Invoke());
+        _toggleCardsCommand = new MiniRelayCommand(ToggleCards);
+        _openServersPanelCommand = new MiniRelayCommand(() => SelectPanelTab(MiniPanelTab.Servers));
+    }
+
+    private void ToggleCards()
+    {
+        bool wasMini = !_cardsExpanded && !_panelOpen;
+        SetField(ref _panelOpen, false, nameof(PanelOpen));
+        SetField(ref _cardsExpanded, wasMini, nameof(CardsExpanded));
+        UpdateShellState();
+    }
+
+    private void TogglePanel()
+    {
+        SetField(ref _panelOpen, !_panelOpen, nameof(PanelOpen));
+        UpdateShellState();
+    }
+
+    public void SelectPanelTab(MiniPanelTab tab)
+    {
+        if (SetField(ref _activePanelTab, tab, nameof(ActivePanelTab)))
+        {
+            OnPropertyChanged(nameof(IsServersTab));
+            OnPropertyChanged(nameof(IsAccountTab));
+            OnPropertyChanged(nameof(IsSettingsTab));
+            OnPropertyChanged(nameof(IsEventsTab));
+        }
+        SetField(ref _panelOpen, true, nameof(PanelOpen));
+        UpdateShellState();
+    }
+
+    private void UpdateShellState()
+    {
+        bool cards = _cardsExpanded || _panelOpen;
+        SetField(ref _showCards, cards, nameof(ShowCards));
+        SetField(ref _maximizeEnabled, cards, nameof(MaximizeEnabled));
+        string tip = cards ? "بستن کارت ها و برگشت به Mini Home" : "نمایش کارت ها";
+        SetField(ref _toggleCardsToolTip, tip, nameof(ToggleCardsToolTip));
+        string panelTip = _panelOpen ? "بستن پنل" : "پنل: سرورها، حساب، تنظیمات و رویدادها";
+        SetField(ref _panelToolTip, panelTip, nameof(PanelToolTip));
+        _toggleCardsCommand.RaiseCanExecuteChanged();
+        _panelCommand.RaiseCanExecuteChanged();
+        _openServersPanelCommand.RaiseCanExecuteChanged();
+    }
+
+    public void UpdateCards(MiniCardsUpdate update)
+    {
+        ArgumentNullException.ThrowIfNull(update);
+        SelectedServer = update.Selected ?? new MiniSelectedServer(false, "", "", "—", StatusTone.Muted, false, false, "سروری برای اتصال موجود نیست.");
+        RecentServers = update.RecentServers?.ToList() ?? new List<MiniServerTile>();
+        FavoriteServers = update.FavoriteServers?.ToList() ?? new List<MiniServerTile>();
+        PublicIpText = string.IsNullOrWhiteSpace(update.PublicIp) ? "—" : MainLogic.Ltr(update.PublicIp.Trim());
+        bool connected = update.Connected;
+        DownloadText = connected ? MainLogic.Ltr(MainLogic.FormatBytes(update.RxBytes)) : "—";
+        UploadText = connected ? MainLogic.Ltr(MainLogic.FormatBytes(update.TxBytes)) : "—";
+        string dlSpeed = Math.Max(0, update.DownloadSpeedMbps).ToString("0.00", CultureInfo.InvariantCulture);
+        string upSpeed = Math.Max(0, update.UploadSpeedMbps).ToString("0.00", CultureInfo.InvariantCulture);
+        SpeedSummaryText = MainLogic.Ltr("↓ " + dlSpeed + " · ↑ " + upSpeed + " MB/s");
+        var samples = update.TrafficSamples?
+            .Select(v => double.IsFinite(v) && v > 0 ? v : 0)
+            .ToArray() ?? Array.Empty<double>();
+        if (samples.Length == 0)
+        {
+            samples = new double[MiniHomeCardsService.TrafficSampleCount];
+        }
+        else if (samples.Length > MiniHomeCardsService.TrafficSampleCount)
+        {
+            samples = samples.Skip(samples.Length - MiniHomeCardsService.TrafficSampleCount).ToArray();
+        }
+        TrafficSamples = samples;
+        Ipv6Blocked = update.Ipv6Blocked;
+        DnsFromTunnel = update.DnsFromTunnel;
+        ProtectionToolTip = update.ProtectionToolTip ?? "";
+        OnPropertyChanged(nameof(HasRecentServers));
+        OnPropertyChanged(nameof(HasFavoriteServers));
+        OnPropertyChanged(nameof(Ipv6Text));
+        OnPropertyChanged(nameof(DnsText));
+        OnPropertyChanged(nameof(SelectedFavoriteToolTip));
+        OnPropertyChanged(nameof(SelectedServerAvailable));
+    }
+
+    private void OnPropertyChanged(string propertyName)
+    {
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
     }
 
     public void Update(MiniHomeUpdate update)

@@ -96,18 +96,25 @@ and Setup smoke tests.
 
 ## Main window
 
-### Experimental Mini Home (0.9.4)
+### Experimental new UI (0.9.5)
 
-A new XAML/MVVM Mini Home window (312x312, design reference
-`desktop/design/PiaConfig-Design-v6_1.html`) lives beside the current window behind the
-`featureFlags.newUi` setting in `settings.json` (all flags are off by default). In the current
-window, the «رابط تازه (آزمایشی)» button on the Home page switches to it; the new window has
-«رابط قبلی» to switch back and «پنل» to open the full current window, and only one main window is
-open at a time. The window shows the centered PiaConfig title and status word in the same state
-colour, power button, server name, connection timer, app version bottom-left, and quick connect
-to the lowest-latency tested server (otherwise the last server; disabled with an explanation when
-neither exists). Cards arrow and «توقف موقت» are disabled with «به زودی». Tray click, close to
-tray, single-instance show and saved window position work for both windows.
+A new XAML/MVVM window (design reference `desktop/design/PiaConfig-Design-v6_1.html`) lives beside
+the current window behind the `featureFlags.newUi` setting in `settings.json` (all flags are off by
+default). In the current window, the «رابط تازه (آزمایشی)» button on the Home page switches to it;
+the new window has «رابط قبلی» to switch back, and only one main window is open at a time.
+
+- **Mini Home (312x312):** centered PiaConfig title and status word in the same state colour, power
+  button, server name, connection timer, app version bottom-left, and quick connect to the
+  lowest-latency tested server (otherwise the last server; disabled with an explanation when neither
+  exists). «توقف موقت» stays disabled with «به زودی».
+- **Cards view (380x744):** the cards arrow expands the window to protection, selected server,
+  recent servers, public IP, live traffic and favorites cards (recent servers are recorded from
+  successful connections). The cards arrow collapses back to Mini Home. The selected view mode and
+  window position are saved in `settings.json`; the panel always starts closed.
+- **Panel (1020x744):** the «پنل» button opens the panel beside the cards with the server, account,
+  settings and events tabs; page contents are filled in the following planned milestones while the
+  current window remains available as the fallback.
+- Tray click, close to tray, single-instance show and saved window position work for the new window.
 
 The tray menu's «باز کردن پنجرهٔ اصلی» opens the main window (Persian RTL):
 

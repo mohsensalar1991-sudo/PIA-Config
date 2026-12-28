@@ -18,7 +18,7 @@
         TextOptions.TextFormattingMode="Display">
   <shell:WindowChrome.WindowChrome>
     <shell:WindowChrome CaptionHeight="40"
-                        ResizeBorderThickness="0"
+                        ResizeBorderThickness="6"
                         CornerRadius="0"
                         GlassFrameThickness="0"
                         UseAeroCaptionButtons="False"/>
@@ -26,6 +26,7 @@
 
   <Window.Resources>
     <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+    <local:FlagCodeToImageConverter x:Key="FlagConverter"/>
 
     <Style x:Key="ToneTextStyle" TargetType="TextBlock">
       <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}"/>
@@ -54,6 +55,35 @@
         </DataTrigger>
         <DataTrigger Binding="{Binding Tone}" Value="{x:Static local:StatusTone.Error}">
           <Setter Property="Stroke" Value="{DynamicResource UiErrorBrush}"/>
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+
+    <Style x:Key="ToneTagTextStyle" TargetType="TextBlock">
+      <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}"/>
+      <Setter Property="Foreground" Value="{DynamicResource UiMutedBrush}"/>
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                     Value="{x:Static local:StatusTone.Accent}">
+          <Setter Property="Foreground" Value="{DynamicResource UiWarningBrush}"/>
+        </DataTrigger>
+        <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                     Value="{x:Static local:StatusTone.Success}">
+          <Setter Property="Foreground" Value="{DynamicResource UiSuccessBrush}"/>
+        </DataTrigger>
+        <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                     Value="{x:Static local:StatusTone.Error}">
+          <Setter Property="Foreground" Value="{DynamicResource UiErrorBrush}"/>
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+
+    <Style x:Key="BoolSuccessTagTextStyle" TargetType="TextBlock">
+      <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}"/>
+      <Setter Property="Foreground" Value="{DynamicResource UiMutedBrush}"/>
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="True">
+          <Setter Property="Foreground" Value="{DynamicResource UiSuccessBrush}"/>
         </DataTrigger>
       </Style.Triggers>
     </Style>
@@ -179,13 +209,140 @@
         </Setter.Value>
       </Setter>
     </Style>
+
+    <Style x:Key="MiniTileStyle" TargetType="Button">
+      <Setter Property="Height" Value="44"/>
+      <Setter Property="Margin" Value="2"/>
+      <Setter Property="Padding" Value="2,2"/>
+      <Setter Property="Background" Value="{DynamicResource UiWindowBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource UiLineBrush}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="SnapsToDevicePixels" Value="True"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Bd"
+                    Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}"
+                    CornerRadius="9"
+                    Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource UiAccentBrush}"/>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="Bd" Property="Opacity" Value="0.8"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding IsSelected}" Value="True">
+          <Setter Property="BorderBrush" Value="{DynamicResource UiAccentBrush}"/>
+          <Setter Property="Background" Value="{DynamicResource UiAccentSoftBrush}"/>
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+
+    <Style x:Key="MiniNavButtonStyle" TargetType="Button">
+      <Setter Property="Width" Value="66"/>
+      <Setter Property="Height" Value="64"/>
+      <Setter Property="Margin" Value="0,0,0,6"/>
+      <Setter Property="Padding" Value="0,5"/>
+      <Setter Property="Foreground" Value="{DynamicResource UiMutedBrush}"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="SnapsToDevicePixels" Value="True"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Bd"
+                    Background="{TemplateBinding Background}"
+                    CornerRadius="10"
+                    Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource UiCardHoverBrush}"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="True">
+          <Setter Property="Background" Value="{DynamicResource UiSelectionBrush}"/>
+          <Setter Property="Foreground" Value="{DynamicResource UiAccentBrush}"/>
+          <Setter Property="FontWeight" Value="SemiBold"/>
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+
+    <Style x:Key="StreamPlusBadgeStyle" TargetType="Border">
+      <Setter Property="Visibility" Value="Collapsed"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource UiAccentBrush}"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="10"/>
+      <Setter Property="Padding" Value="5,0"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding SelectedServer.IsStreamPlus}" Value="True">
+          <Setter Property="Visibility" Value="Visible"/>
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+
+    <Style x:Key="RecentEmptyStyle" TargetType="TextBlock">
+      <Setter Property="Visibility" Value="Collapsed"/>
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding HasRecentServers}" Value="False">
+          <Setter Property="Visibility" Value="Visible"/>
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+
+    <Style x:Key="FavoriteEmptyStyle" TargetType="TextBlock">
+      <Setter Property="Visibility" Value="Collapsed"/>
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding HasFavoriteServers}" Value="False">
+          <Setter Property="Visibility" Value="Visible"/>
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+
+    <DataTemplate x:Key="ServerTileTemplate">
+      <Button Style="{StaticResource MiniTileStyle}"
+              Click="ServerTile_Click"
+              ToolTip="{Binding ToolTip}">
+        <StackPanel Orientation="Vertical" HorizontalAlignment="Center" VerticalAlignment="Center">
+          <Image Width="24" Height="16" Stretch="Fill"
+                 Source="{Binding CountryCode, Converter={StaticResource FlagConverter}}"/>
+          <TextBlock Text="{Binding City}" FontFamily="{DynamicResource UiFontFamily}"
+                     FontSize="9" Foreground="{DynamicResource UiMutedBrush}"
+                     FlowDirection="LeftToRight" HorizontalAlignment="Center"
+                     MaxWidth="56" TextTrimming="CharacterEllipsis"/>
+          <TextBlock Text="{Binding LatencyText}"
+                     Tag="{Binding LatencyTone}"
+                     Style="{StaticResource ToneTagTextStyle}"
+                     FontSize="11" FontWeight="SemiBold"
+                     HorizontalAlignment="Center"/>
+        </StackPanel>
+      </Button>
+    </DataTemplate>
   </Window.Resources>
 
   <Grid x:Name="Root" Background="{DynamicResource UiBgBrush}">
     <Grid.RowDefinitions>
       <RowDefinition Height="40"/>
       <RowDefinition Height="*"/>
-      <RowDefinition Height="32"/>
     </Grid.RowDefinitions>
 
     <!-- Title bar: standard window buttons on the right, centered PiaConfig, panel button on the left -->
@@ -203,10 +360,11 @@
                   Stretch="Uniform" SnapsToDevicePixels="True"/>
           </Button>
           <Button x:Name="MaximizeButton" Style="{StaticResource MiniTitleButton}"
-                  IsEnabled="False" ToolTip="بزرگ کردن پنجره (در حالت کوچک غیرفعال است)"
+                  IsEnabled="{Binding MaximizeEnabled}" Click="Maximize_Click"
+                  ToolTip="بزرگ کردن پنجره"
                   ToolTipService.ShowOnDisabled="True"
                   AutomationProperties.Name="بزرگ کردن پنجره">
-            <Path Width="12" Height="12" Data="M 2,2 L 12,2 L 12,12 L 2,12 Z"
+            <Path x:Name="MaximizeGlyph" Width="12" Height="12" Data="M 2,2 L 12,2 L 12,12 L 2,12 Z"
                   Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
                   StrokeThickness="1.4" StrokeLineJoin="Round"
                   Stretch="Uniform" SnapsToDevicePixels="True"/>
@@ -232,117 +390,493 @@
                 Style="{DynamicResource UiButtonGhost}"
                 Height="26" Padding="6,0" FontSize="11.5"
                 Command="{Binding PanelCommand}"
-                ToolTip="باز کردن پنجره کامل فعلی"
+                ToolTip="{Binding PanelToolTip}"
                 AutomationProperties.Name="پنل"/>
       </Grid>
     </Border>
 
-    <!-- Mini Home content -->
-    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
-                  Focusable="False" Padding="0">
-      <StackPanel Margin="10,2,10,2" HorizontalAlignment="Center">
+    <!-- Body: mini column on the right (RTL column 0) and the panel on the left (column 1) -->
+    <Grid Grid.Row="1" FlowDirection="RightToLeft">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition x:Name="MiniColumn" Width="*"/>
+        <ColumnDefinition x:Name="PanelColumn" Width="0"/>
+      </Grid.ColumnDefinitions>
 
-        <Grid Width="82" Height="82" HorizontalAlignment="Center" Margin="0,0,0,0">
-          <Ellipse x:Name="SpinRing" Width="78" Height="78"
-                   Style="{StaticResource ToneRingStyle}"
-                   StrokeThickness="3" StrokeDashArray="1 2.6"
-                   StrokeStartLineCap="Round" StrokeEndLineCap="Round"
-                   Fill="Transparent" IsHitTestVisible="False"
-                   Visibility="{Binding IsSpinning, Converter={StaticResource BoolToVis}}"
-                   RenderTransformOrigin="0.5,0.5">
-            <Ellipse.RenderTransform>
-              <RotateTransform Angle="0"/>
-            </Ellipse.RenderTransform>
-          </Ellipse>
-          <Button x:Name="PowerButton" Style="{StaticResource MiniPowerStyle}"
-                  HorizontalAlignment="Center" VerticalAlignment="Center"
-                  Command="{Binding PowerCommand}"
-                  IsEnabled="{Binding PowerEnabled}"
-                  ToolTip="{Binding PowerToolTip}"
-                  ToolTipService.ShowOnDisabled="True"
-                  AutomationProperties.Name="دکمه اتصال"/>
-        </Grid>
+      <Grid Grid.Column="0">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="*"/>
+          <RowDefinition Height="32"/>
+        </Grid.RowDefinitions>
 
-        <TextBlock x:Name="StatusText" Text="{Binding StatusText}"
-                   Style="{StaticResource ToneTextStyle}"
-                   FontSize="16" FontWeight="Bold"
-                   HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"
-                   Margin="0,4,0,0"/>
+        <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                      Focusable="False" Padding="0">
+          <StackPanel Margin="10,2,10,2" HorizontalAlignment="Stretch">
+            <StackPanel x:Name="HeroPanel" HorizontalAlignment="Center">
+              <Grid Width="82" Height="82" HorizontalAlignment="Center">
+                <Ellipse x:Name="SpinRing" Width="78" Height="78"
+                         Style="{StaticResource ToneRingStyle}"
+                         StrokeThickness="3" StrokeDashArray="1 2.6"
+                         StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                         Fill="Transparent" IsHitTestVisible="False"
+                         Visibility="{Binding IsSpinning, Converter={StaticResource BoolToVis}}"
+                         RenderTransformOrigin="0.5,0.5">
+                  <Ellipse.RenderTransform>
+                    <RotateTransform Angle="0"/>
+                  </Ellipse.RenderTransform>
+                </Ellipse>
+                <Button x:Name="PowerButton" Style="{StaticResource MiniPowerStyle}"
+                        HorizontalAlignment="Center" VerticalAlignment="Center"
+                        Command="{Binding PowerCommand}"
+                        IsEnabled="{Binding PowerEnabled}"
+                        ToolTip="{Binding PowerToolTip}"
+                        ToolTipService.ShowOnDisabled="True"
+                        AutomationProperties.Name="دکمه اتصال"/>
+              </Grid>
 
-        <TextBlock x:Name="ServerText" Text="{Binding ServerText}"
-                   Style="{StaticResource MiniServerTextStyle}"
-                   HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"
-                   MaxWidth="280" Margin="0,2,0,0"/>
+              <TextBlock x:Name="StatusText" Text="{Binding StatusText}"
+                         Style="{StaticResource ToneTextStyle}"
+                         FontSize="16" FontWeight="Bold"
+                         HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"
+                         Margin="0,4,0,0"/>
 
-        <TextBlock x:Name="TimerText" Text="{Binding TimerText}"
-                   Visibility="{Binding ShowTimer, Converter={StaticResource BoolToVis}}"
-                   FontFamily="{DynamicResource UiFontFamily}"
-                   FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource UiTextBrush}"
-                   HorizontalAlignment="Center" Margin="0,1,0,0"/>
+              <TextBlock x:Name="ServerText" Text="{Binding ServerText}"
+                         Style="{StaticResource MiniServerTextStyle}"
+                         HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"
+                         MaxWidth="280" Margin="0,2,0,0"/>
 
-        <TextBlock x:Name="HintText" Text="{Binding HintText}"
-                   FontFamily="{DynamicResource UiFontFamily}"
-                   FontSize="11" Foreground="{DynamicResource UiMutedBrush}"
-                   HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"
-                   MaxWidth="280" Margin="0,3,0,0"/>
+              <TextBlock x:Name="TimerText" Text="{Binding TimerText}"
+                         Visibility="{Binding ShowTimer, Converter={StaticResource BoolToVis}}"
+                         FontFamily="{DynamicResource UiFontFamily}"
+                         FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource UiTextBrush}"
+                         HorizontalAlignment="Center" Margin="0,1,0,0"/>
 
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,5,0,0">
-          <Button x:Name="PrimaryActionButton"
-                  Style="{DynamicResource UiButtonPrimary}"
-                  Height="30" Padding="11,0" FontSize="11.5"
-                  Content="{Binding PrimaryActionText}"
-                  Command="{Binding PrimaryActionCommand}"
-                  IsEnabled="{Binding PrimaryActionEnabled}"
-                  ToolTip="{Binding PrimaryActionToolTip}"
-                  ToolTipService.ShowOnDisabled="True"
-                  Visibility="{Binding ShowPrimaryAction, Converter={StaticResource BoolToVis}}"/>
+              <TextBlock x:Name="HintText" Text="{Binding HintText}"
+                         FontFamily="{DynamicResource UiFontFamily}"
+                         FontSize="11" Foreground="{DynamicResource UiMutedBrush}"
+                         HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"
+                         MaxWidth="280" Margin="0,3,0,0"/>
 
-          <StackPanel Orientation="Horizontal" HorizontalAlignment="Center"
-                      Visibility="{Binding ShowSnooze, Converter={StaticResource BoolToVis}}">
-            <Button x:Name="SnoozeButton" Content="توقف موقت"
-                    Style="{DynamicResource UiChip}"
-                    IsEnabled="{Binding SnoozeEnabled}"
-                    ToolTip="{Binding SnoozeToolTip}"
-                    ToolTipService.ShowOnDisabled="True"/>
-            <TextBlock Text="به زودی" FontFamily="{DynamicResource UiFontFamily}"
-                       FontSize="10" Foreground="{DynamicResource UiMutedBrush}"
-                       VerticalAlignment="Center" Margin="4,0,0,0"/>
+              <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,5,0,0">
+                <Button x:Name="PrimaryActionButton"
+                        Style="{DynamicResource UiButtonPrimary}"
+                        Height="30" Padding="11,0" FontSize="11.5"
+                        Content="{Binding PrimaryActionText}"
+                        Command="{Binding PrimaryActionCommand}"
+                        IsEnabled="{Binding PrimaryActionEnabled}"
+                        ToolTip="{Binding PrimaryActionToolTip}"
+                        ToolTipService.ShowOnDisabled="True"
+                        Visibility="{Binding ShowPrimaryAction, Converter={StaticResource BoolToVis}}"/>
+
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center"
+                            Visibility="{Binding ShowSnooze, Converter={StaticResource BoolToVis}}">
+                  <Button x:Name="SnoozeButton" Content="توقف موقت"
+                          Style="{DynamicResource UiChip}"
+                          IsEnabled="{Binding SnoozeEnabled}"
+                          ToolTip="{Binding SnoozeToolTip}"
+                          ToolTipService.ShowOnDisabled="True"/>
+                  <TextBlock Text="به زودی" FontFamily="{DynamicResource UiFontFamily}"
+                             FontSize="10" Foreground="{DynamicResource UiMutedBrush}"
+                             VerticalAlignment="Center" Margin="4,0,0,0"/>
+                </StackPanel>
+              </StackPanel>
+            </StackPanel>
+
+            <!-- Cards view (also visible while the panel is open) -->
+            <StackPanel x:Name="CardsPanel"
+                        Visibility="{Binding ShowCards, Converter={StaticResource BoolToVis}}"
+                        Margin="0,4,0,2">
+
+              <Border Style="{DynamicResource UiCardFlat}" Padding="8,7" Margin="0,0,0,5"
+                      ToolTip="{Binding ProtectionToolTip}">
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="*"/>
+                  </Grid.ColumnDefinitions>
+                  <StackPanel Grid.Column="0" HorizontalAlignment="Center">
+                    <TextBlock Text="{Binding KillSwitchLabel}" FontSize="10.5" Foreground="{DynamicResource UiMutedBrush}" HorizontalAlignment="Center"/>
+                    <TextBlock Text="{Binding KillSwitchText}" FontSize="11.5" FontWeight="SemiBold"
+                               Foreground="{DynamicResource UiWarningBrush}" HorizontalAlignment="Center"/>
+                  </StackPanel>
+                  <StackPanel Grid.Column="1" HorizontalAlignment="Center">
+                    <TextBlock Text="{Binding Ipv6Label}" FontSize="10.5" Foreground="{DynamicResource UiMutedBrush}" HorizontalAlignment="Center"/>
+                    <TextBlock Text="{Binding Ipv6Text}" Tag="{Binding Ipv6Blocked}"
+                               Style="{StaticResource BoolSuccessTagTextStyle}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                  </StackPanel>
+                  <StackPanel Grid.Column="2" HorizontalAlignment="Center">
+                    <TextBlock Text="{Binding DnsLabel}" FontSize="10.5" Foreground="{DynamicResource UiMutedBrush}" HorizontalAlignment="Center"/>
+                    <TextBlock Text="{Binding DnsText}" Tag="{Binding DnsFromTunnel}"
+                               Style="{StaticResource BoolSuccessTagTextStyle}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                  </StackPanel>
+                  <StackPanel Grid.Column="3" HorizontalAlignment="Center">
+                    <TextBlock Text="{Binding BypassLabel}" FontSize="10.5" Foreground="{DynamicResource UiMutedBrush}" HorizontalAlignment="Center"/>
+                    <TextBlock Text="{Binding BypassText}" FontSize="11.5" FontWeight="SemiBold"
+                               Foreground="{DynamicResource UiMutedBrush}" HorizontalAlignment="Center"/>
+                  </StackPanel>
+                </Grid>
+              </Border>
+
+              <Border Style="{DynamicResource UiCardFlat}" Padding="8,7" Margin="0,0,0,5">
+                <StackPanel>
+                  <TextBlock Text="سرور انتخاب شده" Style="{DynamicResource UiCaptionText}" Margin="0,0,0,4"/>
+                  <Grid Visibility="{Binding SelectedServerAvailable, Converter={StaticResource BoolToVis}}">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="Auto"/>
+                      <ColumnDefinition Width="*"/>
+                      <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Image Grid.Column="0" Width="24" Height="16" Stretch="Fill" VerticalAlignment="Center" Margin="0,0,6,0"
+                           Source="{Binding SelectedServer.CountryCode, Converter={StaticResource FlagConverter}}"/>
+                    <TextBlock Grid.Column="1" Text="{Binding SelectedServer.Name}"
+                               Style="{DynamicResource UiBodyText}" FontWeight="SemiBold" FontSize="13"
+                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                               ToolTip="{Binding SelectedServer.ToolTip}"/>
+                    <TextBlock Grid.Column="2" Text="{Binding SelectedServer.LatencyText}"
+                               Tag="{Binding SelectedServer.LatencyTone}"
+                               Style="{StaticResource ToneTagTextStyle}"
+                               FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center" Margin="6,0,0,0"/>
+                  </Grid>
+                  <TextBlock Text="سروری برای اتصال موجود نیست." FontSize="11.5"
+                             Foreground="{DynamicResource UiMutedBrush}">
+                    <TextBlock.Style>
+                      <Style TargetType="TextBlock">
+                        <Setter Property="Visibility" Value="Visible"/>
+                        <Style.Triggers>
+                          <DataTrigger Binding="{Binding SelectedServerAvailable}" Value="True">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                          </DataTrigger>
+                        </Style.Triggers>
+                      </Style>
+                    </TextBlock.Style>
+                  </TextBlock>
+                  <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                    <Button Style="{DynamicResource UiButtonPrimary}"
+                            Height="26" Padding="9,0" FontSize="11"
+                            Content="همه سرورها"
+                            Command="{Binding OpenServersPanelCommand}"
+                            ToolTip="نمایش فهرست سرورها در پنل"/>
+                    <Button Style="{DynamicResource UiButtonSecondary}"
+                            Height="26" Padding="9,0" FontSize="11" Margin="5,0,0,0"
+                            Content="جزئیات"
+                            IsEnabled="False"
+                            ToolTip="به زودی: جزئیات سرور"
+                            ToolTipService.ShowOnDisabled="True"/>
+                    <Border Style="{StaticResource StreamPlusBadgeStyle}" Margin="5,0,0,0">
+                      <TextBlock Text="{Binding StreamPlusText}" FontSize="10" Foreground="{DynamicResource UiAccentBrush}"/>
+                    </Border>
+                    <Button Style="{DynamicResource UiIconButton}"
+                            Width="26" Height="26" Margin="4,0,0,0"
+                            Click="SelectedFavorite_Click"
+                            ToolTip="{Binding SelectedFavoriteToolTip}"
+                            AutomationProperties.Name="علاقه مندی سرور انتخاب شده">
+                      <TextBlock Text="★" FontSize="15" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <TextBlock.Style>
+                          <Style TargetType="TextBlock">
+                            <Setter Property="Foreground" Value="{DynamicResource UiMutedBrush}"/>
+                            <Style.Triggers>
+                              <DataTrigger Binding="{Binding SelectedServer.IsFavorite}" Value="True">
+                                <Setter Property="Foreground" Value="{DynamicResource UiAccentBrush}"/>
+                              </DataTrigger>
+                            </Style.Triggers>
+                          </Style>
+                        </TextBlock.Style>
+                      </TextBlock>
+                    </Button>
+                    <Button Style="{DynamicResource UiIconButton}"
+                            Width="26" Height="26" Margin="2,0,0,0"
+                            IsEnabled="False"
+                            ToolTip="به زودی: تست سرعت"
+                            ToolTipService.ShowOnDisabled="True"
+                            AutomationProperties.Name="تست سرعت سرور انتخاب شده">
+                      <Path Width="14" Height="14" Data="M 13,2 L 4,14 L 11,14 L 10,22 L 20,10 L 13,10 Z"
+                            Stroke="{DynamicResource UiMutedBrush}" StrokeThickness="1.6"
+                            StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                            Stretch="Uniform" SnapsToDevicePixels="True"/>
+                    </Button>
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+
+              <Border Style="{DynamicResource UiCardFlat}" Padding="8,7" Margin="0,0,0,5">
+                <StackPanel>
+                  <TextBlock Text="سرورهای اخیر" Style="{DynamicResource UiCaptionText}" Margin="0,0,0,3"/>
+                  <ItemsControl ItemsSource="{Binding RecentServers}"
+                                ItemTemplate="{StaticResource ServerTileTemplate}">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <UniformGrid Columns="5"/>
+                      </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                  </ItemsControl>
+                  <TextBlock Text="هنوز به سروری وصل نشده اید." FontSize="11.5"
+                             Foreground="{DynamicResource UiMutedBrush}"
+                             Style="{StaticResource RecentEmptyStyle}"/>
+                </StackPanel>
+              </Border>
+
+              <Border Style="{DynamicResource UiCardFlat}" Padding="8,7" Margin="0,0,0,5">
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                  </Grid.ColumnDefinitions>
+                  <TextBlock Grid.Column="0" Text="IP عمومی" Style="{DynamicResource UiCaptionText}"
+                             VerticalAlignment="Center"/>
+                  <TextBlock Grid.Column="1" Text="{Binding PublicIpText}"
+                             Style="{DynamicResource UiLtrText}" FontSize="13" FontWeight="SemiBold"
+                             VerticalAlignment="Center"/>
+                </Grid>
+              </Border>
+
+              <Border Style="{DynamicResource UiCardFlat}" Padding="8,7" Margin="0,0,0,5">
+                <StackPanel>
+                  <TextBlock Text="مصرف این اتصال" Style="{DynamicResource UiCaptionText}" Margin="0,0,0,4"/>
+                  <Grid>
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*"/>
+                      <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" HorizontalAlignment="Center">
+                      <TextBlock Text="دانلود" FontSize="10.5" Foreground="{DynamicResource UiMutedBrush}" HorizontalAlignment="Center"/>
+                      <TextBlock Text="{Binding DownloadText}" Style="{DynamicResource UiLtrText}"
+                                 FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" HorizontalAlignment="Center">
+                      <TextBlock Text="آپلود" FontSize="10.5" Foreground="{DynamicResource UiMutedBrush}" HorizontalAlignment="Center"/>
+                      <TextBlock Text="{Binding UploadText}" Style="{DynamicResource UiLtrText}"
+                                 FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                    </StackPanel>
+                  </Grid>
+                  <Border Height="1" Background="{DynamicResource UiLineBrush}" Margin="0,5,0,4"/>
+                  <Grid>
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*"/>
+                      <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="سرعت زنده" Style="{DynamicResource UiCaptionText}"
+                               VerticalAlignment="Center"/>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                      <TextBlock Text="{Binding SpeedSummaryText}" Style="{DynamicResource UiLtrText}"
+                                 FontSize="11" VerticalAlignment="Center"/>
+                      <local:Sparkline Width="64" Height="20" Margin="6,0,0,0"
+                                       Stroke="{DynamicResource UiAccentBrush}"
+                                       Values="{Binding TrafficSamples}"/>
+                    </StackPanel>
+                  </Grid>
+                </StackPanel>
+              </Border>
+
+              <Border Style="{DynamicResource UiCardFlat}" Padding="8,7" Margin="0,0,0,2">
+                <StackPanel>
+                  <Grid Margin="0,0,0,3">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*"/>
+                      <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="علاقه مندی ها · اتصال سریع" Style="{DynamicResource UiCaptionText}"
+                               VerticalAlignment="Center"/>
+                    <Button Grid.Column="1" Content="تست پینگ"
+                            Style="{DynamicResource UiButtonGhost}"
+                            Height="22" Padding="6,0" FontSize="10.5"
+                            IsEnabled="False"
+                            ToolTip="به زودی: تست سلامت علاقه مندی ها"
+                            ToolTipService.ShowOnDisabled="True"/>
+                  </Grid>
+                  <ItemsControl ItemsSource="{Binding FavoriteServers}"
+                                ItemTemplate="{StaticResource ServerTileTemplate}">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <UniformGrid Columns="5"/>
+                      </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                  </ItemsControl>
+                  <TextBlock Text="هنوز سروری را ستاره نزده اید. در فهرست سرورها ستاره بزنید." FontSize="11.5"
+                             Foreground="{DynamicResource UiMutedBrush}" TextWrapping="Wrap"
+                             Style="{StaticResource FavoriteEmptyStyle}"/>
+                </StackPanel>
+              </Border>
+            </StackPanel>
           </StackPanel>
-        </StackPanel>
-      </StackPanel>
-    </ScrollViewer>
+        </ScrollViewer>
 
-    <!-- Bottom bar: version bottom-left, disabled cards arrow centered, way back on the right -->
-    <Grid Grid.Row="2" FlowDirection="LeftToRight">
-      <TextBlock x:Name="VersionText" Text="{Binding VersionText}"
-                 FlowDirection="RightToLeft"
-                 FontFamily="{DynamicResource UiFontFamily}"
-                 FontSize="10.5" Foreground="{DynamicResource UiMutedBrush}" Opacity="0.75"
-                 HorizontalAlignment="Left" VerticalAlignment="Center" Margin="12,0,0,0"/>
+        <!-- Bottom bar inside the mini column: version bottom-left, cards arrow centered, way back on the right -->
+        <Grid Grid.Row="1" FlowDirection="LeftToRight">
+          <TextBlock x:Name="VersionText" Text="{Binding VersionText}"
+                     FlowDirection="RightToLeft"
+                     FontFamily="{DynamicResource UiFontFamily}"
+                     FontSize="10.5" Foreground="{DynamicResource UiMutedBrush}" Opacity="0.75"
+                     HorizontalAlignment="Left" VerticalAlignment="Center" Margin="12,0,0,0"/>
 
-      <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-        <Button x:Name="CardsArrowButton" Style="{DynamicResource UiIconButton}"
-                Width="26" Height="24" IsEnabled="False"
-                ToolTip="به زودی: نمایش کارت ها" ToolTipService.ShowOnDisabled="True"
-                AutomationProperties.Name="نمایش کارت ها (به زودی)">
-          <Path Width="12" Height="12" Data="M 3,5 L 9,11 L 15,5"
-                Stroke="{DynamicResource UiMutedBrush}" StrokeThickness="1.6"
-                StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
-                Stretch="Uniform" SnapsToDevicePixels="True"/>
-        </Button>
-        <TextBlock Text="به زودی" FontFamily="{DynamicResource UiFontFamily}"
-                   FontSize="9.5" Foreground="{DynamicResource UiMutedBrush}"
-                   VerticalAlignment="Center" Margin="3,0,0,0"/>
-      </StackPanel>
+          <Button x:Name="CardsArrowButton" Style="{DynamicResource UiButtonGhost}"
+                  Width="30" Height="26" Padding="0"
+                  HorizontalAlignment="Center" VerticalAlignment="Center"
+                  Command="{Binding ToggleCardsCommand}"
+                  ToolTip="{Binding ToggleCardsToolTip}"
+                  AutomationProperties.Name="نمایش یا بستن کارت ها">
+            <Path Width="12" Height="12"
+                  Stroke="{DynamicResource UiMutedBrush}" StrokeThickness="1.6"
+                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                  Stretch="Uniform" SnapsToDevicePixels="True">
+              <Path.Style>
+                <Style TargetType="Path">
+                  <Setter Property="Data" Value="M 3,5 L 9,11 L 15,5"/>
+                  <Style.Triggers>
+                    <DataTrigger Binding="{Binding ShowCards}" Value="True">
+                      <Setter Property="Data" Value="M 3,11 L 9,5 L 15,11"/>
+                    </DataTrigger>
+                  </Style.Triggers>
+                </Style>
+              </Path.Style>
+            </Path>
+          </Button>
 
-      <Button x:Name="BackButton" Content="رابط قبلی"
-              FlowDirection="RightToLeft"
-              HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,8,0"
-              Style="{DynamicResource UiButtonGhost}"
-              Height="24" Padding="6,0" FontSize="10.5"
-              Command="{Binding BackCommand}"
-              ToolTip="بازگشت به رابط قبلی"
-              AutomationProperties.Name="بازگشت به رابط قبلی"/>
+          <Button x:Name="BackButton" Content="رابط قبلی"
+                  FlowDirection="RightToLeft"
+                  HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,8,0"
+                  Style="{DynamicResource UiButtonGhost}"
+                  Height="24" Padding="6,0" FontSize="10.5"
+                  Command="{Binding BackCommand}"
+                  ToolTip="بازگشت به رابط قبلی"
+                  AutomationProperties.Name="بازگشت به رابط قبلی"/>
+        </Grid>
+      </Grid>
+
+      <!-- Panel column -->
+      <Border Grid.Column="1" x:Name="PanelHost"
+              Visibility="{Binding PanelOpen, Converter={StaticResource BoolToVis}}"
+              Background="{DynamicResource UiWindowBrush}"
+              BorderBrush="{DynamicResource UiLineBrush}"
+              BorderThickness="0,0,1,0">
+        <Grid FlowDirection="RightToLeft">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="88"/>
+            <ColumnDefinition Width="*"/>
+          </Grid.ColumnDefinitions>
+
+          <Border Grid.Column="0" Background="{DynamicResource UiWindowBrush}"
+                  BorderBrush="{DynamicResource UiLineBrush}" BorderThickness="1,0,0,0">
+            <StackPanel Margin="8,10,8,0">
+              <Button Style="{StaticResource MiniNavButtonStyle}"
+                      Tag="{Binding IsServersTab}"
+                      Click="PanelServers_Click"
+                      ToolTip="سرورها"
+                      AutomationProperties.Name="سرورها">
+                <StackPanel HorizontalAlignment="Center">
+                  <Path Width="20" Height="20" Data="M 5,6 L 19,6 M 5,12 L 19,12 M 5,18 L 15,18"
+                        Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                        StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                        Stretch="Uniform" HorizontalAlignment="Center"/>
+                  <TextBlock Text="سرورها" FontSize="11.5" HorizontalAlignment="Center" Margin="0,4,0,0"
+                             Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"/>
+                </StackPanel>
+              </Button>
+              <Button Style="{StaticResource MiniNavButtonStyle}"
+                      Tag="{Binding IsAccountTab}"
+                      Click="PanelAccount_Click"
+                      ToolTip="حساب"
+                      AutomationProperties.Name="حساب">
+                <StackPanel HorizontalAlignment="Center">
+                  <Path Width="20" Height="20" Data="M 12,12 A 4,4 0 1 0 12,4 A 4,4 0 1 0 12,12 M 4,21 A 8,8 0 0 1 20,21"
+                        Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                        StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                        Stretch="Uniform" HorizontalAlignment="Center"/>
+                  <TextBlock Text="حساب" FontSize="11.5" HorizontalAlignment="Center" Margin="0,4,0,0"
+                             Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"/>
+                </StackPanel>
+              </Button>
+              <Button Style="{StaticResource MiniNavButtonStyle}"
+                      Tag="{Binding IsSettingsTab}"
+                      Click="PanelSettings_Click"
+                      ToolTip="تنظیمات"
+                      AutomationProperties.Name="تنظیمات">
+                <StackPanel HorizontalAlignment="Center">
+                  <Path Width="20" Height="20" Data="M 4,7 L 12,7 M 16,7 L 20,7 M 4,12 L 16,12 M 4,17 L 8,17 M 12,17 L 20,17 M 14,5 L 14,9 M 18,10 L 18,14 M 10,15 L 10,19"
+                        Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                        StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                        Stretch="Uniform" HorizontalAlignment="Center"/>
+                  <TextBlock Text="تنظیمات" FontSize="11.5" HorizontalAlignment="Center" Margin="0,4,0,0"
+                             Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"/>
+                </StackPanel>
+              </Button>
+              <Button Style="{StaticResource MiniNavButtonStyle}"
+                      Tag="{Binding IsEventsTab}"
+                      Click="PanelEvents_Click"
+                      ToolTip="رویدادها"
+                      AutomationProperties.Name="رویدادها">
+                <StackPanel HorizontalAlignment="Center">
+                  <Path Width="20" Height="20" Data="M 12,3 A 9,9 0 1 0 12,21 A 9,9 0 1 0 12,3 M 12,8 L 12,13 L 15,15"
+                        Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                        StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                        StrokeLineJoin="Round" Stretch="Uniform" HorizontalAlignment="Center"/>
+                  <TextBlock Text="رویدادها" FontSize="11.5" HorizontalAlignment="Center" Margin="0,4,0,0"
+                             Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"/>
+                </StackPanel>
+              </Button>
+            </StackPanel>
+          </Border>
+
+          <Grid Grid.Column="1" Margin="12,10,12,10">
+            <Grid Visibility="{Binding IsServersTab, Converter={StaticResource BoolToVis}}">
+              <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+              </Grid.RowDefinitions>
+              <TextBlock Grid.Row="0" Text="سرورها" Style="{DynamicResource UiSectionTitle}" Margin="0,0,0,8"/>
+              <Border Grid.Row="1" Style="{DynamicResource UiCardFlat}">
+                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                  <TextBlock Text="فهرست سرورها، جستجو، فیلتر و تست ها در نسخه بعد در همین پنل اضافه می شود."
+                             Style="{DynamicResource UiBodyText}" TextWrapping="Wrap" TextAlignment="Center"/>
+                  <TextBlock Text="به زودی" Style="{DynamicResource UiCaptionText}" HorizontalAlignment="Center" Margin="0,6,0,0"/>
+                </StackPanel>
+              </Border>
+            </Grid>
+            <Grid Visibility="{Binding IsAccountTab, Converter={StaticResource BoolToVis}}">
+              <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+              </Grid.RowDefinitions>
+              <TextBlock Grid.Row="0" Text="حساب کاربری" Style="{DynamicResource UiSectionTitle}" Margin="0,0,0,8"/>
+              <Border Grid.Row="1" Style="{DynamicResource UiCardFlat}">
+                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                  <TextBlock Text="فرم ورود و مدیریت حساب در نسخه بعد در همین پنل اضافه می شود."
+                             Style="{DynamicResource UiBodyText}" TextWrapping="Wrap" TextAlignment="Center"/>
+                  <TextBlock Text="به زودی" Style="{DynamicResource UiCaptionText}" HorizontalAlignment="Center" Margin="0,6,0,0"/>
+                </StackPanel>
+              </Border>
+            </Grid>
+            <Grid Visibility="{Binding IsSettingsTab, Converter={StaticResource BoolToVis}}">
+              <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+              </Grid.RowDefinitions>
+              <TextBlock Grid.Row="0" Text="تنظیمات" Style="{DynamicResource UiSectionTitle}" Margin="0,0,0,8"/>
+              <Border Grid.Row="1" Style="{DynamicResource UiCardFlat}">
+                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                  <TextBlock Text="تنظیمات تم، کارت ها و اتصال در نسخه بعد در همین پنل اضافه می شود."
+                             Style="{DynamicResource UiBodyText}" TextWrapping="Wrap" TextAlignment="Center"/>
+                  <TextBlock Text="به زودی" Style="{DynamicResource UiCaptionText}" HorizontalAlignment="Center" Margin="0,6,0,0"/>
+                </StackPanel>
+              </Border>
+            </Grid>
+            <Grid Visibility="{Binding IsEventsTab, Converter={StaticResource BoolToVis}}">
+              <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+              </Grid.RowDefinitions>
+              <TextBlock Grid.Row="0" Text="رویدادهای مهم" Style="{DynamicResource UiSectionTitle}" Margin="0,0,0,8"/>
+              <Border Grid.Row="1" Style="{DynamicResource UiCardFlat}">
+                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                  <TextBlock Text="فهرست رویدادها و کدهای خطا در نسخه بعد در همین پنل اضافه می شود."
+                             Style="{DynamicResource UiBodyText}" TextWrapping="Wrap" TextAlignment="Center"/>
+                  <TextBlock Text="به زودی" Style="{DynamicResource UiCaptionText}" HorizontalAlignment="Center" Margin="0,6,0,0"/>
+                </StackPanel>
+              </Border>
+            </Grid>
+          </Grid>
+        </Grid>
+      </Border>
     </Grid>
   </Grid>
 </Window>

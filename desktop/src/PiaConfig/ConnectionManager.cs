@@ -950,7 +950,10 @@ public sealed class ConnectionManager
                 _out("  WARNING PC-8206: connected tunnel lease ownership could not be updated: " + (leaseUpdateError ?? "lease mutex unavailable"));
             }
             var settings = SettingsStore.Load();
-            if (!string.Equals(settings.LastRegion, regionId, StringComparison.OrdinalIgnoreCase) ||
+            var recentKey = MainLogic.FavoriteKey(regionId, server.Cn);
+            bool recentChanged = MiniHomeCardsService.RecordRecentServer(settings, recentKey);
+            if (recentChanged ||
+                !string.Equals(settings.LastRegion, regionId, StringComparison.OrdinalIgnoreCase) ||
                 !string.Equals(settings.LastServerRegion, regionId, StringComparison.OrdinalIgnoreCase) ||
                 !string.Equals(settings.LastServerIp, key.ServerIp, StringComparison.OrdinalIgnoreCase) ||
                 !string.Equals(settings.LastServerCn, server.Cn, StringComparison.OrdinalIgnoreCase))

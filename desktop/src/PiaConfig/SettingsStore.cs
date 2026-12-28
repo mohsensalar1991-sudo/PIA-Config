@@ -39,6 +39,7 @@ public sealed class UiSettings
     public string LastServerIp { get; set; } = "";
     public string LastServerCn { get; set; } = "";
     public List<string> Favorites { get; set; } = new();
+    public List<string> RecentServers { get; set; } = new();
 
     public double? WindowLeft { get; set; }
     public double? WindowTop { get; set; }
@@ -48,6 +49,7 @@ public sealed class UiSettings
     public double? HomeWindowHeight { get; set; }
     public double? MiniWindowLeft { get; set; }
     public double? MiniWindowTop { get; set; }
+    public bool NewUiCardsExpanded { get; set; }
     public bool WindowMaximized { get; set; }
     public List<double> ColumnWidths { get; set; } = new();
     public List<int> ColumnOrder { get; set; } = new();
@@ -114,6 +116,13 @@ public static class SettingsStore
             .Where(f => !string.IsNullOrWhiteSpace(f))
             .Select(f => f.Trim())
             .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        settings.RecentServers ??= new List<string>();
+        settings.RecentServers = settings.RecentServers
+            .Where(f => !string.IsNullOrWhiteSpace(f))
+            .Select(f => f.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(MiniHomeCardsService.MaxRecentServers)
             .ToList();
         settings.LastRegion = (settings.LastRegion ?? "").Trim();
         settings.LastServerRegion = (settings.LastServerRegion ?? "").Trim();

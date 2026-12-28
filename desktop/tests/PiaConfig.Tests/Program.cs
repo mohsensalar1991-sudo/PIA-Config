@@ -84,6 +84,7 @@ internal static class Program
         TestFlagIcons();
         TestMainWindowConstruction();
         TestMiniHomeViewModel();
+        TestMiniHomeCards();
         TestMiniHomeWindow();
         TestHealthLogic();
         TestSpeedLogic();
@@ -653,7 +654,9 @@ internal static class Program
         try
         {
             var defaults = SettingsStore.Load(path);
-            Check(defaults.LastRegion == "" && defaults.Favorites.Count == 0, "SettingsStore defaults for missing file");
+            Check(defaults.LastRegion == "" && defaults.Favorites.Count == 0 && defaults.RecentServers.Count == 0 &&
+                  !defaults.NewUiCardsExpanded,
+                "SettingsStore defaults for missing file");
             Check(defaults.ColumnWidths.Count == 7 && defaults.ColumnOrder.SequenceEqual(new[] { 0, 1, 2, 3, 4, 5, 6 }) &&
                   defaults.SortMode == "Default" && defaults.SpeedTestSizeBytes == SpeedTester.DefaultDownloadBytes &&
                   !defaults.WindowMaximized && defaults.WindowWidth is null && defaults.HomeWindowWidth is null &&
@@ -698,6 +701,7 @@ internal static class Program
             File.WriteAllText(path, "{\"lastRegion\":\"tr\"}", new UTF8Encoding(false));
             var oldSettings = SettingsStore.Load(path);
             Check(oldSettings.LastRegion == "tr" && oldSettings.FeatureFlags is not null &&
+                  oldSettings.RecentServers.Count == 0 && !oldSettings.NewUiCardsExpanded &&
                   flagProps.All(p => Equals(p.GetValue(oldSettings.FeatureFlags), false)),
                 "SettingsStore old settings without FeatureFlags default all false");
 
@@ -705,6 +709,7 @@ internal static class Program
             {
                 LastRegion = "tr",
                 Favorites = new List<string> { "tr|Server-A" },
+                RecentServers = new List<string> { "tr|Server-A", "nl|Server-B" },
                 WindowLeft = 123.5,
                 WindowTop = 45.5,
                 WindowWidth = 1400,
@@ -713,6 +718,7 @@ internal static class Program
                 HomeWindowHeight = 620,
                 MiniWindowLeft = 321.5,
                 MiniWindowTop = 654.5,
+                NewUiCardsExpanded = true,
                 WindowMaximized = true,
                 LastServerRegion = "tr",
                 LastServerIp = "1.1.1.1",
@@ -736,6 +742,8 @@ internal static class Program
                 "SettingsStore round trips window state, Home size and Mini Home position");
             Check(restored.LastServerRegion == "tr" && restored.LastServerIp == "1.1.1.1" && restored.LastServerCn == "Server-A",
                 "SettingsStore round trips last connected server identity");
+            Check(restored.RecentServers.SequenceEqual(custom.RecentServers) && restored.NewUiCardsExpanded,
+                "SettingsStore round trips recent servers and new UI display state");
             Check(restored.ColumnWidths.SequenceEqual(custom.ColumnWidths) &&
                   restored.ColumnOrder.SequenceEqual(custom.ColumnOrder), "SettingsStore round trips columns");
             Check(restored.SortMode == "Latency" && restored.SortDescending && restored.SearchText == "istanbul" &&
@@ -750,7 +758,7 @@ internal static class Program
                 "SettingsStore corrupt file falls back to defaults");
 
             File.WriteAllText(path,
-                "{\"columnWidths\":[1,2],\"columnOrder\":[0,0,1,2,3,4,5],\"sortMode\":\"Nope\",\"speedTestSizeBytes\":-5,\"windowWidth\":-3,\"windowHeight\":0,\"homeWindowWidth\":-7,\"homeWindowHeight\":0,\"favoritesOnly\":true}",
+                "{\"columnWidths\":[1,2],\"columnOrder\":[0,0,1,2,3,4,5],\"sortMode\":\"Nope\",\"speedTestSizeBytes\":-5,\"windowWidth\":-3,\"windowHeight\":0,\"homeWindowWidth\":-7,\"homeWindowHeight\":0,\"recentServers\":[\" a \",\"A\",\"\",\"b\",\"c\",\"d\",\"e\",\"f\"],\"favoritesOnly\":true}",
                 new UTF8Encoding(false));
             var sanitized = SettingsStore.Load(path);
             Check(sanitized.ColumnWidths.SequenceEqual(MainLogic.DefaultColumnWidths), "SettingsStore sanitizes bad column widths");
@@ -760,6 +768,8 @@ internal static class Program
             Check(sanitized.WindowWidth is null && sanitized.WindowHeight is null &&
                   sanitized.HomeWindowWidth is null && sanitized.HomeWindowHeight is null,
                 "SettingsStore sanitizes bad window and Home sizes");
+            Check(sanitized.RecentServers.SequenceEqual(new[] { "a", "b", "c", "d", "e" }),
+                "SettingsStore sanitizes recent servers to trimmed distinct five entries");
             var badCoords = new UiSettings { MiniWindowLeft = double.NaN, MiniWindowTop = double.PositiveInfinity };
             SettingsStore.Sanitize(badCoords);
             Check(badCoords.MiniWindowLeft is null && badCoords.MiniWindowTop is null,
@@ -4034,14 +4044,14 @@ internal static class Program
 
         int connects = 0, cancels = 0, disconnects = 0, panels = 0, logins = 0, backs = 0;
         var vm = new MiniHomeViewModel(
-            "0.9.4",
+            "0.9.5",
             connect: () => { connects++; return Task.CompletedTask; },
             cancelConnect: () => { cancels++; return Task.CompletedTask; },
             disconnect: () => { disconnects++; return Task.CompletedTask; },
             openPanel: () => panels++,
             openLogin: () => logins++,
             returnToClassic: () => backs++);
-        Check(vm.VersionText == "نسخه " + MainLogic.Ltr("0.9.4"), "MiniHomeViewModel version text comes from the app and uses Ltr");
+        Check(vm.VersionText == "نسخه " + MainLogic.Ltr("0.9.5"), "MiniHomeViewModel version text comes from the app and uses Ltr");
 
         var texts = new List<string>();
         void Collect()
@@ -4083,10 +4093,30 @@ internal static class Program
               vm.HintText.Contains("وارد حساب کاربری"),
             "MiniHomeViewModel not logged in state");
         vm.PrimaryActionCommand.Execute(null);
-        Check(logins == 1 && panels == 0, "MiniHomeViewModel login action opens the login page");
-        vm.PanelCommand.Execute(null);
+        Check(logins == 1, "MiniHomeViewModel login action opens the login page");
         vm.BackCommand.Execute(null);
-        Check(panels == 1 && backs == 1, "MiniHomeViewModel panel and back commands invoke navigation");
+        Check(backs == 1, "MiniHomeViewModel back command returns to classic UI");
+        Check(!vm.CardsExpanded && !vm.PanelOpen && !vm.ShowCards && !vm.MaximizeEnabled,
+            "MiniHomeViewModel starts in Mini mode");
+        vm.ToggleCardsCommand.Execute(null);
+        Check(vm.CardsExpanded && vm.ShowCards && vm.MaximizeEnabled && !vm.PanelOpen &&
+              vm.ToggleCardsToolTip.Contains("بستن"),
+            "MiniHomeViewModel expands cards");
+        vm.ToggleCardsCommand.Execute(null);
+        Check(!vm.CardsExpanded && !vm.ShowCards && !vm.MaximizeEnabled && vm.ToggleCardsToolTip == "نمایش کارت ها",
+            "MiniHomeViewModel collapses cards back to Mini Home");
+        vm.PanelCommand.Execute(null);
+        Check(vm.PanelOpen && vm.ShowCards && vm.MaximizeEnabled && vm.IsServersTab && vm.PanelToolTip == "بستن پنل",
+            "MiniHomeViewModel panel opens with servers tab");
+        vm.SelectPanelTab(MiniPanelTab.Settings);
+        Check(vm.IsSettingsTab && !vm.IsServersTab && !vm.IsAccountTab && !vm.IsEventsTab,
+            "MiniHomeViewModel panel switches tabs");
+        vm.ToggleCardsCommand.Execute(null);
+        Check(!vm.PanelOpen && !vm.CardsExpanded && !vm.ShowCards && vm.PanelToolTip.Contains("پنل"),
+            "MiniHomeViewModel cards arrow closes panel back to Mini Home");
+        vm.OpenServersPanelCommand.Execute(null);
+        Check(vm.PanelOpen && vm.IsServersTab, "MiniHomeViewModel open servers command opens the panel on servers tab");
+        vm.ToggleCardsCommand.Execute(null);
 
         vm.Update(MiniTestUpdate(busy: true, busyConnecting: true, connectingTargetName: "Netherlands - Amsterdam 1"));
         Collect();
@@ -4128,7 +4158,7 @@ internal static class Program
         vm.Update(MiniTestUpdate(status: connected, connectedDisplayName: "United States - Los Angeles 1", nowUtc: now.AddSeconds(1)));
         Check(vm.TimerText == MainLogic.Ltr("01:02:04"), "MiniHomeViewModel connection timer advances");
         var connectedNoStart = new QuickStatus { Connected = true, Region = "us_california", ServerIp = "147.90.21.29", ServerCn = "Server-1" };
-        var vmNoStart = new MiniHomeViewModel("0.9.4");
+        var vmNoStart = new MiniHomeViewModel("0.9.5");
         vmNoStart.Update(MiniTestUpdate(status: connectedNoStart, connectedDisplayName: "United States - Los Angeles 1", nowUtc: now));
         Check(vmNoStart.TimerText == MainLogic.Ltr("00:00:00"), "MiniHomeViewModel timer starts at zero without state start time");
         vmNoStart.Update(MiniTestUpdate(status: connectedNoStart, connectedDisplayName: "United States - Los Angeles 1", nowUtc: now.AddSeconds(5)));
@@ -4186,11 +4216,249 @@ internal static class Program
         Check(noArabicForms, "MiniHomeViewModel UI texts use Persian letter forms");
     }
 
+    private static void TestMiniHomeCards()
+    {
+        var miniSpec = MiniHomeLayout.Compute(false, false, 1920, 1080);
+        Check(miniSpec.Width == 312 && miniSpec.Height == 312 && !miniSpec.CanResize &&
+              !miniSpec.MaximizeEnabled && !miniSpec.CardsVisible && !miniSpec.PanelVisible,
+            "MiniHomeLayout Mini Home is fixed 312x312 with maximize disabled");
+        var cardsSpec = MiniHomeLayout.Compute(true, false, 1920, 1080);
+        Check(cardsSpec.Width == 380 && cardsSpec.Height == 744 && cardsSpec.CanResize &&
+              cardsSpec.MaximizeEnabled && cardsSpec.CardsVisible && !cardsSpec.PanelVisible,
+            "MiniHomeLayout cards view is 380x744 with maximize enabled");
+        var panelSpec = MiniHomeLayout.Compute(false, true, 1920, 1080);
+        Check(panelSpec.Width == 1020 && panelSpec.Height == 744 && panelSpec.CardsVisible &&
+              panelSpec.PanelVisible && panelSpec.MaximizeEnabled,
+            "MiniHomeLayout panel view is 1020x744 with cards and panel visible");
+        var clampedHeight = MiniHomeLayout.Compute(true, false, 1280, 720);
+        Check(clampedHeight.Width == 380 && clampedHeight.Height == 704, "MiniHomeLayout clamps height to small work area");
+        var clampedPanel = MiniHomeLayout.Compute(false, true, 900, 700);
+        Check(clampedPanel.Width == 884 && clampedPanel.Height == 684 &&
+              clampedPanel.MinWidth <= clampedPanel.Width && clampedPanel.MinHeight <= clampedPanel.Height,
+            "MiniHomeLayout clamps the panel to the screen without invalid minimums");
+
+        var now = new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero);
+        var (untestedText, untestedTone) = MiniHomeCardsService.DescribeLatency(null, now);
+        Check(untestedText == "—" && untestedTone == StatusTone.Muted, "MiniHomeCardsService untested latency");
+        var (fastText, fastTone) = MiniHomeCardsService.DescribeLatency(
+            new ServerHealthRecord { Healthy = true, LatencyMs = 120, TestedAtUtc = now }, now);
+        Check(fastText == MainLogic.Ltr("120 ms") && fastTone == StatusTone.Success,
+            "MiniHomeCardsService green latency");
+        var (midText, midTone) = MiniHomeCardsService.DescribeLatency(
+            new ServerHealthRecord { Healthy = true, LatencyMs = 300, TestedAtUtc = now }, now);
+        Check(midText == MainLogic.Ltr("300 ms") && midTone == StatusTone.Accent,
+            "MiniHomeCardsService orange latency");
+        var (slowText, slowTone) = MiniHomeCardsService.DescribeLatency(
+            new ServerHealthRecord { Healthy = true, LatencyMs = 500, TestedAtUtc = now }, now);
+        Check(slowText == MainLogic.Ltr("500 ms") && slowTone == StatusTone.Error,
+            "MiniHomeCardsService red latency");
+        var failedRecord = new ServerHealthRecord { Healthy = false, LatencyMs = 0, TestedAtUtc = now };
+        var (failedText, failedTone) = MiniHomeCardsService.DescribeLatency(failedRecord, now);
+        Check(failedText == "ناموفق" && failedTone == StatusTone.Error,
+            "MiniHomeCardsService failed latency");
+        var (expiredText, expiredTone) = MiniHomeCardsService.DescribeLatency(failedRecord, now.AddMinutes(31));
+        Check(expiredText == "—" && expiredTone == StatusTone.Muted,
+            "MiniHomeCardsService failed latency returns to untested after cooldown");
+
+        var target = new ServerTarget
+        {
+            Region = new RegionInfo { Id = "us_california", Name = "US California", Country = "US" },
+            Server = new ServerEntry("147.90.21.29", "Server-1", 1338),
+        };
+        var streamingTarget = new ServerTarget
+        {
+            Region = new RegionInfo { Id = "tr-streaming", Name = "Turkey Streaming Optimized", Country = "TR" },
+            Server = new ServerEntry("5.6.7.8", "Server-3", 1338),
+        };
+        var records = new Dictionary<string, ServerHealthRecord>(StringComparer.OrdinalIgnoreCase)
+        {
+            [target.Key] = new ServerHealthRecord { ServerKey = target.Key, Healthy = true, LatencyMs = 120, TestedAtUtc = now },
+        };
+        var tile = MiniHomeCardsService.BuildTile(target, "United States - Los Angeles 1", records, now, target.Key);
+        Check(tile.Name == MainLogic.Ltr("United States - Los Angeles 1") &&
+              tile.City == MainLogic.Ltr("Los Angeles") &&
+              tile.CountryCode == "US" &&
+              tile.LatencyText == MainLogic.Ltr("120 ms") &&
+              tile.LatencyTone == StatusTone.Success &&
+              tile.IsSelected && tile.RegionId == "us_california" && tile.ServerIp == "147.90.21.29" &&
+              tile.ToolTip.Contains(MainLogic.Ltr("United States - Los Angeles 1")),
+            "MiniHomeCardsService builds formatted selected server tile");
+        var unselectedTile = MiniHomeCardsService.BuildTile(target, "United States - Los Angeles 1", records, now, "other");
+        Check(!unselectedTile.IsSelected, "MiniHomeCardsService tile selection flag");
+        var settings = new UiSettings { Favorites = new List<string> { MainLogic.FavoriteKey(streamingTarget) } };
+        var selected = MiniHomeCardsService.BuildSelected(streamingTarget, "Turkey - Istanbul 1 - Stream+", records, now, settings);
+        Check(selected.Available && selected.Name == MainLogic.Ltr("Turkey - Istanbul 1 - Stream+") &&
+              selected.CountryCode == "TR" && selected.LatencyText == "—" &&
+              selected.IsFavorite && selected.IsStreamPlus &&
+              selected.ToolTip.Contains("آخرین تست"),
+            "MiniHomeCardsService builds selected server with favorite and Stream+ flags");
+        var missingSelected = MiniHomeCardsService.BuildSelected(null, "", records, now, settings);
+        Check(!missingSelected.Available && missingSelected.LatencyText == "—" &&
+              missingSelected.ToolTip.Contains("سروری برای اتصال موجود نیست"),
+            "MiniHomeCardsService selected server empty state");
+        string protectionTip = MiniHomeCardsService.BuildProtectionToolTip();
+        Check(protectionTip.Contains(MainLogic.Ltr("Kill-switch")) &&
+              protectionTip.Contains(MainLogic.Ltr("IPv6")) &&
+              protectionTip.Contains(MainLogic.Ltr("DNS")) &&
+              !protectionTip.Contains('\u200c') && !protectionTip.Contains('\u064a') && !protectionTip.Contains('\u0643'),
+            "MiniHomeCardsService protection tooltip");
+
+        var recentSettings = new UiSettings();
+        foreach (var key in new[] { "a|1", "b|2", "c|3", "d|4", "e|5", "f|6" })
+        {
+            MiniHomeCardsService.RecordRecentServer(recentSettings, key);
+        }
+        Check(recentSettings.RecentServers.SequenceEqual(new[] { "f|6", "e|5", "d|4", "c|3", "b|2" }),
+            "MiniHomeCardsService keeps the five most recent servers newest first");
+        Check(MiniHomeCardsService.RecordRecentServer(recentSettings, "C|3") &&
+              recentSettings.RecentServers.SequenceEqual(new[] { "C|3", "f|6", "e|5", "d|4", "b|2" }),
+            "MiniHomeCardsService moves an existing recent server to the front");
+        Check(!MiniHomeCardsService.RecordRecentServer(recentSettings, "c|3"),
+            "MiniHomeCardsService reports no change when the server is already newest");
+        Check(!MiniHomeCardsService.RecordRecentServer(recentSettings, "  "),
+            "MiniHomeCardsService ignores empty recent server keys");
+
+        var samples = MiniHomeCardsService.AppendTrafficSample(null, 2.5);
+        Check(samples.Count == MiniHomeCardsService.TrafficSampleCount &&
+              samples[^1] == 2.5 && samples[0] == 0,
+            "MiniHomeCardsService pads sparkline samples with zeros");
+        samples = MiniHomeCardsService.AppendTrafficSample(samples, 4.0);
+        Check(samples.Count == MiniHomeCardsService.TrafficSampleCount &&
+              samples[^1] == 4.0 && samples[^2] == 2.5,
+            "MiniHomeCardsService appends sparkline samples and trims the oldest");
+        Check(Math.Abs(MiniHomeCardsService.ComputeTrafficSpeedMbps(0, 1024 * 1024, TimeSpan.FromSeconds(1)) - 1.0) < 0.0001 &&
+              MiniHomeCardsService.ComputeTrafficSpeedMbps(100, 50, TimeSpan.FromSeconds(1)) == 0 &&
+              MiniHomeCardsService.ComputeTrafficSpeedMbps(0, 100, TimeSpan.Zero) == 0,
+            "MiniHomeCardsService computes live traffic speed safely");
+
+        var vm = new MiniHomeViewModel("0.9.5");
+        var cards = new MiniCardsUpdate(
+            new MiniSelectedServer(true, MainLogic.Ltr("United States - Los Angeles 1"), "US",
+                MainLogic.Ltr("120 ms"), StatusTone.Success, true, true, "selected tooltip"),
+            new[]
+            {
+                new MiniServerTile(MainLogic.Ltr("A"), MainLogic.Ltr("Dallas"), "US", MainLogic.Ltr("80 ms"),
+                    StatusTone.Success, "r1", "1.1.1.1", "cn1", true, "tile tooltip"),
+            },
+            new[]
+            {
+                new MiniServerTile(MainLogic.Ltr("B"), MainLogic.Ltr("Amsterdam"), "NL", MainLogic.Ltr("220 ms"),
+                    StatusTone.Accent, "r2", "2.2.2.2", "cn2", false, "tile tooltip 2"),
+            },
+            "203.0.113.5", true, 2 * 1024 * 1024, 1024 * 1024, 1.25, 0.5,
+            new[] { 0.0, 1.5, 2.25 }, true, true, protectionTip);
+        vm.UpdateCards(cards);
+        Check(vm.SelectedServer == cards.Selected && vm.SelectedServerAvailable &&
+              vm.SelectedServer.IsFavorite && vm.SelectedServer.IsStreamPlus &&
+              vm.SelectedFavoriteToolTip == "حذف از علاقه مندی ها" &&
+              vm.StreamPlusText == MainLogic.Ltr("Stream+"),
+            "MiniHomeViewModel selected server card state");
+        Check(vm.RecentServers.Count == 1 && vm.FavoriteServers.Count == 1 &&
+              vm.HasRecentServers && vm.HasFavoriteServers && vm.RecentServers[0].IsSelected,
+            "MiniHomeViewModel server tile lists");
+        Check(vm.PublicIpText == MainLogic.Ltr("203.0.113.5") &&
+              vm.DownloadText == MainLogic.Ltr(MainLogic.FormatBytes(2 * 1024 * 1024)) &&
+              vm.UploadText == MainLogic.Ltr(MainLogic.FormatBytes(1024 * 1024)) &&
+              vm.SpeedSummaryText == MainLogic.Ltr("↓ 1.25 · ↑ 0.50 MB/s") &&
+              vm.TrafficSamples.Count == 3,
+            "MiniHomeViewModel IP and traffic cards");
+        Check(vm.Ipv6Blocked && vm.DnsFromTunnel && vm.Ipv6Text == "مسدود" && vm.DnsText == "از تونل" &&
+              vm.KillSwitchText == "خاموش" && vm.BypassText == "به زودی" &&
+              vm.KillSwitchLabel == MainLogic.Ltr("Kill-switch") &&
+              vm.Ipv6Label == MainLogic.Ltr("IPv6") &&
+              vm.DnsLabel == MainLogic.Ltr("DNS") &&
+              vm.BypassLabel == MainLogic.Ltr("Bypass") &&
+              vm.ProtectionToolTip == protectionTip,
+            "MiniHomeViewModel protection card state");
+        var emptyCards = new MiniCardsUpdate(
+            missingSelected, Array.Empty<MiniServerTile>(), Array.Empty<MiniServerTile>(),
+            "", false, 0, 0, 0, 0, Array.Empty<double>(), false, false, protectionTip);
+        vm.UpdateCards(emptyCards);
+        Check(!vm.HasRecentServers && !vm.HasFavoriteServers && !vm.SelectedServerAvailable &&
+              vm.PublicIpText == "—" && vm.DownloadText == "—" && vm.UploadText == "—" &&
+              vm.Ipv6Text == "—" && vm.DnsText == "—" &&
+              vm.TrafficSamples.Count == MiniHomeCardsService.TrafficSampleCount &&
+              vm.SelectedFavoriteToolTip == "افزودن به علاقه مندی ها",
+            "MiniHomeViewModel empty cards state");
+
+        var cardTexts = new List<string>
+        {
+            vm.SelectedServer.Name, vm.SelectedServer.LatencyText, vm.SelectedServer.ToolTip,
+            vm.PublicIpText, vm.DownloadText, vm.UploadText, vm.SpeedSummaryText,
+            vm.Ipv6Text, vm.DnsText, vm.KillSwitchText, vm.BypassText,
+            vm.KillSwitchLabel, vm.Ipv6Label, vm.DnsLabel, vm.BypassLabel,
+            vm.StreamPlusText, vm.SelectedFavoriteToolTip, vm.ProtectionToolTip,
+        };
+        Check(cardTexts.All(t => !t.Contains('\u200c') && !t.Contains('\u064a') && !t.Contains('\u0643')),
+            "MiniHomeViewModel card texts contain no ZWNJ or Arabic letter forms");
+    }
+
+    private static MiniCardsUpdate MiniTestCardsUpdate(DateTimeOffset now)
+    {
+        string nameA = "United States - Los Angeles 1";
+        string nameB = "Netherlands - Amsterdam 1";
+        var selected = new MiniSelectedServer(true, MainLogic.Ltr(nameA), "US",
+            MainLogic.Ltr("120 ms"), StatusTone.Success, true, false, MainLogic.Ltr(nameA));
+        var recent = new[]
+        {
+            new MiniServerTile(MainLogic.Ltr(nameA), MainLogic.Ltr("Los Angeles"), "US",
+                MainLogic.Ltr("120 ms"), StatusTone.Success, "us_california", "147.90.21.29", "Server-1", true,
+                MainLogic.Ltr(nameA)),
+            new MiniServerTile(MainLogic.Ltr(nameB), MainLogic.Ltr("Amsterdam"), "NL",
+                MainLogic.Ltr("220 ms"), StatusTone.Accent, "nl_amsterdam", "1.2.3.4", "Server-2", false,
+                MainLogic.Ltr(nameB)),
+        };
+        var favorites = new[]
+        {
+            new MiniServerTile(MainLogic.Ltr(nameA), MainLogic.Ltr("Los Angeles"), "US",
+                MainLogic.Ltr("120 ms"), StatusTone.Success, "us_california", "147.90.21.29", "Server-1", true,
+                MainLogic.Ltr(nameA)),
+        };
+        return new MiniCardsUpdate(
+            selected,
+            recent,
+            favorites,
+            "203.0.113.5",
+            true,
+            2 * 1024 * 1024,
+            1024 * 1024,
+            1.25,
+            0.50,
+            new[] { 0.0, 0.2, 0.4, 0.9, 0.6, 1.1, 0.8, 1.25 },
+            true,
+            true,
+            MiniHomeCardsService.BuildProtectionToolTip());
+    }
+
+    private static void SaveWindowContent(MiniHomeWindow window, string path)
+    {
+        window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Render);
+        window.UpdateLayout();
+        int width = Math.Max(1, (int)Math.Ceiling(window.ActualWidth));
+        int height = Math.Max(1, (int)Math.Ceiling(window.ActualHeight));
+        var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(
+            width, height, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+        if (window.Content is System.Windows.Media.Visual contentVisual) bitmap.Render(contentVisual);
+        else bitmap.Render(window);
+        var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+        encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
+        using var stream = File.Create(path);
+        encoder.Save(stream);
+    }
+
     private static void TestMiniHomeWindow()
     {
+        string settingsPath = SettingsStore.DefaultPath;
+        bool existed = File.Exists(settingsPath);
+        string? originalText = existed ? File.ReadAllText(settingsPath) : null;
         MiniHomeWindow? window = null;
         try
         {
+            var baseSettings = SettingsStore.Load();
+            baseSettings.NewUiCardsExpanded = false;
+            baseSettings.MiniWindowLeft = null;
+            baseSettings.MiniWindowTop = null;
+            SettingsStore.Save(baseSettings);
             window = new MiniHomeWindow();
             window.Show();
             window.UpdateLayout();
@@ -4202,19 +4470,20 @@ internal static class Program
                   window.ResizeMode == System.Windows.ResizeMode.NoResize,
                 "MiniHomeWindow uses the fixed 312x312 Mini Home size");
             var maximize = window.FindName("MaximizeButton") as System.Windows.Controls.Button;
-            Check(maximize is not null && !maximize.IsEnabled, "MiniHomeWindow maximize button is disabled");
+            Check(maximize is not null && !maximize.IsEnabled, "MiniHomeWindow maximize button is disabled in Mini Home");
             var title = window.FindName("TitleText") as System.Windows.Controls.TextBlock;
             var status = window.FindName("StatusText") as System.Windows.Controls.TextBlock;
             Check(title is not null && status is not null && title.Text == "PiaConfig" &&
                   title.HorizontalAlignment == System.Windows.HorizontalAlignment.Center &&
                   ReferenceEquals(title.Style, status.Style),
                 "MiniHomeWindow centers PiaConfig and shares the status colour style");
-            var panel = window.FindName("PanelButton") as System.Windows.Controls.Button;
-            Check(panel is not null && (panel.Content as string) == "پنل" && panel.Command is not null,
+            var panelButton = window.FindName("PanelButton") as System.Windows.Controls.Button;
+            Check(panelButton is not null && (panelButton.Content as string) == "پنل" && panelButton.Command is not null,
                 "MiniHomeWindow title bar has the panel button");
             var cards = window.FindName("CardsArrowButton") as System.Windows.Controls.Button;
-            Check(cards is not null && !cards.IsEnabled && cards.ToolTip?.ToString()?.Contains("به زودی") == true,
-                "MiniHomeWindow cards arrow is disabled with coming soon tooltip");
+            Check(cards is not null && cards.IsEnabled && cards.Command is not null &&
+                  cards.ToolTip?.ToString() == "نمایش کارت ها",
+                "MiniHomeWindow cards arrow is enabled and toggles cards");
             var snooze = window.FindName("SnoozeButton") as System.Windows.Controls.Button;
             Check(snooze is not null && !snooze.IsEnabled && snooze.ToolTip?.ToString() == "به زودی",
                 "MiniHomeWindow snooze button is disabled with coming soon tooltip");
@@ -4222,6 +4491,12 @@ internal static class Program
             Check(version is not null && version.Text == "نسخه " + MainLogic.Ltr(AppPaths.Version) &&
                   version.HorizontalAlignment == System.Windows.HorizontalAlignment.Left,
                 "MiniHomeWindow shows the app version bottom-left");
+            var cardsPanel = window.FindName("CardsPanel") as System.Windows.Controls.Panel;
+            var panelHost = window.FindName("PanelHost") as System.Windows.Controls.Border;
+            Check(cardsPanel is not null && cardsPanel.Visibility == System.Windows.Visibility.Collapsed &&
+                  panelHost is not null && panelHost.Visibility == System.Windows.Visibility.Collapsed,
+                "MiniHomeWindow starts without cards or panel");
+
             var now = new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero);
             var connected = new QuickStatus
             {
@@ -4241,6 +4516,41 @@ internal static class Program
             Check(serverName is not null && serverName.FontSize == 13 &&
                   serverName.FontWeight == System.Windows.FontWeights.SemiBold,
                 "MiniHomeWindow shows the connected server name in the stronger style");
+
+            window.ViewModel.ToggleCardsCommand.Execute(null);
+            window.UpdateLayout();
+            var cardsSpec = MiniHomeLayout.Compute(true, false, SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight);
+            Check(window.ViewModel.CardsExpanded && !window.ViewModel.PanelOpen && window.ViewModel.ShowCards &&
+                  window.ResizeMode == System.Windows.ResizeMode.CanResize && maximize.IsEnabled &&
+                  cardsPanel.Visibility == System.Windows.Visibility.Visible &&
+                  panelHost.Visibility == System.Windows.Visibility.Collapsed &&
+                  Math.Abs(window.Width - cardsSpec.Width) < 0.5 && Math.Abs(window.Height - cardsSpec.Height) < 0.5 &&
+                  double.IsPositiveInfinity(window.MaxWidth) && double.IsPositiveInfinity(window.MaxHeight),
+                "MiniHomeWindow expands to cards view with resizable maximize-enabled window");
+
+            window.ViewModel.PanelCommand.Execute(null);
+            window.UpdateLayout();
+            var panelSpec = MiniHomeLayout.Compute(false, true, SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight);
+            Check(window.ViewModel.PanelOpen && window.ViewModel.IsServersTab &&
+                  panelHost.Visibility == System.Windows.Visibility.Visible &&
+                  cardsPanel.Visibility == System.Windows.Visibility.Visible &&
+                  Math.Abs(window.Width - panelSpec.Width) < 0.5 && Math.Abs(window.Height - panelSpec.Height) < 0.5,
+                "MiniHomeWindow opens the panel beside the cards");
+            window.ViewModel.SelectPanelTab(MiniPanelTab.Settings);
+            window.UpdateLayout();
+            Check(window.ViewModel.IsSettingsTab && !window.ViewModel.IsServersTab &&
+                  !window.ViewModel.IsAccountTab && !window.ViewModel.IsEventsTab,
+                "MiniHomeWindow panel switches tabs");
+
+            window.ViewModel.ToggleCardsCommand.Execute(null);
+            window.UpdateLayout();
+            Check(!window.ViewModel.PanelOpen && !window.ViewModel.CardsExpanded && !window.ViewModel.ShowCards &&
+                  !maximize.IsEnabled && window.Width == MiniHomeWindow.MiniWindowWidth &&
+                  window.Height == MiniHomeWindow.MiniWindowHeight &&
+                  window.ResizeMode == System.Windows.ResizeMode.NoResize &&
+                  cardsPanel.Visibility == System.Windows.Visibility.Collapsed &&
+                  panelHost.Visibility == System.Windows.Visibility.Collapsed,
+                "MiniHomeWindow cards arrow closes the panel back to Mini Home");
         }
         catch (Exception ex)
         {
@@ -4249,6 +4559,22 @@ internal static class Program
         finally
         {
             try { window?.Close(); } catch { }
+            try
+            {
+                if (existed && originalText is not null)
+                {
+                    string? dir = Path.GetDirectoryName(settingsPath);
+                    if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                    File.WriteAllText(settingsPath, originalText, new UTF8Encoding(false));
+                }
+                else if (!existed && File.Exists(settingsPath))
+                {
+                    File.Delete(settingsPath);
+                }
+            }
+            catch
+            {
+            }
         }
     }
 
@@ -4286,18 +4612,7 @@ internal static class Program
             {
                 window.Show();
                 window.ViewModel.Update(item.Update);
-                window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Render);
-                window.UpdateLayout();
-                int width = Math.Max(1, (int)Math.Ceiling(window.ActualWidth));
-                int height = Math.Max(1, (int)Math.Ceiling(window.ActualHeight));
-                var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(
-                    width, height, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
-                if (window.Content is System.Windows.Media.Visual contentVisual) bitmap.Render(contentVisual);
-                else bitmap.Render(window);
-                var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
-                encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
-                using var stream = File.Create(Path.Combine(dir, item.File));
-                encoder.Save(stream);
+                SaveWindowContent(window, Path.Combine(dir, item.File));
             }
             catch (Exception ex)
             {
@@ -4307,6 +4622,35 @@ internal static class Program
             {
                 try { window.Close(); } catch { }
             }
+        }
+        var cardsWindow = new MiniHomeWindow();
+        try
+        {
+            cardsWindow.Show();
+            if (cardsWindow.ViewModel.CardsExpanded || cardsWindow.ViewModel.PanelOpen)
+            {
+                cardsWindow.ViewModel.ToggleCardsCommand.Execute(null);
+            }
+            cardsWindow.ViewModel.ToggleCardsCommand.Execute(null);
+            cardsWindow.UpdateLayout();
+            cardsWindow.ViewModel.Update(MiniTestUpdate(status: connected,
+                connectedDisplayName: "United States - Los Angeles 1", nowUtc: now));
+            cardsWindow.ViewModel.UpdateCards(MiniTestCardsUpdate(now));
+            SaveWindowContent(cardsWindow, Path.Combine(dir, "mini-cards.png"));
+            cardsWindow.ViewModel.PanelCommand.Execute(null);
+            cardsWindow.UpdateLayout();
+            cardsWindow.ViewModel.Update(MiniTestUpdate(status: connected,
+                connectedDisplayName: "United States - Los Angeles 1", nowUtc: now));
+            cardsWindow.ViewModel.UpdateCards(MiniTestCardsUpdate(now));
+            SaveWindowContent(cardsWindow, Path.Combine(dir, "mini-panel.png"));
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("SCREENSHOT FAIL mini-cards/mini-panel: " + ex.GetType().Name + ": " + ex.Message);
+        }
+        finally
+        {
+            try { cardsWindow.Close(); } catch { }
         }
         Check(true, "Mini Home state screenshots rendered to " + dir);
     }
