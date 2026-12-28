@@ -223,6 +223,7 @@ public static class MiniHomeCardsService
         var list = samples is null ? new List<double>(count) : samples.ToList();
         if (list.Count > count) list.RemoveRange(0, list.Count - count);
         list.Add(double.IsFinite(value) && value > 0 ? value : 0);
+        if (list.Count > count) list.RemoveRange(0, list.Count - count);
         while (list.Count < count) list.Insert(0, 0);
         return list;
     }

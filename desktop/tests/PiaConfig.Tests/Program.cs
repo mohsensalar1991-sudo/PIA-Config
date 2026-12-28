@@ -4519,7 +4519,7 @@ internal static class Program
 
             window.ViewModel.ToggleCardsCommand.Execute(null);
             window.UpdateLayout();
-            var cardsSpec = MiniHomeLayout.Compute(true, false, SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight);
+            var cardsSpec = MiniHomeLayout.Compute(true, false, System.Windows.SystemParameters.VirtualScreenWidth, System.Windows.SystemParameters.VirtualScreenHeight);
             Check(window.ViewModel.CardsExpanded && !window.ViewModel.PanelOpen && window.ViewModel.ShowCards &&
                   window.ResizeMode == System.Windows.ResizeMode.CanResize && maximize.IsEnabled &&
                   cardsPanel.Visibility == System.Windows.Visibility.Visible &&
@@ -4530,7 +4530,7 @@ internal static class Program
 
             window.ViewModel.PanelCommand.Execute(null);
             window.UpdateLayout();
-            var panelSpec = MiniHomeLayout.Compute(false, true, SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight);
+            var panelSpec = MiniHomeLayout.Compute(false, true, System.Windows.SystemParameters.VirtualScreenWidth, System.Windows.SystemParameters.VirtualScreenHeight);
             Check(window.ViewModel.PanelOpen && window.ViewModel.IsServersTab &&
                   panelHost.Visibility == System.Windows.Visibility.Visible &&
                   cardsPanel.Visibility == System.Windows.Visibility.Visible &&
