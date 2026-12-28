@@ -6292,9 +6292,10 @@ internal static class Program
             window = new MiniHomeWindow();
             window.Show();
             window.UpdateLayout();
-            var windowPaths = FindVisualChildren<System.Windows.Shapes.Path>(window).ToList();
+            var windowIconShapes = FindVisualChildren<IconPath>(window).ToList();
+            var anyPlainPath = FindVisualChildren<System.Windows.Shapes.Path>(window).Any();
             var windowFlags = FindVisualChildren<FlagIcon>(window).ToList();
-            Check(windowPaths.Count > 0 && windowPaths.All(p => p is IconPath) &&
+            Check(windowIconShapes.Count > 0 && !anyPlainPath &&
                   windowFlags.Count > 0 && windowFlags.All(f => f.FlowDirection == System.Windows.FlowDirection.LeftToRight),
                 "Every icon and flag in MiniHomeWindow uses the central non-mirroring controls");
             Check(window.Title == "PiaConfig" && window.FlowDirection == System.Windows.FlowDirection.RightToLeft,
