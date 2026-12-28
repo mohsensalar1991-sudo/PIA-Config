@@ -4687,7 +4687,7 @@ internal static class Program
         Check(vm.IsFavoritesOnly && vm.Rows.Count == 1 && vm.Rows[0].TargetKey == us1.Key,
             "ServerPanelViewModel favorites-only filter");
         vm.ToggleFastCommand.Execute(null);
-        Check(!vm.IsTop20Active && vm.IsFastOnly && !vm.IsFavoritesOnly && vm.Rows.Count == 1 &&
+        Check(!vm.IsTop20Active && vm.IsFastOnly && vm.IsFavoritesOnly && vm.Rows.Count == 1 &&
               vm.Rows[0].TargetKey == us1.Key,
             "ServerPanelViewModel fast filter combines with favorites");
         vm.ClearFiltersCommand.Execute(null);
