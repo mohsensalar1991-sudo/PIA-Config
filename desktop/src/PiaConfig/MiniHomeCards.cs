@@ -121,6 +121,34 @@ public sealed record MiniSelectedServer(
     bool IsStreamPlus,
     string ToolTip);
 
+public sealed record MiniFavoriteSlot(
+    int Index,
+    string Key,
+    bool IsEmpty,
+    bool IsAvailable,
+    string CountryCode,
+    string DisplayName,
+    string LatencyShortText,
+    StatusTone LatencyTone,
+    string RegionId,
+    string ServerIp,
+    string ServerCn,
+    string ToolTip,
+    MiniServerTile? Tile = null)
+{
+    public bool IsFilled => !IsEmpty;
+    public bool IsDimmed => !IsEmpty && !IsAvailable;
+}
+
+public sealed record MiniFavoriteChoice(
+    string Key,
+    string DisplayName,
+    string CountryCode,
+    string LatencyText,
+    StatusTone LatencyTone,
+    bool IsAvailable,
+    string SearchText);
+
 public sealed record MiniCardsUpdate(
     MiniSelectedServer Selected,
     IReadOnlyList<MiniServerTile> RecentServers,
@@ -135,7 +163,8 @@ public sealed record MiniCardsUpdate(
     bool Ipv6Blocked,
     bool DnsFromTunnel,
     string ProtectionToolTip,
-    string VpnIp = "");
+    string VpnIp = "",
+    IReadOnlyList<MiniFavoriteSlot>? FavoriteSlots = null);
 
 /// <summary>
 /// Pure presentation helpers for the Mini Home cards: latency badges, server tiles, recent servers
@@ -226,6 +255,186 @@ public static class MiniHomeCardsService
             favorite,
             streaming,
             toolTip);
+    }
+
+    public static MiniFavoriteSlot EmptyFavoriteSlot(int index)
+    {
+        return new MiniFavoriteSlot(
+            index, "", true, true, "", "", "+", StatusTone.Muted, "", "", "",
+            "جایگاه خالی — برای افزودن سرور کلیک کنید");
+    }
+
+    public static List<MiniFavoriteSlot> BuildEmptyFavoriteSlots()
+    {
+        var result = new List<MiniFavoriteSlot>(MainLogic.HomeFavoriteSlotCount);
+        for (int i = 0; i < MainLogic.HomeFavoriteSlotCount; i++) result.Add(EmptyFavoriteSlot(i));
+        return result;
+    }
+
+    public static List<MiniFavoriteSlot> NormalizeFavoriteSlots(IReadOnlyList<MiniFavoriteSlot>? slots)
+    {
+        var result = new List<MiniFavoriteSlot>(MainLogic.HomeFavoriteSlotCount);
+        for (int i = 0; i < MainLogic.HomeFavoriteSlotCount; i++)
+        {
+            if (slots is not null && i < slots.Count && slots[i] is not null)
+            {
+                result.Add(slots[i] with { Index = i });
+            }
+            else
+            {
+                result.Add(EmptyFavoriteSlot(i));
+            }
+        }
+        return result;
+    }
+
+    public static List<MiniFavoriteSlot> FavoriteSlotsFromTiles(IReadOnlyList<MiniServerTile>? tiles)
+    {
+        var result = new List<MiniFavoriteSlot>(MainLogic.HomeFavoriteSlotCount);
+        for (int i = 0; i < MainLogic.HomeFavoriteSlotCount; i++)
+        {
+            if (tiles is not null && i < tiles.Count && tiles[i] is not null)
+            {
+                var tile = tiles[i];
+                result.Add(new MiniFavoriteSlot(
+                    i,
+                    MainLogic.FavoriteKey(tile.RegionId, tile.ServerCn),
+                    false,
+                    true,
+                    tile.CountryCode,
+                    tile.Name,
+                    tile.LatencyShortText,
+                    tile.LatencyTone,
+                    tile.RegionId,
+                    tile.ServerIp,
+                    tile.ServerCn,
+                    tile.ToolTip,
+                    tile));
+            }
+            else
+            {
+                result.Add(EmptyFavoriteSlot(i));
+            }
+        }
+        return result;
+    }
+
+    public static List<MiniFavoriteSlot> BuildFavoriteSlots(
+        IEnumerable<ServerTarget> targets,
+        IEnumerable<string>? slotKeys,
+        Func<ServerTarget, string> displayNameFor,
+        IReadOnlyDictionary<string, ServerHealthRecord>? records,
+        DateTimeOffset nowUtc,
+        string? selectedKey)
+    {
+        var all = targets?.ToList() ?? new List<ServerTarget>();
+        var keys = MainLogic.NormalizeHomeFavoriteSlots(slotKeys, null);
+        var result = new List<MiniFavoriteSlot>(MainLogic.HomeFavoriteSlotCount);
+        for (int i = 0; i < MainLogic.HomeFavoriteSlotCount; i++)
+        {
+            string key = i < keys.Count ? keys[i] : "";
+            if (key.Length == 0)
+            {
+                result.Add(EmptyFavoriteSlot(i));
+                continue;
+            }
+            var target = MainLogic.ResolveFavoriteTarget(all, key);
+            if (target is not null)
+            {
+                string name = displayNameFor is null ? "" : (displayNameFor(target) ?? "");
+                if (name.Length == 0) name = ServerNaming.SingleName(target);
+                var tile = BuildTile(target, name, records, nowUtc, selectedKey);
+                result.Add(new MiniFavoriteSlot(
+                    i, key, false, true, tile.CountryCode, tile.Name, tile.LatencyShortText,
+                    tile.LatencyTone, tile.RegionId, tile.ServerIp, tile.ServerCn, tile.ToolTip, tile));
+                continue;
+            }
+            DescribeMissingFavorite(key, out var regionId, out var cn, out var displayName, out var countryCode, out var toolTip);
+            result.Add(new MiniFavoriteSlot(
+                i, key, false, false, countryCode, MainLogic.Ltr(displayName), "—",
+                StatusTone.Muted, regionId, "", cn, toolTip));
+        }
+        return result;
+    }
+
+    public static List<MiniFavoriteChoice> BuildFavoriteChoices(
+        IEnumerable<ServerTarget> targets,
+        IEnumerable<string>? favorites,
+        Func<ServerTarget, string> displayNameFor,
+        IReadOnlyDictionary<string, ServerHealthRecord>? records,
+        DateTimeOffset nowUtc)
+    {
+        var all = targets?.ToList() ?? new List<ServerTarget>();
+        var result = new List<MiniFavoriteChoice>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var raw in favorites ?? Array.Empty<string>())
+        {
+            var key = (raw ?? "").Trim();
+            if (key.Length == 0 || !seen.Add(key)) continue;
+            var target = MainLogic.ResolveFavoriteTarget(all, key);
+            if (target is not null)
+            {
+                string name = displayNameFor is null ? "" : (displayNameFor(target) ?? "");
+                if (name.Length == 0) name = ServerNaming.SingleName(target);
+                var tile = BuildTile(target, name, records, nowUtc, null);
+                string persian = MainLogic.CountryDisplayName(tile.CountryCode);
+                string search = string.Join(" ", new[] { tile.Name, persian, tile.CountryCode, key });
+                result.Add(new MiniFavoriteChoice(
+                    key, tile.Name, tile.CountryCode, tile.LatencyText, tile.LatencyTone, true, search));
+                continue;
+            }
+            DescribeMissingFavorite(key, out _, out var cn, out var displayName, out var countryCode, out var toolTip);
+            string missingPersian = MainLogic.CountryDisplayName(countryCode);
+            string missingSearch = string.Join(" ", new[]
+            {
+                MainLogic.Ltr(displayName), missingPersian, countryCode, key, cn, toolTip,
+            });
+            result.Add(new MiniFavoriteChoice(
+                key, MainLogic.Ltr(displayName), countryCode, "—", StatusTone.Muted, false, missingSearch));
+        }
+        return result;
+    }
+
+    public static List<MiniFavoriteChoice> FilterFavoriteChoices(IEnumerable<MiniFavoriteChoice>? choices, string? query)
+    {
+        var list = choices?.ToList() ?? new List<MiniFavoriteChoice>();
+        var term = (query ?? "").Trim();
+        if (term.Length == 0) return list;
+        return list.Where(c =>
+                c.DisplayName.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                c.Key.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                c.SearchText.Contains(term, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+    }
+
+    private static void DescribeMissingFavorite(
+        string key,
+        out string regionId,
+        out string cn,
+        out string displayName,
+        out string countryCode,
+        out string toolTip)
+    {
+        if (MainLogic.TryParseFavoriteKey(key, out var parsedRegion, out var parsedCn))
+        {
+            regionId = parsedRegion;
+            cn = parsedCn;
+        }
+        else
+        {
+            regionId = key;
+            cn = "";
+        }
+        string cached = ServerNaming.ResolveDisplayName(regionId, "", cn);
+        displayName = cached.Length > 0
+            ? cached
+            : (cn.Length > 0 ? cn : MainLogic.CleanRegionName(regionId));
+        countryCode = MainLogic.CountryCodeForRegionId(regionId);
+        string persian = countryCode.Length > 0 ? MainLogic.CountryDisplayName(countryCode) : "";
+        string label = persian.Length > 0 && !string.Equals(persian, countryCode, StringComparison.OrdinalIgnoreCase)
+            ? persian + " · " + MainLogic.Ltr(displayName)
+            : MainLogic.Ltr(displayName);
+        toolTip = label + " — در فهرست سرورها موجود نیست";
     }
 
     public static string BuildProtectionToolTip()

@@ -700,6 +700,35 @@ internal static class Program
             Check(loaded.LastRegion == "us_california", "SettingsStore saves LastRegion");
             Check(loaded.Favorites.Count == 2 && loaded.Favorites[1] == "greenland", "SettingsStore saves Favorites");
 
+            File.WriteAllText(path,
+                "{\"favorites\":[\"tr|Server-B\",\"de_berlin|Server-C\",\"us_california\"],\"recentServers\":[]}",
+                new UTF8Encoding(false));
+            var upgraded = SettingsStore.Load(path);
+            Check(upgraded.Favorites.SequenceEqual(new[] { "tr|Server-B", "de_berlin|Server-C", "us_california" }) &&
+                  upgraded.HomeFavoriteSlots is not null &&
+                  upgraded.HomeFavoriteSlots.Count == MainLogic.HomeFavoriteSlotCount &&
+                  upgraded.HomeFavoriteSlots.Take(3).SequenceEqual(new[] { "tr|Server-B", "de_berlin|Server-C", "us_california" }) &&
+                  upgraded.HomeFavoriteSlots.Skip(3).All(s => s.Length == 0),
+                "SettingsStore seeds ordered home favorite slots from existing favorites on upgrade");
+            var slotRoundTrip = new UiSettings
+            {
+                Favorites = new List<string> { "tr|Old-CN", "de_berlin|Server-C" },
+                HomeFavoriteSlots = new List<string> { "de_berlin|Server-C", "tr|Old-CN", "missing|Server-X" },
+            };
+            SettingsStore.Save(slotRoundTrip, path);
+            var slotLoaded = SettingsStore.Load(path);
+            Check(slotLoaded.Favorites.SequenceEqual(new[] { "tr|Old-CN", "de_berlin|Server-C" }) &&
+                  slotLoaded.HomeFavoriteSlots is not null &&
+                  slotLoaded.HomeFavoriteSlots.Count == MainLogic.HomeFavoriteSlotCount &&
+                  slotLoaded.HomeFavoriteSlots.Take(3).SequenceEqual(new[] { "de_berlin|Server-C", "tr|Old-CN", "missing|Server-X" }) &&
+                  slotLoaded.HomeFavoriteSlots.Skip(3).All(s => s.Length == 0),
+                "SettingsStore keeps home favorite slots separate and preserves unavailable keys across reopen");
+            slotLoaded.Favorites.Add("nl_amsterdam|Server-New");
+            slotLoaded.Favorites.Remove("tr|Old-CN");
+            slotLoaded = SettingsStore.Sanitize(slotLoaded);
+            Check(slotLoaded.HomeFavoriteSlots!.Take(3).SequenceEqual(new[] { "de_berlin|Server-C", "tr|Old-CN", "missing|Server-X" }),
+                "Sanitizing a reopened settings file never drops or reorders home favorite slots");
+
             string[] expectedFlags =
             {
                 "killSwitch", "autoConnectOnLaunch", "reconnectPolicy", "liveLatency",
@@ -3662,14 +3691,58 @@ internal static class Program
 
         var legacySettings = new UiSettings { Favorites = new List<string> { "us_california", "greenland" } };
         var migrationTargets = new[] { serverA, serverB, serverOtherRegion };
-        Check(MainLogic.MigrateFavorites(legacySettings, migrationTargets), "Legacy region favorites migrate");
-        Check(legacySettings.Favorites.Count == 3 && legacySettings.Favorites.All(f => f.Contains('|')), "Migration expands region favorites to per-server keys");
-        Check(legacySettings.Favorites.Contains("us_california|Server-A") && legacySettings.Favorites.Contains("us_california|Server-B") &&
-              legacySettings.Favorites.Contains("greenland|Server-C"), "Migrated favorites preserve all region servers");
-        Check(!MainLogic.MigrateFavorites(legacySettings, migrationTargets), "Migrated favorites are stable");
+        Check(!MainLogic.MigrateFavorites(legacySettings, migrationTargets) &&
+              legacySettings.Favorites.SequenceEqual(new[] { "us_california", "greenland" }),
+            "Favorite migration preserves legacy region favorites without expanding or replacing them");
+        var serverFavorites = new UiSettings { Favorites = new List<string> { "us_california|Server-A", "tr|Old-CN" } };
+        var serverFavoritesSnapshot = serverFavorites.Favorites.ToList();
+        var changedCnTargets = new[]
+        {
+            new ServerTarget { Region = regions[0], Server = new ServerEntry("1.1.1.1", "Server-A", 1338) },
+            serverOtherRegion,
+        };
+        Check(!MainLogic.MigrateFavorites(serverFavorites, changedCnTargets) &&
+              serverFavorites.Favorites.SequenceEqual(serverFavoritesSnapshot),
+            "Favorite migration keeps unavailable per-server keys when PIA CN changes");
+        var messyFavorites = new UiSettings { Favorites = new List<string> { " tr|Server-B ", "greenland" } };
+        Check(MainLogic.MigrateFavorites(messyFavorites, migrationTargets) &&
+              messyFavorites.Favorites.SequenceEqual(new[] { "tr|Server-B", "greenland" }),
+            "Favorite migration trims keys without removing or reordering favorites");
         Check(MainLogic.IsFavoriteTarget(new[] { "us_california" }, serverA), "Legacy region favorite still matches for compatibility");
         Check(MainLogic.FilterServerTargets(new[] { serverA, serverB }, "", true, new[] { "us_california" }).Count == 2,
             "Legacy region favorite fallback keeps region filter behavior");
+
+        var slotSettings = new UiSettings();
+        for (int i = 0; i < 12; i++) MainLogic.ToggleFavorite(slotSettings, "tr|Server-" + i);
+        Check(slotSettings.Favorites.Count == 12 && slotSettings.HomeFavoriteSlots is not null &&
+              slotSettings.HomeFavoriteSlots.Count == MainLogic.HomeFavoriteSlotCount &&
+              slotSettings.HomeFavoriteSlots.SequenceEqual(Enumerable.Range(0, 10).Select(i => "tr|Server-" + i)) &&
+              !slotSettings.HomeFavoriteSlots.Contains("tr|Server-10") &&
+              !slotSettings.HomeFavoriteSlots.Contains("tr|Server-11"),
+            "Home favorite slots keep the first ten favorites and the eleventh plus do not change slots");
+        var addSlotSettings = new UiSettings { Favorites = new List<string> { "a|1" } };
+        MainLogic.EnsureHomeFavoriteSlots(addSlotSettings);
+        Check(MainLogic.SetHomeFavoriteSlot(addSlotSettings, 3, "a|1") &&
+              addSlotSettings.HomeFavoriteSlots![3] == "a|1" && addSlotSettings.HomeFavoriteSlots[0] == "" &&
+              addSlotSettings.HomeFavoriteSlots.Count == MainLogic.HomeFavoriteSlotCount,
+            "Replacing a home favorite slot moves the chosen favorite to that slot");
+        Check(!MainLogic.SetHomeFavoriteSlot(addSlotSettings, 1, "missing|9"),
+            "Home favorite slot picker only accepts favorites from the full list");
+        var replaceListBefore = addSlotSettings.Favorites.ToList();
+        Check(MainLogic.SetHomeFavoriteSlot(addSlotSettings, 2, "a|1") &&
+              addSlotSettings.HomeFavoriteSlots[2] == "a|1" && addSlotSettings.HomeFavoriteSlots[3] == "" &&
+              addSlotSettings.Favorites.SequenceEqual(replaceListBefore),
+            "Replacing a slot keeps the full favorites list separate and unchanged");
+        var moveSettings = new UiSettings { Favorites = new List<string> { "a|1", "b|2", "c|3" } };
+        MainLogic.EnsureHomeFavoriteSlots(moveSettings);
+        Check(MainLogic.MoveHomeFavoriteSlot(moveSettings, 0, 2) &&
+              moveSettings.HomeFavoriteSlots!.Take(4).SequenceEqual(new[] { "b|2", "c|3", "a|1", "" }) &&
+              moveSettings.HomeFavoriteSlots.Count == MainLogic.HomeFavoriteSlotCount,
+            "Home favorite slots reorder by drag move without sorting or dropping slots");
+        Check(!MainLogic.ToggleFavorite(slotSettings, "tr|Server-10") &&
+              !slotSettings.Favorites.Contains("tr|Server-10") &&
+              slotSettings.HomeFavoriteSlots!.SequenceEqual(Enumerable.Range(0, 10).Select(i => "tr|Server-" + i)),
+            "Removing a favorite beyond the ten slots leaves the home slots unchanged");
 
         Check(MainLogic.DefaultColumnWidths.Length == 7 && MainLogic.MinColumnWidths.Length == 7, "Table has seven configured columns");
         double tableWidth = MainLogic.TableWidth(MainLogic.DefaultColumnWidths, MainLogic.SplitterWidth);
@@ -4497,6 +4570,55 @@ internal static class Program
               protectionTip.Contains(MainLogic.Ltr("DNS")) &&
               !protectionTip.Contains('\u200c') && !protectionTip.Contains('\u064a') && !protectionTip.Contains('\u0643'),
             "MiniHomeCardsService protection tooltip");
+        Check(MainLogic.CountryCodeForRegionId("greenland") == "GL" &&
+              MainLogic.CountryCodeForRegionId("us_california") == "US" &&
+              MainLogic.CountryCodeForRegionId("nl_amsterdam") == "NL" &&
+              MainLogic.CountryCodeForRegionId("tr") == "TR" &&
+              MainLogic.CountryCodeForRegionId("") == "",
+            "CountryCodeForRegionId derives flags for unavailable favorite slots");
+
+        Func<ServerTarget, string> nameFor = t => t == streamingTarget
+            ? "Turkey - Istanbul 1 - Stream+"
+            : "United States - Los Angeles 1";
+        var favoriteSlots = MiniHomeCardsService.BuildFavoriteSlots(
+            new[] { target, streamingTarget },
+            new[] { MainLogic.FavoriteKey(streamingTarget), "tr-missing|Old-CN", "" },
+            nameFor,
+            records,
+            now,
+            target.Key);
+        Check(favoriteSlots.Count == MainLogic.HomeFavoriteSlotCount &&
+              favoriteSlots[0].Key == MainLogic.FavoriteKey(streamingTarget) &&
+              favoriteSlots[0].IsAvailable && !favoriteSlots[0].IsDimmed &&
+              favoriteSlots[0].LatencyShortText == "—" &&
+              favoriteSlots[1].Key == "tr-missing|Old-CN" &&
+              !favoriteSlots[1].IsAvailable && favoriteSlots[1].IsDimmed &&
+              favoriteSlots[1].LatencyShortText == "—" &&
+              favoriteSlots[1].ToolTip.Contains("موجود نیست") &&
+              favoriteSlots[2].IsEmpty && favoriteSlots[2].LatencyShortText == "+" &&
+              favoriteSlots[2].ToolTip.Contains("جایگاه خالی") &&
+              favoriteSlots.Skip(3).All(s => s.IsEmpty),
+            "MiniHomeCardsService builds ten ordered favorite slots with plus placeholders and dimmed unavailable entries");
+
+        var choiceFavorites = new List<string>
+        {
+            MainLogic.FavoriteKey(streamingTarget),
+            "tr-missing|Old-CN",
+            MainLogic.FavoriteKey(target),
+        };
+        var choices = MiniHomeCardsService.BuildFavoriteChoices(
+            new[] { target, streamingTarget }, choiceFavorites, nameFor, records, now);
+        Check(choices.Count == 3 && choices[0].IsAvailable &&
+              choices[0].Key == MainLogic.FavoriteKey(streamingTarget) &&
+              !choices[1].IsAvailable && choices[1].LatencyText == "—" &&
+              choices[2].IsAvailable && choices[2].DisplayName.Contains("Los Angeles"),
+            "MiniHomeCardsService builds favorite choices for the slot picker");
+        Check(MiniHomeCardsService.FilterFavoriteChoices(choices, "Los Angeles").Single().Key == MainLogic.FavoriteKey(target) &&
+              MiniHomeCardsService.FilterFavoriteChoices(choices, "old-cn").Single().Key == "tr-missing|Old-CN" &&
+              MiniHomeCardsService.FilterFavoriteChoices(choices, "آمریکا").Single().Key == MainLogic.FavoriteKey(target) &&
+              MiniHomeCardsService.FilterFavoriteChoices(choices, "zzz").Count == 0 &&
+              MiniHomeCardsService.FilterFavoriteChoices(choices, "  ").Count == 3,
+            "Favorite slot picker search filters favorites by name, country and key");
 
         var recentSettings = new UiSettings();
         foreach (var key in new[] { "a|1", "b|2", "c|3", "d|4", "e|5", "f|6" })
@@ -4551,6 +4673,16 @@ internal static class Program
         Check(vm.RecentServers.Count == 1 && vm.FavoriteServers.Count == 1 &&
               vm.HasRecentServers && vm.HasFavoriteServers && vm.RecentServers[0].IsSelected,
             "MiniHomeViewModel server tile lists");
+        Check(vm.FavoriteSlots.Count == MainLogic.HomeFavoriteSlotCount &&
+              !vm.FavoriteSlots[0].IsEmpty && vm.FavoriteSlots[0].Key == "r2|cn2" &&
+              vm.FavoriteSlots[0].IsAvailable &&
+              vm.FavoriteSlots.Skip(1).All(s => s.IsEmpty && s.LatencyShortText == "+"),
+            "MiniHomeViewModel exposes ten favorite slots for the home card");
+        vm.UpdateCards(cards with { FavoriteSlots = favoriteSlots });
+        Check(vm.FavoriteSlots.Count == MainLogic.HomeFavoriteSlotCount &&
+              vm.FavoriteSlots[0].IsAvailable && vm.FavoriteSlots[1].IsDimmed &&
+              vm.FavoriteSlots[2].IsEmpty && vm.FavoriteSlots[2].LatencyShortText == "+",
+            "MiniHomeViewModel applies explicit favorite slots including dimmed unavailable entries");
         Check(vm.PublicIpText == MainLogic.Ltr("203.0.113.5") &&
               vm.VpnIpText == "—" &&
               vm.DownloadText == MainLogic.Ltr(MainLogic.FormatBytes(2 * 1024 * 1024)) &&
@@ -4578,6 +4710,9 @@ internal static class Program
               vm.TrafficSamples.Count == MiniHomeCardsService.TrafficSampleCount &&
               vm.SelectedFavoriteToolTip == "افزودن به علاقه مندی ها",
             "MiniHomeViewModel empty cards state");
+        Check(vm.FavoriteSlots.Count == MainLogic.HomeFavoriteSlotCount &&
+              vm.FavoriteSlots.All(s => s.IsEmpty && s.LatencyShortText == "+"),
+            "MiniHomeViewModel shows ten plus placeholder slots when there are no favorites");
 
         var cardTexts = new List<string>
         {
@@ -5925,6 +6060,12 @@ internal static class Program
                       .All(c => c is not null && c.Visibility == System.Windows.Visibility.Visible) &&
                   !window.Topmost,
                 "MiniHomeWindow applies default card order and always-on-top state");
+            var favoritesList = window.FindName("FavoritesList") as System.Windows.Controls.ItemsControl;
+            Check(favoritesList is not null &&
+                  ReferenceEquals(favoritesList.ItemsSource, window.ViewModel.FavoriteSlots) &&
+                  window.ViewModel.FavoriteSlots.Count == MainLogic.HomeFavoriteSlotCount &&
+                  window.ViewModel.FavoriteSlots.All(s => s.IsEmpty && s.LatencyShortText == "+"),
+                "MiniHomeWindow favorites card binds ten fixed slots with plus placeholders");
             var alwaysOnTopCheckBox = window.FindName("SettingsAlwaysOnTopCheckBox") as System.Windows.Controls.CheckBox;
             var cardsList = window.FindName("SettingsCardsList") as System.Windows.Controls.ItemsControl;
             var resetCardsButton = window.FindName("SettingsResetCardsButton") as System.Windows.Controls.Button;

@@ -173,6 +173,7 @@ public sealed class MiniHomeViewModel : INotifyPropertyChanged
     private MiniSelectedServer _selectedServer = new(false, "", "", "—", StatusTone.Muted, false, false, "سروری برای اتصال موجود نیست.");
     private IReadOnlyList<MiniServerTile> _recentServers = Array.Empty<MiniServerTile>();
     private IReadOnlyList<MiniServerTile> _favoriteServers = Array.Empty<MiniServerTile>();
+    private IReadOnlyList<MiniFavoriteSlot> _favoriteSlots = MiniHomeCardsService.BuildEmptyFavoriteSlots();
     private string _publicIpText = "—";
     private string _vpnIpText = "—";
     private string _downloadText = "—";
@@ -317,8 +318,14 @@ public sealed class MiniHomeViewModel : INotifyPropertyChanged
         private set => SetField(ref _favoriteServers, value);
     }
 
+    public IReadOnlyList<MiniFavoriteSlot> FavoriteSlots
+    {
+        get => _favoriteSlots;
+        private set => SetField(ref _favoriteSlots, value);
+    }
+
     public bool HasRecentServers => _recentServers.Count > 0;
-    public bool HasFavoriteServers => _favoriteServers.Count > 0;
+    public bool HasFavoriteServers => _favoriteServers.Count > 0 || _favoriteSlots.Any(s => !s.IsEmpty);
 
     public string PublicIpText
     {
@@ -478,6 +485,9 @@ public sealed class MiniHomeViewModel : INotifyPropertyChanged
         SelectedServer = update.Selected ?? new MiniSelectedServer(false, "", "", "—", StatusTone.Muted, false, false, "سروری برای اتصال موجود نیست.");
         RecentServers = update.RecentServers?.ToList() ?? new List<MiniServerTile>();
         FavoriteServers = update.FavoriteServers?.ToList() ?? new List<MiniServerTile>();
+        FavoriteSlots = update.FavoriteSlots is not null
+            ? MiniHomeCardsService.NormalizeFavoriteSlots(update.FavoriteSlots)
+            : MiniHomeCardsService.FavoriteSlotsFromTiles(FavoriteServers);
         PublicIpText = string.IsNullOrWhiteSpace(update.PublicIp) ? "—" : MainLogic.Ltr(update.PublicIp.Trim());
         VpnIpText = string.IsNullOrWhiteSpace(update.VpnIp) ? "—" : MainLogic.Ltr(update.VpnIp.Trim());
         bool connected = update.Connected;

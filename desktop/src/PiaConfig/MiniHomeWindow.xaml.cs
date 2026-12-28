@@ -57,6 +57,10 @@ public partial class MiniHomeWindow : Window
     private string _listNote = "";
     private bool _cancelRequested;
     private bool _refreshingTargets;
+    private const string FavoriteSlotDragFormat = "PiaConfig.FavoriteSlot";
+    private Point _favoriteSlotDragStart;
+    private int _favoriteSlotDragFrom = -1;
+    private bool _favoriteSlotDragOccurred;
     private bool _spinRunning;
     private TrayVisualState? _windowIconState;
     private string _publicIp = "";
@@ -743,13 +747,19 @@ public partial class MiniHomeWindow : Window
         string selectedKey = selected?.Key ?? "";
         var recentTargets = MainLogic.ResolveHomeFavoriteTargets(
             _allTargets, settings.RecentServers, MiniHomeCardsService.MaxRecentServers);
-        var favoriteTargets = MainLogic.ResolveHomeFavoriteTargets(
-            _allTargets, settings.Favorites, MiniHomeCardsService.MaxFavoriteTiles);
         var recentTiles = recentTargets
             .Select(t => MiniHomeCardsService.BuildTile(t, DisplayNameFor(t), _healthStore.Records, now, selectedKey))
             .ToList();
-        var favoriteTiles = favoriteTargets
-            .Select(t => MiniHomeCardsService.BuildTile(t, DisplayNameFor(t), _healthStore.Records, now, selectedKey))
+        var favoriteSlots = MiniHomeCardsService.BuildFavoriteSlots(
+            _allTargets,
+            MainLogic.EnsureHomeFavoriteSlots(settings),
+            DisplayNameFor,
+            _healthStore.Records,
+            now,
+            selectedKey);
+        var favoriteTiles = favoriteSlots
+            .Where(s => s.Tile is not null)
+            .Select(s => s.Tile!)
             .ToList();
         string publicIp = _publicIp;
         string vpnIp = status.Connected ? (status.ExitIp ?? "") : "";
@@ -772,7 +782,8 @@ public partial class MiniHomeWindow : Window
             connectedNow,
             connectedNow,
             MiniHomeCardsService.BuildProtectionToolTip(),
-            vpnIp);
+            vpnIp,
+            favoriteSlots);
         _viewModel.UpdateCards(cards);
     }
 
@@ -913,11 +924,6 @@ public partial class MiniHomeWindow : Window
             _allTargets = loaded.Targets;
             _displayNames = new Dictionary<string, string>(loaded.Names, StringComparer.OrdinalIgnoreCase);
             _nameInfos = new Dictionary<string, ServerNaming.NameInfo>(loaded.Infos, StringComparer.OrdinalIgnoreCase);
-            var settings = SettingsStore.Load();
-            if (MainLogic.MigrateFavorites(settings, _allTargets))
-            {
-                SettingsStore.Save(settings);
-            }
             _listFetchedAtUtc = list.FetchedAtUtc;
             _listFromCache = list.FromCache && !list.UsingFreshCache;
             _listNote = !list.FromCache
@@ -1082,6 +1088,134 @@ public partial class MiniHomeWindow : Window
             string.Equals(t.Server.Cn, tile.ServerCn, StringComparison.OrdinalIgnoreCase));
         if (target is null) return;
         await ConnectToTargetAsync(target);
+    }
+
+    private static MiniFavoriteSlot? FavoriteSlotFrom(object sender)
+    {
+        return (sender as FrameworkElement)?.DataContext as MiniFavoriteSlot;
+    }
+
+    private async void FavoriteSlot_Click(object sender, RoutedEventArgs e)
+    {
+        if (_favoriteSlotDragOccurred)
+        {
+            _favoriteSlotDragOccurred = false;
+            return;
+        }
+        var slot = FavoriteSlotFrom(sender);
+        if (slot is null) return;
+        if (slot.IsEmpty || !slot.IsAvailable)
+        {
+            OpenFavoriteSlotPicker(slot.Index);
+            return;
+        }
+        var target = _allTargets.FirstOrDefault(t =>
+            string.Equals(t.RegionId, slot.RegionId, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(t.Server.Ip, slot.ServerIp, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(t.Server.Cn, slot.ServerCn, StringComparison.OrdinalIgnoreCase));
+        if (target is null) return;
+        await ConnectToTargetAsync(target);
+    }
+
+    private void FavoriteSlot_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        _favoriteSlotDragOccurred = false;
+        _favoriteSlotDragFrom = -1;
+        if (FavoriteSlotFrom(sender) is not { IsEmpty: false } slot) return;
+        _favoriteSlotDragFrom = slot.Index;
+        _favoriteSlotDragStart = e.GetPosition(this);
+    }
+
+    private void FavoriteSlot_PreviewMouseMove(object sender, MouseEventArgs e)
+    {
+        if (e.LeftButton != MouseButtonState.Pressed || _favoriteSlotDragFrom < 0) return;
+        var position = e.GetPosition(this);
+        if (Math.Abs(position.X - _favoriteSlotDragStart.X) < SystemParameters.MinimumHorizontalDragDistance &&
+            Math.Abs(position.Y - _favoriteSlotDragStart.Y) < SystemParameters.MinimumVerticalDragDistance)
+        {
+            return;
+        }
+        int from = _favoriteSlotDragFrom;
+        _favoriteSlotDragFrom = -1;
+        _favoriteSlotDragOccurred = true;
+        if (sender is DependencyObject source)
+        {
+            DragDrop.DoDragDrop(source, new DataObject(FavoriteSlotDragFormat, from), DragDropEffects.Move);
+        }
+    }
+
+    private void FavoriteSlot_DragOver(object sender, DragEventArgs e)
+    {
+        e.Effects = e.Data.GetDataPresent(FavoriteSlotDragFormat) ? DragDropEffects.Move : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private void FavoriteSlot_Drop(object sender, DragEventArgs e)
+    {
+        if (!e.Data.GetDataPresent(FavoriteSlotDragFormat)) return;
+        if (e.Data.GetData(FavoriteSlotDragFormat) is not int from) return;
+        var slot = FavoriteSlotFrom(sender);
+        if (slot is null) return;
+        try
+        {
+            var settings = SettingsStore.Load();
+            if (MainLogic.MoveHomeFavoriteSlot(settings, from, slot.Index))
+            {
+                SettingsStore.Save(settings);
+                RefreshView();
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("PC-8307", "home favorite slot reorder failed: " + ex.GetType().Name);
+        }
+        _favoriteSlotDragOccurred = true;
+        e.Handled = true;
+    }
+
+    private void FavoriteSlot_MouseRightButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        var slot = FavoriteSlotFrom(sender);
+        if (slot is null) return;
+        var menu = new ContextMenu
+        {
+            FlowDirection = FlowDirection.RightToLeft,
+            PlacementTarget = sender as UIElement,
+            Placement = PlacementMode.MousePoint,
+            Style = FindResource(typeof(ContextMenu)) as Style,
+        };
+        menu.Items.Add(BuildRowMenuItem("جایگزینی", () => OpenFavoriteSlotPicker(slot.Index)));
+        menu.IsOpen = true;
+        e.Handled = true;
+    }
+
+    private void OpenFavoriteSlotPicker(int slotIndex)
+    {
+        try
+        {
+            var settings = SettingsStore.Load();
+            var choices = MiniHomeCardsService.BuildFavoriteChoices(
+                _allTargets,
+                settings.Favorites,
+                DisplayNameFor,
+                _healthStore.Records,
+                DateTimeOffset.UtcNow);
+            if (choices.Count == 0)
+            {
+                AppToast.Show("PiaConfig", "هنوز سروری را به علاقه مندی ها اضافه نکرده اید.", ToastTone.Warning, 2600);
+                return;
+            }
+            var picked = AppDialog.PickFavorite(this, "جایگزینی جایگاه علاقه مندی", choices);
+            if (picked is null) return;
+            var fresh = SettingsStore.Load();
+            if (!MainLogic.SetHomeFavoriteSlot(fresh, slotIndex, picked.Key)) return;
+            SettingsStore.Save(fresh);
+            RefreshView();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("PC-8307", "home favorite slot picker failed: " + ex.GetType().Name);
+        }
     }
 
     private async Task ConnectToTargetAsync(ServerTarget target)

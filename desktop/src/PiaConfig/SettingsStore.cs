@@ -38,6 +38,7 @@ public sealed class UiSettings
     public string LastServerIp { get; set; } = "";
     public string LastServerCn { get; set; } = "";
     public List<string> Favorites { get; set; } = new();
+    public List<string>? HomeFavoriteSlots { get; set; }
     public List<string> RecentServers { get; set; } = new();
 
     public double? WindowLeft { get; set; }
@@ -130,6 +131,7 @@ public static class SettingsStore
             .Select(f => f.Trim())
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
+        settings.HomeFavoriteSlots = MainLogic.NormalizeHomeFavoriteSlots(settings.HomeFavoriteSlots, settings.Favorites);
         settings.RecentServers ??= new List<string>();
         settings.RecentServers = settings.RecentServers
             .Where(f => !string.IsNullOrWhiteSpace(f))

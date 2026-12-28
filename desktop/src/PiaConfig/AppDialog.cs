@@ -57,6 +57,300 @@ public static class AppDialog
         return result == 0 ? true : (result == 1 ? false : (bool?)null);
     }
 
+    /// <summary>Searchable picker for one of the saved favorite servers; returns null on cancel.</summary>
+    public static MiniFavoriteChoice? PickFavorite(Window? owner, string title, IReadOnlyList<MiniFavoriteChoice> choices)
+    {
+        MiniFavoriteChoice? chosen = null;
+        var allChoices = choices?.Where(c => c is not null).ToList() ?? new List<MiniFavoriteChoice>();
+        var settings = SettingsStore.Load();
+        var theme = UiTheme.LoadThemeResources(UiTheme.ResolveThemeMode(settings.ThemeMode));
+        var windowBg = ResourceBrush(theme, "UiWindowBrush", Brushes.Black);
+        var panelBg = ResourceBrush(theme, "UiWindowAltBrush", Brushes.Black);
+        var lineBrush = ResourceBrush(theme, "UiLineBrush", Brushes.Gray);
+        var textBrush = ResourceBrush(theme, "UiTextBrush", Brushes.White);
+        var mutedBrush = ResourceBrush(theme, "UiMutedBrush", Brushes.Gray);
+        var font = theme["UiFontFamily"] as FontFamily ?? UiTheme.LoadAppFont();
+
+        var window = new Window
+        {
+            WindowStyle = WindowStyle.None,
+            ResizeMode = ResizeMode.NoResize,
+            ShowInTaskbar = false,
+            AllowsTransparency = true,
+            Background = Brushes.Transparent,
+            WindowStartupLocation = owner is not null && owner.IsLoaded ? WindowStartupLocation.CenterOwner : WindowStartupLocation.CenterScreen,
+            SizeToContent = SizeToContent.Height,
+            Width = 460,
+            Foreground = textBrush,
+            FontFamily = font,
+            FontSize = 12.5,
+            FlowDirection = FlowDirection.RightToLeft,
+        };
+        window.Resources.MergedDictionaries.Add(theme);
+        TextOptions.SetTextFormattingMode(window, TextFormattingMode.Display);
+        TextOptions.SetTextRenderingMode(window, TextRenderingMode.ClearType);
+        var icon = UiTheme.LoadWindowIcon();
+        if (icon is not null) window.Icon = icon;
+        if (owner is not null && owner.IsLoaded)
+        {
+            window.Owner = owner;
+        }
+        else
+        {
+            window.Topmost = true;
+        }
+
+        var outer = new Border
+        {
+            Background = windowBg,
+            BorderBrush = lineBrush,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(12),
+            Margin = new Thickness(18),
+            Effect = new DropShadowEffect
+            {
+                BlurRadius = 50,
+                ShadowDepth = 14,
+                Direction = 270,
+                Opacity = 0.5,
+                Color = Colors.Black,
+            },
+        };
+        var root = new Grid();
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+        var headerBorder = new Border
+        {
+            Background = panelBg,
+            BorderBrush = lineBrush,
+            BorderThickness = new Thickness(0, 0, 0, 1),
+            Height = 44,
+            CornerRadius = new CornerRadius(12, 12, 0, 0),
+        };
+        var headerGrid = new Grid();
+        headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var closeButton = new Button
+        {
+            Content = "×",
+            Style = (Style)window.FindResource("UiButtonGhost"),
+            Width = 32,
+            Height = 30,
+            Padding = new Thickness(0),
+            FontSize = 17,
+            Foreground = mutedBrush,
+            VerticalAlignment = VerticalAlignment.Top,
+            Focusable = false,
+        };
+        closeButton.Click += (_, _) => window.Close();
+        Grid.SetColumn(closeButton, 0);
+        headerGrid.Children.Add(closeButton);
+        var titleText = new TextBlock
+        {
+            Text = title,
+            FontSize = 15,
+            FontWeight = FontWeights.Bold,
+            Foreground = textBrush,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 0, 12, 0),
+        };
+        Grid.SetColumn(titleText, 1);
+        headerGrid.Children.Add(titleText);
+        headerBorder.Child = headerGrid;
+        headerBorder.MouseLeftButtonDown += (_, e) =>
+        {
+            if (e.ButtonState == MouseButtonState.Pressed)
+            {
+                try { window.DragMove(); } catch { }
+            }
+        };
+        Grid.SetRow(headerBorder, 0);
+        root.Children.Add(headerBorder);
+
+        var body = new StackPanel { Margin = new Thickness(16, 12, 16, 10) };
+        var searchGrid = new Grid();
+        var searchBox = new TextBox
+        {
+            Style = (Style)window.FindResource("UiInputTextBox"),
+            Height = 32,
+            Padding = new Thickness(9, 0, 9, 0),
+            VerticalContentAlignment = VerticalAlignment.Center,
+        };
+        var searchPlaceholder = new TextBlock
+        {
+            Text = "جستجو در علاقه مندی ها",
+            Foreground = mutedBrush,
+            FontSize = 12,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(10, 0, 10, 0),
+            IsHitTestVisible = false,
+        };
+        searchGrid.Children.Add(searchBox);
+        searchGrid.Children.Add(searchPlaceholder);
+        body.Children.Add(searchGrid);
+
+        var listBox = new ListBox
+        {
+            MaxHeight = 320,
+            MinHeight = 120,
+            Margin = new Thickness(0, 8, 0, 0),
+        };
+        body.Children.Add(listBox);
+        var emptyText = new TextBlock
+        {
+            Text = "موردی در علاقه مندی ها پیدا نشد.",
+            Foreground = mutedBrush,
+            FontSize = 12,
+            Margin = new Thickness(2, 8, 2, 2),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Visibility = Visibility.Collapsed,
+        };
+        body.Children.Add(emptyText);
+        Grid.SetRow(body, 1);
+        root.Children.Add(body);
+
+        var buttonRow = new Grid { Margin = new Thickness(16, 0, 16, 14) };
+        buttonRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        buttonRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
+        buttonRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        buttonRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var pickButton = new Button
+        {
+            Content = "انتخاب",
+            Style = (Style)window.FindResource("UiButtonPrimary"),
+            MinWidth = 84,
+            Height = 30,
+            IsDefault = true,
+            IsEnabled = false,
+        };
+        var cancelButton = new Button
+        {
+            Content = "انصراف",
+            Style = (Style)window.FindResource("UiButtonSecondary"),
+            MinWidth = 84,
+            Height = 30,
+            IsCancel = true,
+        };
+        cancelButton.Click += (_, _) => window.Close();
+        Grid.SetColumn(pickButton, 0);
+        buttonRow.Children.Add(pickButton);
+        Grid.SetColumn(cancelButton, 2);
+        buttonRow.Children.Add(cancelButton);
+        Grid.SetRow(buttonRow, 2);
+        root.Children.Add(buttonRow);
+
+        void UpdateSelection()
+        {
+            pickButton.IsEnabled = listBox.SelectedItem is ListBoxItem { Tag: MiniFavoriteChoice };
+        }
+
+        void RefreshList()
+        {
+            var filtered = MiniHomeCardsService.FilterFavoriteChoices(allChoices, searchBox.Text);
+            listBox.Items.Clear();
+            foreach (var choice in filtered)
+            {
+                var item = new ListBoxItem
+                {
+                    Tag = choice,
+                    Padding = new Thickness(8, 5, 8, 5),
+                    Opacity = choice.IsAvailable ? 1.0 : 0.65,
+                    ToolTip = choice.IsAvailable ? choice.DisplayName : choice.DisplayName + " — در فهرست سرورها موجود نیست",
+                };
+                var row = new Grid();
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                var flagSource = FlagIconProvider.GetFlag(choice.CountryCode);
+                var flag = new Image
+                {
+                    Width = 24,
+                    Height = 16,
+                    Stretch = Stretch.Fill,
+                    Source = flagSource,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(0, 0, 7, 0),
+                };
+                Grid.SetColumn(flag, 0);
+                row.Children.Add(flag);
+                var name = new TextBlock
+                {
+                    Text = choice.DisplayName,
+                    Foreground = textBrush,
+                    FontSize = 12.5,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                };
+                Grid.SetColumn(name, 1);
+                row.Children.Add(name);
+                var latency = new TextBlock
+                {
+                    Text = choice.LatencyText,
+                    Foreground = mutedBrush,
+                    FontSize = 11.5,
+                    FlowDirection = FlowDirection.LeftToRight,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(8, 0, 0, 0),
+                };
+                Grid.SetColumn(latency, 2);
+                row.Children.Add(latency);
+                item.Content = row;
+                listBox.Items.Add(item);
+            }
+            emptyText.Visibility = filtered.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            if (filtered.Count > 0) listBox.SelectedIndex = 0;
+            else listBox.SelectedIndex = -1;
+            UpdateSelection();
+        }
+
+        searchBox.TextChanged += (_, _) =>
+        {
+            searchPlaceholder.Visibility = string.IsNullOrEmpty(searchBox.Text) ? Visibility.Visible : Visibility.Collapsed;
+            RefreshList();
+        };
+        listBox.SelectionChanged += (_, _) => UpdateSelection();
+        listBox.MouseDoubleClick += (_, _) =>
+        {
+            if (listBox.SelectedItem is ListBoxItem { Tag: MiniFavoriteChoice choice })
+            {
+                chosen = choice;
+                window.Close();
+            }
+        };
+        pickButton.Click += (_, _) =>
+        {
+            if (listBox.SelectedItem is ListBoxItem { Tag: MiniFavoriteChoice choice })
+            {
+                chosen = choice;
+                window.Close();
+            }
+        };
+        window.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape)
+            {
+                chosen = null;
+                window.Close();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Enter && listBox.SelectedItem is ListBoxItem { Tag: MiniFavoriteChoice choice })
+            {
+                chosen = choice;
+                window.Close();
+                e.Handled = true;
+            }
+        };
+
+        outer.Child = root;
+        window.Content = outer;
+        RefreshList();
+        window.ShowDialog();
+        return chosen;
+    }
+
     private static int Show(Window? owner, string title, string message, Tone tone, IReadOnlyList<ButtonSpec> buttons, int cancelResult)
     {
         int chosen = cancelResult;

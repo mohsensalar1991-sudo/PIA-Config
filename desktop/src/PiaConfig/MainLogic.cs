@@ -24,6 +24,7 @@ public static class MainLogic
     public const double CardBorderWidth = 1;
     public const double CardHorizontalPadding = 16;
     public const double VerticalScrollbarAllowance = 17;
+    public const int HomeFavoriteSlotCount = 10;
     public static readonly double[] DefaultColumnWidths = { 44, 112, 110, 62, 68, 76, 140 };
     public static readonly double[] MinColumnWidths = { 38, 82, 92, 54, 58, 66, 132 };
 
@@ -591,16 +592,127 @@ public static class MainLogic
         return string.Equals(target.Server.Ip, status.ServerIp, StringComparison.OrdinalIgnoreCase);
     }
 
+    public static string CountryCodeForRegionId(string? regionId)
+    {
+        var id = (regionId ?? "").Trim().ToLowerInvariant();
+        if (id.Length == 0) return "";
+        if (id.StartsWith("greenland", StringComparison.Ordinal)) return "GL";
+        if (id.StartsWith("uk", StringComparison.Ordinal)) return "GB";
+        int sep = id.IndexOfAny(new[] { '_', '-', '.' });
+        string prefix = sep > 0 ? id.Substring(0, sep) : id;
+        if (prefix.Length == 2 && IsKnownCountryCode(prefix)) return prefix.ToUpperInvariant();
+        if (id.Length >= 2 && IsKnownCountryCode(id.Substring(0, 2))) return id.Substring(0, 2).ToUpperInvariant();
+        return "";
+    }
+
+    public static ServerTarget? ResolveFavoriteTarget(IEnumerable<ServerTarget> targets, string? favorite)
+    {
+        var key = (favorite ?? "").Trim();
+        if (key.Length == 0) return null;
+        var all = targets.ToList();
+        if (TryParseFavoriteKey(key, out var regionId, out var cn))
+        {
+            return all.FirstOrDefault(t =>
+                string.Equals(t.RegionId, regionId, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(t.Server.Cn, cn, StringComparison.OrdinalIgnoreCase));
+        }
+        return all.FirstOrDefault(t => string.Equals(t.RegionId, key, StringComparison.OrdinalIgnoreCase));
+    }
+
+    public static List<string> NormalizeHomeFavoriteSlots(IEnumerable<string>? slots, IEnumerable<string>? legacyFavorites = null)
+    {
+        var result = new List<string>(HomeFavoriteSlotCount);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (slots is null)
+        {
+            foreach (var raw in legacyFavorites ?? Array.Empty<string>())
+            {
+                if (result.Count >= HomeFavoriteSlotCount) break;
+                var key = (raw ?? "").Trim();
+                if (key.Length == 0 || !seen.Add(key)) continue;
+                result.Add(key);
+            }
+        }
+        else
+        {
+            foreach (var raw in slots)
+            {
+                if (result.Count >= HomeFavoriteSlotCount) break;
+                var key = (raw ?? "").Trim();
+                if (key.Length == 0)
+                {
+                    result.Add("");
+                    continue;
+                }
+                result.Add(seen.Add(key) ? key : "");
+            }
+        }
+        while (result.Count < HomeFavoriteSlotCount) result.Add("");
+        return result;
+    }
+
+    public static List<string> EnsureHomeFavoriteSlots(UiSettings settings)
+    {
+        settings.HomeFavoriteSlots = NormalizeHomeFavoriteSlots(settings.HomeFavoriteSlots, settings.Favorites);
+        return settings.HomeFavoriteSlots;
+    }
+
+    public static bool SetHomeFavoriteSlot(UiSettings settings, int index, string? favoriteKey)
+    {
+        var slots = EnsureHomeFavoriteSlots(settings);
+        if (index < 0 || index >= slots.Count) return false;
+        string key = (favoriteKey ?? "").Trim();
+        if (key.Length == 0)
+        {
+            if (slots[index].Length == 0) return false;
+            slots[index] = "";
+            return true;
+        }
+        var favorite = settings.Favorites?.FirstOrDefault(f =>
+            string.Equals((f ?? "").Trim(), key, StringComparison.OrdinalIgnoreCase));
+        if (favorite is null) return false;
+        string canonical = favorite.Trim();
+        if (string.Equals(slots[index], canonical, StringComparison.OrdinalIgnoreCase)) return false;
+        int other = slots.FindIndex(i => i != index &&
+            string.Equals(slots[i], canonical, StringComparison.OrdinalIgnoreCase));
+        string displaced = other >= 0 ? slots[index] : "";
+        slots[index] = canonical;
+        if (other >= 0) slots[other] = displaced;
+        return true;
+    }
+
+    public static bool MoveHomeFavoriteSlot(UiSettings settings, int from, int to)
+    {
+        var slots = EnsureHomeFavoriteSlots(settings);
+        if (from < 0 || from >= slots.Count || to < 0 || to >= slots.Count || from == to) return false;
+        string moved = slots[from];
+        slots.RemoveAt(from);
+        slots.Insert(to, moved);
+        return true;
+    }
+
     public static bool ToggleFavorite(UiSettings settings, string regionId)
     {
         if (settings.Favorites is null) settings.Favorites = new List<string>();
-        int idx = settings.Favorites.FindIndex(f => string.Equals(f, regionId, StringComparison.OrdinalIgnoreCase));
+        string key = (regionId ?? "").Trim();
+        var slots = EnsureHomeFavoriteSlots(settings);
+        int idx = settings.Favorites.FindIndex(f =>
+            string.Equals((f ?? "").Trim(), key, StringComparison.OrdinalIgnoreCase));
         if (idx >= 0)
         {
             settings.Favorites.RemoveAt(idx);
+            for (int i = 0; i < slots.Count; i++)
+            {
+                if (string.Equals(slots[i], key, StringComparison.OrdinalIgnoreCase)) slots[i] = "";
+            }
             return false;
         }
         settings.Favorites.Add(regionId);
+        if (key.Length > 0 && !slots.Contains(key, StringComparer.OrdinalIgnoreCase))
+        {
+            int empty = slots.FindIndex(s => s.Length == 0);
+            if (empty >= 0) slots[empty] = key;
+        }
         return true;
     }
 
@@ -659,67 +771,34 @@ public static class MainLogic
     }
 
     /// <summary>
-    /// Expands legacy region-id favorites into per-server keys (all current servers of that region)
-    /// and removes duplicates. Returns true when the favorite list changed and should be saved.
+    /// Keeps every stored favorite in place across server-list refreshes and PIA CN changes.
+    /// Only trims surrounding whitespace; never expands, replaces or removes entries.
+    /// Returns true when whitespace normalization changed the list.
     /// </summary>
     public static bool MigrateFavorites(UiSettings settings, IEnumerable<ServerTarget> targets)
     {
-        if (settings.Favorites is null) settings.Favorites = new List<string>();
-        var byRegion = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
-        foreach (var target in targets)
+        _ = targets;
+        if (settings.Favorites is null)
         {
-            var region = (target.RegionId ?? "").Trim();
-            if (region.Length == 0 || string.IsNullOrWhiteSpace(target.Server.Cn)) continue;
-            if (!byRegion.TryGetValue(region, out var list))
-            {
-                list = new List<string>();
-                byRegion[region] = list;
-            }
-            var key = FavoriteKey(target);
-            if (!list.Contains(key, StringComparer.OrdinalIgnoreCase)) list.Add(key);
+            settings.Favorites = new List<string>();
+            return true;
         }
-        var result = new List<string>();
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         bool changed = false;
-        foreach (var raw in settings.Favorites)
+        for (int i = 0; i < settings.Favorites.Count; i++)
         {
-            var favorite = (raw ?? "").Trim();
-            if (favorite.Length == 0)
+            var raw = settings.Favorites[i] ?? "";
+            var trimmed = raw.Trim();
+            if (TryParseFavoriteKey(trimmed, out var regionId, out var cn))
             {
-                changed = true;
-                continue;
+                trimmed = FavoriteKey(regionId, cn);
             }
-            if (TryParseFavoriteKey(favorite, out var regionId, out var cn))
+            if (!string.Equals(raw, trimmed, StringComparison.Ordinal))
             {
-                var normalized = FavoriteKey(regionId, cn);
-                if (!string.Equals(normalized, favorite, StringComparison.Ordinal))
-                {
-                    changed = true;
-                }
-                if (seen.Add(normalized)) result.Add(normalized);
-                else changed = true;
-                continue;
-            }
-            if (byRegion.TryGetValue(favorite, out var serverKeys) && serverKeys.Count > 0)
-            {
-                foreach (var key in serverKeys)
-                {
-                    if (seen.Add(key)) result.Add(key);
-                }
-                changed = true;
-            }
-            else if (seen.Add(favorite))
-            {
-                result.Add(favorite);
-            }
-            else
-            {
+                settings.Favorites[i] = trimmed;
                 changed = true;
             }
         }
-        if (!changed && result.Count == settings.Favorites.Count) return false;
-        settings.Favorites = result;
-        return true;
+        return changed;
     }
 
     private static bool Contains(string value, string term)

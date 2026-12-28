@@ -406,6 +406,45 @@
       </Button>
     </DataTemplate>
 
+    <Style x:Key="FavoriteSlotTileStyle" TargetType="Button" BasedOn="{StaticResource MiniTileStyle}">
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding IsDimmed}" Value="True">
+          <Setter Property="Opacity" Value="0.45"/>
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+
+    <DataTemplate x:Key="FavoriteSlotTemplate">
+      <Border Background="Transparent" AllowDrop="True"
+              PreviewMouseLeftButtonDown="FavoriteSlot_PreviewMouseLeftButtonDown"
+              PreviewMouseMove="FavoriteSlot_PreviewMouseMove"
+              DragOver="FavoriteSlot_DragOver"
+              Drop="FavoriteSlot_Drop"
+              MouseRightButtonDown="FavoriteSlot_MouseRightButtonDown">
+        <Button Style="{StaticResource FavoriteSlotTileStyle}"
+                Click="FavoriteSlot_Click"
+                ToolTip="{Binding ToolTip}">
+          <Grid HorizontalAlignment="Center" VerticalAlignment="Center">
+            <StackPanel Orientation="Vertical" HorizontalAlignment="Center" VerticalAlignment="Center"
+                        Visibility="{Binding IsFilled, Converter={StaticResource BoolToVis}}">
+              <Image Width="26" Height="17" Stretch="Fill"
+                     Source="{Binding CountryCode, Converter={StaticResource FlagConverter}}"/>
+              <TextBlock Text="{Binding LatencyShortText}"
+                         Tag="{Binding LatencyTone}"
+                         Style="{StaticResource ToneTagTextStyle}"
+                         FlowDirection="LeftToRight"
+                         FontSize="11.5" FontWeight="Bold"
+                         HorizontalAlignment="Center" Margin="0,1,0,0"/>
+            </StackPanel>
+            <TextBlock Text="+" FontSize="22" FontWeight="SemiBold"
+                       Foreground="{DynamicResource UiMutedBrush}"
+                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                       Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVis}}"/>
+          </Grid>
+        </Button>
+      </Border>
+    </DataTemplate>
+
     <Style TargetType="ToolTip">
       <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}"/>
       <Setter Property="FontSize" Value="12"/>
@@ -1145,17 +1184,14 @@
                             ToolTip="به زودی: تست سلامت علاقه مندی ها"
                             ToolTipService.ShowOnDisabled="True"/>
                   </Grid>
-                  <ItemsControl ItemsSource="{Binding FavoriteServers}"
-                                ItemTemplate="{StaticResource ServerTileTemplate}">
+                  <ItemsControl x:Name="FavoritesList" ItemsSource="{Binding FavoriteSlots}"
+                                ItemTemplate="{StaticResource FavoriteSlotTemplate}">
                     <ItemsControl.ItemsPanel>
                       <ItemsPanelTemplate>
                         <UniformGrid Columns="5"/>
                       </ItemsPanelTemplate>
                     </ItemsControl.ItemsPanel>
                   </ItemsControl>
-                  <TextBlock Text="هنوز سروری را ستاره نزده اید. در فهرست سرورها ستاره بزنید." FontSize="11.5"
-                             Foreground="{DynamicResource UiMutedBrush}" TextWrapping="Wrap"
-                             Style="{StaticResource FavoriteEmptyStyle}"/>
                 </StackPanel>
               </Border>
             </StackPanel>
