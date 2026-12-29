@@ -956,7 +956,22 @@
                          FontFamily="{DynamicResource UiFontFamily}"
                          FontSize="11" Foreground="{DynamicResource UiMutedBrush}"
                          HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"
-                         MaxWidth="280" Margin="0,3,0,0"/>
+                         MaxWidth="280" Margin="0,3,0,0">
+                <TextBlock.Style>
+                  <Style TargetType="TextBlock">
+                    <Setter Property="Visibility" Value="Visible"/>
+                    <Style.Triggers>
+                      <MultiDataTrigger>
+                        <MultiDataTrigger.Conditions>
+                          <Condition Binding="{Binding ShowSnooze}" Value="False"/>
+                          <Condition Binding="{Binding HintText}" Value=""/>
+                        </MultiDataTrigger.Conditions>
+                        <Setter Property="Visibility" Value="Collapsed"/>
+                      </MultiDataTrigger>
+                    </Style.Triggers>
+                  </Style>
+                </TextBlock.Style>
+              </TextBlock>
 
               <Button x:Name="GoToAccountButton"
                       Style="{DynamicResource UiButtonSecondary}"
@@ -968,7 +983,21 @@
                       HorizontalAlignment="Center" Margin="0,4,0,0"
                       AutomationProperties.Name="رفتن به حساب"/>
 
-              <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Height="30" Margin="0,5,0,0">
+              <StackPanel x:Name="HeroActionRow" Orientation="Horizontal" HorizontalAlignment="Center" Height="30" Margin="0,5,0,0">
+                <StackPanel.Style>
+                  <Style TargetType="StackPanel">
+                    <Setter Property="Visibility" Value="Visible"/>
+                    <Style.Triggers>
+                      <MultiDataTrigger>
+                        <MultiDataTrigger.Conditions>
+                          <Condition Binding="{Binding ShowPrimaryAction}" Value="False"/>
+                          <Condition Binding="{Binding ShowSnooze}" Value="False"/>
+                        </MultiDataTrigger.Conditions>
+                        <Setter Property="Visibility" Value="Collapsed"/>
+                      </MultiDataTrigger>
+                    </Style.Triggers>
+                  </Style>
+                </StackPanel.Style>
                 <Button x:Name="PrimaryActionButton"
                         Style="{DynamicResource UiButtonPrimary}"
                         Height="30" Padding="11,0" FontSize="11.5"
