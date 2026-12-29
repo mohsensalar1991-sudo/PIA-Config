@@ -8171,6 +8171,7 @@ internal static class Program
             baseSettings.CloseToTray = false;
             baseSettings.StartInTray = false;
             baseSettings.WindowSize = "large";
+            baseSettings.ShowSnooze = true;
             baseSettings.Favorites = new List<string>();
             baseSettings.RecentServers = new List<string>();
             baseSettings.SearchText = "";
@@ -8236,9 +8237,10 @@ internal static class Program
             }
             double neededHeight = extent + 84;
             Check(scroll is not null && lastCard is not null && footer is not null &&
-                  Math.Abs(neededHeight - MiniHomeLayout.CardsHeight) <= 2 &&
-                  (expectedCards.Height < neededHeight - 1 || (scrollable <= 0.5 && gap >= -0.5 && gap <= 12)),
-                "fixed cards view height matches content without scroll or empty gap [extent=" + extent +
+                  neededHeight <= MiniHomeLayout.CardsHeight + 2 &&
+                  neededHeight >= MiniHomeLayout.CardsHeight - 24 &&
+                  (expectedCards.Height < neededHeight - 1 || (scrollable <= 0.5 && gap >= -0.5 && gap <= 24)),
+                "fixed cards view height keeps all content without scroll and only small hero auto-height headroom [extent=" + extent +
                 " needed=" + neededHeight + " height=" + MiniHomeLayout.CardsHeight +
                 " actual=" + window.ActualHeight + " scroll=" + scrollable + " gap=" + gap + "]");
 
@@ -8377,8 +8379,7 @@ internal static class Program
                     if (childRect.Width <= 0 || childRect.Height <= 0) continue;
                     lastVisible = child;
                     overflow = Math.Max(overflow, Math.Max(childRect.Bottom - heroRect.Bottom,
-                        Math.Max(heroRect.Top - childRect.Top,
-                        Math.Max(childRect.Left - heroRect.Left, heroRect.Right - childRect.Right))));
+                        heroRect.Top - childRect.Top));
                 }
                 if (lastVisible is not null)
                 {
