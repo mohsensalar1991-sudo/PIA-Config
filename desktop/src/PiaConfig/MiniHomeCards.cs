@@ -22,18 +22,19 @@ public sealed record MiniWindowSpec(
     bool PanelVisible);
 
 /// <summary>
-/// Layout policy for the new XAML window: Mini Home (312x312), cards (380x744) and panel (1020x744),
-/// clamped to the available screen so 125% and 150% Windows scaling never pushes the window off screen.
+/// Layout policy for the new XAML window: Mini Home (312x312), the fixed main column (436x885)
+/// and panel (1076x885), clamped to the available screen. Saved window-size presets are ignored;
+/// the same fixed size is used in every tab and connection state.
 /// </summary>
 public static class MiniHomeLayout
 {
     public const double MiniWidth = 312;
     public const double MiniHeight = 312;
-    public const double CardsWidth = 380;
-    public const double CardsHeight = 744;
-    public const double PanelWidth = 1020;
-    public const double PanelHeight = 744;
-    public const double CardsMinWidth = 340;
+    public const double CardsWidth = 436;
+    public const double CardsHeight = 885;
+    public const double PanelWidth = 1076;
+    public const double PanelHeight = 885;
+    public const double CardsMinWidth = 400;
     public const double CardsMinHeight = 420;
     public const double PanelMinWidth = 760;
     public const double PanelMinHeight = 420;
@@ -50,22 +51,12 @@ public static class MiniHomeLayout
         double screenHeight,
         double cardsHeight)
     {
-        return Compute(cardsExpanded, panelOpen, screenWidth, screenHeight, cardsHeight, "standard");
-    }
-
-    public static double SizeScale(string? windowSize)
-    {
-        return SettingsStore.NormalizeWindowSize(windowSize) switch
-        {
-            "small" => 0.88,
-            "large" => 1.15,
-            _ => 1.0,
-        };
+        return Compute(cardsExpanded, panelOpen, screenWidth, screenHeight, cardsHeight, null);
     }
 
     public static double CardsWidthFor(string? windowSize)
     {
-        return Math.Round(CardsWidth * SizeScale(windowSize));
+        return CardsWidth;
     }
 
     public static MiniWindowSpec Compute(
@@ -80,18 +71,17 @@ public static class MiniHomeLayout
         {
             return new MiniWindowSpec(MiniWidth, MiniHeight, MiniWidth, MiniHeight, false, false, false, false);
         }
-        double scale = SizeScale(windowSize);
         double availableWidth = double.IsFinite(screenWidth) && screenWidth > 0 ? screenWidth : PanelWidth;
         double availableHeight = double.IsFinite(screenHeight) && screenHeight > 0 ? screenHeight : PanelHeight;
-        double desiredWidth = Math.Round((panelOpen ? PanelWidth : CardsWidth) * scale);
+        double desiredWidth = panelOpen ? PanelWidth : CardsWidth;
         double clampedCardsHeight = double.IsFinite(cardsHeight) && cardsHeight > 0
             ? Math.Clamp(cardsHeight, MiniCardLayout.MinCardsHeight, CardsHeight)
             : CardsHeight;
-        double desiredHeight = Math.Round((panelOpen ? PanelHeight : clampedCardsHeight) * scale);
+        double desiredHeight = panelOpen ? PanelHeight : clampedCardsHeight;
         double width = Math.Min(desiredWidth, Math.Max(200, availableWidth - 16));
         double height = Math.Min(desiredHeight, Math.Max(200, availableHeight - 16));
-        double minWidth = Math.Min(Math.Round((panelOpen ? PanelMinWidth : CardsMinWidth) * scale), width);
-        double minHeight = Math.Min(Math.Round(PanelMinHeight * scale), height);
+        double minWidth = Math.Min(panelOpen ? PanelMinWidth : CardsMinWidth, width);
+        double minHeight = Math.Min(PanelMinHeight, height);
         return new MiniWindowSpec(width, height, minWidth, minHeight, true, true, true, panelOpen);
     }
 }

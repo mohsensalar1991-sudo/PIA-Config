@@ -182,7 +182,6 @@ public partial class MiniHomeWindow : Window
             trayClickChanged: _ => PersistUiSettings(),
             notificationsChanged: _ => PersistUiSettings(),
             notificationSoundChanged: _ => PersistUiSettings(),
-            windowSizeChanged: _ => OnSettingsWindowSizeChanged(),
             showSnoozeChanged: value => { _viewModel.SetSnoozeVisible(value); PersistUiSettings(); });
         AccountContent.DataContext = _accountPanel;
         EventsContent.DataContext = _eventsPanel;
@@ -460,18 +459,6 @@ public partial class MiniHomeWindow : Window
         _settingsPanel.SetNote("چیدمان کارت ها را از این بخش تغییر دهید.", StatusTone.Muted);
     }
 
-    private void OnSettingsWindowSizeChanged()
-    {
-        PersistUiSettings();
-        ApplyLayout(initial: false, null, null);
-    }
-
-    private void SettingsWindowSize_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is not Button button) return;
-        _settingsPanel.SetWindowSize(button.CommandParameter?.ToString());
-    }
-
     private void ApplyNativeWindowFrame()
     {
         try
@@ -682,14 +669,12 @@ public partial class MiniHomeWindow : Window
 
     private void ApplyLayout(bool initial, double? savedLeft, double? savedTop)
     {
-        string windowSize = SettingsStore.Load().WindowSize;
         var spec = MiniHomeLayout.Compute(
             _viewModel.CardsExpanded,
             _viewModel.PanelOpen,
             SystemParameters.VirtualScreenWidth,
             SystemParameters.VirtualScreenHeight,
-            _cardLayoutHeight,
-            windowSize);
+            _cardLayoutHeight);
         if (WindowState == WindowState.Maximized) WindowState = WindowState.Normal;
         double? left = initial ? savedLeft : (double.IsFinite(Left) ? Left : null);
         double? top = initial ? savedTop : (double.IsFinite(Top) ? Top : null);
@@ -706,7 +691,7 @@ public partial class MiniHomeWindow : Window
             spec.MinHeight,
             spec.Width,
             spec.Height);
-        MiniColumn.Width = spec.PanelVisible ? new GridLength(MiniHomeLayout.CardsWidthFor(windowSize)) : new GridLength(1, GridUnitType.Star);
+        MiniColumn.Width = spec.PanelVisible ? new GridLength(MiniHomeLayout.CardsWidth) : new GridLength(1, GridUnitType.Star);
         PanelColumn.Width = spec.PanelVisible ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
         ResizeMode = spec.CanResize ? ResizeMode.CanResize : ResizeMode.NoResize;
         MinWidth = spec.MinWidth;

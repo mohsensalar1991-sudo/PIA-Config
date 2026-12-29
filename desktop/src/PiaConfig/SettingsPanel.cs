@@ -53,7 +53,6 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
     private readonly Action<string>? _trayClickChanged;
     private readonly Action<bool>? _notificationsChanged;
     private readonly Action<bool>? _notificationSoundChanged;
-    private readonly Action<string>? _windowSizeChanged;
     private readonly Action<bool>? _showSnoozeChanged;
     private readonly MiniRelayCommand _themeAutoCommand;
     private readonly MiniRelayCommand _themeLightCommand;
@@ -71,7 +70,6 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
     private string _trayClickAction = "window";
     private bool _notificationsEnabled = true;
     private bool _notificationSound;
-    private string _windowSize = "standard";
     private bool _showSnooze = true;
     private List<string> _cardOrder = MiniCardLayout.NormalizeOrder(null);
     private List<string> _hiddenCards = new();
@@ -118,7 +116,6 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
         Action<string>? trayClickChanged = null,
         Action<bool>? notificationsChanged = null,
         Action<bool>? notificationSoundChanged = null,
-        Action<string>? windowSizeChanged = null,
         Action<bool>? showSnoozeChanged = null)
     {
         _themeChanged = themeChanged;
@@ -134,7 +131,6 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
         _trayClickChanged = trayClickChanged;
         _notificationsChanged = notificationsChanged;
         _notificationSoundChanged = notificationSoundChanged;
-        _windowSizeChanged = windowSizeChanged;
         _showSnoozeChanged = showSnoozeChanged;
         var settings = initialSettings ?? new UiSettings();
         _themeMode = UiTheme.NormalizeThemeMode(settings.ThemeMode);
@@ -148,7 +144,6 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
         _trayClickAction = SettingsStore.NormalizeTrayClickAction(settings.TrayClickAction);
         _notificationsEnabled = settings.NotificationsEnabled;
         _notificationSound = settings.NotificationSound;
-        _windowSize = SettingsStore.NormalizeWindowSize(settings.WindowSize);
         _showSnooze = settings.ShowSnooze;
         _cardOrder = MiniCardLayout.NormalizeOrder(settings.CardOrder);
         _hiddenCards = MiniCardLayout.NormalizeHidden(settings.HiddenCards);
@@ -205,14 +200,8 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
     public string ScaleValue => "خودکار";
     public string ScaleNote => "برنامه از مقیاس نمایش ویندوز پیروی می کند.";
     public string WindowSizeLabel => "اندازه پنجره";
-    public string WindowSizeSmallLabel => "کوچک";
-    public string WindowSizeStandardLabel => "استاندارد";
-    public string WindowSizeLargeLabel => "بزرگ";
-    public string WindowSizeNote => "اندازه انتخاب شده ذخیره می شود و پنجره همیشه با همین اندازه و بدون تغییر کشیدگی باز می شود.";
-    public string WindowSize => _windowSize;
-    public bool IsWindowSizeSmall => _windowSize == "small";
-    public bool IsWindowSizeStandard => _windowSize == "standard";
-    public bool IsWindowSizeLarge => _windowSize == "large";
+    public string WindowSizeFixedLabel => "ثابت";
+    public string WindowSizeNote => "اندازه پنجره ثابت است و در همه بخش ها یکسان می ماند؛ در صفحه کوچک تر محتوا اسکرول می شود.";
     public bool ShowSnooze => _showSnooze;
     public string ShowSnoozeLabel => "نمایش دکمه توقف موقت";
     public string ShowSnoozeNote => "دکمه «توقف موقت» کنار «به زودی» در صفحه اصلی نمایش داده می شود یا پنهان می ماند.";
@@ -442,18 +431,6 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
         _notificationSoundChanged?.Invoke(value);
     }
 
-    public void SetWindowSize(string? value)
-    {
-        string next = SettingsStore.NormalizeWindowSize(value);
-        if (_windowSize == next) return;
-        _windowSize = next;
-        OnPropertyChanged(nameof(WindowSize));
-        OnPropertyChanged(nameof(IsWindowSizeSmall));
-        OnPropertyChanged(nameof(IsWindowSizeStandard));
-        OnPropertyChanged(nameof(IsWindowSizeLarge));
-        _windowSizeChanged?.Invoke(next);
-    }
-
     public void SetShowSnooze(bool value)
     {
         if (_showSnooze == value) return;
@@ -607,11 +584,6 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(NotificationsEnabled));
         _notificationSound = settings.NotificationSound;
         OnPropertyChanged(nameof(NotificationSound));
-        _windowSize = SettingsStore.NormalizeWindowSize(settings.WindowSize);
-        OnPropertyChanged(nameof(WindowSize));
-        OnPropertyChanged(nameof(IsWindowSizeSmall));
-        OnPropertyChanged(nameof(IsWindowSizeStandard));
-        OnPropertyChanged(nameof(IsWindowSizeLarge));
         _showSnooze = settings.ShowSnooze;
         OnPropertyChanged(nameof(ShowSnooze));
         _cardOrder = MiniCardLayout.NormalizeOrder(settings.CardOrder);
@@ -736,7 +708,6 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
         settings.TrayClickAction = _trayClickAction;
         settings.NotificationsEnabled = _notificationsEnabled;
         settings.NotificationSound = _notificationSound;
-        settings.WindowSize = _windowSize;
         settings.ShowSnooze = _showSnooze;
         settings.Hotkey = _hotkey;
         settings.CardOrder = _cardOrder.ToList();

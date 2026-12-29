@@ -116,6 +116,7 @@ internal static class Program
         {
             RunMiniHomeScreenshots();
         }
+        TestFixedWindowSize();
 
         Console.WriteLine($"Tests: {_passed} passed, {_failed} failed");
         if (_failed == 0) Console.WriteLine("ALL TESTS PASSED");
@@ -4962,15 +4963,15 @@ internal static class Program
               !miniSpec.MaximizeEnabled && !miniSpec.CardsVisible && !miniSpec.PanelVisible,
             "MiniHomeLayout Mini Home is fixed 312x312 with maximize disabled");
         var cardsSpec = MiniHomeLayout.Compute(true, false, 1920, 1080);
-        Check(cardsSpec.Width == 380 && cardsSpec.Height == 744 && cardsSpec.CanResize &&
+        Check(cardsSpec.Width == 436 && cardsSpec.Height == 885 && cardsSpec.CanResize &&
               cardsSpec.MaximizeEnabled && cardsSpec.CardsVisible && !cardsSpec.PanelVisible,
-            "MiniHomeLayout cards view is 380x744 with maximize enabled");
+            "MiniHomeLayout cards view uses the fixed 436x885 main column with maximize enabled");
         var panelSpec = MiniHomeLayout.Compute(false, true, 1920, 1080);
-        Check(panelSpec.Width == 1020 && panelSpec.Height == 744 && panelSpec.CardsVisible &&
+        Check(panelSpec.Width == 1076 && panelSpec.Height == 885 && panelSpec.CardsVisible &&
               panelSpec.PanelVisible && panelSpec.MaximizeEnabled,
-            "MiniHomeLayout panel view is 1020x744 with cards and panel visible");
+            "MiniHomeLayout panel view uses the fixed 1076x885 size with cards and panel visible");
         var clampedHeight = MiniHomeLayout.Compute(true, false, 1280, 720);
-        Check(clampedHeight.Width == 380 && clampedHeight.Height == 704, "MiniHomeLayout clamps height to small work area");
+        Check(clampedHeight.Width == 436 && clampedHeight.Height == 704, "MiniHomeLayout clamps height to small work area");
         var clampedPanel = MiniHomeLayout.Compute(false, true, 900, 700);
         Check(clampedPanel.Width == 884 && clampedPanel.Height == 684 &&
               clampedPanel.MinWidth <= clampedPanel.Width && clampedPanel.MinHeight <= clampedPanel.Height,
@@ -4984,11 +4985,11 @@ internal static class Program
               MiniCardLayout.TitleFor("server") == "سرور و IP" &&
               MiniCardLayout.TitleFor("selected") == "سرور و IP" &&
               MiniCardLayout.TitleFor("ip") == "سرور و IP" &&
-              MiniCardLayout.ComputeCardsHeight(null) == 744,
-            "MiniCardLayout exposes the default five cards with merged server and IP card and 744 height");
-        Check(MiniCardLayout.ComputeCardsHeight(new[] { "usage" }) == 744 - 112 - 7 &&
-              MiniCardLayout.ComputeCardsHeight(new[] { "favorites" }) == 744 - 132 - 7 &&
-              MiniCardLayout.ComputeCardsHeight(new[] { "server" }) == 744 - 168 - 7 &&
+              MiniCardLayout.ComputeCardsHeight(null) == 885,
+            "MiniCardLayout exposes the default five cards with merged server and IP card and 885 height");
+        Check(MiniCardLayout.ComputeCardsHeight(new[] { "usage" }) == 885 - 112 - 7 &&
+              MiniCardLayout.ComputeCardsHeight(new[] { "favorites" }) == 885 - 132 - 7 &&
+              MiniCardLayout.ComputeCardsHeight(new[] { "server" }) == 885 - 168 - 7 &&
               MiniCardLayout.ComputeCardsHeight(MiniCardLayout.DefaultOrder) == MiniCardLayout.MinCardsHeight,
             "MiniCardLayout lowers height for hidden cards and stops at the minimum");
         var normalizedCards = MiniCardLayout.NormalizeOrder(new[] { "usage", "unknown", "USAGE", "ip", "selected" });
@@ -5013,17 +5014,17 @@ internal static class Program
             true, false, 1280, 600, MiniCardLayout.ComputeCardsHeight(new[] { "usage" }));
         var reducedPanelSpec = MiniHomeLayout.Compute(
             false, true, 1920, 1080, MiniCardLayout.ComputeCardsHeight(new[] { "usage" }));
-        Check(reducedCardsSpec.Height == 625 && smallScreenReducedSpec.Height == 584 &&
-              reducedPanelSpec.Height == 744,
+        Check(reducedCardsSpec.Height == 766 && smallScreenReducedSpec.Height == 584 &&
+              reducedPanelSpec.Height == 885,
             "MiniHomeLayout uses dynamic card height, clamps to the screen and keeps panel height");
-        var smallSpec = MiniHomeLayout.Compute(false, true, 1920, 1080, 744, "small");
-        var largeSpec = MiniHomeLayout.Compute(false, true, 1920, 1080, 744, "large");
-        var largeCards = MiniHomeLayout.Compute(true, false, 1920, 1080, 744, "large");
-        Check(smallSpec.Width == (int)Math.Round(1020 * 0.88) &&
-              largeSpec.Width == (int)Math.Round(1020 * 1.15) &&
-              largeCards.Width == (int)Math.Round(380 * 1.15) &&
-              MiniHomeLayout.CardsWidthFor("small") == (int)Math.Round(380 * 0.88),
-            "MiniHomeLayout applies saved window size presets");
+        var smallSpec = MiniHomeLayout.Compute(false, true, 1920, 1080, 885, "small");
+        var largeSpec = MiniHomeLayout.Compute(false, true, 1920, 1080, 885, "large");
+        var largeCards = MiniHomeLayout.Compute(true, false, 1920, 1080, 885, "large");
+        Check(smallSpec.Width == 1076 && largeSpec.Width == 1076 &&
+              largeCards.Width == 436 && largeCards.Height == 885 &&
+              MiniHomeLayout.CardsWidthFor("small") == 436 &&
+              MiniHomeLayout.CardsWidthFor("large") == 436,
+            "MiniHomeLayout ignores saved window size presets and keeps one fixed size");
         Check(HotkeyLogic.TryParse("Ctrl+Alt+Q", out var defaultHotkey) &&
               defaultHotkey.Modifiers == (HotkeyLogic.ModControl | HotkeyLogic.ModAlt) &&
               defaultHotkey.VirtualKey == 'Q' && defaultHotkey.NormalizedText == "Ctrl+Alt+Q" &&
@@ -6548,21 +6549,19 @@ internal static class Program
         trayVm.SetTrayClickAction("toggle");
         trayVm.SetNotificationsEnabled(false);
         trayVm.SetNotificationSound(true);
-        trayVm.SetWindowSize("large");
         Check(trayVm.CloseToTray && closeTrayCalls == 1 && trayVm.StartInTray && startInTrayCalls == 1 &&
               trayVm.IsTrayClickToggle && !trayVm.IsTrayClickWindow && trayClickValue == "toggle" &&
               !trayVm.NotificationsEnabled && notifCalls == 1 && trayVm.NotificationSound && soundCalls == 1 &&
-              trayVm.IsWindowSizeLarge && trayVm.WindowSize == "large",
+              trayVm.WindowSizeFixedLabel == "ثابت",
             "SettingsPanelViewModel toggles tray behavior and notification settings");
         var traySaved = new UiSettings();
         trayVm.SaveTo(traySaved);
         Check(traySaved.CloseToTray && traySaved.StartInTray && traySaved.TrayClickAction == "toggle" &&
-              !traySaved.NotificationsEnabled && traySaved.NotificationSound && traySaved.WindowSize == "large",
+              !traySaved.NotificationsEnabled && traySaved.NotificationSound,
             "SettingsPanelViewModel saves tray behavior and notification settings");
         var trayReloaded = new SettingsPanelViewModel(traySaved);
         Check(trayReloaded.CloseToTray && trayReloaded.StartInTray && trayReloaded.IsTrayClickToggle &&
-              !trayReloaded.NotificationsEnabled && trayReloaded.NotificationSound &&
-              trayReloaded.IsWindowSizeLarge,
+              !trayReloaded.NotificationsEnabled && trayReloaded.NotificationSound,
             "SettingsPanelViewModel restores tray behavior and notification settings");
         var trayTexts = new List<string>
         {
@@ -7697,9 +7696,6 @@ internal static class Program
             var soundBox = window.FindName("SettingsNotificationSoundCheckBox") as System.Windows.Controls.CheckBox;
             var trayClickWindowButton = window.FindName("SettingsTrayClickWindowButton") as System.Windows.Controls.Button;
             var trayClickToggleButton = window.FindName("SettingsTrayClickToggleButton") as System.Windows.Controls.Button;
-            var windowSizeSmall = window.FindName("SettingsWindowSizeSmallButton") as System.Windows.Controls.Button;
-            var windowSizeStandard = window.FindName("SettingsWindowSizeStandardButton") as System.Windows.Controls.Button;
-            var windowSizeLarge = window.FindName("SettingsWindowSizeLargeButton") as System.Windows.Controls.Button;
             Check(diagnosticButton is not null && backupButton is not null && restoreButton is not null &&
                   resetDataButton is not null &&
                   usageDayButton is not null && usageWeekButton is not null && usageMonthButton is not null &&
@@ -7709,11 +7705,13 @@ internal static class Program
                   notificationsBox is not null && soundBox is not null &&
                   trayClickWindowButton is not null && trayClickToggleButton is not null &&
                   trayClickWindowButton.CommandParameter is null &&
-                  windowSizeSmall is not null && windowSizeStandard is not null && windowSizeLarge is not null &&
+                  window.FindName("SettingsWindowSizeSmallButton") is null &&
+                  window.FindName("SettingsWindowSizeStandardButton") is null &&
+                  window.FindName("SettingsWindowSizeLargeButton") is null &&
                   hotkeyBox is not null && hotkeyBox.Text == window.SettingsPanel.Hotkey &&
                   applyHotkeyButton is not null && checkUpdateButton is not null &&
                   window.TaskbarItemInfo is not null,
-                "MiniHomeWindow exposes usage, backup, diagnostic and window integration controls");
+                "MiniHomeWindow exposes usage, backup, diagnostic and window integration controls without window size presets");
             Check(!window.SettingsPanel.ApplyHotkey("bad") &&
                   window.SettingsPanel.Hotkey == HotkeyLogic.DefaultText &&
                   window.SettingsPanel.NoteTone == StatusTone.Error,
@@ -7895,6 +7893,154 @@ internal static class Program
         finally
         {
             try { window?.CloseForShutdown(); } catch { }
+            try
+            {
+                if (existed && originalText is not null)
+                {
+                    string? dir = Path.GetDirectoryName(settingsPath);
+                    if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                    File.WriteAllText(settingsPath, originalText, new UTF8Encoding(false));
+                }
+                else if (!existed && File.Exists(settingsPath))
+                {
+                    File.Delete(settingsPath);
+                }
+            }
+            catch
+            {
+            }
+        }
+    }
+
+    private static void TestFixedWindowSize()
+    {
+        string settingsPath = SettingsStore.DefaultPath;
+        bool existed = File.Exists(settingsPath);
+        string? originalText = existed ? File.ReadAllText(settingsPath) : null;
+        MiniHomeWindow? window = null;
+        try
+        {
+            var baseSettings = SettingsStore.Load();
+            baseSettings.NewUiCardsExpanded = false;
+            baseSettings.MiniWindowLeft = null;
+            baseSettings.MiniWindowTop = null;
+            baseSettings.CardOrder = new List<string>();
+            baseSettings.HiddenCards = new List<string>();
+            baseSettings.AlwaysOnTop = false;
+            baseSettings.Hotkey = HotkeyLogic.DefaultText;
+            baseSettings.CloseToTray = false;
+            baseSettings.StartInTray = false;
+            baseSettings.WindowSize = "large";
+            baseSettings.Favorites = new List<string>();
+            baseSettings.RecentServers = new List<string>();
+            baseSettings.SearchText = "";
+            baseSettings.FavoritesOnly = false;
+            baseSettings.SelectedCountryCode = "";
+            SettingsStore.Save(baseSettings);
+
+            window = new MiniHomeWindow();
+            window.Show();
+            window.UpdateLayout();
+            window.ViewModel.ToggleCardsCommand.Execute(null);
+            window.UpdateLayout();
+            var width = System.Windows.SystemParameters.VirtualScreenWidth;
+            var height = System.Windows.SystemParameters.VirtualScreenHeight;
+            var expectedCards = MiniHomeLayout.Compute(true, false, width, height);
+            Check(Math.Abs(window.Width - 436) < 0.5 &&
+                  Math.Abs(window.Width - expectedCards.Width) < 0.5 &&
+                  Math.Abs(window.Height - expectedCards.Height) < 0.5 &&
+                  window.SettingsPanel.WindowSizeFixedLabel == "ثابت" &&
+                  window.ViewModel.State == MiniConnectionState.Disconnected,
+                "cards view uses one fixed 436 wide size ignoring saved window size presets");
+
+            window.Height = MiniHomeLayout.CardsHeight;
+            window.UpdateLayout();
+            var now = new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero);
+            var connected = new QuickStatus
+            {
+                Connected = true,
+                Region = "us_california",
+                ServerIp = "147.90.21.29",
+                ServerCn = "Server-1",
+                StartedAtUtc = now,
+            };
+            window.ViewModel.Update(MiniTestUpdate(status: connected,
+                connectedDisplayName: "United States - Los Angeles 1", nowUtc: now));
+            window.ViewModel.UpdateCards(MiniTestCardsUpdate(now));
+            window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Render);
+            window.UpdateLayout();
+            var cardsPanel = window.FindName("CardsPanel") as System.Windows.Controls.Panel;
+            var footer = window.FindName("FooterBar") as System.Windows.FrameworkElement;
+            System.Windows.Controls.ScrollViewer? scroll = null;
+            System.Windows.DependencyObject? cursor = cardsPanel;
+            while (cursor is not null)
+            {
+                if (cursor is System.Windows.Controls.ScrollViewer found)
+                {
+                    scroll = found;
+                    break;
+                }
+                cursor = System.Windows.Media.VisualTreeHelper.GetParent(cursor);
+            }
+            var lastCard = cardsPanel is not null && cardsPanel.Children.Count > 0
+                ? cardsPanel.Children[cardsPanel.Children.Count - 1] as System.Windows.FrameworkElement
+                : null;
+            double gap = -1000;
+            double scrollable = -1000;
+            if (scroll is not null && lastCard is not null && footer is not null)
+            {
+                gap = BoundsInWindow(footer, window).Top - BoundsInWindow(lastCard, window).Bottom;
+                scrollable = scroll.ScrollableHeight;
+            }
+            Check(scroll is not null && lastCard is not null && footer is not null &&
+                  scrollable <= 0.5 && gap >= -0.5 && gap <= 12,
+                "fixed cards view shows all cards without scroll or empty bottom gap [scroll=" + scrollable + " gap=" + gap + "]");
+
+            var cardsSize = (window.Width, window.Height);
+            window.ViewModel.Update(MiniTestUpdate(nowUtc: now));
+            window.UpdateLayout();
+            var disconnectedSize = (window.Width, window.Height);
+            window.ViewModel.Update(MiniTestUpdate(lastConnectCode: 1, lastError: "PC-3006", nowUtc: now));
+            window.UpdateLayout();
+            var errorSize = (window.Width, window.Height);
+            Check(Math.Abs(disconnectedSize.Width - cardsSize.Width) < 0.5 &&
+                  Math.Abs(disconnectedSize.Height - cardsSize.Height) < 0.5 &&
+                  Math.Abs(errorSize.Width - cardsSize.Width) < 0.5 &&
+                  Math.Abs(errorSize.Height - cardsSize.Height) < 0.5,
+                "cards view keeps the same window size in disconnected, connected and error states");
+
+            window.ViewModel.PanelCommand.Execute(null);
+            window.UpdateLayout();
+            var expectedPanel = MiniHomeLayout.Compute(false, true, width, height);
+            var panelSize = (window.Width, window.Height);
+            window.ViewModel.SelectPanelTab(MiniPanelTab.Account);
+            window.UpdateLayout();
+            var accountSize = (window.Width, window.Height);
+            window.ViewModel.SelectPanelTab(MiniPanelTab.Settings);
+            window.UpdateLayout();
+            var settingsSize = (window.Width, window.Height);
+            window.ViewModel.SelectPanelTab(MiniPanelTab.Events);
+            window.UpdateLayout();
+            var eventsSize = (window.Width, window.Height);
+            window.ViewModel.SelectPanelTab(MiniPanelTab.Servers);
+            window.UpdateLayout();
+            Check(Math.Abs(panelSize.Width - expectedPanel.Width) < 0.5 &&
+                  Math.Abs(panelSize.Height - expectedPanel.Height) < 0.5 &&
+                  Math.Abs(accountSize.Width - panelSize.Width) < 0.5 &&
+                  Math.Abs(accountSize.Height - panelSize.Height) < 0.5 &&
+                  Math.Abs(settingsSize.Width - panelSize.Width) < 0.5 &&
+                  Math.Abs(settingsSize.Height - panelSize.Height) < 0.5 &&
+                  Math.Abs(eventsSize.Width - panelSize.Width) < 0.5 &&
+                  Math.Abs(eventsSize.Height - panelSize.Height) < 0.5,
+                "panel keeps the same fixed size across every tab");
+        }
+        catch (Exception ex)
+        {
+            Check(false, "fixed window size test threw " + ex.GetType().Name + ": " + ex.Message);
+        }
+        finally
+        {
+            try { window?.Close(); } catch { }
             try
             {
                 if (existed && originalText is not null)

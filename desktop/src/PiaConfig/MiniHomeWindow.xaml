@@ -2340,18 +2340,16 @@
                           <TextBlock Text="{Binding ScaleNote}" Style="{DynamicResource UiCaptionText}"
                                      TextWrapping="Wrap" Margin="0,2,0,0"/>
                           <Border Height="1" Background="{DynamicResource UiLineBrush}" Margin="0,7,0,6"/>
-                          <TextBlock Text="{Binding WindowSizeLabel}" Style="{DynamicResource UiBodyText}"/>
-                          <WrapPanel Margin="0,4,0,0">
-                            <Button x:Name="SettingsWindowSizeSmallButton" Style="{StaticResource PanelChipStyle}"
-                                    Tag="{Binding IsWindowSizeSmall}" Content="{Binding WindowSizeSmallLabel}"
-                                    Click="SettingsWindowSize_Click" CommandParameter="small" Margin="0,0,5,4"/>
-                            <Button x:Name="SettingsWindowSizeStandardButton" Style="{StaticResource PanelChipStyle}"
-                                    Tag="{Binding IsWindowSizeStandard}" Content="{Binding WindowSizeStandardLabel}"
-                                    Click="SettingsWindowSize_Click" CommandParameter="standard" Margin="0,0,5,4"/>
-                            <Button x:Name="SettingsWindowSizeLargeButton" Style="{StaticResource PanelChipStyle}"
-                                    Tag="{Binding IsWindowSizeLarge}" Content="{Binding WindowSizeLargeLabel}"
-                                    Click="SettingsWindowSize_Click" CommandParameter="large" Margin="0,0,5,4"/>
-                          </WrapPanel>
+                          <Grid>
+                            <Grid.ColumnDefinitions>
+                              <ColumnDefinition Width="*"/>
+                              <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="{Binding WindowSizeLabel}" Style="{DynamicResource UiBodyText}"
+                                       VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="1" Text="{Binding WindowSizeFixedLabel}"
+                                       Style="{DynamicResource UiCaptionText}" VerticalAlignment="Center"/>
+                          </Grid>
                           <TextBlock Text="{Binding WindowSizeNote}" Style="{DynamicResource UiCaptionText}"
                                      TextWrapping="Wrap" Margin="0,2,0,0"/>
                           <Border Height="1" Background="{DynamicResource UiLineBrush}" Margin="0,7,0,6"/>
