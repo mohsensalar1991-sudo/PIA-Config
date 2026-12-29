@@ -3,13 +3,13 @@ namespace PiaConfig;
 public sealed record MiniCardDefinition(string Key, string Title, double EstimatedHeight);
 
 /// <summary>
-/// Order, visibility and dynamic window height for the Mini Home cards. Default height stays
-/// 744 (design v3); hiding a card lowers the height by that card's estimated height plus gap.
+/// Order, visibility and dynamic window height for the Mini Home cards. Default height follows the
+/// fixed window size; hiding a card lowers the height by that card's estimated height plus gap.
 /// </summary>
 public static class MiniCardLayout
 {
     public const double DefaultCardsHeight = MiniHomeLayout.CardsHeight;
-    public const double MinCardsHeight = 360;
+    public const double MinCardsHeight = 420;
     public const double CardGap = 7;
 
     public static readonly IReadOnlyList<MiniCardDefinition> Cards = new[]
