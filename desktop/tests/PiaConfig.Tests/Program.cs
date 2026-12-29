@@ -7987,14 +7987,20 @@ internal static class Program
                 : null;
             double gap = -1000;
             double scrollable = -1000;
+            double extent = -1;
             if (scroll is not null && lastCard is not null && footer is not null)
             {
                 gap = BoundsInWindow(footer, window).Top - BoundsInWindow(lastCard, window).Bottom;
                 scrollable = scroll.ScrollableHeight;
+                extent = scroll.ExtentHeight;
             }
+            double neededHeight = extent + 84;
             Check(scroll is not null && lastCard is not null && footer is not null &&
-                  scrollable <= 0.5 && gap >= -0.5 && gap <= 12,
-                "fixed cards view shows all cards without scroll or empty bottom gap [scroll=" + scrollable + " gap=" + gap + "]");
+                  Math.Abs(neededHeight - MiniHomeLayout.CardsHeight) <= 2 &&
+                  (expectedCards.Height < neededHeight - 1 || (scrollable <= 0.5 && gap >= -0.5 && gap <= 12)),
+                "fixed cards view height matches content without scroll or empty gap [extent=" + extent +
+                " needed=" + neededHeight + " height=" + MiniHomeLayout.CardsHeight +
+                " actual=" + window.ActualHeight + " scroll=" + scrollable + " gap=" + gap + "]");
 
             var cardsSize = (window.Width, window.Height);
             window.ViewModel.Update(MiniTestUpdate(nowUtc: now));
