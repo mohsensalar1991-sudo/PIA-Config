@@ -4964,13 +4964,13 @@ internal static class Program
               !miniSpec.MaximizeEnabled && !miniSpec.CardsVisible && !miniSpec.PanelVisible,
             "MiniHomeLayout Mini Home is fixed 312x312 with maximize disabled");
         var cardsSpec = MiniHomeLayout.Compute(true, false, 1920, 1080);
-        Check(cardsSpec.Width == 436 && cardsSpec.Height == 879 && cardsSpec.CanResize &&
+        Check(cardsSpec.Width == 436 && cardsSpec.Height == 896 && cardsSpec.CanResize &&
               cardsSpec.MaximizeEnabled && cardsSpec.CardsVisible && !cardsSpec.PanelVisible,
-            "MiniHomeLayout cards view uses the fixed 436x879 main column with maximize enabled");
+            "MiniHomeLayout cards view uses the fixed 436x896 main column with maximize enabled");
         var panelSpec = MiniHomeLayout.Compute(false, true, 1920, 1080);
-        Check(panelSpec.Width == 1076 && panelSpec.Height == 879 && panelSpec.CardsVisible &&
+        Check(panelSpec.Width == 1076 && panelSpec.Height == 896 && panelSpec.CardsVisible &&
               panelSpec.PanelVisible && panelSpec.MaximizeEnabled,
-            "MiniHomeLayout panel view uses the fixed 1076x879 size with cards and panel visible");
+            "MiniHomeLayout panel view uses the fixed 1076x896 size with cards and panel visible");
         var clampedHeight = MiniHomeLayout.Compute(true, false, 1280, 720);
         Check(clampedHeight.Width == 436 && clampedHeight.Height == 704, "MiniHomeLayout clamps height to small work area");
         var clampedPanel = MiniHomeLayout.Compute(false, true, 900, 700);
@@ -4986,11 +4986,11 @@ internal static class Program
               MiniCardLayout.TitleFor("server") == "سرور و IP" &&
               MiniCardLayout.TitleFor("selected") == "سرور و IP" &&
               MiniCardLayout.TitleFor("ip") == "سرور و IP" &&
-              MiniCardLayout.ComputeCardsHeight(null) == 879,
-            "MiniCardLayout exposes the default five cards with merged server and IP card and 879 height");
-        Check(MiniCardLayout.ComputeCardsHeight(new[] { "usage" }) == 879 - 112 - 7 &&
-              MiniCardLayout.ComputeCardsHeight(new[] { "favorites" }) == 879 - 132 - 7 &&
-              MiniCardLayout.ComputeCardsHeight(new[] { "server" }) == 879 - 168 - 7 &&
+              MiniCardLayout.ComputeCardsHeight(null) == 896,
+            "MiniCardLayout exposes the default five cards with merged server and IP card and 896 height");
+        Check(MiniCardLayout.ComputeCardsHeight(new[] { "usage" }) == 896 - 112 - 7 &&
+              MiniCardLayout.ComputeCardsHeight(new[] { "favorites" }) == 896 - 132 - 7 &&
+              MiniCardLayout.ComputeCardsHeight(new[] { "server" }) == 896 - 168 - 7 &&
               MiniCardLayout.ComputeCardsHeight(MiniCardLayout.DefaultOrder) == MiniCardLayout.MinCardsHeight,
             "MiniCardLayout lowers height for hidden cards and stops at the minimum");
         var normalizedCards = MiniCardLayout.NormalizeOrder(new[] { "usage", "unknown", "USAGE", "ip", "selected" });
@@ -5015,14 +5015,14 @@ internal static class Program
             true, false, 1280, 600, MiniCardLayout.ComputeCardsHeight(new[] { "usage" }));
         var reducedPanelSpec = MiniHomeLayout.Compute(
             false, true, 1920, 1080, MiniCardLayout.ComputeCardsHeight(new[] { "usage" }));
-        Check(reducedCardsSpec.Height == 760 && smallScreenReducedSpec.Height == 584 &&
-              reducedPanelSpec.Height == 879,
+        Check(reducedCardsSpec.Height == 777 && smallScreenReducedSpec.Height == 584 &&
+              reducedPanelSpec.Height == 896,
             "MiniHomeLayout uses dynamic card height, clamps to the screen and keeps panel height");
-        var smallSpec = MiniHomeLayout.Compute(false, true, 1920, 1080, 879, "small");
-        var largeSpec = MiniHomeLayout.Compute(false, true, 1920, 1080, 879, "large");
-        var largeCards = MiniHomeLayout.Compute(true, false, 1920, 1080, 879, "large");
+        var smallSpec = MiniHomeLayout.Compute(false, true, 1920, 1080, 896, "small");
+        var largeSpec = MiniHomeLayout.Compute(false, true, 1920, 1080, 896, "large");
+        var largeCards = MiniHomeLayout.Compute(true, false, 1920, 1080, 896, "large");
         Check(smallSpec.Width == 1076 && largeSpec.Width == 1076 &&
-              largeCards.Width == 436 && largeCards.Height == 879 &&
+              largeCards.Width == 436 && largeCards.Height == 896 &&
               MiniHomeLayout.CardsWidthFor("small") == 436 &&
               MiniHomeLayout.CardsWidthFor("large") == 436,
             "MiniHomeLayout ignores saved window size presets and keeps one fixed size");
