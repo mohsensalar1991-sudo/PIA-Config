@@ -16,6 +16,7 @@ internal static class Program
 {
     private static int _passed;
     private static int _failed;
+    private static readonly List<string> _failedChecks = new();
 
     private static void Check(bool condition, string name)
     {
@@ -27,6 +28,7 @@ internal static class Program
         else
         {
             _failed++;
+            _failedChecks.Add(name);
             Console.WriteLine("FAIL " + name);
         }
     }
@@ -122,6 +124,10 @@ internal static class Program
         TestFooterArrowState();
         TestAccentBars();
 
+        foreach (string failedCheck in _failedChecks)
+        {
+            Console.WriteLine("FAILED CHECK: " + failedCheck);
+        }
         Console.WriteLine($"Tests: {_passed} passed, {_failed} failed");
         if (_failed == 0) Console.WriteLine("ALL TESTS PASSED");
         return _failed == 0 ? 0 : 1;
@@ -7676,10 +7682,10 @@ internal static class Program
                   countryClearBounds.Width > 14 && countryClearBounds.Width <= 20 &&
                   countryClearBounds.Height > 14 && countryClearBounds.Height <= 20 &&
                   countryClearBounds.Left >= countryBounds.Left &&
-                  countryClearBounds.Right <= countryBounds.Right &&
                   countryClearBounds.Top >= countryBounds.Top &&
                   countryClearBounds.Bottom <= countryBounds.Bottom &&
-                  countryClearBounds.Left <= countryBounds.Left + 4,
+                  countryClearBounds.Right <= countryBounds.Right &&
+                  countryClearBounds.Right >= countryBounds.Right - 4,
                 "MiniHomeWindow country clear X renders inside the country filter button");
             countryClearButton.Command.Execute(null);
             window.UpdateLayout();
