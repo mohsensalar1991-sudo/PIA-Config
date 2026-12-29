@@ -119,6 +119,7 @@ internal static class Program
         TestFixedWindowSize();
         TestPowerAndHeroStability();
         TestFlagSizingSpacing();
+        TestFooterArrowState();
 
         Console.WriteLine($"Tests: {_passed} passed, {_failed} failed");
         if (_failed == 0) Console.WriteLine("ALL TESTS PASSED");
@@ -8337,6 +8338,126 @@ internal static class Program
         catch (Exception ex)
         {
             Check(false, "flag sizing test threw " + ex.GetType().Name + ": " + ex.Message);
+        }
+        finally
+        {
+            try { window?.Close(); } catch { }
+            try
+            {
+                if (existed && originalText is not null)
+                {
+                    string? dir = Path.GetDirectoryName(settingsPath);
+                    if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                    File.WriteAllText(settingsPath, originalText, new UTF8Encoding(false));
+                }
+                else if (!existed && File.Exists(settingsPath))
+                {
+                    File.Delete(settingsPath);
+                }
+            }
+            catch
+            {
+            }
+        }
+    }
+
+    private static void PumpDispatcher(int milliseconds)
+    {
+        var frame = new System.Windows.Threading.DispatcherFrame();
+        var timer = new System.Windows.Threading.DispatcherTimer
+        {
+            Interval = TimeSpan.FromMilliseconds(milliseconds),
+        };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            frame.Continue = false;
+        };
+        timer.Start();
+        System.Windows.Threading.Dispatcher.PushFrame(frame);
+    }
+
+    private static void TestFooterArrowState()
+    {
+        string settingsPath = SettingsStore.DefaultPath;
+        bool existed = File.Exists(settingsPath);
+        string? originalText = existed ? File.ReadAllText(settingsPath) : null;
+        MiniHomeWindow? window = null;
+        try
+        {
+            var baseSettings = SettingsStore.Load();
+            baseSettings.NewUiCardsExpanded = false;
+            baseSettings.MiniWindowLeft = null;
+            baseSettings.MiniWindowTop = null;
+            baseSettings.CardOrder = new List<string>();
+            baseSettings.HiddenCards = new List<string>();
+            baseSettings.AlwaysOnTop = false;
+            baseSettings.Hotkey = HotkeyLogic.DefaultText;
+            baseSettings.CloseToTray = false;
+            baseSettings.StartInTray = false;
+            baseSettings.WindowSize = "standard";
+            SettingsStore.Save(baseSettings);
+
+            window = new MiniHomeWindow();
+            window.Show();
+            window.UpdateLayout();
+            var arrowGlyph = window.FindName("CardsArrowGlyph") as IconPath;
+            var arrowRotate = arrowGlyph?.RenderTransform as System.Windows.Media.RotateTransform;
+            var cardsPanel = window.FindName("CardsPanel") as System.Windows.Controls.Panel;
+            var panelHost = window.FindName("PanelHost") as System.Windows.Controls.Border;
+            Check(arrowGlyph is not null && arrowRotate is not null && cardsPanel is not null && panelHost is not null &&
+                  Math.Abs(arrowRotate.Angle) < 0.01 &&
+                  cardsPanel.Visibility == System.Windows.Visibility.Collapsed,
+                "footer arrow starts down with cards closed");
+            bool arrowOk = arrowGlyph is not null && arrowRotate is not null && cardsPanel is not null && panelHost is not null;
+            void AssertArrow(bool open, string step)
+            {
+                if (!arrowOk) return;
+                window!.UpdateLayout();
+                PumpDispatcher(200);
+                window.UpdateLayout();
+                double expected = open ? 180 : 0;
+                double actual = arrowRotate!.Angle;
+                bool cardsVisible = cardsPanel!.Visibility == System.Windows.Visibility.Visible;
+                bool panelVisible = panelHost!.Visibility == System.Windows.Visibility.Visible;
+                bool angleOk = Math.Abs(actual - expected) <= 0.5 ||
+                               Math.Abs(Math.Abs(actual) - 360 - expected) <= 0.5;
+                if (!angleOk || cardsVisible != open || (panelVisible && !cardsVisible))
+                {
+                    arrowOk = false;
+                    Console.WriteLine("ARROW FAIL " + step + " expected=" + expected + " actual=" + actual +
+                        " cards=" + cardsVisible + " panel=" + panelVisible);
+                }
+            }
+            for (int i = 0; i < 2 && arrowOk; i++)
+            {
+                window.ViewModel.ToggleCardsCommand.Execute(null);
+                AssertArrow(true, "open-cards-" + i);
+                window.ViewModel.ToggleCardsCommand.Execute(null);
+                AssertArrow(false, "close-cards-" + i);
+                window.ViewModel.PanelCommand.Execute(null);
+                AssertArrow(true, "open-panel-" + i);
+                window.ViewModel.SelectPanelTab(i % 2 == 0 ? MiniPanelTab.Settings : MiniPanelTab.Account);
+                AssertArrow(true, "switch-tab-" + i);
+                window.ViewModel.Update(MiniTestUpdate(lastConnectCode: 1, lastError: "PC-3006"));
+                AssertArrow(true, "error-state-" + i);
+                window.ViewModel.PanelCommand.Execute(null);
+                AssertArrow(false, "close-panel-" + i);
+            }
+            window.ViewModel.ToggleCardsCommand.Execute(null);
+            AssertArrow(true, "open-cards-states");
+            window.ViewModel.Update(MiniTestUpdate());
+            AssertArrow(true, "disconnected-state-open");
+            var connected = new QuickStatus { Connected = true, Region = "us_california", ServerIp = "147.90.21.29", ServerCn = "Server-1" };
+            window.ViewModel.Update(MiniTestUpdate(status: connected, connectedDisplayName: "United States - Los Angeles 1"));
+            AssertArrow(true, "connected-state-open");
+            window.ViewModel.ToggleCardsCommand.Execute(null);
+            AssertArrow(false, "close-after-states");
+            Check(arrowOk, "footer cards arrow follows the real open state for repeated cards, panel and state changes");
+        }
+        catch (Exception ex)
+        {
+            Check(false, "footer arrow test threw " + ex.GetType().Name + ": " + ex.Message);
         }
         finally
         {

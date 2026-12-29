@@ -374,10 +374,8 @@ public partial class MiniHomeWindow : Window
             ApplyLayout(initial: false, null, null);
             RefreshView();
             if (_viewModel.PanelOpen) OnPanelTabChanged();
-            AnimateCardsArrow(_viewModel.ShowCards);
-            AnimateOpenIfNeeded(CardsPanel, _viewModel.ShowCards, ref _cardsAnimatedOpen);
             AnimateOpenIfNeeded(PanelHost, _viewModel.PanelOpen, ref _panelAnimatedOpen);
-            if (_tray is not null && _viewModel.ShowCards)
+            if (_tray is not null && (_viewModel.CardsExpanded || _viewModel.PanelOpen))
             {
                 _ = RefreshPublicIpAsync();
                 _ = RefreshTunnelStatsAsync();
@@ -385,6 +383,8 @@ public partial class MiniHomeWindow : Window
         }
         else if (e.PropertyName == nameof(MiniHomeViewModel.ShowCards))
         {
+            AnimateCardsArrow(_viewModel.ShowCards);
+            AnimateOpenIfNeeded(CardsPanel, _viewModel.ShowCards, ref _cardsAnimatedOpen);
             if (_tray is not null && _viewModel.ShowCards)
             {
                 _ = RefreshPublicIpAsync();
