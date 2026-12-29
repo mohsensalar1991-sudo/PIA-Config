@@ -894,16 +894,6 @@
                       Focusable="False" Padding="0">
           <StackPanel Margin="10,2,10,2" HorizontalAlignment="Stretch">
             <StackPanel x:Name="HeroPanel" HorizontalAlignment="Center">
-              <StackPanel.Style>
-                <Style TargetType="StackPanel">
-                  <Style.Triggers>
-                    <DataTrigger Binding="{Binding ShowCards}" Value="True">
-                      <Setter Property="Height" Value="244"/>
-                      <Setter Property="VerticalAlignment" Value="Top"/>
-                    </DataTrigger>
-                  </Style.Triggers>
-                </Style>
-              </StackPanel.Style>
               <Grid Width="122" Height="122" HorizontalAlignment="Center">
                 <local:IconPath x:Name="SpinRing" Width="122" Height="122"
                       Style="{StaticResource SpinRingStyle}"
