@@ -1715,7 +1715,9 @@ public partial class MiniHomeWindow : Window
             if (plan == AccountPanelService.AccountRenewalPlan.ClientSession)
             {
                 if (!AccountPanelService.ApplyClientSessionRenewal(
-                        credentials.Username, clientSession, TokenStore.Save, CredentialStore.SaveSession))
+                        credentials.Username, clientSession,
+                        (user, token) => TokenStore.Save(user, token),
+                        user => CredentialStore.SaveSession(user)))
                 {
                     _accountPanel.SetMessage(AccountPanelService.RenewNoPasswordMessage, StatusTone.Accent);
                     return;
