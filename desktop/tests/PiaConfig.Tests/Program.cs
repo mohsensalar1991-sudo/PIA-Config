@@ -117,6 +117,7 @@ internal static class Program
             RunMiniHomeScreenshots();
         }
         TestFixedWindowSize();
+        TestPowerAndHeroStability();
 
         Console.WriteLine($"Tests: {_passed} passed, {_failed} failed");
         if (_failed == 0) Console.WriteLine("ALL TESTS PASSED");
@@ -7431,8 +7432,8 @@ internal static class Program
             window.UpdateLayout();
             var power = window.FindName("PowerButton") as System.Windows.Controls.Button;
             var serverName = window.FindName("ServerText") as System.Windows.Controls.TextBlock;
-            Check(power is not null && power.Width == 85 && power.Height == 85,
-                "MiniHomeWindow shrinks the connected power button to 85px");
+            Check(power is not null && power.Width == 105 && power.Height == 105,
+                "MiniHomeWindow keeps the connected power button at the same 105px size");
             var powerStyle = window.FindResource("MiniPowerStyle") as System.Windows.Style;
             Check(powerStyle is not null &&
                   powerStyle.Setters.OfType<System.Windows.Setter>().Any(s =>
@@ -8043,6 +8044,176 @@ internal static class Program
         catch (Exception ex)
         {
             Check(false, "fixed window size test threw " + ex.GetType().Name + ": " + ex.Message);
+        }
+        finally
+        {
+            try { window?.Close(); } catch { }
+            try
+            {
+                if (existed && originalText is not null)
+                {
+                    string? dir = Path.GetDirectoryName(settingsPath);
+                    if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                    File.WriteAllText(settingsPath, originalText, new UTF8Encoding(false));
+                }
+                else if (!existed && File.Exists(settingsPath))
+                {
+                    File.Delete(settingsPath);
+                }
+            }
+            catch
+            {
+            }
+        }
+    }
+
+    private static void TestPowerAndHeroStability()
+    {
+        string settingsPath = SettingsStore.DefaultPath;
+        bool existed = File.Exists(settingsPath);
+        string? originalText = existed ? File.ReadAllText(settingsPath) : null;
+        MiniHomeWindow? window = null;
+        try
+        {
+            var baseSettings = SettingsStore.Load();
+            baseSettings.NewUiCardsExpanded = false;
+            baseSettings.MiniWindowLeft = null;
+            baseSettings.MiniWindowTop = null;
+            baseSettings.CardOrder = new List<string>();
+            baseSettings.HiddenCards = new List<string>();
+            baseSettings.AlwaysOnTop = false;
+            baseSettings.Hotkey = HotkeyLogic.DefaultText;
+            baseSettings.CloseToTray = false;
+            baseSettings.StartInTray = false;
+            baseSettings.WindowSize = "standard";
+            baseSettings.ShowSnooze = true;
+            SettingsStore.Save(baseSettings);
+
+            window = new MiniHomeWindow();
+            window.Show();
+            window.UpdateLayout();
+            window.ViewModel.ToggleCardsCommand.Execute(null);
+            window.UpdateLayout();
+            var power = window.FindName("PowerButton") as System.Windows.Controls.Button;
+            var hero = window.FindName("HeroPanel") as System.Windows.Controls.Panel;
+            var cardsPanel = window.FindName("CardsPanel") as System.Windows.Controls.Panel;
+            var snooze = window.FindName("SnoozeButton") as System.Windows.Controls.Button;
+            var goToAccount = window.FindName("GoToAccountButton") as System.Windows.Controls.Button;
+            var powerStyle = window.FindResource("MiniPowerStyle") as System.Windows.Style;
+            bool powerTriggerResizes = powerStyle?.Triggers.OfType<System.Windows.DataTrigger>().Any(t =>
+                t.Setters.OfType<System.Windows.Setter>().Any(s =>
+                    s.Property == System.Windows.FrameworkElement.WidthProperty ||
+                    s.Property == System.Windows.FrameworkElement.HeightProperty)) ?? true;
+            Check(power is not null && hero is not null && cardsPanel is not null && snooze is not null &&
+                  goToAccount is not null && powerStyle is not null && !powerTriggerResizes &&
+                  power.FocusVisualStyle is null &&
+                  powerStyle.Setters.OfType<System.Windows.Setter>().Any(s =>
+                      s.Property == System.Windows.FrameworkElement.FocusVisualStyleProperty && s.Value is null),
+                "mini power style keeps one size in every state and removes the dotted focus rectangle");
+
+            var now = new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero);
+            var connected = new QuickStatus
+            {
+                Connected = true,
+                Region = "us_california",
+                ServerIp = "147.90.21.29",
+                ServerCn = "Server-1",
+                StartedAtUtc = now,
+            };
+            var states = new (string Name, MiniHomeUpdate Update)[]
+            {
+                ("disconnected", MiniTestUpdate(nowUtc: now)),
+                ("connecting", MiniTestUpdate(busy: true, busyConnecting: true,
+                    connectingTargetName: "United States - Los Angeles 1", nowUtc: now)),
+                ("connected", MiniTestUpdate(status: connected,
+                    connectedDisplayName: "United States - Los Angeles 1", nowUtc: now)),
+                ("reconnecting", MiniTestUpdate(busy: true, busyConnecting: true, reconnecting: true, nowUtc: now)),
+                ("error", MiniTestUpdate(lastConnectCode: 1, lastError: "PC-3006", nowUtc: now)),
+                ("expired", MiniTestUpdate(sessionExpired: true, nowUtc: now)),
+                ("expired-error", MiniTestUpdate(lastConnectCode: 1, lastError: "PC-1002", sessionExpired: true, nowUtc: now)),
+                ("disconnecting", MiniTestUpdate(busy: true, nowUtc: now)),
+                ("not-logged-in", MiniTestUpdate(loggedIn: false, nowUtc: now)),
+            };
+            double? cardsTop = null;
+            bool powerStable = true;
+            bool heroStable = true;
+            bool noClip = true;
+            bool snoozeVisible = false;
+            bool expiryActionVisible = false;
+            double maxOverflow = 0;
+            double worstHeroHeight = 0;
+            foreach (var state in states)
+            {
+                window.ViewModel.Update(state.Update);
+                window.UpdateLayout();
+                window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Render);
+                window.UpdateLayout();
+                var powerRect = BoundsInWindow(power!, window);
+                if (Math.Abs(powerRect.Width - 105) > 0.5 || Math.Abs(powerRect.Height - 105) > 0.5)
+                {
+                    powerStable = false;
+                }
+                var heroRect = BoundsInWindow(hero!, window);
+                worstHeroHeight = Math.Max(worstHeroHeight, heroRect.Height);
+                if (Math.Abs(heroRect.Height - MiniHomeLayout.HeroFixedHeight) > 0.5) heroStable = false;
+                var cardsRect = BoundsInWindow(cardsPanel!, window);
+                if (cardsTop is null) cardsTop = cardsRect.Top;
+                else if (Math.Abs(cardsRect.Top - cardsTop.Value) > 0.5) heroStable = false;
+                foreach (var child in hero!.Children.OfType<System.Windows.FrameworkElement>())
+                {
+                    if (child.Visibility != System.Windows.Visibility.Visible) continue;
+                    var childRect = BoundsInWindow(child, window);
+                    if (childRect.Width <= 0 || childRect.Height <= 0) continue;
+                    double overflow = Math.Max(childRect.Bottom - heroRect.Bottom, heroRect.Top - childRect.Top);
+                    maxOverflow = Math.Max(maxOverflow, overflow);
+                    if (overflow > 0.5) noClip = false;
+                }
+                if (state.Name == "connected" && snooze is not null &&
+                    snooze.Visibility == System.Windows.Visibility.Visible &&
+                    snooze.ActualHeight > 0)
+                {
+                    var snoozeRect = BoundsInWindow(snooze, window);
+                    snoozeVisible = snoozeRect.Height >= 24 && snoozeRect.Bottom <= heroRect.Bottom + 0.5;
+                }
+                if (state.Name == "expired" && goToAccount is not null &&
+                    goToAccount.Visibility == System.Windows.Visibility.Visible)
+                {
+                    var goRect = BoundsInWindow(goToAccount, window);
+                    expiryActionVisible = goRect.Height >= 24 && goRect.Bottom <= heroRect.Bottom + 0.5;
+                }
+            }
+            Check(powerStable, "Power button stays 105x105 in every connection state");
+            Check(heroStable && noClip && Math.Abs(worstHeroHeight - MiniHomeLayout.HeroFixedHeight) <= 0.5,
+                "top hero area keeps one fixed height so cards do not jump and no state clips [hero=" +
+                worstHeroHeight + " overflow=" + maxOverflow + " cardsTop=" + cardsTop + "]");
+            Check(snoozeVisible, "snooze placeholder stays visible and inside the fixed top area when connected");
+            Check(expiryActionVisible, "expiry go-to-account button stays visible and inside the fixed top area");
+
+            window.ViewModel.Update(states[2].Update);
+            window.UpdateLayout();
+            window.ViewModel.PanelCommand.Execute(null);
+            window.UpdateLayout();
+            window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Render);
+            window.UpdateLayout();
+            var panelHeroRect = BoundsInWindow(hero!, window);
+            var panelCardsRect = BoundsInWindow(cardsPanel!, window);
+            bool panelNoClip = true;
+            foreach (var child in hero!.Children.OfType<System.Windows.FrameworkElement>())
+            {
+                if (child.Visibility != System.Windows.Visibility.Visible) continue;
+                var childRect = BoundsInWindow(child, window);
+                if (childRect.Width <= 0 || childRect.Height <= 0) continue;
+                if (childRect.Bottom > panelHeroRect.Bottom + 0.5) panelNoClip = false;
+            }
+            Check(Math.Abs(panelHeroRect.Height - MiniHomeLayout.HeroFixedHeight) <= 0.5 &&
+                  panelNoClip &&
+                  cardsTop is not null && Math.Abs(panelCardsRect.Top - cardsTop.Value) <= 0.5,
+                "fixed top area keeps its height and stays unclipped with the panel open [hero=" +
+                panelHeroRect.Height + " cardsTop=" + panelCardsRect.Top + "]");
+        }
+        catch (Exception ex)
+        {
+            Check(false, "power and hero stability test threw " + ex.GetType().Name + ": " + ex.Message);
         }
         finally
         {
