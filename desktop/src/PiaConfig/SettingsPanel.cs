@@ -327,7 +327,7 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
     public IReadOnlyList<string> ThirdPartyItems { get; } = new[]
     {
         MainLogic.Ltr("tunnel.dll") + " — " + MainLogic.Ltr("AmneziaWG Windows"),
-        MainLogic.Ltr("wintun.dll") + " — " + MainLogic.Ltr("WireGuard (GPL-2.0)"),
+        MainLogic.Ltr("wintun.dll") + " — " + MainLogic.Ltr("WireGuard") + " " + MainLogic.Ltr("(GPL-2.0)"),
         MainLogic.Ltr("wireproxy-awg.exe") + " — تست سلامت و سرعت",
         MainLogic.Ltr("Vazirmatn") + " — فونت فارسی " + MainLogic.Ltr("(SIL OFL)"),
         MainLogic.Ltr("flag-icons") + " — پرچم کشورها " + MainLogic.Ltr("(MIT)"),
