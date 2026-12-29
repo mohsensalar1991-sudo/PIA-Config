@@ -8338,17 +8338,64 @@ internal static class Program
             var cardsPanel = window.FindName("CardsPanel") as System.Windows.Controls.Panel;
             var snooze = window.FindName("SnoozeButton") as System.Windows.Controls.Button;
             var goToAccount = window.FindName("GoToAccountButton") as System.Windows.Controls.Button;
+            var primaryAction = window.FindName("PrimaryActionButton") as System.Windows.Controls.Button;
+            var actionRow = window.FindName("HeroActionRow") as System.Windows.Controls.Panel;
+            var hint = window.FindName("HintText") as System.Windows.Controls.TextBlock;
+            var timer = window.FindName("TimerText") as System.Windows.Controls.TextBlock;
+            var protectionCard = window.FindName("ProtectionCard") as System.Windows.FrameworkElement;
             var powerStyle = window.FindResource("MiniPowerStyle") as System.Windows.Style;
             bool powerTriggerResizes = powerStyle?.Triggers.OfType<System.Windows.DataTrigger>().Any(t =>
                 t.Setters.OfType<System.Windows.Setter>().Any(s =>
                     s.Property == System.Windows.FrameworkElement.WidthProperty ||
                     s.Property == System.Windows.FrameworkElement.HeightProperty)) ?? true;
             Check(power is not null && hero is not null && cardsPanel is not null && snooze is not null &&
-                  goToAccount is not null && powerStyle is not null && !powerTriggerResizes &&
+                  goToAccount is not null && primaryAction is not null && actionRow is not null &&
+                  hint is not null && timer is not null && protectionCard is not null &&
+                  powerStyle is not null && !powerTriggerResizes &&
                   power.FocusVisualStyle is null &&
                   powerStyle.Setters.OfType<System.Windows.Setter>().Any(s =>
                       s.Property == System.Windows.FrameworkElement.FocusVisualStyleProperty && s.Value is null),
                 "mini power style keeps one size in every state and removes the dotted focus rectangle");
+
+            void LayoutWindow()
+            {
+                window!.UpdateLayout();
+                window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Render);
+                window.UpdateLayout();
+            }
+
+            bool MeasureHero(out System.Windows.Rect heroRect, out double overflow, out double bottomGap)
+            {
+                heroRect = BoundsInWindow(hero!, window!);
+                overflow = 0;
+                bottomGap = 999;
+                System.Windows.FrameworkElement? lastVisible = null;
+                foreach (var child in hero!.Children.OfType<System.Windows.FrameworkElement>())
+                {
+                    if (!child.IsVisible) continue;
+                    var childRect = BoundsInWindow(child, window!);
+                    if (childRect.Width <= 0 || childRect.Height <= 0) continue;
+                    lastVisible = child;
+                    overflow = Math.Max(overflow, Math.Max(childRect.Bottom - heroRect.Bottom,
+                        Math.Max(heroRect.Top - childRect.Top,
+                        Math.Max(childRect.Left - heroRect.Left, heroRect.Right - childRect.Right))));
+                }
+                if (lastVisible is not null)
+                {
+                    var lastRect = BoundsInWindow(lastVisible, window!);
+                    bottomGap = Math.Abs(lastRect.Bottom - heroRect.Bottom);
+                }
+                return lastVisible is not null;
+            }
+
+            bool InsideHero(System.Windows.FrameworkElement? element, System.Windows.Rect heroRect)
+            {
+                if (element is null || !element.IsVisible) return false;
+                var rect = BoundsInWindow(element, window!);
+                return rect.Width > 0 && rect.Height > 0 &&
+                       rect.Left >= heroRect.Left - 0.5 && rect.Right <= heroRect.Right + 0.5 &&
+                       rect.Top >= heroRect.Top - 0.5 && rect.Bottom <= heroRect.Bottom + 0.5;
+            }
 
             var now = new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero);
             var connected = new QuickStatus
@@ -8373,82 +8420,136 @@ internal static class Program
                 ("disconnecting", MiniTestUpdate(busy: true, nowUtc: now)),
                 ("not-logged-in", MiniTestUpdate(loggedIn: false, nowUtc: now)),
             };
-            double? cardsTop = null;
             bool powerStable = true;
-            bool heroStable = true;
+            bool heroAutoOk = true;
             bool noClip = true;
+            bool cardsBelowHero = true;
             bool snoozeVisible = false;
             bool expiryActionVisible = false;
+            bool disconnectedPrimaryVisible = false;
+            bool errorControlsVisible = false;
+            bool expiredHintVisible = false;
+            bool notLoggedInControlsVisible = false;
             double maxOverflow = 0;
+            double maxBottomGap = 0;
+            double maxCardsGapError = 0;
             double worstHeroHeight = 0;
             foreach (var state in states)
             {
                 window.ViewModel.Update(state.Update);
-                window.UpdateLayout();
-                window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Render);
-                window.UpdateLayout();
+                LayoutWindow();
                 var powerRect = BoundsInWindow(power!, window);
                 if (Math.Abs(powerRect.Width - 105) > 0.5 || Math.Abs(powerRect.Height - 105) > 0.5)
                 {
                     powerStable = false;
                 }
-                var heroRect = BoundsInWindow(hero!, window);
+                bool hasVisibleChild = MeasureHero(out var heroRect, out var overflow, out var bottomGap);
                 worstHeroHeight = Math.Max(worstHeroHeight, heroRect.Height);
-                if (Math.Abs(heroRect.Height - MiniHomeLayout.HeroFixedHeight) > 0.5) heroStable = false;
+                maxOverflow = Math.Max(maxOverflow, overflow);
+                maxBottomGap = Math.Max(maxBottomGap, bottomGap);
+                if (!hasVisibleChild || overflow > 0.5) noClip = false;
+                if (!hasVisibleChild || bottomGap > 0.5) heroAutoOk = false;
                 var cardsRect = BoundsInWindow(cardsPanel!, window);
-                if (cardsTop is null) cardsTop = cardsRect.Top;
-                else if (Math.Abs(cardsRect.Top - cardsTop.Value) > 0.5) heroStable = false;
-                foreach (var child in hero!.Children.OfType<System.Windows.FrameworkElement>())
-                {
-                    if (child.Visibility != System.Windows.Visibility.Visible) continue;
-                    var childRect = BoundsInWindow(child, window);
-                    if (childRect.Width <= 0 || childRect.Height <= 0) continue;
-                    double overflow = Math.Max(childRect.Bottom - heroRect.Bottom, heroRect.Top - childRect.Top);
-                    maxOverflow = Math.Max(maxOverflow, overflow);
-                    if (overflow > 0.5) noClip = false;
-                }
-                if (state.Name == "connected" && snooze is not null &&
-                    snooze.Visibility == System.Windows.Visibility.Visible &&
-                    snooze.ActualHeight > 0)
+                double cardsGapError = Math.Abs((cardsRect.Top - heroRect.Bottom) - 4);
+                maxCardsGapError = Math.Max(maxCardsGapError, cardsGapError);
+                if (cardsGapError > 0.5) cardsBelowHero = false;
+                if (state.Name == "connected" && snooze is not null && snooze.IsVisible)
                 {
                     var snoozeRect = BoundsInWindow(snooze, window);
-                    snoozeVisible = snoozeRect.Height >= 24 && snoozeRect.Bottom <= heroRect.Bottom + 0.5;
+                    snoozeVisible = snoozeRect.Height >= 24 && InsideHero(snooze, heroRect);
                 }
-                if (state.Name == "expired" && goToAccount is not null &&
-                    goToAccount.Visibility == System.Windows.Visibility.Visible)
+                if (state.Name == "expired" && goToAccount is not null && goToAccount.IsVisible)
                 {
                     var goRect = BoundsInWindow(goToAccount, window);
-                    expiryActionVisible = goRect.Height >= 24 && goRect.Bottom <= heroRect.Bottom + 0.5;
+                    expiryActionVisible = goRect.Height >= 24 && InsideHero(goToAccount, heroRect);
+                }
+                if (state.Name == "expired" && hint is not null && hint.IsVisible && hint.Text.Length > 0)
+                {
+                    expiredHintVisible = InsideHero(hint, heroRect);
+                }
+                if (state.Name == "disconnected")
+                {
+                    disconnectedPrimaryVisible = primaryAction is not null && primaryAction.IsVisible &&
+                                                 InsideHero(primaryAction, heroRect);
+                }
+                if (state.Name == "error")
+                {
+                    errorControlsVisible = primaryAction is not null && primaryAction.IsVisible &&
+                                           InsideHero(primaryAction, heroRect) &&
+                                           hint is not null && hint.IsVisible && hint.Text.Length > 0 &&
+                                           InsideHero(hint, heroRect);
+                }
+                if (state.Name == "not-logged-in")
+                {
+                    notLoggedInControlsVisible = primaryAction is not null && primaryAction.IsVisible &&
+                                                 InsideHero(primaryAction, heroRect) &&
+                                                 hint is not null && hint.IsVisible && hint.Text.Length > 0 &&
+                                                 InsideHero(hint, heroRect);
                 }
             }
             Check(powerStable, "Power button stays 105x105 in every connection state");
-            Check(heroStable && noClip && Math.Abs(worstHeroHeight - MiniHomeLayout.HeroFixedHeight) <= 0.5,
-                "top hero area keeps one fixed height so cards do not jump and no state clips [hero=" +
-                worstHeroHeight + " overflow=" + maxOverflow + " cardsTop=" + cardsTop + "]");
-            Check(snoozeVisible, "snooze placeholder stays visible and inside the fixed top area when connected");
-            Check(expiryActionVisible, "expiry go-to-account button stays visible and inside the fixed top area");
+            Check(heroAutoOk && noClip && cardsBelowHero,
+                "hero auto-sizes flush to its last visible child with no clipping and cards sit directly below it in every state [hero=" +
+                worstHeroHeight + " overflow=" + maxOverflow + " bottomGap=" + maxBottomGap +
+                " cardsGapErr=" + maxCardsGapError + "]");
+            Check(snoozeVisible, "snooze placeholder stays visible inside the connected hero");
+            Check(expiryActionVisible && expiredHintVisible,
+                "expiry hint and go-to-account button stay visible inside the hero");
+            Check(disconnectedPrimaryVisible && errorControlsVisible && notLoggedInControlsVisible,
+                "disconnected, error and not-logged-in states keep their primary action and hint controls inside the hero");
 
             window.ViewModel.Update(states[2].Update);
-            window.UpdateLayout();
+            LayoutWindow();
+            MeasureHero(out var snoozeHeroRect, out var snoozeOverflow, out var snoozeBottomGap);
+            bool snoozeShown = snooze is not null && snooze.IsVisible &&
+                               BoundsInWindow(snooze, window).Height >= 24 &&
+                               InsideHero(snooze, snoozeHeroRect);
+            window.SettingsPanel.SetShowSnooze(false);
+            LayoutWindow();
+            bool compactMeasured = MeasureHero(out var compactHeroRect, out var compactOverflow, out var compactBottomGap);
+            var compactCardsRect = BoundsInWindow(cardsPanel!, window);
+            var timerRect = BoundsInWindow(timer!, window);
+            var protectionRect = BoundsInWindow(protectionCard!, window);
+            bool snoozeRowCollapsed = actionRow is not null &&
+                                      actionRow.Visibility == System.Windows.Visibility.Collapsed &&
+                                      primaryAction is not null && !primaryAction.IsVisible &&
+                                      snooze is not null && !snooze.IsVisible &&
+                                      hint is not null && hint.Visibility == System.Windows.Visibility.Collapsed &&
+                                      hint.Text.Length == 0;
+            bool compactCardsDirect = compactMeasured &&
+                                      Math.Abs(timerRect.Bottom - compactHeroRect.Bottom) <= 0.5 &&
+                                      Math.Abs(protectionRect.Top - compactHeroRect.Bottom - 4) <= 0.5 &&
+                                      Math.Abs(compactCardsRect.Top - compactHeroRect.Bottom - 4) <= 0.5 &&
+                                      compactOverflow <= 0.5 && compactBottomGap <= 0.5;
+            double snoozeDelta = snoozeHeroRect.Height - compactHeroRect.Height;
+            Console.WriteLine("HERO SNOOZE MEASURE with=" + snoozeHeroRect.Height + " without=" +
+                              compactHeroRect.Height + " delta=" + snoozeDelta +
+                              " snoozeOverflow=" + snoozeOverflow + " snoozeBottomGap=" + snoozeBottomGap);
+            Check(snoozeShown, "connected hero shows the snooze pill inside the hero");
+            Check(snoozeRowCollapsed && compactCardsDirect && Math.Abs(snoozeDelta - 54) <= 4,
+                "connected hero with snooze off collapses the action row and empty hint and shrinks by the snooze row height [delta=" +
+                snoozeDelta + "]");
+            window.SettingsPanel.SetShowSnooze(true);
+            LayoutWindow();
+            MeasureHero(out var restoredHeroRect, out _, out _);
+            Check(snooze is not null && snooze.IsVisible &&
+                  actionRow is not null && actionRow.Visibility == System.Windows.Visibility.Visible &&
+                  Math.Abs(restoredHeroRect.Height - snoozeHeroRect.Height) <= 0.5,
+                "re-enabling snooze restores the action row and hero height");
+
+            window.ViewModel.Update(states[2].Update);
+            LayoutWindow();
             window.ViewModel.PanelCommand.Execute(null);
-            window.UpdateLayout();
-            window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Render);
-            window.UpdateLayout();
-            var panelHeroRect = BoundsInWindow(hero!, window);
+            LayoutWindow();
+            bool panelHeroOk = MeasureHero(out var panelHeroRect, out var panelOverflow, out var panelBottomGap);
             var panelCardsRect = BoundsInWindow(cardsPanel!, window);
-            bool panelNoClip = true;
-            foreach (var child in hero!.Children.OfType<System.Windows.FrameworkElement>())
-            {
-                if (child.Visibility != System.Windows.Visibility.Visible) continue;
-                var childRect = BoundsInWindow(child, window);
-                if (childRect.Width <= 0 || childRect.Height <= 0) continue;
-                if (childRect.Bottom > panelHeroRect.Bottom + 0.5) panelNoClip = false;
-            }
-            Check(Math.Abs(panelHeroRect.Height - MiniHomeLayout.HeroFixedHeight) <= 0.5 &&
-                  panelNoClip &&
-                  cardsTop is not null && Math.Abs(panelCardsRect.Top - cardsTop.Value) <= 0.5,
-                "fixed top area keeps its height and stays unclipped with the panel open [hero=" +
-                panelHeroRect.Height + " cardsTop=" + panelCardsRect.Top + "]");
+            var panelPowerRect = BoundsInWindow(power!, window);
+            Check(panelHeroOk && panelOverflow <= 0.5 && panelBottomGap <= 0.5 &&
+                  Math.Abs(panelCardsRect.Top - panelHeroRect.Bottom - 4) <= 0.5 &&
+                  Math.Abs(panelPowerRect.Width - 105) <= 0.5 &&
+                  Math.Abs(panelPowerRect.Height - 105) <= 0.5,
+                "panel-open hero stays unclipped with Power 105x105 and cards directly below it [hero=" +
+                panelHeroRect.Height + " cardsGap=" + (panelCardsRect.Top - panelHeroRect.Bottom) + "]");
         }
         catch (Exception ex)
         {
@@ -8889,6 +8990,8 @@ internal static class Program
                 connectingTargetName: "United States - Los Angeles 1", nowUtc: now)),
             ("mini-connected.png", MiniTestUpdate(status: connected,
                 connectedDisplayName: "United States - Los Angeles 1", nowUtc: now)),
+            ("mini-connected-snooze-off.png", MiniTestUpdate(status: connected,
+                connectedDisplayName: "United States - Los Angeles 1", nowUtc: now)),
             ("mini-reconnecting.png", MiniTestUpdate(busy: true, busyConnecting: true, reconnecting: true, nowUtc: now)),
             ("mini-error.png", MiniTestUpdate(lastConnectCode: 1, lastError: "PC-3006: tunnel verification timed out", nowUtc: now)),
             ("mini-incomplete-cleanup.png", MiniTestUpdate(status: leftover, nowUtc: now)),
@@ -8896,7 +8999,8 @@ internal static class Program
         var expectedScreenshots = states.Select(s => s.File).Concat(new[]
         {
             "mini-cards.png", "mini-cards-10-favorites.png", "mini-cards-high-ping.png",
-            "mini-panel.png", "mini-panel-servers.png", "mini-panel-tree.png",
+            "mini-cards-snooze-off.png",
+            "mini-panel.png", "mini-panel-snooze-off.png", "mini-panel-servers.png", "mini-panel-tree.png",
             "mini-panel-servers-high-ping.png", "mini-panel-favorites-40.png",
             "mini-panel-settings.png", "mini-panel-settings-connection.png",
             "mini-panel-settings-bypass.png", "mini-panel-settings-general.png",
@@ -8931,6 +9035,7 @@ internal static class Program
                     try
                     {
                         window.Show();
+                        window.SettingsPanel.SetShowSnooze(item.File != "mini-connected-snooze-off.png");
                         window.ViewModel.Update(item.Update);
                         SaveWindowContent(window, Path.Combine(dir, prefix + item.File));
                     }
@@ -8948,6 +9053,7 @@ internal static class Program
                 try
                 {
                     cardsWindow.Show();
+                    cardsWindow.SettingsPanel.SetShowSnooze(true);
                     if (cardsWindow.ViewModel.CardsExpanded || cardsWindow.ViewModel.PanelOpen)
                     {
                         cardsWindow.ViewModel.ToggleCardsCommand.Execute(null);
@@ -8962,12 +9068,22 @@ internal static class Program
                     SaveWindowContent(cardsWindow, Path.Combine(dir, prefix + "mini-cards-10-favorites.png"));
                     cardsWindow.ViewModel.UpdateCards(MiniTestCardsUpdate(now, highPing: true));
                     SaveWindowContent(cardsWindow, Path.Combine(dir, prefix + "mini-cards-high-ping.png"));
+                    cardsWindow.SettingsPanel.SetShowSnooze(false);
+                    cardsWindow.UpdateLayout();
+                    SaveWindowContent(cardsWindow, Path.Combine(dir, prefix + "mini-cards-snooze-off.png"));
+                    cardsWindow.SettingsPanel.SetShowSnooze(true);
+                    cardsWindow.UpdateLayout();
                     cardsWindow.ViewModel.PanelCommand.Execute(null);
                     cardsWindow.UpdateLayout();
                     cardsWindow.ViewModel.Update(MiniTestUpdate(status: connected,
                         connectedDisplayName: "United States - Los Angeles 1", nowUtc: now));
                     cardsWindow.ViewModel.UpdateCards(MiniTestCardsUpdate(now));
                     SaveWindowContent(cardsWindow, Path.Combine(dir, prefix + "mini-panel.png"));
+                    cardsWindow.SettingsPanel.SetShowSnooze(false);
+                    cardsWindow.UpdateLayout();
+                    SaveWindowContent(cardsWindow, Path.Combine(dir, prefix + "mini-panel-snooze-off.png"));
+                    cardsWindow.SettingsPanel.SetShowSnooze(true);
+                    cardsWindow.UpdateLayout();
                     var sample = BuildServerPanelSample(now);
                     cardsWindow.ServerPanel.UpdateSource(sample.Targets, sample.Names, sample.Infos, sample.Records, now);
                     cardsWindow.ServerPanel.SetFavorites(new[] { MainLogic.FavoriteKey(sample.Targets[0]) });
