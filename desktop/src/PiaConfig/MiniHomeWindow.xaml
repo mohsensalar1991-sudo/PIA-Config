@@ -1728,24 +1728,39 @@
                   </Grid.ColumnDefinitions>
                   <Button Grid.Column="0"
                           Style="{StaticResource HeaderSortButtonStyle}"
-                          HorizontalContentAlignment="Right"
+                          Padding="0"
+                          HorizontalContentAlignment="Stretch"
                           Tag="{Binding IsSortName}"
-                          Content="{Binding SortNameHeader}"
                           Command="{Binding SortNameCommand}"
-                          ToolTip="مرتب سازی بر اساس نام سرور"/>
+                          ToolTip="مرتب سازی بر اساس نام سرور">
+                    <Grid FlowDirection="LeftToRight">
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="36"/>
+                      </Grid.ColumnDefinitions>
+                      <TextBlock Grid.Column="0"
+                                 Text="{Binding SortNameHeader}"
+                                 FlowDirection="RightToLeft"
+                                 HorizontalAlignment="Right"
+                                 VerticalAlignment="Center"/>
+                    </Grid>
+                  </Button>
                   <Button Grid.Column="1"
+                          Margin="5,0,0,0"
                           Style="{StaticResource HeaderSortButtonStyle}"
                           Tag="{Binding IsSortLatency}"
                           Content="{Binding SortLatencyHeader}"
                           Command="{Binding SortLatencyCommand}"
                           ToolTip="مرتب سازی بر اساس تاخیر"/>
                   <Button Grid.Column="2"
+                          Margin="5,0,0,0"
                           Style="{StaticResource HeaderSortButtonStyle}"
                           Tag="{Binding IsSortSpeed}"
                           Content="{Binding SortSpeedHeader}"
                           Command="{Binding SortSpeedCommand}"
                           ToolTip="مرتب سازی بر اساس سرعت"/>
                   <TextBlock Grid.Column="3"
+                             Margin="5,0,0,0"
                              Text="عملیات"
                              Style="{DynamicResource UiListHeader}"
                              HorizontalAlignment="Center"
@@ -1763,6 +1778,7 @@
                            SelectionMode="Single"
                            Focusable="False"
                            ScrollViewer.CanContentScroll="True"
+                           ScrollViewer.VerticalScrollBarVisibility="Visible"
                            VirtualizingPanel.IsVirtualizing="True"
                            VirtualizingPanel.VirtualizationMode="Recycling"
                            VirtualizingPanel.ScrollUnit="Pixel"
@@ -1800,6 +1816,7 @@
                                 </Border>
                               </StackPanel>
                               <TextBlock Grid.Column="1"
+                                         Margin="5,0,0,0"
                                          Text="{Binding LatencyText}"
                                          Tag="{Binding LatencyTone}"
                                          Style="{StaticResource ToneTagTextStyle}"
@@ -1808,10 +1825,12 @@
                                          HorizontalAlignment="Center"
                                          VerticalAlignment="Center"/>
                               <TextBlock Grid.Column="2"
+                                         Margin="5,0,0,0"
                                          Text="{Binding SpeedText}"
                                          Style="{StaticResource SpeedCellStyle}"
                                          ToolTip="{Binding SpeedToolTip}"/>
                               <StackPanel Grid.Column="3" Orientation="Horizontal"
+                                          Margin="5,0,0,0"
                                           HorizontalAlignment="Center" VerticalAlignment="Center">
                                 <Button Style="{StaticResource RowIconButtonStyle}"
                                         IsEnabled="{Binding ActionsEnabled}"

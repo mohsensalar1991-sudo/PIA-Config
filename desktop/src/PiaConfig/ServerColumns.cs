@@ -9,9 +9,13 @@ namespace PiaConfig;
 /// </summary>
 public static class ServerColumns
 {
-    public const double LatencyWidth = 62;
-    public const double SpeedWidth = 58;
-    public const double ActionsWidth = 98;
+    public const double Gap = 5;
+    public const double LatencyContentWidth = 66;
+    public const double SpeedContentWidth = 60;
+    public const double ActionsContentWidth = 96;
+    public const double LatencyWidth = LatencyContentWidth + Gap;
+    public const double SpeedWidth = SpeedContentWidth + Gap;
+    public const double ActionsWidth = ActionsContentWidth + Gap;
 
     public static readonly GridLength Name = new(1, GridUnitType.Star);
     public static readonly GridLength Latency = new(LatencyWidth, GridUnitType.Pixel);

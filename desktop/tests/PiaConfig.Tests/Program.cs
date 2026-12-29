@@ -7661,6 +7661,102 @@ internal static class Program
                       g.ColumnDefinitions.Skip(1).Select(c => c.Width.Value)
                           .SequenceEqual(headerGrid.ColumnDefinitions.Skip(1).Select(c => c.Width.Value))),
                 "Server rows use the same column definitions as the header");
+            Check(ServerColumns.Gap == 5 &&
+                  Math.Abs(ServerColumns.LatencyWidth - ServerColumns.LatencyContentWidth - ServerColumns.Gap) < 0.01 &&
+                  Math.Abs(ServerColumns.SpeedWidth - ServerColumns.SpeedContentWidth - ServerColumns.Gap) < 0.01 &&
+                  Math.Abs(ServerColumns.ActionsWidth - ServerColumns.ActionsContentWidth - ServerColumns.Gap) < 0.01 &&
+                  ServerColumns.LatencyContentWidth == 66 && ServerColumns.SpeedContentWidth == 60 &&
+                  Math.Abs(headerGrid!.ColumnDefinitions[1].Width.Value - ServerColumns.LatencyWidth) < 0.01 &&
+                  Math.Abs(headerGrid.ColumnDefinitions[2].Width.Value - ServerColumns.SpeedWidth) < 0.01 &&
+                  Math.Abs(headerGrid.ColumnDefinitions[3].Width.Value - ServerColumns.ActionsWidth) < 0.01,
+                "Server table columns use the designed content widths with equal 5px gaps");
+            PumpDispatcher(100);
+            window.UpdateLayout();
+            var flatRows = serverList is null
+                ? new List<System.Windows.Controls.Border>()
+                : FindVisualChildren<System.Windows.Controls.Border>(serverList)
+                    .Where(b => b.Name == "FlatRow" && b.Visibility == System.Windows.Visibility.Visible &&
+                                b.DataContext is ServerPanelRow r && r.IsFlatServer)
+                    .ToList();
+            var headerNameButton = headerGrid?.Children.OfType<System.Windows.Controls.Button>()
+                .FirstOrDefault(b => System.Windows.Controls.Grid.GetColumn(b) == 0);
+            var headerLatencyButton = headerGrid?.Children.OfType<System.Windows.Controls.Button>()
+                .FirstOrDefault(b => System.Windows.Controls.Grid.GetColumn(b) == 1);
+            var headerSpeedButton = headerGrid?.Children.OfType<System.Windows.Controls.Button>()
+                .FirstOrDefault(b => System.Windows.Controls.Grid.GetColumn(b) == 2);
+            var headerActionsLabel = headerGrid?.Children.OfType<System.Windows.Controls.TextBlock>()
+                .FirstOrDefault(t => System.Windows.Controls.Grid.GetColumn(t) == 3);
+            var headerNameLabel = headerNameButton is null
+                ? null
+                : FindVisualChildren<System.Windows.Controls.TextBlock>(headerNameButton)
+                    .FirstOrDefault(t => t.Text == window.ServerPanel.SortNameHeader);
+            var headerLatencyLabel = headerLatencyButton is null
+                ? null
+                : FindVisualChildren<System.Windows.Controls.TextBlock>(headerLatencyButton)
+                    .FirstOrDefault(t => t.Text == window.ServerPanel.SortLatencyHeader);
+            var headerSpeedLabel = headerSpeedButton is null
+                ? null
+                : FindVisualChildren<System.Windows.Controls.TextBlock>(headerSpeedButton)
+                    .FirstOrDefault(t => t.Text == window.ServerPanel.SortSpeedHeader);
+            var sampleFlatRow = flatRows.FirstOrDefault();
+            var sampleRowData = sampleFlatRow?.DataContext as ServerPanelRow;
+            var sampleRowGrid = sampleFlatRow is null
+                ? null
+                : FindVisualChildren<System.Windows.Controls.Grid>(sampleFlatRow)
+                    .FirstOrDefault(g => g.ColumnDefinitions.Count == 4);
+            var rowNameLabel = sampleRowGrid is null || sampleRowData is null
+                ? null
+                : FindVisualChildren<System.Windows.Controls.TextBlock>(sampleRowGrid)
+                    .FirstOrDefault(t => t.Text == sampleRowData.DisplayName);
+            var rowLatencyLabel = sampleRowGrid?.Children.OfType<System.Windows.Controls.TextBlock>()
+                .FirstOrDefault(t => System.Windows.Controls.Grid.GetColumn(t) == 1);
+            var rowSpeedLabel = sampleRowGrid?.Children.OfType<System.Windows.Controls.TextBlock>()
+                .FirstOrDefault(t => System.Windows.Controls.Grid.GetColumn(t) == 2);
+            var rowActions = sampleRowGrid?.Children.OfType<System.Windows.Controls.StackPanel>()
+                .FirstOrDefault(p => System.Windows.Controls.Grid.GetColumn(p) == 3);
+            bool tableMeasured = headerNameLabel is not null && headerLatencyLabel is not null &&
+                                 headerSpeedLabel is not null && headerActionsLabel is not null &&
+                                 rowNameLabel is not null && rowLatencyLabel is not null &&
+                                 rowSpeedLabel is not null && rowActions is not null &&
+                                 flatRows.Count > 0;
+            double tableNameDiff = 999, tableLatencyDiff = 999, tableSpeedDiff = 999, tableActionsDiff = 999;
+            bool tableGutters = false;
+            if (tableMeasured)
+            {
+                var headerNameBounds = BoundsInWindow(headerNameLabel!, window);
+                var rowNameBounds = BoundsInWindow(rowNameLabel!, window);
+                var headerLatencyBounds = BoundsInWindow(headerLatencyLabel!, window);
+                var rowLatencyBounds = BoundsInWindow(rowLatencyLabel!, window);
+                var headerSpeedBounds = BoundsInWindow(headerSpeedLabel!, window);
+                var rowSpeedBounds = BoundsInWindow(rowSpeedLabel!, window);
+                var headerActionsBounds = BoundsInWindow(headerActionsLabel!, window);
+                var rowActionsBounds = BoundsInWindow(rowActions!, window);
+                tableNameDiff = Math.Abs(headerNameBounds.Right - rowNameBounds.Right);
+                tableLatencyDiff = Math.Abs(headerLatencyBounds.Left + headerLatencyBounds.Width / 2 -
+                                            (rowLatencyBounds.Left + rowLatencyBounds.Width / 2));
+                tableSpeedDiff = Math.Abs(headerSpeedBounds.Left + headerSpeedBounds.Width / 2 -
+                                          (rowSpeedBounds.Left + rowSpeedBounds.Width / 2));
+                tableActionsDiff = Math.Abs(headerActionsBounds.Left + headerActionsBounds.Width / 2 -
+                                            (rowActionsBounds.Left + rowActionsBounds.Width / 2));
+                tableGutters = headerLatencyButton is not null && headerSpeedButton is not null &&
+                               headerActionsLabel is not null &&
+                               Math.Abs(headerLatencyButton.Margin.Left - ServerColumns.Gap) < 0.01 &&
+                               Math.Abs(headerSpeedButton.Margin.Left - ServerColumns.Gap) < 0.01 &&
+                               Math.Abs(headerActionsLabel.Margin.Left - ServerColumns.Gap) < 0.01 &&
+                               Math.Abs(rowLatencyLabel!.Margin.Left - ServerColumns.Gap) < 0.01 &&
+                               Math.Abs(rowSpeedLabel!.Margin.Left - ServerColumns.Gap) < 0.01 &&
+                               Math.Abs(rowActions!.Margin.Left - ServerColumns.Gap) < 0.01;
+            }
+            Console.WriteLine("SERVER TABLE MEASURE name=" + tableNameDiff + " latency=" + tableLatencyDiff +
+                              " speed=" + tableSpeedDiff + " actions=" + tableActionsDiff +
+                              " measured=" + tableMeasured + " gutters=" + tableGutters);
+            Check(tableMeasured && tableNameDiff <= 2 && tableLatencyDiff <= 2 &&
+                  tableSpeedDiff <= 2 && tableActionsDiff <= 2 && tableGutters &&
+                  headerNameLabel!.Text.StartsWith("سرور") &&
+                  headerLatencyLabel!.Text.StartsWith("تاخیر") &&
+                  headerSpeedLabel!.Text.Contains("Mbps") &&
+                  headerActionsLabel!.Text == "عملیات",
+                "Server table header name aligns with server names and latency, speed and actions headers are centered over their columns");
             window.ServerPanel.SearchText = "Amsterdam";
             window.UpdateLayout();
             Check(serverList is not null && serverList.Items.Count == 1 && searchBox is not null &&
