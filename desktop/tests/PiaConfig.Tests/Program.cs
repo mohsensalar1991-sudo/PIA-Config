@@ -16,6 +16,7 @@ internal static class Program
 {
     private static int _passed;
     private static int _failed;
+    private static string _cardDebug = "";
 
     private static void Check(bool condition, string name)
     {
@@ -116,6 +117,7 @@ internal static class Program
             RunMiniHomeScreenshots();
         }
 
+        if (_cardDebug.Length > 0) Console.WriteLine("CARDDBG " + _cardDebug);
         Console.WriteLine($"Tests: {_passed} passed, {_failed} failed");
         if (_failed == 0) Console.WriteLine("ALL TESTS PASSED");
         return _failed == 0 ? 0 : 1;
@@ -5632,6 +5634,11 @@ internal static class Program
                 " flagSize=" + flag?.ActualWidth + "x" + flag?.ActualHeight +
                 " dotSize=" + statusDot?.ActualWidth + "x" + statusDot?.ActualHeight +
                 " badge=" + streamBadge?.Visibility + " stream=" + streamTexts.Count);
+            _cardDebug = "card=" + cardRect + " mid=" + cardMidX + " title=" + titleRect +
+                " dot=" + dotRect + " flag=" + flagRect + " name=" + nameRect + " ping=" + pingRect +
+                " flagSize=" + flag?.ActualWidth + "x" + flag?.ActualHeight +
+                " dotSize=" + statusDot?.ActualWidth + "x" + statusDot?.ActualHeight +
+                " badge=" + streamBadge?.Visibility + " stream=" + streamTexts.Count + " titleText=" + titleText?.Text;
             Check(cardRect.Width > 300 && titleRect.Width > 0 &&
                   Math.Abs((cardRect.Right - 8) - titleRect.Right) <= 3 &&
                   titleRect.Left + titleRect.Width / 2 > cardMidX &&
