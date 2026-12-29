@@ -326,11 +326,11 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
     public string ThirdPartyTitle => "مجوز اجزای شخص ثالث";
     public IReadOnlyList<string> ThirdPartyItems { get; } = new[]
     {
-        MainLogic.Ltr("tunnel.dll") + " — AmneziaWG Windows",
-        MainLogic.Ltr("wintun.dll") + " — WireGuard (GPL-2.0)",
+        MainLogic.Ltr("tunnel.dll") + " — " + MainLogic.Ltr("AmneziaWG Windows"),
+        MainLogic.Ltr("wintun.dll") + " — " + MainLogic.Ltr("WireGuard (GPL-2.0)"),
         MainLogic.Ltr("wireproxy-awg.exe") + " — تست سلامت و سرعت",
-        MainLogic.Ltr("Vazirmatn") + " — فونت فارسی (SIL OFL)",
-        MainLogic.Ltr("flag-icons") + " — پرچم کشورها (MIT)",
+        MainLogic.Ltr("Vazirmatn") + " — فونت فارسی " + MainLogic.Ltr("(SIL OFL)"),
+        MainLogic.Ltr("flag-icons") + " — پرچم کشورها " + MainLogic.Ltr("(MIT)"),
     };
 
     public string BypassNoteText => "موتور Bypass هنوز انتخاب نشده است؛ این بخش بر اساس سند امکان سنجی طراحی شده است.";

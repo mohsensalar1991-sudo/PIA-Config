@@ -2227,8 +2227,8 @@
                           <TextBlock x:Name="AccountSessionExpiryText"
                                      Grid.Column="1"
                                      Text="{Binding SessionExpiryText}"
-                                     Style="{DynamicResource UiLtrText}" FontSize="11.5"
-                                     VerticalAlignment="Center" TextAlignment="Left"
+                                     Style="{DynamicResource UiBodyText}" FontSize="11.5"
+                                     VerticalAlignment="Center"
                                      TextWrapping="Wrap" MaxWidth="320"/>
                         </Grid>
                         <WrapPanel Margin="0,8,0,0">

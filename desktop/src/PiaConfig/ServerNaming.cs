@@ -495,9 +495,17 @@ public static class ServerNaming
     {
         var region = (regionId ?? "").Trim();
         if (region.Length == 0) return "";
+        bool streaming = IsStreamingRegionId(region);
         var snap = GetSnapshot();
-        if (snap.ByRegion.TryGetValue(region, out var full) && !string.IsNullOrWhiteSpace(full)) return full;
-        string readable = MainLogic.CleanRegionName(region);
+        if (snap.ByRegion.TryGetValue(region, out var full) && !string.IsNullOrWhiteSpace(full))
+        {
+            return streaming && !full.EndsWith(StreamingSuffix, StringComparison.OrdinalIgnoreCase)
+                ? full + StreamingSuffix
+                : full;
+        }
+        string readableId = StripStreamingIdSuffix(region);
+        string readable = MainLogic.CleanRegionName(readableId);
+        if (readable.Length == 0) readable = MainLogic.CleanRegionName(region);
         if (readable.Length == 0) return "";
         string code = ResolveCountryCode(region);
         string country = code.Length > 0 ? MainLogic.CountryEnglishName(code) : "";
@@ -505,14 +513,45 @@ public static class ServerNaming
         string city = readable;
         if (words.Length == 1 && words[0].Length <= 3) city = "";
         else if (words.Length > 1 && words[0].Length <= 3) city = string.Join(" ", words.Skip(1));
+        string result;
         if (country.Length > 0)
         {
             if (city.Length == 0 || string.Equals(city, country, StringComparison.OrdinalIgnoreCase))
             {
-                return country;
+                result = country;
             }
-            return country + " - " + city;
+            else
+            {
+                result = country + " - " + city;
+            }
         }
-        return readable;
+        else
+        {
+            result = readable;
+        }
+        return streaming ? result + StreamingSuffix : result;
+    }
+
+    private static bool IsStreamingRegionId(string regionId)
+    {
+        var id = (regionId ?? "").Trim();
+        return id.EndsWith("-so", StringComparison.OrdinalIgnoreCase) ||
+               id.EndsWith("_so", StringComparison.OrdinalIgnoreCase) ||
+               id.EndsWith("-streaming", StringComparison.OrdinalIgnoreCase) ||
+               id.EndsWith("_streaming", StringComparison.OrdinalIgnoreCase) ||
+               id.Contains("streaming", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string StripStreamingIdSuffix(string regionId)
+    {
+        var id = (regionId ?? "").Trim();
+        foreach (string suffix in new[] { "-streaming", "_streaming", "-so", "_so" })
+        {
+            if (id.EndsWith(suffix, StringComparison.OrdinalIgnoreCase) && id.Length > suffix.Length)
+            {
+                return id.Substring(0, id.Length - suffix.Length);
+            }
+        }
+        return id;
     }
 }

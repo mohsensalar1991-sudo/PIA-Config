@@ -370,6 +370,17 @@ internal static class Program
         Check(dropLogs.Count == 2 && dropLogs.Any(e => e.Code == "PC-8115" && e.Text.Contains("dead-server")) &&
               dropLogs.Any(e => e.Code == "PC-8242" && e.Text.Contains("detached-dead-server")),
             "ImportantEvents shows drop diagnostic reasons");
+        var streamEvents = ImportantEvents.SelectImportant(new[]
+        {
+            "2026-12-25T08:46:01.949Z [INFO] [PC-1010] connect requested region=us_so",
+        }, 10);
+        Check(streamEvents.Count == 1 &&
+              streamEvents[0].Text.Contains("United States") &&
+              streamEvents[0].Text.Contains(ImportantEvents.Ltr("Stream+")) &&
+              !streamEvents[0].Text.Contains("us_so") &&
+              ImportantEvents.FormatServerLabel("Turkey - Istanbul 1 - Stream+") ==
+              ImportantEvents.Ltr("Turkey - Istanbul 1") + " - " + ImportantEvents.Ltr("Stream+"),
+            "ImportantEvents isolates Stream+ in server names with proper LTR direction");
 
         // user messages
         Check(UserMessages.PersianError("ERROR PC-3006: tunnel verification timed out").Contains("تایید اتصال"), "UserMessages maps PC-3006");
@@ -7008,6 +7019,11 @@ internal static class Program
               settingsVm.VersionText.Contains(AppPaths.Version) &&
               settingsVm.ThirdPartyItems.Count >= 4,
             "SettingsPanelViewModel exposes data paths, app version and third-party items");
+        Check(settingsVm.ThirdPartyItems.Any(i => i.Contains(MainLogic.Ltr("(GPL-2.0)"))) &&
+              settingsVm.ThirdPartyItems.Any(i => i.Contains(MainLogic.Ltr("(SIL OFL)"))) &&
+              settingsVm.ThirdPartyItems.Any(i => i.Contains(MainLogic.Ltr("(MIT)"))) &&
+              settingsVm.ThirdPartyItems.All(i => i.Contains('\u200E')),
+            "About third-party rows isolate Latin names and parentheses for RTL");
 
         var uiTexts = new List<string>
         {
@@ -7953,6 +7969,8 @@ internal static class Program
                   accountLoginCard is not null && accountLoginCard.Visibility == System.Windows.Visibility.Collapsed &&
                   accountLoggedInText is not null && accountLoggedInText.Text.Contains("tester") &&
                   accountSessionExpiryText is not null && accountSessionExpiryText.Text.Contains("ساعت دیگر") &&
+                  accountSessionExpiryText.Text.Contains("(") && accountSessionExpiryText.Text.Contains(")") &&
+                  accountSessionExpiryText.FlowDirection == System.Windows.FlowDirection.RightToLeft &&
                   accountMessageText is not null && accountMessageText.Message == "پیام حساب",
                 "MiniHomeWindow account page switches to logged-in state");
             window.AccountPanel.SyncLogin("", null, now);

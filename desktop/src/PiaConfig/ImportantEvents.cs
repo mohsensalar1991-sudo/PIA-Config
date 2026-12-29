@@ -296,12 +296,27 @@ public static class ImportantEvents
         return message.Substring(idx + marker.Length).Trim();
     }
 
+    private const string StreamingSuffix = " - Stream+";
+
     private static string ServerLabel(string region)
     {
         var value = (region ?? "").Trim();
         if (value.Length == 0) return "";
         var name = ServerNaming.ResolveRegionName(value);
-        return Ltr(name.Length > 0 ? name : MainLogic.CleanRegionName(value));
+        if (name.Length == 0) name = MainLogic.CleanRegionName(value);
+        return FormatServerLabel(name);
+    }
+
+    internal static string FormatServerLabel(string? name)
+    {
+        var text = (name ?? "").Trim();
+        if (text.Length == 0) return "";
+        if (text.EndsWith(StreamingSuffix, StringComparison.OrdinalIgnoreCase))
+        {
+            string baseName = ServerNaming.StripStreamingSuffix(text);
+            if (baseName.Length > 0) return Ltr(baseName) + " - " + Ltr("Stream+");
+        }
+        return Ltr(text);
     }
 
     public static string Ltr(string value) => MainLogic.Ltr(value);
