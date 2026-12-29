@@ -20,7 +20,9 @@ public sealed record TrayUiSnapshot(
     int LastConnectCode,
     string LastConnectError,
     string ConnectingTargetName,
-    bool UserDisconnected);
+    bool UserDisconnected,
+    string ConnectingTargetRegion = "",
+    string ConnectingTargetIp = "");
 
 /// <summary>WPF tray icon with a quick menu, wired to the Phase 1 connect/disconnect core.</summary>
 public sealed class TrayController : IDisposable
@@ -48,6 +50,8 @@ public sealed class TrayController : IDisposable
     private Window? _window;
     private string _lastConnectError = "";
     private string _busyTargetName = "";
+    private string _busyTargetRegion = "";
+    private string _busyTargetIp = "";
     private QuickStatus _status = new();
     private bool _statusError;
     private bool _busy;
@@ -513,7 +517,9 @@ public sealed class TrayController : IDisposable
             _lastConnectCode,
             _lastConnectError,
             _busyTargetName,
-            _userDisconnected);
+            _userDisconnected,
+            _busyTargetRegion,
+            _busyTargetIp);
     }
 
     public void ShowMainWindow()
@@ -550,6 +556,8 @@ public sealed class TrayController : IDisposable
         var targetName = ServerNaming.ResolveDisplayName(region, preferredServerIp ?? "", "");
         if (targetName.Length == 0) targetName = ServerNaming.ResolveCountryName(region);
         _busyTargetName = targetName;
+        _busyTargetRegion = region ?? "";
+        _busyTargetIp = preferredServerIp ?? "";
         BeginBusy("در حال اتصال به " + targetName + "…", connecting: true);
         var cts = new CancellationTokenSource();
         _connectCts = cts;
@@ -842,6 +850,8 @@ public sealed class TrayController : IDisposable
         _busyConnecting = false;
         _busyText = "";
         _busyTargetName = "";
+        _busyTargetRegion = "";
+        _busyTargetIp = "";
         var completion = _busyCompletion;
         _busyCompletion = null;
         RefreshStatus();

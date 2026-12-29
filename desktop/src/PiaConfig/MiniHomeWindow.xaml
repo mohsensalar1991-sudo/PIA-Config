@@ -926,9 +926,18 @@
                          Margin="0,4,0,0"/>
 
               <TextBlock x:Name="ServerText" Text="{Binding ServerText}"
-                         Style="{StaticResource MiniServerTextStyle}"
                          HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"
-                         MaxWidth="296" Margin="0,2,0,0"/>
+                         MaxWidth="296" Margin="0,2,0,0">
+                <TextBlock.Style>
+                  <Style TargetType="TextBlock" BasedOn="{StaticResource MiniServerTextStyle}">
+                    <Style.Triggers>
+                      <DataTrigger Binding="{Binding ShowHeroServerName}" Value="False">
+                        <Setter Property="Visibility" Value="Collapsed"/>
+                      </DataTrigger>
+                    </Style.Triggers>
+                  </Style>
+                </TextBlock.Style>
+              </TextBlock>
 
               <TextBlock x:Name="TimerText" Text="{Binding TimerText}"
                          Visibility="{Binding ShowTimer, Converter={StaticResource BoolToVis}}"
@@ -1006,28 +1015,81 @@
 
               <Border x:Name="SelectedCard" Style="{DynamicResource UiCardFlat}" Padding="7,9" Margin="0,0,0,5">
                 <StackPanel>
-                  <TextBlock Text="سرور انتخاب شده" Style="{DynamicResource UiCaptionText}" Margin="0,0,0,4"/>
-                  <Grid Visibility="{Binding SelectedServerAvailable, Converter={StaticResource BoolToVis}}">
+                  <Grid x:Name="ServerCardHeaderRow">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="Auto"/>
+                      <ColumnDefinition Width="Auto"/>
+                      <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="ServerCardTitleText" Grid.Column="0"
+                               Text="{Binding SelectedServer.Title}"
+                               Style="{DynamicResource UiCaptionText}"
+                               FontWeight="SemiBold"
+                               VerticalAlignment="Center"/>
+                    <Border x:Name="ServerCardStatusDot" Grid.Column="1"
+                            Width="8" Height="8" CornerRadius="4" Margin="6,0,0,0"
+                            VerticalAlignment="Center"
+                            Tag="{Binding SelectedServer.TitleTone}">
+                      <Border.Style>
+                        <Style TargetType="Border">
+                          <Setter Property="Background" Value="{DynamicResource UiMutedBrush}"/>
+                          <Style.Triggers>
+                            <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                         Value="{x:Static local:StatusTone.Accent}">
+                              <Setter Property="Background" Value="{DynamicResource UiWarningBrush}"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                         Value="{x:Static local:StatusTone.Success}">
+                              <Setter Property="Background" Value="{DynamicResource UiSuccessBrush}"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                         Value="{x:Static local:StatusTone.Error}">
+                              <Setter Property="Background" Value="{DynamicResource UiErrorBrush}"/>
+                            </DataTrigger>
+                          </Style.Triggers>
+                        </Style>
+                      </Border.Style>
+                    </Border>
+                  </Grid>
+
+                  <Grid x:Name="ServerCardServerRow" Margin="0,4,0,0"
+                        Visibility="{Binding SelectedServerAvailable, Converter={StaticResource BoolToVis}}">
                     <Grid.ColumnDefinitions>
                       <ColumnDefinition Width="Auto"/>
                       <ColumnDefinition Width="*"/>
                       <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <local:FlagIcon Grid.Column="0" Width="26" Height="18" VerticalAlignment="Center" Margin="0,0,6,0"
+                    <local:FlagIcon x:Name="ServerCardFlag" Grid.Column="0"
+                                    Width="36" Height="27" VerticalAlignment="Center" Margin="0,0,6,0"
                                     CountryCode="{Binding SelectedServer.CountryCode}"
                                     BorderBrush="{DynamicResource UiLineBrush}"/>
-                    <TextBlock Grid.Column="1" Text="{Binding SelectedServer.Name}"
-                               Style="{DynamicResource UiBodyText}" FontWeight="SemiBold" FontSize="13"
-                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
-                               ToolTip="{Binding SelectedServer.ToolTip}"/>
-                    <TextBlock Grid.Column="2" Text="{Binding SelectedServer.LatencyText}"
+                    <Grid Grid.Column="1" VerticalAlignment="Center">
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                      </Grid.ColumnDefinitions>
+                      <TextBlock x:Name="ServerCardNameText" Grid.Column="0"
+                                 Text="{Binding SelectedServer.Name}"
+                                 Style="{DynamicResource UiBodyText}" FontWeight="SemiBold" FontSize="13"
+                                 VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                 ToolTip="{Binding SelectedServer.ToolTip}"/>
+                      <Border x:Name="ServerCardStreamBadge" Grid.Column="1"
+                              Style="{StaticResource StreamPlusBadgeStyle}" Margin="5,0,0,0">
+                        <TextBlock Text="{Binding StreamPlusText}" FontSize="11"
+                                   Foreground="{DynamicResource UiAccentBrush}"
+                                   FlowDirection="LeftToRight"/>
+                      </Border>
+                    </Grid>
+                    <TextBlock x:Name="ServerCardPingText" Grid.Column="2"
+                               Text="{Binding SelectedServer.LatencyText}"
                                Tag="{Binding SelectedServer.LatencyTone}"
                                Style="{StaticResource ToneTagTextStyle}"
                                FlowDirection="LeftToRight"
                                FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center" Margin="6,0,0,0"/>
                   </Grid>
+
                   <TextBlock Text="سروری برای اتصال موجود نیست." FontSize="11.5"
-                             Foreground="{DynamicResource UiMutedBrush}">
+                             Foreground="{DynamicResource UiMutedBrush}" Margin="0,4,0,0">
                     <TextBlock.Style>
                       <Style TargetType="TextBlock">
                         <Setter Property="Visibility" Value="Visible"/>
@@ -1039,56 +1101,84 @@
                       </Style>
                     </TextBlock.Style>
                   </TextBlock>
-                  <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
-                    <Button Style="{DynamicResource UiButtonPrimary}"
+
+                  <Grid x:Name="ServerCardActionsRow" Margin="0,6,0,0">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="Auto"/>
+                      <ColumnDefinition Width="*"/>
+                      <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Button x:Name="ServerCardAllServersButton" Grid.Column="0"
+                            Style="{DynamicResource UiButtonPrimary}"
                             Height="26" Padding="9,0" FontSize="11"
                             Content="همه سرورها"
                             Command="{Binding OpenServersPanelCommand}"
                             ToolTip="نمایش فهرست سرورها در پنل"/>
-                    <Button Style="{DynamicResource UiButtonSecondary}"
-                            Height="26" Padding="9,0" FontSize="11" Margin="5,0,0,0"
-                            Content="جزئیات"
-                            IsEnabled="False"
-                            ToolTip="به زودی: جزئیات سرور"
-                            ToolTipService.ShowOnDisabled="True"/>
-                    <Border Style="{StaticResource StreamPlusBadgeStyle}" Margin="5,0,0,0">
-                      <TextBlock Text="{Binding StreamPlusText}" FontSize="11" Foreground="{DynamicResource UiAccentBrush}"
-                                 FlowDirection="LeftToRight"/>
-                    </Border>
-                    <Button Style="{DynamicResource UiIconButton}"
-                            Width="26" Height="26" Margin="4,0,0,0"
-                            Click="SelectedFavorite_Click"
-                            ToolTip="{Binding SelectedFavoriteToolTip}"
-                            AutomationProperties.Name="علاقه مندی سرور انتخاب شده">
-                      <local:IconPath Width="14" Height="14" Stretch="Uniform" SnapsToDevicePixels="True" FlowDirection="LeftToRight"
-                            Data="M 12,20.5 C 12,20.5 4.5,15.8 4.5,9.8 A 4.5,4.5 0 0 1 12,7 A 4.5,4.5 0 0 1 19.5,9.8 C 19.5,15.8 12,20.5 12,20.5 Z"
-                            StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round">
-                        <local:IconPath.Style>
-                          <Style TargetType="{x:Type local:IconPath}">
-                            <Setter Property="Stroke" Value="{DynamicResource UiMutedBrush}"/>
-                            <Setter Property="Fill" Value="Transparent"/>
-                            <Style.Triggers>
-                              <DataTrigger Binding="{Binding SelectedServer.IsFavorite}" Value="True">
-                                <Setter Property="Stroke" Value="{DynamicResource UiAccentBrush}"/>
-                                <Setter Property="Fill" Value="{DynamicResource UiAccentBrush}"/>
-                              </DataTrigger>
-                            </Style.Triggers>
-                          </Style>
-                        </local:IconPath.Style>
-                      </local:IconPath>
-                    </Button>
-                    <Button Style="{DynamicResource UiIconButton}"
-                            Width="26" Height="26" Margin="2,0,0,0"
-                            IsEnabled="False"
-                            ToolTip="به زودی: تست سرعت"
-                            ToolTipService.ShowOnDisabled="True"
-                            AutomationProperties.Name="تست سرعت سرور انتخاب شده">
-                      <local:IconPath Width="14" Height="14" Data="M 13,2 L 4,14 L 11,14 L 10,22 L 20,10 L 13,10 Z"
-                            Stroke="{DynamicResource UiMutedBrush}" StrokeThickness="1.6"
-                            StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
-                            Stretch="Uniform" SnapsToDevicePixels="True"/>
-                    </Button>
-                  </StackPanel>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                      <Button x:Name="ServerCardFavoriteButton"
+                              Style="{DynamicResource UiIconButton}"
+                              Width="26" Height="26"
+                              IsEnabled="{Binding SelectedServerAvailable}"
+                              Click="SelectedFavorite_Click"
+                              ToolTip="{Binding SelectedFavoriteToolTip}"
+                              AutomationProperties.Name="علاقه مندی سرور انتخاب شده">
+                        <local:IconPath Width="14" Height="14" Stretch="Uniform" SnapsToDevicePixels="True" FlowDirection="LeftToRight"
+                              Data="M 12,20.5 C 12,20.5 4.5,15.8 4.5,9.8 A 4.5,4.5 0 0 1 12,7 A 4.5,4.5 0 0 1 19.5,9.8 C 19.5,15.8 12,20.5 12,20.5 Z"
+                              StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round">
+                          <local:IconPath.Style>
+                            <Style TargetType="{x:Type local:IconPath}">
+                              <Setter Property="Stroke" Value="{DynamicResource UiMutedBrush}"/>
+                              <Setter Property="Fill" Value="Transparent"/>
+                              <Style.Triggers>
+                                <DataTrigger Binding="{Binding SelectedServer.IsFavorite}" Value="True">
+                                  <Setter Property="Stroke" Value="{DynamicResource UiAccentBrush}"/>
+                                  <Setter Property="Fill" Value="{DynamicResource UiAccentBrush}"/>
+                                </DataTrigger>
+                              </Style.Triggers>
+                            </Style>
+                          </local:IconPath.Style>
+                        </local:IconPath>
+                      </Button>
+                      <Button x:Name="ServerCardSpeedButton"
+                              Style="{DynamicResource UiIconButton}"
+                              Width="26" Height="26" Margin="4,0,0,0"
+                              IsEnabled="False"
+                              ToolTip="به زودی: تست سرعت"
+                              ToolTipService.ShowOnDisabled="True"
+                              AutomationProperties.Name="تست سرعت سرور انتخاب شده">
+                        <local:IconPath Width="14" Height="14" Data="M 13,2 L 4,14 L 11,14 L 10,22 L 20,10 L 13,10 Z"
+                              Stroke="{DynamicResource UiMutedBrush}" StrokeThickness="1.6"
+                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                              Stretch="Uniform" SnapsToDevicePixels="True"/>
+                      </Button>
+                    </StackPanel>
+                  </Grid>
+
+                  <Border x:Name="ServerCardSeparator" Height="1"
+                          Background="{DynamicResource UiLineBrush}" Margin="0,7,0,6"/>
+
+                  <Grid x:Name="ServerCardIpRow">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*"/>
+                      <ColumnDefinition Width="1"/>
+                      <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" HorizontalAlignment="Center">
+                      <TextBlock x:Name="ServerCardIpLabel" Text="IP" Style="{DynamicResource UiCaptionText}"
+                                 HorizontalAlignment="Center"/>
+                      <TextBlock x:Name="ServerCardIpValue" Text="{Binding PublicIpText}"
+                                 Style="{DynamicResource UiLtrText}" FontSize="13" FontWeight="SemiBold"
+                                 HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                    </StackPanel>
+                    <Border Grid.Column="1" Background="{DynamicResource UiLineBrush}" Margin="4,0"/>
+                    <StackPanel Grid.Column="2" HorizontalAlignment="Center">
+                      <TextBlock x:Name="ServerCardVpnIpLabel" Text="VPN IP" Style="{DynamicResource UiCaptionText}"
+                                 HorizontalAlignment="Center"/>
+                      <TextBlock x:Name="ServerCardVpnIpValue" Text="{Binding VpnIpText}"
+                                 Style="{DynamicResource UiLtrText}" FontSize="13" FontWeight="SemiBold"
+                                 HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                    </StackPanel>
+                  </Grid>
                 </StackPanel>
               </Border>
 
@@ -1107,29 +1197,6 @@
                              Foreground="{DynamicResource UiMutedBrush}"
                              Style="{StaticResource RecentEmptyStyle}"/>
                 </StackPanel>
-              </Border>
-
-              <Border x:Name="IpCard" Style="{DynamicResource UiCardFlat}" Padding="7,9" Margin="0,0,0,5" MinHeight="58">
-                <Grid>
-                  <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="1"/>
-                    <ColumnDefinition Width="*"/>
-                  </Grid.ColumnDefinitions>
-                  <StackPanel Grid.Column="0" HorizontalAlignment="Center">
-                    <TextBlock Text="IP" Style="{DynamicResource UiCaptionText}" HorizontalAlignment="Center"/>
-                    <TextBlock Text="{Binding PublicIpText}"
-                               Style="{DynamicResource UiLtrText}" FontSize="13" FontWeight="SemiBold"
-                               HorizontalAlignment="Center" Margin="0,2,0,0"/>
-                  </StackPanel>
-                  <Border Grid.Column="1" Background="{DynamicResource UiLineBrush}" Margin="4,0"/>
-                  <StackPanel Grid.Column="2" HorizontalAlignment="Center">
-                    <TextBlock Text="VPN IP" Style="{DynamicResource UiCaptionText}" HorizontalAlignment="Center"/>
-                    <TextBlock Text="{Binding VpnIpText}"
-                               Style="{DynamicResource UiLtrText}" FontSize="13" FontWeight="SemiBold"
-                               HorizontalAlignment="Center" Margin="0,2,0,0"/>
-                  </StackPanel>
-                </Grid>
               </Border>
 
               <Border x:Name="TrafficCard" Style="{DynamicResource UiCardFlat}" Padding="7,9" Margin="0,0,0,5">

@@ -15,18 +15,28 @@ public static class MiniCardLayout
     public static readonly IReadOnlyList<MiniCardDefinition> Cards = new[]
     {
         new MiniCardDefinition("protection", "محافظت و نشت", 58),
-        new MiniCardDefinition("selected", "سرور انتخاب شده", 96),
+        new MiniCardDefinition("server", "سرور و IP", 168),
         new MiniCardDefinition("recent", "سرورهای اخیر", 62),
-        new MiniCardDefinition("ip", "آدرس IP", 80),
         new MiniCardDefinition("usage", "مصرف", 112),
         new MiniCardDefinition("favorites", "علاقه مندی ها", 132),
     };
 
     public static IReadOnlyList<string> DefaultOrder => Cards.Select(c => c.Key).ToArray();
 
+    // Older saved layouts used separate "selected" (server) and "ip" cards; both now live in "server".
+    public static string CanonicalKey(string? key)
+    {
+        string normalized = (key ?? "").Trim().ToLowerInvariant();
+        return normalized switch
+        {
+            "selected" or "ip" => "server",
+            _ => normalized,
+        };
+    }
+
     public static string TitleFor(string? key)
     {
-        string normalized = NormalizeKey(key);
+        string normalized = CanonicalKey(key);
         foreach (var card in Cards)
         {
             if (string.Equals(card.Key, normalized, StringComparison.OrdinalIgnoreCase)) return card.Title;
@@ -36,7 +46,7 @@ public static class MiniCardLayout
 
     public static bool IsKnown(string? key)
     {
-        string normalized = NormalizeKey(key);
+        string normalized = CanonicalKey(key);
         return Cards.Any(c => string.Equals(c.Key, normalized, StringComparison.OrdinalIgnoreCase));
     }
 
@@ -47,10 +57,10 @@ public static class MiniCardLayout
         {
             foreach (var item in order)
             {
-                string key = NormalizeKey(item);
+                string key = CanonicalKey(item);
                 if (key.Length == 0 || result.Contains(key, StringComparer.OrdinalIgnoreCase)) continue;
                 if (!IsKnown(key)) continue;
-                result.Add(key.ToLowerInvariant());
+                result.Add(key);
             }
         }
         foreach (var card in Cards)
@@ -66,17 +76,17 @@ public static class MiniCardLayout
         if (hidden is null) return result;
         foreach (var item in hidden)
         {
-            string key = NormalizeKey(item);
+            string key = CanonicalKey(item);
             if (key.Length == 0 || !IsKnown(key)) continue;
             if (result.Contains(key, StringComparer.OrdinalIgnoreCase)) continue;
-            result.Add(key.ToLowerInvariant());
+            result.Add(key);
         }
         return result;
     }
 
     public static bool IsVisible(string? key, IEnumerable<string>? hidden)
     {
-        string normalized = NormalizeKey(key);
+        string normalized = CanonicalKey(key);
         if (normalized.Length == 0) return true;
         return !NormalizeHidden(hidden).Contains(normalized, StringComparer.OrdinalIgnoreCase);
     }
@@ -97,17 +107,12 @@ public static class MiniCardLayout
     public static List<string> Move(string? key, int delta, IEnumerable<string>? order = null)
     {
         var list = NormalizeOrder(order);
-        string normalized = NormalizeKey(key);
+        string normalized = CanonicalKey(key);
         int index = list.FindIndex(k => string.Equals(k, normalized, StringComparison.OrdinalIgnoreCase));
         if (index < 0) return list;
         int target = index + Math.Sign(delta);
         if (delta == 0 || target < 0 || target >= list.Count) return list;
         (list[index], list[target]) = (list[target], list[index]);
         return list;
-    }
-
-    private static string NormalizeKey(string? key)
-    {
-        return (key ?? "").Trim();
     }
 }

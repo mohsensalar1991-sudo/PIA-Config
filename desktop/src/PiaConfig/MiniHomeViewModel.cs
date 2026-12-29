@@ -25,6 +25,12 @@ public sealed record MiniQuickTarget(
     string Explanation,
     string Source);
 
+public sealed record MiniServerCardSelection(
+    ServerTarget? Target,
+    string DisplayName,
+    string Title,
+    StatusTone TitleTone);
+
 public sealed record MiniHomeUpdate(
     QuickStatus Status,
     bool StatusReadFailed,
@@ -106,6 +112,150 @@ public static class MiniHomeService
             "هنوز نتیجه تست سروری ثبت نشده و سرور قبلی هم موجود نیست؛ از پنل یک سرور انتخاب کنید.",
             "none");
     }
+
+    /// <summary>Region and server IP the Power button connects to for the current state and quick target.</summary>
+    public static (string RegionId, string ServerIp) SelectPowerTarget(
+        MiniConnectionState state,
+        MiniQuickTarget? quick,
+        ServerTarget? lastAttempt)
+    {
+        if (state == MiniConnectionState.Error && lastAttempt is not null &&
+            !string.IsNullOrWhiteSpace(lastAttempt.RegionId))
+        {
+            return (lastAttempt.RegionId, lastAttempt.Server.Ip ?? "");
+        }
+        if (quick is not null && quick.Available && !string.IsNullOrWhiteSpace(quick.RegionId))
+        {
+            return (quick.RegionId, quick.ServerIp ?? "");
+        }
+        return ("", "");
+    }
+
+    /// <summary>
+    /// Picks the server shown in the cards server card. The card always follows the server the
+    /// Power button works with, independent of the row selected in the server list.
+    /// </summary>
+    public static MiniServerCardSelection SelectServerCard(
+        MiniConnectionState state,
+        QuickStatus? status,
+        IEnumerable<ServerTarget>? targets,
+        IReadOnlyDictionary<string, ServerHealthRecord>? healthRecords,
+        UiSettings? settings,
+        IReadOnlyDictionary<string, string>? displayNames = null,
+        ServerTarget? lastAttempt = null,
+        ServerTarget? previous = null,
+        string connectingRegion = "",
+        string connectingIp = "")
+    {
+        var list = targets?.Where(t => t is not null).ToList() ?? new List<ServerTarget>();
+        var names = displayNames ?? ServerNaming.BuildNames(list);
+        string NameOf(ServerTarget target)
+        {
+            if (names.TryGetValue(target.Key, out var name) && !string.IsNullOrWhiteSpace(name)) return name;
+            string resolved = ServerNaming.ResolveDisplayName(target.RegionId, target.Server.Ip, target.Server.Cn);
+            if (resolved.Length > 0) return resolved;
+            string single = ServerNaming.SingleName(target);
+            if (!string.IsNullOrWhiteSpace(single)) return single;
+            return ServerNaming.ResolveCountryName(target.RegionId);
+        }
+
+        static ServerTarget? Match(List<ServerTarget> all, string? region, string? ip, string? cn, bool fallbackToRegion)
+        {
+            string regionId = (region ?? "").Trim();
+            if (regionId.Length == 0) return null;
+            var inRegion = all
+                .Where(t => string.Equals(t.RegionId, regionId, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            if (inRegion.Count == 0) return null;
+            string ipValue = (ip ?? "").Trim();
+            bool hasIp = ipValue.Length > 0;
+            if (hasIp)
+            {
+                var byIp = inRegion.FirstOrDefault(t =>
+                    string.Equals(t.Server.Ip, ipValue, StringComparison.OrdinalIgnoreCase));
+                if (byIp is not null) return byIp;
+            }
+            string cnValue = (cn ?? "").Trim();
+            bool hasCn = cnValue.Length > 0;
+            if (hasCn)
+            {
+                var byCn = inRegion.FirstOrDefault(t =>
+                    string.Equals(t.Server.Cn, cnValue, StringComparison.OrdinalIgnoreCase));
+                if (byCn is not null) return byCn;
+            }
+            if (!fallbackToRegion && (hasIp || hasCn)) return null;
+            return inRegion[0];
+        }
+
+        static ServerTarget Synthetic(string region, string ip, string cn)
+        {
+            return new ServerTarget
+            {
+                Region = new RegionInfo
+                {
+                    Id = region,
+                    Name = region,
+                    Country = MainLogic.CountryCodeForRegionId(region),
+                },
+                Server = new ServerEntry(ip ?? "", cn ?? "", 1338),
+            };
+        }
+
+        ServerTarget? Revalidate(ServerTarget? candidate)
+        {
+            if (candidate is null) return null;
+            return Match(list, candidate.RegionId, candidate.Server.Ip, candidate.Server.Cn, fallbackToRegion: false) ?? candidate;
+        }
+
+        ServerTarget? StatusTarget(bool requireConnected)
+        {
+            if (status is null) return null;
+            if (requireConnected && !status.Connected) return null;
+            string region = (status.Region ?? "").Trim();
+            if (region.Length == 0) return null;
+            bool hasIdentity = !string.IsNullOrWhiteSpace(status.ServerIp) ||
+                               !string.IsNullOrWhiteSpace(status.ServerCn);
+            var match = Match(list, region, status.ServerIp, status.ServerCn, fallbackToRegion: !hasIdentity);
+            if (match is not null) return match;
+            if (!requireConnected && !hasIdentity) return null;
+            return Synthetic(region, status.ServerIp ?? "", status.ServerCn ?? "");
+        }
+
+        ServerTarget? ConnectingTarget()
+        {
+            string region = (connectingRegion ?? "").Trim();
+            if (region.Length == 0) return null;
+            string ipValue = (connectingIp ?? "").Trim();
+            return Match(list, region, ipValue, "", fallbackToRegion: ipValue.Length == 0) ??
+                   Synthetic(region, ipValue, "");
+        }
+
+        var quick = SelectQuickTarget(list, healthRecords, settings, names);
+        ServerTarget? quickTarget = null;
+        if (quick.Available && !string.IsNullOrWhiteSpace(quick.RegionId))
+        {
+            string ipValue = (quick.ServerIp ?? "").Trim();
+            quickTarget = Match(list, quick.RegionId, ipValue, "", fallbackToRegion: ipValue.Length == 0) ??
+                          Synthetic(quick.RegionId, ipValue, "");
+        }
+
+        var connected = StatusTarget(requireConnected: true);
+        ServerTarget? selected = state switch
+        {
+            MiniConnectionState.Connected => connected,
+            MiniConnectionState.Connecting => ConnectingTarget() ?? Revalidate(lastAttempt) ?? Revalidate(previous) ?? quickTarget,
+            MiniConnectionState.Reconnecting => ConnectingTarget() ?? Revalidate(lastAttempt) ?? StatusTarget(false) ?? Revalidate(previous) ?? quickTarget,
+            MiniConnectionState.Disconnecting => connected ?? StatusTarget(false) ?? Revalidate(previous) ?? quickTarget,
+            MiniConnectionState.Error => Revalidate(lastAttempt) ?? quickTarget,
+            _ => quickTarget,
+        };
+        var header = MiniHomeCardsService.ServerCardHeader(state, selected is not null);
+        return new MiniServerCardSelection(
+            selected,
+            selected is null ? "" : NameOf(selected),
+            header.Title,
+            header.Tone);
+    }
 }
 
 public sealed class MiniRelayCommand : ICommand
@@ -166,11 +316,13 @@ public sealed class MiniHomeViewModel : INotifyPropertyChanged
     private bool _cardsExpanded;
     private bool _panelOpen;
     private bool _showCards;
+    private bool _serverCardVisible = true;
     private bool _maximizeEnabled;
     private string _toggleCardsToolTip = "نمایش کارت ها";
     private string _panelToolTip = "پنل: سرورها، حساب، تنظیمات و رویدادها";
     private MiniPanelTab _activePanelTab = MiniPanelTab.Servers;
-    private MiniSelectedServer _selectedServer = new(false, "", "", "—", StatusTone.Muted, false, false, "سروری برای اتصال موجود نیست.");
+    private MiniSelectedServer _selectedServer = new(false, "", "", "—", StatusTone.Muted, false, false,
+        "سروری برای اتصال موجود نیست.", "سروری انتخاب نشده");
     private IReadOnlyList<MiniServerTile> _recentServers = Array.Empty<MiniServerTile>();
     private IReadOnlyList<MiniServerTile> _favoriteServers = Array.Empty<MiniServerTile>();
     private IReadOnlyList<MiniFavoriteSlot> _favoriteSlots = MiniHomeCardsService.BuildEmptyFavoriteSlots();
@@ -291,6 +443,7 @@ public sealed class MiniHomeViewModel : INotifyPropertyChanged
     public bool CardsExpanded => _cardsExpanded;
     public bool PanelOpen => _panelOpen;
     public bool ShowCards => _showCards;
+    public bool ShowHeroServerName => !ShowCards || !_serverCardVisible;
     public bool MaximizeEnabled => _maximizeEnabled;
     public string ToggleCardsToolTip => _toggleCardsToolTip;
     public string PanelToolTip => _panelToolTip;
@@ -356,6 +509,13 @@ public sealed class MiniHomeViewModel : INotifyPropertyChanged
         if (_snoozeVisible == visible) return;
         _snoozeVisible = visible;
         OnPropertyChanged(nameof(ShowSnooze));
+    }
+
+    public void SetServerCardVisible(bool visible)
+    {
+        if (_serverCardVisible == visible) return;
+        _serverCardVisible = visible;
+        OnPropertyChanged(nameof(ShowHeroServerName));
     }
 
     public string DownloadText
@@ -469,6 +629,7 @@ public sealed class MiniHomeViewModel : INotifyPropertyChanged
     {
         bool cards = _cardsExpanded || _panelOpen;
         SetField(ref _showCards, cards, nameof(ShowCards));
+        OnPropertyChanged(nameof(ShowHeroServerName));
         SetField(ref _maximizeEnabled, cards, nameof(MaximizeEnabled));
         string tip = cards ? "بستن کارت ها و برگشت به Mini Home" : "نمایش کارت ها";
         SetField(ref _toggleCardsToolTip, tip, nameof(ToggleCardsToolTip));
@@ -482,7 +643,8 @@ public sealed class MiniHomeViewModel : INotifyPropertyChanged
     public void UpdateCards(MiniCardsUpdate update)
     {
         ArgumentNullException.ThrowIfNull(update);
-        SelectedServer = update.Selected ?? new MiniSelectedServer(false, "", "", "—", StatusTone.Muted, false, false, "سروری برای اتصال موجود نیست.");
+        SelectedServer = update.Selected ?? new MiniSelectedServer(false, "", "", "—", StatusTone.Muted, false, false,
+            "سروری برای اتصال موجود نیست.", "سروری انتخاب نشده");
         RecentServers = update.RecentServers?.ToList() ?? new List<MiniServerTile>();
         FavoriteServers = update.FavoriteServers?.ToList() ?? new List<MiniServerTile>();
         FavoriteSlots = update.FavoriteSlots is not null

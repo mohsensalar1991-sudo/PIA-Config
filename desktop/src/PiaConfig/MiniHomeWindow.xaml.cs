@@ -49,6 +49,8 @@ public partial class MiniHomeWindow : Window
     private Dictionary<string, string> _displayNames = new(StringComparer.OrdinalIgnoreCase);
     private Dictionary<string, ServerNaming.NameInfo> _nameInfos = new(StringComparer.OrdinalIgnoreCase);
     private ServerTarget? _selectedTarget;
+    private ServerTarget? _lastAttemptTarget;
+    private ServerTarget? _serverCardTarget;
     private string _lastConnectedTargetKey = "";
     private string _lastAccountUsername = "";
     private DateTimeOffset _lastEventsRefreshUtc = DateTimeOffset.MinValue;
@@ -64,6 +66,9 @@ public partial class MiniHomeWindow : Window
     private bool _spinRunning;
     private TrayVisualState? _windowIconState;
     private string _publicIp = "";
+    private DateTimeOffset _publicIpFetchedUtc = DateTimeOffset.MinValue;
+    private DateTimeOffset _publicIpLastAttemptUtc = DateTimeOffset.MinValue;
+    private bool _wasConnected;
     private bool _loadingIp;
     private bool _statsLoading;
     private bool _trafficActive;
@@ -92,6 +97,16 @@ public partial class MiniHomeWindow : Window
     private bool _hasRefreshCache;
     private DateTimeOffset _lastLocalReloadUtc = DateTimeOffset.MinValue;
     private bool _forceClose;
+    private TrayUiSnapshot? _testSnapshot;
+    private MiniQuickTarget? _testQuick;
+    private bool? _testLoggedIn;
+    private IReadOnlyDictionary<string, ServerHealthRecord>? _testHealthRecords;
+    private PiaState? _testState;
+
+    private IReadOnlyDictionary<string, ServerHealthRecord> HealthRecords => _testHealthRecords ?? _healthStore.Records;
+
+    internal ServerTarget? ServerCardTargetForTest => _serverCardTarget;
+    internal ServerTarget? LastAttemptTargetForTest => _lastAttemptTarget;
 
     public MiniHomeViewModel ViewModel => _viewModel;
     public ServerPanelViewModel ServerPanel => _serverPanel;
@@ -147,7 +162,6 @@ public partial class MiniHomeWindow : Window
         _serverPanel.TargetSelected += target =>
         {
             _selectedTarget = target;
-            RefreshView();
         };
         ServersContent.DataContext = _serverPanel;
         SyncServerPanelSource(DateTimeOffset.UtcNow, settings);
@@ -180,6 +194,7 @@ public partial class MiniHomeWindow : Window
             disconnect: DisconnectAsync,
             openLogin: OpenLogin,
             cardsExpanded: settings.NewUiCardsExpanded);
+        _viewModel.SetServerCardVisible(MiniCardLayout.IsVisible("server", settings.HiddenCards));
         DataContext = _viewModel;
         _viewModel.PropertyChanged += ViewModel_PropertyChanged;
         _cardsAnimatedOpen = _viewModel.ShowCards;
@@ -212,9 +227,9 @@ public partial class MiniHomeWindow : Window
             if (_tray is not null)
             {
                 await RefreshTargetsAsync();
+                _ = RefreshPublicIpAsync();
                 if (_viewModel.ShowCards)
                 {
-                    _ = RefreshPublicIpAsync();
                     _ = RefreshTunnelStatsAsync();
                 }
             }
@@ -252,6 +267,57 @@ public partial class MiniHomeWindow : Window
         _forceClose = true;
         Close();
     }
+
+    internal void SetTestTargetsForCard(
+        IEnumerable<ServerTarget>? targets,
+        IReadOnlyDictionary<string, string>? names = null,
+        IReadOnlyDictionary<string, ServerHealthRecord>? records = null)
+    {
+        _allTargets = targets?.Where(t => t is not null).ToList() ?? new List<ServerTarget>();
+        _displayNames = names is null
+            ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            : new Dictionary<string, string>(names, StringComparer.OrdinalIgnoreCase);
+        _nameInfos = new Dictionary<string, ServerNaming.NameInfo>(StringComparer.OrdinalIgnoreCase);
+        _testHealthRecords = records;
+        _testSnapshot = null;
+        _testQuick = null;
+        _testLoggedIn = null;
+        _selectedTarget = null;
+        _lastAttemptTarget = null;
+        _serverCardTarget = null;
+        _lastConnectedTargetKey = "";
+        SyncServerPanelSource(DateTimeOffset.UtcNow, SettingsStore.Load());
+    }
+
+    internal void SetTestView(
+        TrayUiSnapshot? snapshot,
+        MiniQuickTarget? quick,
+        bool? loggedIn = null,
+        string? publicIp = null)
+    {
+        _testSnapshot = snapshot;
+        _testQuick = quick;
+        _testLoggedIn = loggedIn;
+        if (publicIp is not null)
+        {
+            _publicIp = publicIp.Trim();
+            _publicIpFetchedUtc = DateTimeOffset.UtcNow;
+            _publicIpLastAttemptUtc = DateTimeOffset.UtcNow;
+        }
+    }
+
+    internal void SetTestLastAttempt(ServerTarget? target) => _lastAttemptTarget = target;
+
+    internal void SetTestState(PiaState? state) => _testState = state;
+
+    internal void SetTestPublicIp(string? ip)
+    {
+        _publicIp = (ip ?? "").Trim();
+        _publicIpFetchedUtc = DateTimeOffset.UtcNow;
+        _publicIpLastAttemptUtc = DateTimeOffset.UtcNow;
+    }
+
+    internal void RefreshForTest() => RefreshView();
 
     internal void CancelActiveTests()
     {
@@ -315,6 +381,13 @@ public partial class MiniHomeWindow : Window
             {
                 _ = RefreshPublicIpAsync();
                 _ = RefreshTunnelStatsAsync();
+            }
+        }
+        else if (e.PropertyName == nameof(MiniHomeViewModel.ShowCards))
+        {
+            if (_tray is not null && _viewModel.ShowCards)
+            {
+                _ = RefreshPublicIpAsync();
             }
         }
         else if (e.PropertyName == nameof(MiniHomeViewModel.ActivePanelTab))
@@ -585,9 +658,8 @@ public partial class MiniHomeWindow : Window
         var cards = new Dictionary<string, Border>(StringComparer.OrdinalIgnoreCase)
         {
             ["protection"] = ProtectionCard,
-            ["selected"] = SelectedCard,
+            ["server"] = SelectedCard,
             ["recent"] = RecentCard,
-            ["ip"] = IpCard,
             ["usage"] = TrafficCard,
             ["favorites"] = FavoritesCard,
         };
@@ -601,6 +673,10 @@ public partial class MiniHomeWindow : Window
         CardsPanel.Children.Clear();
         foreach (var element in ordered) CardsPanel.Children.Add(element);
         _cardLayoutHeight = MiniCardLayout.ComputeCardsHeight(hidden);
+        if (_viewModel is not null)
+        {
+            _viewModel.SetServerCardVisible(MiniCardLayout.IsVisible("server", hidden));
+        }
     }
 
     private void ApplyLayout(bool initial, double? savedLeft, double? savedTop)
@@ -645,7 +721,7 @@ public partial class MiniHomeWindow : Window
 
     private void RefreshView(bool fast = false)
     {
-        var snapshot = _tray?.GetUiSnapshot() ?? ReadStandaloneSnapshot();
+        var snapshot = _testSnapshot ?? _tray?.GetUiSnapshot() ?? ReadStandaloneSnapshot();
         if (_cancelRequested && !(snapshot.Busy && snapshot.BusyConnecting))
         {
             _cancelRequested = false;
@@ -667,9 +743,10 @@ public partial class MiniHomeWindow : Window
             settings = _refreshSettings!;
             username = _refreshUsername;
         }
-        var quick = MiniHomeService.SelectQuickTarget(_allTargets, _healthStore.Records, settings, _displayNames);
+        var records = HealthRecords;
+        var quick = _testQuick ?? MiniHomeService.SelectQuickTarget(_allTargets, records, settings, _displayNames);
         _viewModel.SetSnoozeVisible(settings.ShowSnooze);
-        bool loggedIn = !string.IsNullOrWhiteSpace(username);
+        bool loggedIn = _testLoggedIn ?? !string.IsNullOrWhiteSpace(username);
         var update = new MiniHomeUpdate(
             snapshot.Status,
             snapshot.StatusError,
@@ -715,6 +792,8 @@ public partial class MiniHomeWindow : Window
     private void UpdateCards(TrayUiSnapshot snapshot, MiniQuickTarget quick, UiSettings settings, DateTimeOffset now)
     {
         var status = snapshot.Status;
+        var state = _viewModel.State;
+        var records = HealthRecords;
         ServerTarget? connected = status.Connected
             ? _allTargets.FirstOrDefault(t => MainLogic.MatchesConnectedServer(t, status))
             : null;
@@ -736,18 +815,15 @@ public partial class MiniHomeWindow : Window
         {
             _selectedTarget = null;
         }
-        ServerTarget? selected = _selectedTarget;
-        if (selected is null && connected is not null) selected = connected;
-        if (selected is null && quick.Available)
+        // Row selection is independent of the server card; the card follows the Power target.
+        if (_selectedTarget is null && quick.Available)
         {
-            selected = _allTargets.FirstOrDefault(t =>
-                           string.Equals(t.RegionId, quick.RegionId, StringComparison.OrdinalIgnoreCase) &&
-                           string.Equals(t.Server.Ip, quick.ServerIp, StringComparison.OrdinalIgnoreCase)) ??
-                       _allTargets.FirstOrDefault(t =>
-                           string.Equals(t.RegionId, quick.RegionId, StringComparison.OrdinalIgnoreCase));
+            _selectedTarget = _allTargets.FirstOrDefault(t =>
+                                 string.Equals(t.RegionId, quick.RegionId, StringComparison.OrdinalIgnoreCase) &&
+                                 string.Equals(t.Server.Ip, quick.ServerIp, StringComparison.OrdinalIgnoreCase)) ??
+                             _allTargets.FirstOrDefault(t =>
+                                 string.Equals(t.RegionId, quick.RegionId, StringComparison.OrdinalIgnoreCase));
         }
-        _selectedTarget = selected;
-        if (connected is not null) selected = connected;
         if (connected is not null)
         {
             var recentKey = MainLogic.FavoriteKey(connected);
@@ -756,27 +832,68 @@ public partial class MiniHomeWindow : Window
                 SettingsStore.Save(settings);
             }
         }
-        string selectedName = selected is null ? "" : DisplayNameFor(selected);
-        var selectedCard = MiniHomeCardsService.BuildSelected(selected, selectedName, _healthStore.Records, now, settings);
-        string selectedKey = selected?.Key ?? "";
+        var selection = MiniHomeService.SelectServerCard(
+            state,
+            status,
+            _allTargets,
+            records,
+            settings,
+            _displayNames,
+            _lastAttemptTarget,
+            _serverCardTarget,
+            snapshot.ConnectingTargetRegion,
+            snapshot.ConnectingTargetIp);
+        string cardName = selection.DisplayName;
+        if (selection.Target is not null && string.IsNullOrWhiteSpace(cardName))
+        {
+            cardName = state == MiniConnectionState.Connected
+                ? ResolveConnectedName(status)
+                : DisplayNameFor(selection.Target);
+        }
+        var selectedCard = MiniHomeCardsService.BuildSelected(
+            selection.Target,
+            cardName,
+            records,
+            now,
+            settings,
+            selection.Title,
+            selection.TitleTone);
+        _serverCardTarget = selection.Target;
+        if (state == MiniConnectionState.Connected && status.Connected)
+        {
+            _lastAttemptTarget = null;
+        }
+        string selectedKey = _selectedTarget?.Key ?? "";
         var recentTargets = MainLogic.ResolveHomeFavoriteTargets(
             _allTargets, settings.RecentServers, MiniHomeCardsService.MaxRecentServers);
         var recentTiles = recentTargets
-            .Select(t => MiniHomeCardsService.BuildTile(t, DisplayNameFor(t), _healthStore.Records, now, selectedKey))
+            .Select(t => MiniHomeCardsService.BuildTile(t, DisplayNameFor(t), records, now, selectedKey))
             .ToList();
         var favoriteSlots = MiniHomeCardsService.BuildFavoriteSlots(
             _allTargets,
             MainLogic.EnsureHomeFavoriteSlots(settings),
             DisplayNameFor,
-            _healthStore.Records,
+            records,
             now,
             selectedKey);
         var favoriteTiles = favoriteSlots
             .Where(s => s.Tile is not null)
             .Select(s => s.Tile!)
             .ToList();
-        var (publicIp, vpnIp) = MiniHomeCardsService.SelectIpAddresses(StateStore.Load());
         bool connectedNow = status.Connected;
+        if (connectedNow)
+        {
+            _wasConnected = true;
+        }
+        else if (_wasConnected)
+        {
+            _wasConnected = false;
+            _publicIp = "";
+            _publicIpFetchedUtc = DateTimeOffset.MinValue;
+            _publicIpLastAttemptUtc = DateTimeOffset.MinValue;
+        }
+        var (publicIp, vpnIp) = MiniHomeCardsService.SelectIpAddresses(
+            _testState ?? StateStore.Load(), connectedNow, _publicIp);
         if (!connectedNow && _trafficActive)
         {
             ResetTraffic();
@@ -981,11 +1098,23 @@ public partial class MiniHomeWindow : Window
     private async Task RefreshPublicIpAsync()
     {
         if (_loadingIp || _tray is null) return;
+        var snapshot = _tray.GetUiSnapshot();
+        if (snapshot.Status.Connected) return;
+        var now = DateTimeOffset.UtcNow;
+        var interval = TimeSpan.FromSeconds(15);
+        if (_publicIp.Length > 0 && now - _publicIpFetchedUtc < interval) return;
+        if (now - _publicIpLastAttemptUtc < interval) return;
+        _publicIpLastAttemptUtc = now;
         _loadingIp = true;
         try
         {
-            var ip = await ConnectionManager.QueryPublicIpAsync(5000);
-            if (!string.IsNullOrEmpty(ip)) _publicIp = ip;
+            var ip = (await ConnectionManager.QueryPublicIpAsync(5000) ?? "").Trim();
+            var after = _tray.GetUiSnapshot();
+            if (ip.Length > 0 && !after.Status.Connected)
+            {
+                _publicIp = ip;
+                _publicIpFetchedUtc = DateTimeOffset.UtcNow;
+            }
         }
         catch
         {
@@ -1051,15 +1180,32 @@ public partial class MiniHomeWindow : Window
         _cancelRequested = false;
         RefreshView();
         var settings = SettingsStore.Load();
-        var quick = MiniHomeService.SelectQuickTarget(_allTargets, _healthStore.Records, settings, _displayNames);
-        if (!quick.Available || string.IsNullOrWhiteSpace(quick.RegionId))
+        var quick = _testQuick ?? MiniHomeService.SelectQuickTarget(_allTargets, HealthRecords, settings, _displayNames);
+        var power = MiniHomeService.SelectPowerTarget(_viewModel.State, quick, _lastAttemptTarget);
+        if (string.IsNullOrWhiteSpace(power.RegionId))
         {
             RefreshView();
             return;
         }
+        ServerTarget? attempted = null;
+        if (_viewModel.State == MiniConnectionState.Error && _lastAttemptTarget is not null &&
+            string.Equals(_lastAttemptTarget.RegionId, power.RegionId, StringComparison.OrdinalIgnoreCase))
+        {
+            attempted = _lastAttemptTarget;
+        }
+        else
+        {
+            attempted = _allTargets.FirstOrDefault(t =>
+                            string.Equals(t.RegionId, power.RegionId, StringComparison.OrdinalIgnoreCase) &&
+                            (string.IsNullOrWhiteSpace(power.ServerIp) ||
+                             string.Equals(t.Server.Ip, power.ServerIp, StringComparison.OrdinalIgnoreCase))) ??
+                        _allTargets.FirstOrDefault(t =>
+                            string.Equals(t.RegionId, power.RegionId, StringComparison.OrdinalIgnoreCase));
+        }
+        if (attempted is not null) _lastAttemptTarget = attempted;
         try
         {
-            await _tray.ConnectWithUiAsync(quick.RegionId, string.IsNullOrWhiteSpace(quick.ServerIp) ? null : quick.ServerIp);
+            await _tray.ConnectWithUiAsync(power.RegionId, string.IsNullOrWhiteSpace(power.ServerIp) ? null : power.ServerIp);
         }
         catch (Exception ex)
         {
@@ -1277,6 +1423,7 @@ public partial class MiniHomeWindow : Window
                 await _tray.DisconnectWithUiAsync();
             }
             _cancelRequested = false;
+            _lastAttemptTarget = target;
             RefreshView();
             await _tray.ConnectWithUiAsync(target.RegionId, target.Server.Ip);
         }
@@ -2341,7 +2488,7 @@ public partial class MiniHomeWindow : Window
 
     private void SelectedFavorite_Click(object sender, RoutedEventArgs e)
     {
-        var target = _selectedTarget;
+        var target = _serverCardTarget;
         if (target is null) return;
         try
         {

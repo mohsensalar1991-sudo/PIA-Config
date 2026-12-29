@@ -88,6 +88,7 @@ internal static class Program
         TestMainWindowConstruction();
         TestMiniHomeViewModel();
         TestMiniHomeCards();
+        TestServerCard();
         TestIpCardValues();
         TestServerPanel();
         TestPanelPages();
@@ -893,9 +894,9 @@ internal static class Program
                 AlwaysOnTop = true,
             };
             SettingsStore.Sanitize(layoutSettings);
-            Check(layoutSettings.CardOrder.Take(2).SequenceEqual(new[] { "usage", "ip" }) &&
-                  layoutSettings.CardOrder.Count == 6 &&
-                  layoutSettings.CardOrder.Distinct(StringComparer.OrdinalIgnoreCase).Count() == 6 &&
+            Check(layoutSettings.CardOrder.Take(2).SequenceEqual(new[] { "usage", "server" }) &&
+                  layoutSettings.CardOrder.Count == 5 &&
+                  layoutSettings.CardOrder.Distinct(StringComparer.OrdinalIgnoreCase).Count() == 5 &&
                   layoutSettings.HiddenCards.SequenceEqual(new[] { "favorites" }) &&
                   layoutSettings.AlwaysOnTop,
                 "SettingsStore sanitizes card order, hidden cards and always-on-top");
@@ -4973,25 +4974,32 @@ internal static class Program
             "MiniHomeLayout clamps the panel to the screen without invalid minimums");
         Check(MiniCardLayout.DefaultOrder.SequenceEqual(new[]
               {
-                  "protection", "selected", "recent", "ip", "usage", "favorites",
+                  "protection", "server", "recent", "usage", "favorites",
               }) &&
               MiniCardLayout.Cards.All(c => c.Title.Length > 0 && c.EstimatedHeight > 0) &&
               MiniCardLayout.TitleFor("usage") == "مصرف" &&
+              MiniCardLayout.TitleFor("server") == "سرور و IP" &&
+              MiniCardLayout.TitleFor("selected") == "سرور و IP" &&
+              MiniCardLayout.TitleFor("ip") == "سرور و IP" &&
               MiniCardLayout.ComputeCardsHeight(null) == 744,
-            "MiniCardLayout exposes the default six cards and 744 height");
+            "MiniCardLayout exposes the default five cards with merged server and IP card and 744 height");
         Check(MiniCardLayout.ComputeCardsHeight(new[] { "usage" }) == 744 - 112 - 7 &&
               MiniCardLayout.ComputeCardsHeight(new[] { "favorites" }) == 744 - 132 - 7 &&
+              MiniCardLayout.ComputeCardsHeight(new[] { "server" }) == 744 - 168 - 7 &&
               MiniCardLayout.ComputeCardsHeight(MiniCardLayout.DefaultOrder) == MiniCardLayout.MinCardsHeight,
             "MiniCardLayout lowers height for hidden cards and stops at the minimum");
-        var normalizedCards = MiniCardLayout.NormalizeOrder(new[] { "usage", "unknown", "USAGE" });
-        Check(normalizedCards.Count == 6 && normalizedCards[0] == "usage" &&
-              normalizedCards.Skip(1).SequenceEqual(new[] { "protection", "selected", "recent", "ip", "favorites" }) &&
-              MiniCardLayout.NormalizeHidden(new[] { "IP ", "bogus", "ip" }).SequenceEqual(new[] { "ip" }) &&
+        var normalizedCards = MiniCardLayout.NormalizeOrder(new[] { "usage", "unknown", "USAGE", "ip", "selected" });
+        Check(normalizedCards.Count == 5 && normalizedCards[0] == "usage" &&
+              normalizedCards.Skip(1).SequenceEqual(new[] { "protection", "server", "recent", "favorites" }) &&
+              MiniCardLayout.NormalizeHidden(new[] { "IP ", "bogus", "ip", "selected" }).SequenceEqual(new[] { "server" }) &&
+              MiniCardLayout.IsVisible("server", new[] { "usage" }) &&
               MiniCardLayout.IsVisible("ip", new[] { "usage" }) &&
+              !MiniCardLayout.IsVisible("selected", new[] { "server" }) &&
               !MiniCardLayout.IsVisible("usage", new[] { "usage" }),
-            "MiniCardLayout normalizes order, hidden keys and visibility");
-        var movedCards = MiniCardLayout.Move("ip", -1, normalizedCards);
-        Check(movedCards.IndexOf("ip") == movedCards.IndexOf("recent") - 1 &&
+            "MiniCardLayout normalizes order, hidden keys, legacy aliases and visibility");
+        var movedCards = MiniCardLayout.Move("server", -1, normalizedCards);
+        Check(movedCards.IndexOf("server") == movedCards.IndexOf("protection") - 1 &&
+              MiniCardLayout.Move("ip", 1, normalizedCards).IndexOf("server") == normalizedCards.IndexOf("server") + 1 &&
               MiniCardLayout.Move("usage", -1, normalizedCards).SequenceEqual(normalizedCards) &&
               MiniCardLayout.Move("unknown", 1, normalizedCards).SequenceEqual(normalizedCards),
             "MiniCardLayout moves cards with bounds and ignores unknown keys");
@@ -5316,48 +5324,509 @@ internal static class Program
         return (targets, names, infos, records);
     }
 
+    private static bool BrushHasColor(object? brush, object? resource)
+    {
+        return brush is System.Windows.Media.SolidColorBrush b &&
+               resource is System.Windows.Media.SolidColorBrush r &&
+               b.Color == r.Color;
+    }
+
+    private static System.Windows.Rect BoundsInWindow(System.Windows.FrameworkElement element, System.Windows.Window window)
+    {
+        return element.TransformToAncestor(window)
+            .TransformBounds(new System.Windows.Rect(0, 0, element.ActualWidth, element.ActualHeight));
+    }
+
+    private static bool IsInsideCard(System.Windows.DependencyObject? element, System.Windows.DependencyObject card)
+    {
+        var current = element;
+        while (current is not null)
+        {
+            if (ReferenceEquals(current, card)) return true;
+            current = System.Windows.Media.VisualTreeHelper.GetParent(current)
+                ?? System.Windows.LogicalTreeHelper.GetParent(current);
+        }
+        return false;
+    }
+
+    private static void TestServerCard()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var targetA = MakeServerPanelTarget("us_california", "US California", "US", "10.0.0.1", "Server-1");
+        var targetB = MakeServerPanelTarget("nl_amsterdam", "NL Amsterdam", "NL", "10.0.0.3", "Server-3");
+        var targetC = MakeServerPanelTarget("tr_so", "TR Istanbul Streaming Optimized", "TR", "10.0.0.5", "Server-5");
+        var targets = new List<ServerTarget> { targetA, targetB, targetC };
+        var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            [targetA.Key] = "United States - Los Angeles 1",
+            [targetB.Key] = "Netherlands - Amsterdam 1",
+            [targetC.Key] = "Turkey - Istanbul 1 - Stream+",
+        };
+        var records = new Dictionary<string, ServerHealthRecord>(StringComparer.OrdinalIgnoreCase)
+        {
+            [targetA.Key] = new ServerHealthRecord { ServerKey = targetA.Key, Healthy = true, LatencyMs = 180, TestedAtUtc = now },
+            [targetB.Key] = new ServerHealthRecord { ServerKey = targetB.Key, Healthy = true, LatencyMs = 90, TestedAtUtc = now },
+            [targetC.Key] = new ServerHealthRecord { ServerKey = targetC.Key, Healthy = true, LatencyMs = 300, TestedAtUtc = now },
+        };
+        var settings = new UiSettings
+        {
+            LastServerRegion = "us_california",
+            LastServerIp = "10.0.0.1",
+            LastServerCn = "Server-1",
+        };
+        bool HeaderIs((string Title, StatusTone Tone) header, string title, StatusTone tone) =>
+            header.Title == title && header.Tone == tone;
+        Check(HeaderIs(MiniHomeCardsService.ServerCardHeader(MiniConnectionState.Connected, true), "متصل به", StatusTone.Success) &&
+              HeaderIs(MiniHomeCardsService.ServerCardHeader(MiniConnectionState.Connecting, true), "در حال اتصال به", StatusTone.Accent) &&
+              HeaderIs(MiniHomeCardsService.ServerCardHeader(MiniConnectionState.Reconnecting, true), "اتصال مجدد به", StatusTone.Accent) &&
+              HeaderIs(MiniHomeCardsService.ServerCardHeader(MiniConnectionState.Disconnected, true), "آخرین سرور", StatusTone.Muted) &&
+              HeaderIs(MiniHomeCardsService.ServerCardHeader(MiniConnectionState.Error, true), "اتصال ناموفق به", StatusTone.Error) &&
+              HeaderIs(MiniHomeCardsService.ServerCardHeader(MiniConnectionState.Disconnecting, true), "متصل به", StatusTone.Success) &&
+              HeaderIs(MiniHomeCardsService.ServerCardHeader(MiniConnectionState.Disconnected, false), "سروری انتخاب نشده", StatusTone.Muted) &&
+              HeaderIs(MiniHomeCardsService.ServerCardHeader(MiniConnectionState.Connected, false), "سروری انتخاب نشده", StatusTone.Muted),
+            "server card header titles and tones cover every connection state and the no-server state");
+
+        var quick = MiniHomeService.SelectQuickTarget(targets, records, settings, names);
+        var disconnectedSelection = MiniHomeService.SelectServerCard(
+            MiniConnectionState.Disconnected, new QuickStatus(), targets, records, settings, names);
+        Check(quick.Available && quick.RegionId == targetB.RegionId && quick.DisplayName == names[targetB.Key] &&
+              disconnectedSelection.Target?.Key == targetB.Key &&
+              disconnectedSelection.Title == "آخرین سرور" && disconnectedSelection.TitleTone == StatusTone.Muted &&
+              disconnectedSelection.DisplayName == names[targetB.Key],
+            "server card follows the quick connect target (Power server) when disconnected, not the last selected row");
+        var connectedSelection = MiniHomeService.SelectServerCard(
+            MiniConnectionState.Connected,
+            new QuickStatus { Connected = true, Region = targetA.RegionId, ServerIp = targetA.Server.Ip, ServerCn = targetA.Server.Cn },
+            targets, records, settings, names);
+        Check(connectedSelection.Target?.Key == targetA.Key &&
+              connectedSelection.Title == "متصل به" && connectedSelection.TitleTone == StatusTone.Success,
+            "server card follows the connected server while connected even when quick target differs");
+        var connectingSelection = MiniHomeService.SelectServerCard(
+            MiniConnectionState.Connecting, new QuickStatus(), targets, records, settings, names,
+            lastAttempt: null, previous: null, connectingRegion: targetA.RegionId, connectingIp: targetA.Server.Ip);
+        Check(connectingSelection.Target?.Key == targetA.Key &&
+              connectingSelection.Title == "در حال اتصال به" && connectingSelection.TitleTone == StatusTone.Accent,
+            "server card shows the server being connected to");
+        var reconnectingSelection = MiniHomeService.SelectServerCard(
+            MiniConnectionState.Reconnecting, new QuickStatus(), targets, records, settings, names,
+            lastAttempt: targetA, previous: null, connectingRegion: targetC.RegionId, connectingIp: targetC.Server.Ip);
+        Check(reconnectingSelection.Target?.Key == targetC.Key &&
+              reconnectingSelection.Title == "اتصال مجدد به" && reconnectingSelection.TitleTone == StatusTone.Accent,
+            "server card shows the reconnect target");
+        var errorSelection = MiniHomeService.SelectServerCard(
+            MiniConnectionState.Error, new QuickStatus(), targets, records, settings, names, lastAttempt: targetA);
+        Check(errorSelection.Target?.Key == targetA.Key &&
+              errorSelection.Title == "اتصال ناموفق به" && errorSelection.TitleTone == StatusTone.Error,
+            "server card shows the failed attempt server in error state");
+        var errorQuickSelection = MiniHomeService.SelectServerCard(
+            MiniConnectionState.Error, new QuickStatus(), targets, records, settings, names);
+        Check(errorQuickSelection.Target?.Key == targetB.Key &&
+              errorQuickSelection.Title == "اتصال ناموفق به",
+            "server card falls back to the quick target when no failed attempt server is known");
+        var emptySelection = MiniHomeService.SelectServerCard(
+            MiniConnectionState.Disconnected, new QuickStatus(), Array.Empty<ServerTarget>(), null, new UiSettings(), null);
+        Check(emptySelection.Target is null && emptySelection.DisplayName == "" &&
+              emptySelection.Title == "سروری انتخاب نشده" && emptySelection.TitleTone == StatusTone.Muted,
+            "server card shows the no-server title when no server is available");
+        var powerDisconnected = MiniHomeService.SelectPowerTarget(MiniConnectionState.Disconnected, quick, targetA);
+        var powerErrorLast = MiniHomeService.SelectPowerTarget(MiniConnectionState.Error, quick, targetA);
+        var powerErrorQuick = MiniHomeService.SelectPowerTarget(MiniConnectionState.Error, quick, null);
+        Check(powerDisconnected == (targetB.RegionId, targetB.Server.Ip) &&
+              powerErrorLast == (targetA.RegionId, targetA.Server.Ip) &&
+              powerErrorQuick == (targetB.RegionId, targetB.Server.Ip) &&
+              MiniHomeService.SelectPowerTarget(MiniConnectionState.Disconnected, null, null) == ("", ""),
+            "Power target helper matches the card server for disconnected, retry and quick states");
+        var built = MiniHomeCardsService.BuildSelected(
+            targetA, names[targetA.Key], records, now, settings, "متصل به", StatusTone.Success);
+        Check(built.Available && built.Title == "متصل به" && built.TitleTone == StatusTone.Success &&
+              built.RegionId == targetA.RegionId && built.ServerIp == targetA.Server.Ip &&
+              built.ServerCn == targetA.Server.Cn && built.IsStreamPlus == false,
+            "selected card model carries title, tone and target identity fields");
+        var builtMissing = MiniHomeCardsService.BuildSelected(null, "", records, now, settings, "سروری انتخاب نشده", StatusTone.Muted);
+        Check(!builtMissing.Available && builtMissing.Title == "سروری انتخاب نشده" &&
+              builtMissing.TitleTone == StatusTone.Muted,
+            "selected card model keeps the no-server title when target is missing");
+
+        string settingsPath = SettingsStore.DefaultPath;
+        bool existed = File.Exists(settingsPath);
+        string? originalText = existed ? File.ReadAllText(settingsPath) : null;
+        MiniHomeWindow? window = null;
+        try
+        {
+            var baseSettings = SettingsStore.Load();
+            baseSettings.NewUiCardsExpanded = false;
+            baseSettings.MiniWindowLeft = null;
+            baseSettings.MiniWindowTop = null;
+            baseSettings.CardOrder = new List<string>();
+            baseSettings.HiddenCards = new List<string>();
+            baseSettings.AlwaysOnTop = false;
+            baseSettings.Hotkey = HotkeyLogic.DefaultText;
+            baseSettings.CloseToTray = false;
+            baseSettings.StartInTray = false;
+            baseSettings.WindowSize = "standard";
+            baseSettings.Favorites = new List<string>();
+            baseSettings.RecentServers = new List<string>();
+            baseSettings.SearchText = "";
+            baseSettings.FavoritesOnly = false;
+            baseSettings.SelectedCountryCode = "";
+            SettingsStore.Save(baseSettings);
+
+            window = new MiniHomeWindow();
+            window.Show();
+            window.UpdateLayout();
+            window.ViewModel.ToggleCardsCommand.Execute(null);
+            window.UpdateLayout();
+            window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Render);
+            window.UpdateLayout();
+
+            var card = window.FindName("SelectedCard") as System.Windows.Controls.Border;
+            var titleText = window.FindName("ServerCardTitleText") as System.Windows.Controls.TextBlock;
+            var statusDot = window.FindName("ServerCardStatusDot") as System.Windows.Controls.Border;
+            var flag = window.FindName("ServerCardFlag") as FlagIcon;
+            var nameText = window.FindName("ServerCardNameText") as System.Windows.Controls.TextBlock;
+            var streamBadge = window.FindName("ServerCardStreamBadge") as System.Windows.Controls.Border;
+            var pingText = window.FindName("ServerCardPingText") as System.Windows.Controls.TextBlock;
+            var serverRow = window.FindName("ServerCardServerRow") as System.Windows.Controls.Grid;
+            var actionsRow = window.FindName("ServerCardActionsRow") as System.Windows.Controls.Grid;
+            var allServersButton = window.FindName("ServerCardAllServersButton") as System.Windows.Controls.Button;
+            var favoriteButton = window.FindName("ServerCardFavoriteButton") as System.Windows.Controls.Button;
+            var speedButton = window.FindName("ServerCardSpeedButton") as System.Windows.Controls.Button;
+            var separator = window.FindName("ServerCardSeparator") as System.Windows.Controls.Border;
+            var ipRow = window.FindName("ServerCardIpRow") as System.Windows.Controls.Grid;
+            var ipLabel = window.FindName("ServerCardIpLabel") as System.Windows.Controls.TextBlock;
+            var vpnLabel = window.FindName("ServerCardVpnIpLabel") as System.Windows.Controls.TextBlock;
+            var ipValue = window.FindName("ServerCardIpValue") as System.Windows.Controls.TextBlock;
+            var vpnValue = window.FindName("ServerCardVpnIpValue") as System.Windows.Controls.TextBlock;
+            var serverText = window.FindName("ServerText") as System.Windows.Controls.TextBlock;
+            var statusText = window.FindName("StatusText") as System.Windows.Controls.TextBlock;
+            var timerText = window.FindName("TimerText") as System.Windows.Controls.TextBlock;
+            var mutedBrush = window.FindResource("UiMutedBrush");
+            var successBrush = window.FindResource("UiSuccessBrush");
+            var warningBrush = window.FindResource("UiWarningBrush");
+            var errorBrush = window.FindResource("UiErrorBrush");
+            Check(card is not null && titleText is not null && statusDot is not null && flag is not null &&
+                  nameText is not null && streamBadge is not null && pingText is not null &&
+                  serverRow is not null && actionsRow is not null && allServersButton is not null &&
+                  favoriteButton is not null && speedButton is not null && separator is not null &&
+                  ipRow is not null && ipLabel is not null && vpnLabel is not null &&
+                  ipValue is not null && vpnValue is not null && serverText is not null &&
+                  statusText is not null && timerText is not null &&
+                  new System.Windows.DependencyObject?[]
+                  {
+                      titleText, statusDot, flag, nameText, streamBadge, pingText, serverRow, actionsRow,
+                      allServersButton, favoriteButton, speedButton, separator, ipRow, ipLabel, vpnLabel,
+                      ipValue, vpnValue,
+                  }.All(e => IsInsideCard(e, card!)) &&
+                  window.FindName("IpCard") is null &&
+                  !FindVisualChildren<System.Windows.Controls.Button>(card!)
+                      .Any(b => (b.Content?.ToString() ?? "") == "جزئیات"),
+                "server card contains the merged server and IP layout without the old IpCard or details button");
+
+            // No server state.
+            window.SetTestTargetsForCard(Array.Empty<ServerTarget>(), null, null);
+            window.SetTestState(null);
+            var emptySnapshot = new TrayUiSnapshot(new QuickStatus(), false, false, false, false, false, 0, "", "", false);
+            var unavailableQuick = new MiniQuickTarget(false, "", "", "", "سروری پیدا نشد.", "none");
+            window.SetTestView(emptySnapshot, unavailableQuick, loggedIn: true, publicIp: "");
+            window.RefreshForTest();
+            window.UpdateLayout();
+            Check(window.ViewModel.SelectedServer.Title == "سروری انتخاب نشده" &&
+                  !window.ViewModel.SelectedServerAvailable &&
+                  titleText is not null && titleText.Text == "سروری انتخاب نشده" &&
+                  statusDot is not null && BrushHasColor(statusDot.Background, mutedBrush) &&
+                  allServersButton is not null && allServersButton.Visibility == System.Windows.Visibility.Visible &&
+                  allServersButton.IsEnabled &&
+                  favoriteButton is not null && !favoriteButton.IsEnabled &&
+                  nameText is not null && serverRow is not null && serverRow.Visibility == System.Windows.Visibility.Collapsed,
+                "server card no-server state shows the title, colored dot, all-servers button and hides the server row");
+
+            // Disconnected state follows the quick target and shows cached public IP.
+            window.SetTestTargetsForCard(targets, names, records);
+            window.SetTestState(new PiaState { BaselinePublicIp = "172.16.0.10", ExitPublicIp = "147.90.21.111" });
+            var disconnectedSnapshot = new TrayUiSnapshot(new QuickStatus(), false, false, false, false, false, 0, "", "", false);
+            window.SetTestView(disconnectedSnapshot,
+                new MiniQuickTarget(true, names[targetB.Key], targetB.RegionId, targetB.Server.Ip, "", "fastest"),
+                loggedIn: true, publicIp: "198.51.100.7");
+            window.RefreshForTest();
+            window.UpdateLayout();
+            Check(window.ViewModel.State == MiniConnectionState.Disconnected &&
+                  window.ServerCardTargetForTest?.Key == targetB.Key &&
+                  window.ViewModel.SelectedServer.Title == "آخرین سرور" &&
+                  window.ViewModel.SelectedServer.Name == MainLogic.Ltr(names[targetB.Key]) &&
+                  titleText is not null && titleText.Text == "آخرین سرور" &&
+                  nameText is not null && nameText.Text == MainLogic.Ltr(names[targetB.Key]) &&
+                  pingText is not null && pingText.Text == MainLogic.Ltr("90 ms") &&
+                  statusDot is not null && BrushHasColor(statusDot.Background, mutedBrush) &&
+                  window.ViewModel.PublicIpText == MainLogic.Ltr("198.51.100.7") &&
+                  window.ViewModel.VpnIpText == "—" &&
+                  ipValue is not null && ipValue.Text == MainLogic.Ltr("198.51.100.7") &&
+                  vpnValue is not null && vpnValue.Text == "—",
+                "server card disconnected state shows the last/quick server, muted title dot and current public IP without old state IP");
+
+            // Clicking a row while disconnected must not change the card.
+            window.ServerPanel.SelectTarget(targetA.Key);
+            window.RefreshForTest();
+            window.UpdateLayout();
+            Check(window.ServerPanel.SelectedTargetKey == targetA.Key &&
+                  window.ServerCardTargetForTest?.Key == targetB.Key &&
+                  nameText is not null && nameText.Text == MainLogic.Ltr(names[targetB.Key]) &&
+                  titleText is not null && titleText.Text == "آخرین سرور",
+                "selecting a server row while disconnected does not change the server card");
+
+            // Connected state follows the connected server and state IP values.
+            var connectedSnapshot = new TrayUiSnapshot(
+                new QuickStatus
+                {
+                    Connected = true,
+                    Region = targetC.RegionId,
+                    ServerIp = targetC.Server.Ip,
+                    ServerCn = targetC.Server.Cn,
+                    StartedAtUtc = now.AddMinutes(-5),
+                },
+                false, false, false, false, false, 0, "", "", false);
+            window.SetTestState(new PiaState { BaselinePublicIp = "172.16.0.10", ExitPublicIp = "147.90.21.111" });
+            window.SetTestView(connectedSnapshot,
+                new MiniQuickTarget(true, names[targetB.Key], targetB.RegionId, targetB.Server.Ip, "", "fastest"),
+                loggedIn: true, publicIp: "198.51.100.7");
+            window.RefreshForTest();
+            window.UpdateLayout();
+            Check(window.ViewModel.State == MiniConnectionState.Connected &&
+                  window.ServerCardTargetForTest?.Key == targetC.Key &&
+                  window.ViewModel.SelectedServer.Title == "متصل به" &&
+                  window.ViewModel.SelectedServer.Name == MainLogic.Ltr(names[targetC.Key]) &&
+                  window.ViewModel.SelectedServer.IsStreamPlus &&
+                  titleText is not null && titleText.Text == "متصل به" &&
+                  statusDot is not null && BrushHasColor(statusDot.Background, successBrush) &&
+                  window.ViewModel.PublicIpText == MainLogic.Ltr("172.16.0.10") &&
+                  window.ViewModel.VpnIpText == MainLogic.Ltr("147.90.21.111") &&
+                  window.LastAttemptTargetForTest is null,
+                "server card connected state shows the connected server, success dot and baseline/exit IP from state");
+
+            window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Render);
+            window.UpdateLayout();
+            var cardRect = card is not null ? BoundsInWindow(card, window) : default;
+            var titleRect = titleText is not null ? BoundsInWindow(titleText, window) : default;
+            var dotRect = statusDot is not null ? BoundsInWindow(statusDot, window) : default;
+            var rowRect = serverRow is not null ? BoundsInWindow(serverRow, window) : default;
+            var flagRect = flag is not null ? BoundsInWindow(flag, window) : default;
+            var nameRect = nameText is not null ? BoundsInWindow(nameText, window) : default;
+            var pingRect = pingText is not null ? BoundsInWindow(pingText, window) : default;
+            var actionsRect = actionsRow is not null ? BoundsInWindow(actionsRow, window) : default;
+            var allRect = allServersButton is not null ? BoundsInWindow(allServersButton, window) : default;
+            var favRect = favoriteButton is not null ? BoundsInWindow(favoriteButton, window) : default;
+            var speedRect = speedButton is not null ? BoundsInWindow(speedButton, window) : default;
+            var sepRect = separator is not null ? BoundsInWindow(separator, window) : default;
+            var ipRect = ipRow is not null ? BoundsInWindow(ipRow, window) : default;
+            var ipValueRect = ipValue is not null ? BoundsInWindow(ipValue, window) : default;
+            var vpnValueRect = vpnValue is not null ? BoundsInWindow(vpnValue, window) : default;
+            double cardMidX = cardRect.Left + cardRect.Width / 2;
+            var streamTexts = card is null
+                ? new List<System.Windows.Controls.TextBlock>()
+                : FindVisualChildren<System.Windows.Controls.TextBlock>(card)
+                    .Where(t => t.Text.Contains("Stream+", StringComparison.Ordinal) &&
+                                t.Visibility == System.Windows.Visibility.Visible)
+                    .ToList();
+            Check(cardRect.Width > 300 && titleRect.Width > 0 &&
+                  Math.Abs((cardRect.Right - 8) - titleRect.Right) <= 3 &&
+                  titleRect.Left + titleRect.Width / 2 > cardMidX &&
+                  titleRect.Top < rowRect.Top &&
+                  statusDot is not null && Math.Abs(statusDot.ActualWidth - 8) <= 0.01 &&
+                  Math.Abs(statusDot.ActualHeight - 8) <= 0.01 &&
+                  Math.Abs((dotRect.Top + dotRect.Height / 2) - (titleRect.Top + titleRect.Height / 2)) <= 2 &&
+                  dotRect.Left < titleRect.Left &&
+                  flag is not null && Math.Abs(flag.ActualWidth - 36) <= 0.5 && Math.Abs(flag.ActualHeight - 27) <= 0.5 &&
+                  flagRect.Left > nameRect.Left && nameRect.Left >= pingRect.Right - 0.5 &&
+                  pingRect.Left + pingRect.Width / 2 < cardMidX &&
+                  streamBadge is not null && streamBadge.Visibility == System.Windows.Visibility.Visible &&
+                  streamTexts.Count == 1,
+                "server card rendered layout places the title and dot at the right, flag/name right of ping and one Stream+ badge");
+            Check(allRect.Width > 0 && favRect.Width > 0 && speedRect.Width > 0 &&
+                  allRect.Left > favRect.Right && allRect.Left > speedRect.Right &&
+                  allRect.Left + allRect.Width / 2 > cardMidX &&
+                  favRect.Left + favRect.Width / 2 < cardMidX &&
+                  speedRect.Left + speedRect.Width / 2 < cardMidX &&
+                  allRect.Top >= rowRect.Bottom - 0.5 &&
+                  favRect.Top >= pingRect.Bottom - 0.5 && speedRect.Top >= pingRect.Bottom - 0.5 &&
+                  actionsRect.Bottom <= sepRect.Top + 0.5 &&
+                  Math.Abs(separator!.ActualHeight - 1) <= 0.5 &&
+                  sepRect.Bottom <= ipRect.Top + 0.5,
+                "server card rendered actions place all-servers right, favorite and speed left below ping, and the separator above IP");
+            Check(ipLabel is not null && vpnLabel is not null && ipValue is not null && vpnValue is not null &&
+                  ReferenceEquals(ipLabel.Style, vpnLabel.Style) &&
+                  ReferenceEquals(ipValue.Style, vpnValue.Style) &&
+                  ipValue.FontSize == 13 && vpnValue.FontSize == 13 &&
+                  ipValue.FontWeight == System.Windows.FontWeights.SemiBold &&
+                  vpnValue.FontWeight == System.Windows.FontWeights.SemiBold &&
+                  ipValue.FlowDirection == System.Windows.FlowDirection.LeftToRight &&
+                  vpnValue.FlowDirection == System.Windows.FlowDirection.LeftToRight &&
+                  ipValueRect.Left + ipValueRect.Width / 2 > cardMidX &&
+                  vpnValueRect.Left + vpnValueRect.Width / 2 < cardMidX,
+                "server card IP row keeps IP and VPN IP labels/values in the same style and sides as the old IP card");
+
+            // Connected actions row click does not change card; hero server name is hidden while cards show the server card.
+            window.ServerPanel.SelectTarget(targetB.Key);
+            window.RefreshForTest();
+            window.UpdateLayout();
+            Check(window.ServerPanel.SelectedTargetKey == targetB.Key &&
+                  window.ServerCardTargetForTest?.Key == targetC.Key &&
+                  window.ViewModel.SelectedServer.Title == "متصل به" &&
+                  titleText is not null && titleText.Text == "متصل به" &&
+                  nameText is not null && nameText.Text == MainLogic.Ltr(names[targetC.Key]),
+                "selecting a server row while connected does not change the server card");
+            Check(!window.ViewModel.ShowHeroServerName &&
+                  serverText is not null && serverText.Visibility == System.Windows.Visibility.Collapsed &&
+                  statusText is not null && statusText.Visibility == System.Windows.Visibility.Visible &&
+                  timerText is not null && timerText.Visibility == System.Windows.Visibility.Visible,
+                "hero shows only status and timer while the cards server card is visible");
+            window.SettingsPanel.SetCardVisible("server", false);
+            window.UpdateLayout();
+            Check(window.ViewModel.ShowHeroServerName && card is not null &&
+                  card.Visibility == System.Windows.Visibility.Collapsed &&
+                  serverText is not null && serverText.Visibility == System.Windows.Visibility.Visible,
+                "hero shows the server name when the server card is hidden in layout settings");
+            window.SettingsPanel.SetCardVisible("server", true);
+            window.UpdateLayout();
+            Check(!window.ViewModel.ShowHeroServerName &&
+                  serverText is not null && serverText.Visibility == System.Windows.Visibility.Collapsed,
+                "hero hides the server name again when the server card is restored");
+            window.ViewModel.ToggleCardsCommand.Execute(null);
+            window.UpdateLayout();
+            Check(!window.ViewModel.ShowCards && window.ViewModel.ShowHeroServerName &&
+                  serverText is not null && serverText.Visibility == System.Windows.Visibility.Visible,
+                "hero shows the server name when cards are closed");
+            window.ViewModel.ToggleCardsCommand.Execute(null);
+            window.UpdateLayout();
+
+            // Connecting, reconnecting and error states rendered on the card.
+            var connectingSnapshot = new TrayUiSnapshot(
+                new QuickStatus(), false, true, true, false, false, 0, "", names[targetA.Key], false,
+                targetA.RegionId, targetA.Server.Ip);
+            window.SetTestView(connectingSnapshot,
+                new MiniQuickTarget(true, names[targetB.Key], targetB.RegionId, targetB.Server.Ip, "", "fastest"),
+                loggedIn: true, publicIp: "198.51.100.7");
+            window.SetTestLastAttempt(targetB);
+            window.RefreshForTest();
+            window.UpdateLayout();
+            Check(window.ViewModel.State == MiniConnectionState.Connecting &&
+                  window.ViewModel.SelectedServer.Title == "در حال اتصال به" &&
+                  titleText is not null && titleText.Text == "در حال اتصال به" &&
+                  statusDot is not null && BrushHasColor(statusDot.Background, warningBrush) &&
+                  nameText is not null && nameText.Text == MainLogic.Ltr(names[targetA.Key]) &&
+                  window.ServerCardTargetForTest?.Key == targetA.Key,
+                "server card connecting state follows the connecting target with accent title dot");
+            var reconnectingSnapshot = new TrayUiSnapshot(
+                new QuickStatus(), false, true, true, true, false, 0, "", names[targetA.Key], false,
+                targetA.RegionId, targetA.Server.Ip);
+            window.SetTestView(reconnectingSnapshot, null, loggedIn: true, publicIp: "198.51.100.7");
+            window.RefreshForTest();
+            window.UpdateLayout();
+            Check(window.ViewModel.State == MiniConnectionState.Reconnecting &&
+                  window.ViewModel.SelectedServer.Title == "اتصال مجدد به" &&
+                  titleText is not null && titleText.Text == "اتصال مجدد به" &&
+                  statusDot is not null && BrushHasColor(statusDot.Background, warningBrush) &&
+                  window.ServerCardTargetForTest?.Key == targetA.Key,
+                "server card reconnecting state shows the reconnect target with accent title dot");
+            var errorSnapshot = new TrayUiSnapshot(
+                new QuickStatus(), false, false, false, false, false, 1, "PC-3006: timeout", "", false);
+            window.SetTestView(errorSnapshot, null, loggedIn: true, publicIp: "198.51.100.7");
+            window.SetTestLastAttempt(targetA);
+            window.RefreshForTest();
+            window.UpdateLayout();
+            Check(window.ViewModel.State == MiniConnectionState.Error &&
+                  window.ViewModel.SelectedServer.Title == "اتصال ناموفق به" &&
+                  titleText is not null && titleText.Text == "اتصال ناموفق به" &&
+                  statusDot is not null && BrushHasColor(statusDot.Background, errorBrush) &&
+                  nameText is not null && nameText.Text == MainLogic.Ltr(names[targetA.Key]) &&
+                  window.ServerCardTargetForTest?.Key == targetA.Key,
+                "server card error state shows the failed attempt server with error title dot");
+        }
+        catch (Exception ex)
+        {
+            Check(false, "server card test threw " + ex.GetType().Name + ": " + ex.Message);
+        }
+        finally
+        {
+            try { window?.Close(); } catch { }
+            try
+            {
+                if (existed && originalText is not null)
+                {
+                    string? dir = Path.GetDirectoryName(settingsPath);
+                    if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                    File.WriteAllText(settingsPath, originalText, new UTF8Encoding(false));
+                }
+                else if (!existed && File.Exists(settingsPath))
+                {
+                    File.Delete(settingsPath);
+                }
+            }
+            catch
+            {
+            }
+        }
+    }
+
     private static void TestIpCardValues()
     {
         var distinct = MiniHomeCardsService.SelectIpAddresses(new PiaState
         {
             BaselinePublicIp = "172.16.0.10",
             ExitPublicIp = "147.90.21.111",
-        });
+        }, connected: true, currentPublicIp: "198.51.100.7");
         Check(distinct.PublicIp == "172.16.0.10" && distinct.VpnIp == "147.90.21.111",
-            "IP card shows baseline public IP and VPN exit IP from state");
+            "server card shows baseline public IP and VPN exit IP from state while connected");
         var same = MiniHomeCardsService.SelectIpAddresses(new PiaState
         {
             BaselinePublicIp = "147.90.21.111",
             ExitPublicIp = "147.90.21.111",
-        });
+        }, connected: true, currentPublicIp: "198.51.100.7");
         Check(same.PublicIp == "147.90.21.111" && same.VpnIp == "",
-            "IP card never shows the same address for both IP and VPN IP");
+            "server card never shows the same address for both IP and VPN IP");
         var baselineOnly = MiniHomeCardsService.SelectIpAddresses(new PiaState
         {
             BaselinePublicIp = " 172.16.0.10 ",
             ExitPublicIp = "",
-        });
+        }, connected: true, currentPublicIp: "");
         Check(baselineOnly.PublicIp == "172.16.0.10" && baselineOnly.VpnIp == "",
-            "IP card trims baseline and leaves unknown VPN IP empty");
+            "server card trims baseline and leaves unknown VPN IP empty");
         var exitOnly = MiniHomeCardsService.SelectIpAddresses(new PiaState
         {
             BaselinePublicIp = "",
             ExitPublicIp = " 147.90.21.111 ",
-        });
+        }, connected: true, currentPublicIp: "");
         Check(exitOnly.PublicIp == "" && exitOnly.VpnIp == "147.90.21.111",
-            "IP card leaves an unknown baseline IP empty");
-        var none = MiniHomeCardsService.SelectIpAddresses(null);
-        Check(none.PublicIp == "" && none.VpnIp == "", "IP card unknown addresses are empty");
+            "server card leaves an unknown baseline IP empty");
+        var none = MiniHomeCardsService.SelectIpAddresses(null, connected: true, currentPublicIp: "198.51.100.7");
+        Check(none.PublicIp == "" && none.VpnIp == "",
+            "server card connected without state shows unknown addresses even when a public query exists");
+        var disconnected = MiniHomeCardsService.SelectIpAddresses(new PiaState
+        {
+            BaselinePublicIp = "172.16.0.10",
+            ExitPublicIp = "147.90.21.111",
+        }, connected: false, currentPublicIp: " 198.51.100.7 ");
+        Check(disconnected.PublicIp == "198.51.100.7" && disconnected.VpnIp == "",
+            "server card disconnected shows the current public IP query and hides VPN IP instead of old state values");
+        var disconnectedNoQuery = MiniHomeCardsService.SelectIpAddresses(new PiaState
+        {
+            BaselinePublicIp = "172.16.0.10",
+            ExitPublicIp = "147.90.21.111",
+        }, connected: false, currentPublicIp: "   ");
+        Check(disconnectedNoQuery.PublicIp == "" && disconnectedNoQuery.VpnIp == "",
+            "server card disconnected never falls back to old baseline or tunnel IP");
         var vm = new MiniHomeViewModel("0.9.8");
         var selected = new MiniSelectedServer(false, "", "", "—", StatusTone.Muted, false, false, "");
         vm.UpdateCards(new MiniCardsUpdate(selected, Array.Empty<MiniServerTile>(), Array.Empty<MiniServerTile>(),
-            "172.16.0.10", false, 0, 0, 0, 0, Array.Empty<double>(), false, false, "", "147.90.21.111"));
+            "172.16.0.10", true, 0, 0, 0, 0, Array.Empty<double>(), false, false, "", "147.90.21.111"));
         Check(vm.PublicIpText == MainLogic.Ltr("172.16.0.10") && vm.VpnIpText == MainLogic.Ltr("147.90.21.111"),
-            "IP card view model binds IP and VPN IP separately");
+            "server card view model binds IP and VPN IP separately");
+        vm.UpdateCards(new MiniCardsUpdate(selected, Array.Empty<MiniServerTile>(), Array.Empty<MiniServerTile>(),
+            "198.51.100.7", false, 0, 0, 0, 0, Array.Empty<double>(), false, false, "", ""));
+        Check(vm.PublicIpText == MainLogic.Ltr("198.51.100.7") && vm.VpnIpText == "—",
+            "server card view model shows the disconnected public IP and VPN IP dash");
         vm.UpdateCards(new MiniCardsUpdate(selected, Array.Empty<MiniServerTile>(), Array.Empty<MiniServerTile>(),
             "", false, 0, 0, 0, 0, Array.Empty<double>(), false, false, "", ""));
         Check(vm.PublicIpText == "—" && vm.VpnIpText == "—",
-            "IP card view model shows dash when values are unknown");
+            "server card view model shows dash when values are unknown");
     }
 
     private static void TestServerPanel()
@@ -6073,33 +6542,34 @@ internal static class Program
             new UiSettings { AlwaysOnTop = true },
             alwaysOnTopChanged: value => topCallback = value,
             cardsChanged: () => cardsCallbackCount++);
-        Check(layoutVm.AlwaysOnTop && layoutVm.CardRows.Count == 6 &&
+        Check(layoutVm.AlwaysOnTop && layoutVm.CardRows.Count == 5 &&
               layoutVm.CardRows[0].Key == "protection" && layoutVm.CardRows[0].Title == "محافظت و نشت" &&
+              layoutVm.CardRows[1].Key == "server" && layoutVm.CardRows[1].Title == "سرور و IP" &&
               layoutVm.CardRows.All(r => r.IsVisible) &&
               !layoutVm.CardRows[0].CanMoveUp && layoutVm.CardRows[0].CanMoveDown &&
-              layoutVm.CardRows[5].CanMoveUp && !layoutVm.CardRows[5].CanMoveDown,
+              layoutVm.CardRows[4].CanMoveUp && !layoutVm.CardRows[4].CanMoveDown,
             "SettingsPanelViewModel exposes card order rows and always-on-top");
         layoutVm.SetAlwaysOnTop(false);
         Check(!layoutVm.AlwaysOnTop && !topCallback && cardsCallbackCount == 0,
             "SettingsPanelViewModel always-on-top notifies the window");
         layoutVm.MoveCard("usage", -1);
-        Check(layoutVm.CardRows[3].Key == "usage" && cardsCallbackCount == 1 &&
-              layoutVm.CardRows[3].CanMoveUp && layoutVm.CardRows[3].CanMoveDown,
+        Check(layoutVm.CardRows[2].Key == "usage" && cardsCallbackCount == 1 &&
+              layoutVm.CardRows[2].CanMoveUp && layoutVm.CardRows[2].CanMoveDown,
             "SettingsPanelViewModel moves cards up and down");
         layoutVm.SetCardVisible("ip", false);
-        Check(!layoutVm.CardRows.Single(r => r.Key == "ip").IsVisible && cardsCallbackCount == 2,
-            "SettingsPanelViewModel hides a card");
-        layoutVm.SetCardVisible("ip", true);
-        Check(layoutVm.CardRows.Single(r => r.Key == "ip").IsVisible && cardsCallbackCount == 3,
+        Check(!layoutVm.CardRows.Single(r => r.Key == "server").IsVisible && cardsCallbackCount == 2,
+            "SettingsPanelViewModel hides a card and maps legacy ip alias to the merged server card");
+        layoutVm.SetCardVisible("server", true);
+        Check(layoutVm.CardRows.Single(r => r.Key == "server").IsVisible && cardsCallbackCount == 3,
             "SettingsPanelViewModel shows a hidden card");
         layoutVm.MoveCard("usage", -1);
-        Check(layoutVm.CardRows[2].Key == "usage" && cardsCallbackCount == 4,
+        Check(layoutVm.CardRows[1].Key == "usage" && cardsCallbackCount == 4,
             "SettingsPanelViewModel moves a card toward the top");
         layoutVm.SetCardVisible("favorites", false);
         var layoutSaved = new UiSettings();
         layoutVm.SaveTo(layoutSaved);
         Check(layoutSaved.AlwaysOnTop == false && layoutSaved.HiddenCards.SequenceEqual(new[] { "favorites" }) &&
-              layoutSaved.CardOrder[2] == "usage",
+              layoutSaved.CardOrder[1] == "usage",
             "SettingsPanelViewModel saves card order and hidden cards");
         layoutVm.ResetCards();
         Check(layoutVm.CardRows.Select(r => r.Key).SequenceEqual(MiniCardLayout.DefaultOrder) &&
@@ -6234,7 +6704,7 @@ internal static class Program
                   backupParsed.Settings.LastRegion == "tr" &&
                   backupParsed.Settings.Favorites.SequenceEqual(new[] { "tr|Server-A" }) &&
                   backupParsed.Settings.CardOrder[0] == "usage" &&
-                  backupParsed.Settings.HiddenCards.SequenceEqual(new[] { "ip" }) &&
+                  backupParsed.Settings.HiddenCards.SequenceEqual(new[] { "server" }) &&
                   backupParsed.Settings.AlwaysOnTop && backupParsed.Settings.ThemeMode == "dark" &&
                   backupParsed.Settings.SpeedTestSizeBytes == 25_000_000 &&
                   backupParsed.Settings.FeatureFlags.ScheduledRefresh &&
@@ -6535,7 +7005,7 @@ internal static class Program
         string nameA = "United States - Los Angeles 1";
         string nameB = "Netherlands - Amsterdam 1";
         var selected = new MiniSelectedServer(true, MainLogic.Ltr(nameA), "US",
-            latencyA, toneA, true, false, MainLogic.Ltr(nameA));
+            latencyA, toneA, true, false, MainLogic.Ltr(nameA), "متصل به", StatusTone.Success);
         var recent = new[]
         {
             new MiniServerTile(MainLogic.Ltr(nameA), MainLogic.Ltr("Los Angeles"), "US",
@@ -6732,20 +7202,19 @@ internal static class Program
                     baseStyles[typeof(System.Windows.Controls.ToolTip)]),
                 "MiniHomeWindow uses the shared ThemeBase tooltip style without a duplicate local style");
             var recentCard = window.FindName("RecentCard") as System.Windows.Controls.Border;
-            var ipCard = window.FindName("IpCard") as System.Windows.Controls.Border;
             var trafficCard = window.FindName("TrafficCard") as System.Windows.Controls.Border;
             var favoritesCard = window.FindName("FavoritesCard") as System.Windows.Controls.Border;
-            Check(cardsPanel is not null && cardsPanel.Children.Count == 6 &&
+            Check(cardsPanel is not null && cardsPanel.Children.Count == 5 &&
                   ReferenceEquals(cardsPanel.Children[0], protectionCard) &&
                   ReferenceEquals(cardsPanel.Children[1], selectedCard) &&
                   ReferenceEquals(cardsPanel.Children[2], recentCard) &&
-                  ReferenceEquals(cardsPanel.Children[3], ipCard) &&
-                  ReferenceEquals(cardsPanel.Children[4], trafficCard) &&
-                  ReferenceEquals(cardsPanel.Children[5], favoritesCard) &&
-                  new[] { protectionCard, selectedCard, recentCard, ipCard, trafficCard, favoritesCard }
+                  ReferenceEquals(cardsPanel.Children[3], trafficCard) &&
+                  ReferenceEquals(cardsPanel.Children[4], favoritesCard) &&
+                  new[] { protectionCard, selectedCard, recentCard, trafficCard, favoritesCard }
                       .All(c => c is not null && c.Visibility == System.Windows.Visibility.Visible) &&
+                  window.FindName("IpCard") is null &&
                   !window.Topmost,
-                "MiniHomeWindow applies default card order and always-on-top state");
+                "MiniHomeWindow merges the IP card into the server card and applies default card order");
             var favoritesList = window.FindName("FavoritesList") as System.Windows.Controls.ItemsControl;
             Check(favoritesList is not null &&
                   ReferenceEquals(favoritesList.ItemsSource, window.ViewModel.FavoriteSlots) &&
@@ -6837,16 +7306,16 @@ internal static class Program
                 "MiniHomeWindow hides a card and lowers the cards window height");
             window.SettingsPanel.MoveCard("favorites", -1);
             window.UpdateLayout();
-            Check(cardsPanel.Children.Count == 6 &&
-                  ReferenceEquals(cardsPanel.Children[4], favoritesCard) &&
-                  ReferenceEquals(cardsPanel.Children[5], trafficCard) &&
-                  SettingsStore.Load().CardOrder[4] == "favorites",
+            Check(cardsPanel.Children.Count == 5 &&
+                  ReferenceEquals(cardsPanel.Children[3], favoritesCard) &&
+                  ReferenceEquals(cardsPanel.Children[4], trafficCard) &&
+                  SettingsStore.Load().CardOrder[3] == "favorites",
                 "MiniHomeWindow reorders cards and persists the order");
             window.SettingsPanel.ResetCards();
             window.UpdateLayout();
-            Check(cardsPanel.Children.Count == 6 &&
-                  ReferenceEquals(cardsPanel.Children[4], trafficCard) &&
-                  ReferenceEquals(cardsPanel.Children[5], favoritesCard) &&
+            Check(cardsPanel.Children.Count == 5 &&
+                  ReferenceEquals(cardsPanel.Children[3], trafficCard) &&
+                  ReferenceEquals(cardsPanel.Children[4], favoritesCard) &&
                   trafficCard.Visibility == System.Windows.Visibility.Visible &&
                   Math.Abs(window.Height - cardsSpec.Height) < 0.5 &&
                   SettingsStore.Load().HiddenCards.Count == 0,

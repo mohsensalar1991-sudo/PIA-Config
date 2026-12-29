@@ -119,7 +119,12 @@ public sealed record MiniSelectedServer(
     StatusTone LatencyTone,
     bool IsFavorite,
     bool IsStreamPlus,
-    string ToolTip);
+    string ToolTip,
+    string Title = "",
+    StatusTone TitleTone = StatusTone.Muted,
+    string RegionId = "",
+    string ServerIp = "",
+    string ServerCn = "");
 
 public sealed record MiniFavoriteSlot(
     int Index,
@@ -228,16 +233,33 @@ public static class MiniHomeCardsService
             toolTip);
     }
 
+    public static (string Title, StatusTone Tone) ServerCardHeader(MiniConnectionState state, bool hasServer)
+    {
+        if (!hasServer) return ("سروری انتخاب نشده", StatusTone.Muted);
+        return state switch
+        {
+            MiniConnectionState.Connected => ("متصل به", StatusTone.Success),
+            MiniConnectionState.Connecting => ("در حال اتصال به", StatusTone.Accent),
+            MiniConnectionState.Reconnecting => ("اتصال مجدد به", StatusTone.Accent),
+            MiniConnectionState.Error => ("اتصال ناموفق به", StatusTone.Error),
+            MiniConnectionState.Disconnecting => ("متصل به", StatusTone.Success),
+            _ => ("آخرین سرور", StatusTone.Muted),
+        };
+    }
+
     public static MiniSelectedServer BuildSelected(
         ServerTarget? target,
         string displayName,
         IReadOnlyDictionary<string, ServerHealthRecord>? records,
         DateTimeOffset nowUtc,
-        UiSettings settings)
+        UiSettings settings,
+        string? title = null,
+        StatusTone titleTone = StatusTone.Muted)
     {
         if (target is null || string.IsNullOrWhiteSpace(displayName))
         {
-            return new MiniSelectedServer(false, "", "", "—", StatusTone.Muted, false, false, "سروری برای اتصال موجود نیست.");
+            return new MiniSelectedServer(false, "", "", "—", StatusTone.Muted, false, false,
+                "سروری برای اتصال موجود نیست.", title ?? "سروری انتخاب نشده", titleTone);
         }
         ServerHealthRecord? record = null;
         if (records is not null && !string.IsNullOrEmpty(target.Key))
@@ -257,7 +279,12 @@ public static class MiniHomeCardsService
             tone,
             favorite,
             streaming,
-            toolTip);
+            toolTip,
+            title ?? "",
+            titleTone,
+            target.RegionId ?? "",
+            target.Server.Ip ?? "",
+            target.Server.Cn ?? "");
     }
 
     public static MiniFavoriteSlot EmptyFavoriteSlot(int index)
@@ -484,8 +511,12 @@ public static class MiniHomeCardsService
         return RecordRecentServer(settings, MainLogic.FavoriteKey(target), max);
     }
 
-    public static (string PublicIp, string VpnIp) SelectIpAddresses(PiaState? state)
+    public static (string PublicIp, string VpnIp) SelectIpAddresses(PiaState? state, bool connected, string? currentPublicIp)
     {
+        if (!connected)
+        {
+            return ((currentPublicIp ?? "").Trim(), "");
+        }
         string baseline = (state?.BaselinePublicIp ?? "").Trim();
         string exit = (state?.ExitPublicIp ?? "").Trim();
         if (baseline.Length > 0 && exit.Length > 0 &&

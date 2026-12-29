@@ -637,14 +637,15 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
     public void SetCardVisible(string key, bool visible)
     {
         if (!MiniCardLayout.IsKnown(key)) return;
+        string canonical = MiniCardLayout.CanonicalKey(key);
         var hidden = new List<string>(_hiddenCards);
         if (visible)
         {
-            hidden.RemoveAll(k => string.Equals(k, key, StringComparison.OrdinalIgnoreCase));
+            hidden.RemoveAll(k => string.Equals(k, canonical, StringComparison.OrdinalIgnoreCase));
         }
-        else if (!hidden.Contains(key, StringComparer.OrdinalIgnoreCase))
+        else if (!hidden.Contains(canonical, StringComparer.OrdinalIgnoreCase))
         {
-            hidden.Add(key);
+            hidden.Add(canonical);
         }
         var next = MiniCardLayout.NormalizeHidden(hidden);
         if (next.SequenceEqual(_hiddenCards, StringComparer.OrdinalIgnoreCase)) return;
