@@ -560,6 +560,7 @@ public sealed class ServerPanelViewModel : INotifyPropertyChanged
     private readonly Action? _runGroupSpeed;
     private readonly Action? _cancelSpeed;
     private readonly MiniRelayCommand _clearSearchCommand;
+    private readonly MiniRelayCommand _clearCountryCommand;
     private readonly MiniRelayCommand _toggleFilterMenuCommand;
     private readonly MiniRelayCommand _toggleAllCommand;
     private readonly MiniRelayCommand _toggleTop20Command;
@@ -685,6 +686,7 @@ public sealed class ServerPanelViewModel : INotifyPropertyChanged
         _speedDownloadBytes = SpeedTester.NormalizePresetBytes(settings.SpeedTestSizeBytes);
 
         _clearSearchCommand = new MiniRelayCommand(() => SearchText = "");
+        _clearCountryCommand = new MiniRelayCommand(ClearCountry);
         _toggleFilterMenuCommand = new MiniRelayCommand(ToggleFilterMenu);
         _toggleAllCommand = new MiniRelayCommand(ToggleAllChip);
         _toggleTop20Command = new MiniRelayCommand(ToggleTop20);
@@ -849,6 +851,8 @@ public sealed class ServerPanelViewModel : INotifyPropertyChanged
         }
     }
 
+    public bool CountryClearVisible => _countryCode.Length > 0;
+
     public IReadOnlyList<ServerPanelCountryOption> CountryOptions => _countryOptions;
 
     public ServerPanelSortMode SortMode => _sortMode;
@@ -921,6 +925,7 @@ public sealed class ServerPanelViewModel : INotifyPropertyChanged
     public bool CanRunRowActions => !_busy && !_isHealthTesting && !_isSpeedTesting;
 
     public ICommand ClearSearchCommand => _clearSearchCommand;
+    public ICommand ClearCountryCommand => _clearCountryCommand;
     public ICommand ToggleFilterMenuCommand => _toggleFilterMenuCommand;
     public ICommand ToggleAllCommand => _toggleAllCommand;
     public ICommand ToggleTop20Command => _toggleTop20Command;
@@ -1122,12 +1127,19 @@ public sealed class ServerPanelViewModel : INotifyPropertyChanged
         _countryPickerOpen = false;
         OnPropertyChanged(nameof(CountryCode));
         OnPropertyChanged(nameof(CountryButtonText));
+        OnPropertyChanged(nameof(CountryClearVisible));
         OnPropertyChanged(nameof(CountryPickerOpen));
         _countrySearchText = "";
         OnPropertyChanged(nameof(CountrySearchText));
         _countryOptions = ServerPanelService.FilterCountryOptions(_allCountryOptions, "");
         OnPropertyChanged(nameof(CountryOptions));
         RebuildRows();
+    }
+
+    public void ClearCountry()
+    {
+        if (_countryCode.Length == 0) return;
+        SetCountry("");
     }
 
     public void ToggleCountryPicker()
@@ -1378,6 +1390,7 @@ public sealed class ServerPanelViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(SearchPlaceholderVisible));
         OnPropertyChanged(nameof(CountryCode));
         OnPropertyChanged(nameof(CountryButtonText));
+        OnPropertyChanged(nameof(CountryClearVisible));
         OnPropertyChanged(nameof(CountryPickerOpen));
         OnPropertyChanged(nameof(CountrySearchText));
         OnPropertyChanged(nameof(CountryOptions));
@@ -1398,6 +1411,7 @@ public sealed class ServerPanelViewModel : INotifyPropertyChanged
         if (changed)
         {
             OnPropertyChanged(nameof(CountryCode));
+            OnPropertyChanged(nameof(CountryClearVisible));
         }
         OnPropertyChanged(nameof(CountryButtonText));
         OnPropertyChanged(nameof(CountryOptions));

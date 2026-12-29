@@ -6044,10 +6044,16 @@ internal static class Program
         Check(vm.Rows.Count == 1 && vm.Rows[0].TargetKey == nl1.Key &&
               vm.CountryButtonText == MainLogic.CountryDisplayName("NL") &&
               vm.CountryButtonText == "هلند" && !vm.CountryButtonText.Contains("Netherlands") &&
-              vm.HasActiveFilters,
+              vm.CountryClearVisible && vm.HasActiveFilters,
             "ServerPanelViewModel country filter updates rows and shows only the Persian name on the button");
+        vm.ClearCountryCommand.Execute(null);
+        Check(vm.CountryCode == "" && vm.Rows.Count == 5 && vm.CountryButtonText == "همه کشورها" &&
+              !vm.CountryClearVisible && vm.ClearCountryCommand.CanExecute(null),
+            "ServerPanelViewModel clears the country filter back to all countries");
+        vm.SetCountry("NL");
         vm.SetCountry("ZZ");
-        Check(vm.CountryCode == "" && vm.Rows.Count == 5 && vm.CountryButtonText == "همه کشورها",
+        Check(vm.CountryCode == "" && vm.Rows.Count == 5 && vm.CountryButtonText == "همه کشورها" &&
+              !vm.CountryClearVisible,
             "ServerPanelViewModel resets an unknown country code to all countries");
         vm.ToggleCountryPickerCommand.Execute(null);
         Check(vm.CountryPickerOpen && vm.CountryOptions.Count == 5, "ServerPanelViewModel opens the country picker");
@@ -7655,6 +7661,32 @@ internal static class Program
                   searchBox.Text == "Amsterdam" &&
                   searchClearButton is not null && searchClearButton.Visibility == System.Windows.Visibility.Visible,
                 "MiniHomeWindow server search binding updates the list and shows the clear X button");
+            var countryClearButton = window.FindName("CountryFilterClearButton") as System.Windows.Controls.Button;
+            Check(countryClearButton is not null && countryButton is not null &&
+                  countryClearButton.Visibility == System.Windows.Visibility.Collapsed &&
+                  countryClearButton.Command == window.ServerPanel.ClearCountryCommand,
+                "MiniHomeWindow country filter has a small clear control that is hidden without a filter");
+            window.ServerPanel.ClearFiltersCommand.Execute(null);
+            window.ServerPanel.SetCountry("NL");
+            window.UpdateLayout();
+            var countryBounds = BoundsInWindow(countryButton!, window);
+            var countryClearBounds = BoundsInWindow(countryClearButton!, window);
+            Check(serverList is not null && serverList.Items.Count == 1 &&
+                  countryClearButton!.Visibility == System.Windows.Visibility.Visible &&
+                  countryClearBounds.Width > 14 && countryClearBounds.Width <= 20 &&
+                  countryClearBounds.Height > 14 && countryClearBounds.Height <= 20 &&
+                  countryClearBounds.Left >= countryBounds.Left &&
+                  countryClearBounds.Right <= countryBounds.Right &&
+                  countryClearBounds.Top >= countryBounds.Top &&
+                  countryClearBounds.Bottom <= countryBounds.Bottom &&
+                  countryClearBounds.Left <= countryBounds.Left + 4,
+                "MiniHomeWindow country clear X renders inside the country filter button");
+            countryClearButton.Command.Execute(null);
+            window.UpdateLayout();
+            Check(window.ServerPanel.CountryCode == "" && serverList is not null && serverList.Items.Count == 5 &&
+                  countryButton!.Content?.ToString() == "همه کشورها" &&
+                  countryClearButton.Visibility == System.Windows.Visibility.Collapsed,
+                "MiniHomeWindow country clear X returns the list to all countries");
             window.ServerPanel.ClearFiltersCommand.Execute(null);
             window.ServerPanel.SyncSelection("");
             window.ViewModel.SelectPanelTab(MiniPanelTab.Settings);

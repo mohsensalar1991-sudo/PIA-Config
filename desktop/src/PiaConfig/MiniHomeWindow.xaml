@@ -1420,17 +1420,31 @@
                             SnapsToDevicePixels="True"/>
                     </Button>
                   </Grid>
-                  <Button x:Name="CountryFilterButton"
-                          Grid.Column="1"
-                          Margin="6,0,0,0"
-                          Style="{DynamicResource UiButtonSecondary}"
-                          Height="32"
-                          Padding="8,0"
-                          FontSize="11.5"
-                          Content="{Binding CountryButtonText}"
-                          Command="{Binding ToggleCountryPickerCommand}"
-                          ToolTip="فیلتر کشور"
-                          AutomationProperties.Name="فیلتر کشور"/>
+                  <Grid Grid.Column="1" Margin="6,0,0,0">
+                    <Button x:Name="CountryFilterButton"
+                            Style="{DynamicResource UiButtonSecondary}"
+                            Height="32"
+                            Padding="20,0,8,0"
+                            FontSize="11.5"
+                            Content="{Binding CountryButtonText}"
+                            Command="{Binding ToggleCountryPickerCommand}"
+                            ToolTip="فیلتر کشور"
+                            AutomationProperties.Name="فیلتر کشور"/>
+                    <Button x:Name="CountryFilterClearButton"
+                            Style="{StaticResource SearchClearButtonStyle}"
+                            Width="18" Height="18"
+                            HorizontalAlignment="Left" VerticalAlignment="Center"
+                            Margin="2,0,0,0"
+                            Command="{Binding ClearCountryCommand}"
+                            Visibility="{Binding CountryClearVisible, Converter={StaticResource BoolToVis}}"
+                            ToolTip="بازگشت به همه کشورها"
+                            AutomationProperties.Name="پاک کردن فیلتر کشور">
+                      <local:IconPath Width="9" Height="9" Data="M 2,2 L 10,10 M 10,2 L 2,10"
+                            Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                            StrokeThickness="1.7" StrokeStartLineCap="Round" Stretch="Uniform"
+                            SnapsToDevicePixels="True"/>
+                    </Button>
+                  </Grid>
                   <Button x:Name="FilterToggleButton"
                           Grid.Column="2"
                           Margin="6,0,0,0"
