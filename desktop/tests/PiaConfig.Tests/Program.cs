@@ -120,6 +120,7 @@ internal static class Program
         TestPowerAndHeroStability();
         TestFlagSizingSpacing();
         TestFooterArrowState();
+        TestAccentBars();
 
         Console.WriteLine($"Tests: {_passed} passed, {_failed} failed");
         if (_failed == 0) Console.WriteLine("ALL TESTS PASSED");
@@ -8478,6 +8479,151 @@ internal static class Program
             catch
             {
             }
+        }
+    }
+
+    private static void TestAccentBars()
+    {
+        System.Windows.Window? host = null;
+        System.Windows.Window? toast = null;
+        System.Windows.Window? dialog = null;
+        try
+        {
+            var theme = UiTheme.LoadThemeResources(UiThemeMode.Light);
+            var banner = new StatusBanner
+            {
+                Width = 320,
+                Title = "عنوان",
+                Message = "پیام",
+                Tone = StatusTone.Accent,
+            };
+            host = new System.Windows.Window
+            {
+                WindowStyle = System.Windows.WindowStyle.None,
+                ResizeMode = System.Windows.ResizeMode.NoResize,
+                ShowInTaskbar = false,
+                Width = 360,
+                Height = 180,
+                FlowDirection = System.Windows.FlowDirection.RightToLeft,
+                Content = new System.Windows.Controls.Grid { Children = { banner } },
+            };
+            host.Resources.MergedDictionaries.Add(theme);
+            host.Show();
+            host.UpdateLayout();
+            host.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Render);
+            host.UpdateLayout();
+            var bannerBar = FindVisualChildren<System.Windows.Controls.Border>(banner)
+                .FirstOrDefault(b => b.Name == "AccentBar");
+            bool bannerOk = false;
+            if (bannerBar is not null)
+            {
+                var bannerRect = BoundsInWindow(banner, host);
+                var barRect = BoundsInWindow(bannerBar, host);
+                bannerOk = bannerBar.FlowDirection == System.Windows.FlowDirection.LeftToRight &&
+                           Math.Abs(bannerBar.ActualWidth - 4) <= 0.5 &&
+                           bannerBar.CornerRadius.TopLeft == 0 &&
+                           Math.Abs(bannerBar.CornerRadius.TopRight - 9) <= 0.01 &&
+                           Math.Abs(bannerBar.CornerRadius.BottomRight - 9) <= 0.01 &&
+                           bannerBar.CornerRadius.BottomLeft == 0 &&
+                           barRect.Left + barRect.Width / 2 > bannerRect.Left + bannerRect.Width / 2 &&
+                           Math.Abs((bannerRect.Right - banner.BorderThickness.Right) - barRect.Right) <= 1.5 &&
+                           barRect.Top >= bannerRect.Top + banner.BorderThickness.Top - 0.5 &&
+                           barRect.Bottom <= bannerRect.Bottom - banner.BorderThickness.Bottom + 0.5;
+            }
+            Check(bannerOk, "status banner accent bar follows the right corner curvature without mirroring");
+
+            MessageCenter.Clear();
+            MessageCenter.Add("عنوان پیام", "متن پیام", ToastTone.Success);
+            toast = AppToast.CreateToastWindow("عنوان", "پیام", ToastTone.Success, 60000);
+            toast.Show();
+            toast.UpdateLayout();
+            toast.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Render);
+            toast.UpdateLayout();
+            var toastBar = FindVisualChildren<System.Windows.Controls.Border>(toast)
+                .FirstOrDefault(b => b.Name == "AccentBar");
+            System.Windows.Controls.Border? toastCard = null;
+            if (toastBar is not null)
+            {
+                System.Windows.DependencyObject? cursor = toastBar;
+                while (cursor is not null)
+                {
+                    if (cursor is System.Windows.Controls.Border border &&
+                        border.CornerRadius.TopLeft >= 9 && border.ActualWidth > 100)
+                    {
+                        toastCard = border;
+                        break;
+                    }
+                    cursor = System.Windows.Media.VisualTreeHelper.GetParent(cursor);
+                }
+            }
+            bool toastOk = false;
+            if (toastBar is not null && toastCard is not null)
+            {
+                var cardRect = BoundsInWindow(toastCard, toast);
+                var barRect = BoundsInWindow(toastBar, toast);
+                toastOk = toastBar.FlowDirection == System.Windows.FlowDirection.LeftToRight &&
+                          Math.Abs(toastBar.ActualWidth - 4) <= 0.5 &&
+                          Math.Abs(toastBar.CornerRadius.TopRight - (toastCard.CornerRadius.TopRight - 1)) <= 0.01 &&
+                          Math.Abs(toastBar.CornerRadius.BottomRight - (toastCard.CornerRadius.BottomRight - 1)) <= 0.01 &&
+                          toastBar.CornerRadius.TopLeft == 0 && toastBar.CornerRadius.BottomLeft == 0 &&
+                          barRect.Left + barRect.Width / 2 > cardRect.Left + cardRect.Width / 2 &&
+                          Math.Abs((cardRect.Right - toastCard.BorderThickness.Right) - barRect.Right) <= 1.5;
+            }
+            Check(toastOk, "toast accent bar follows the right corner curvature without mirroring");
+
+            dialog = AppDialog.CreateMessageCenterWindow(null);
+            dialog.Show();
+            dialog.UpdateLayout();
+            dialog.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Render);
+            dialog.UpdateLayout();
+            var dialogBars = FindVisualChildren<System.Windows.Controls.Border>(dialog)
+                .Where(b => b.Name == "AccentBar")
+                .ToList();
+            bool dialogOk = dialogBars.Count >= 1;
+            foreach (var bar in dialogBars)
+            {
+                System.Windows.Controls.Border? row = null;
+                System.Windows.DependencyObject? cursor = bar;
+                while (cursor is not null)
+                {
+                    if (cursor is System.Windows.Controls.Border border && border != bar &&
+                        Math.Abs(border.CornerRadius.TopLeft - 9) <= 0.01)
+                    {
+                        row = border;
+                        break;
+                    }
+                    cursor = System.Windows.Media.VisualTreeHelper.GetParent(cursor);
+                }
+                if (row is null)
+                {
+                    dialogOk = false;
+                    break;
+                }
+                var rowRect = BoundsInWindow(row, dialog);
+                var barRect = BoundsInWindow(bar, dialog);
+                if (bar.FlowDirection != System.Windows.FlowDirection.LeftToRight ||
+                    Math.Abs(bar.ActualWidth - 4) > 0.5 ||
+                    Math.Abs(bar.CornerRadius.TopRight - (row.CornerRadius.TopRight - 1)) > 0.01 ||
+                    bar.CornerRadius.TopLeft != 0 ||
+                    barRect.Left + barRect.Width / 2 <= rowRect.Left + rowRect.Width / 2 ||
+                    Math.Abs((rowRect.Right - row.BorderThickness.Right) - barRect.Right) > 1.5)
+                {
+                    dialogOk = false;
+                    break;
+                }
+            }
+            Check(dialogOk, "dialog message accent bars follow the right corner curvature without mirroring");
+        }
+        catch (Exception ex)
+        {
+            Check(false, "accent bar test threw " + ex.GetType().Name + ": " + ex.Message);
+        }
+        finally
+        {
+            try { dialog?.Close(); } catch { }
+            try { toast?.Close(); } catch { }
+            try { host?.Close(); } catch { }
+            MessageCenter.Clear();
         }
     }
 

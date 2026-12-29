@@ -76,13 +76,18 @@ public static class AppToast
                 {
                 }
             }
-            var toast = new ToastWindow(title, message, tone, durationMs);
+            var toast = CreateToastWindow(title, message, tone, durationMs);
             toast.Show();
         }
         catch (Exception ex)
         {
             AppLog.Warn("PC-8031", "toast notification failed: " + ex.GetType().Name);
         }
+    }
+
+    internal static Window CreateToastWindow(string title, string message, ToastTone tone, int durationMs = 4000)
+    {
+        return new ToastWindow(title, message, tone, durationMs);
     }
 
     private sealed class ToastWindow : Window
@@ -190,12 +195,7 @@ public static class AppToast
             var inner = new Grid();
             inner.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(AccentWidth) });
             inner.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            var accentBar = new Border
-            {
-                Background = toneBrush,
-                CornerRadius = new CornerRadius(0, 10, 10, 0),
-                HorizontalAlignment = HorizontalAlignment.Stretch,
-            };
+            var accentBar = AccentBar.Create(toneBrush, 9);
             Grid.SetColumn(accentBar, 0);
             inner.Children.Add(accentBar);
             Grid.SetColumn(contentGrid, 1);

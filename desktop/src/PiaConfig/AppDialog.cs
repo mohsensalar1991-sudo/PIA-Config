@@ -497,10 +497,16 @@ public static class AppDialog
                     BorderBrush = lineBrush,
                     BorderThickness = new Thickness(1),
                     CornerRadius = new CornerRadius(9),
-                    Padding = new Thickness(9, 7, 9, 7),
+                    Padding = new Thickness(0),
                     Margin = new Thickness(0, 0, 0, 6),
                 };
-                var grid = new Grid();
+                var rowLayout = new Grid();
+                rowLayout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(AccentBar.Width) });
+                rowLayout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                var rowBar = AccentBar.Create(toneBrush, 8);
+                Grid.SetColumn(rowBar, 0);
+                rowLayout.Children.Add(rowBar);
+                var grid = new Grid { Margin = new Thickness(9, 7, 9, 7) };
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -566,7 +572,9 @@ public static class AppDialog
                 };
                 Grid.SetColumn(time, 2);
                 grid.Children.Add(time);
-                row.Child = grid;
+                Grid.SetColumn(grid, 1);
+                rowLayout.Children.Add(grid);
+                row.Child = rowLayout;
                 rows.Children.Add(row);
             }
         }

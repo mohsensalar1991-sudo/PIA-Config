@@ -5,6 +5,28 @@ using System.Windows.Shapes;
 
 namespace PiaConfig;
 
+/// <summary>Shared RTL-safe accent bar clipped to the card's inner corner curvature.</summary>
+internal static class AccentBar
+{
+    public const double Width = 4;
+
+    public static Border Create(Brush? background, double radius)
+    {
+        var bar = new Border
+        {
+            Name = "AccentBar",
+            Width = Width,
+            Background = background,
+            CornerRadius = new CornerRadius(0, radius, radius, 0),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch,
+            SnapsToDevicePixels = true,
+        };
+        NoMirror.Apply(bar);
+        return bar;
+    }
+}
+
 /// <summary>
 /// Design v6 status banner: card surface with a 4px tone bar on the right, a circular icon and
 /// optional bold title above a muted message. Used for settings, account and events notices so
@@ -43,13 +65,7 @@ public sealed class StatusBanner : Border
         root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(4) });
         root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-        _accentBar = new Border
-        {
-            Width = 4,
-            CornerRadius = new CornerRadius(0, 9, 9, 0),
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            VerticalAlignment = VerticalAlignment.Stretch,
-        };
+        _accentBar = AccentBar.Create(null, 9);
         Grid.SetColumn(_accentBar, 0);
         root.Children.Add(_accentBar);
 
