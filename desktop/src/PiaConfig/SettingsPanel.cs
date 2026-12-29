@@ -340,6 +340,7 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
     public string NoteText => _noteText;
     public bool HasNote => !string.IsNullOrEmpty(_noteText);
     public StatusTone NoteTone => _noteTone;
+    public const string LayoutHintText = "چیدمان کارت ها را از این بخش تغییر دهید.";
 
     public void SelectTab(SettingsPageTab tab)
     {

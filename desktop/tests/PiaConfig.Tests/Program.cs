@@ -8024,8 +8024,37 @@ internal static class Program
             window.UpdateLayout();
             Check(window.ViewModel.CardsExpanded && window.ViewModel.PanelOpen && window.ViewModel.ShowCards &&
                   window.ViewModel.IsSettingsTab && window.SettingsPanel.IsAppearanceTab &&
-                  window.SettingsPanel.NoteText.Contains("چیدمان"),
+                  window.SettingsPanel.NoteText == SettingsPanelViewModel.LayoutHintText &&
+                  settingsNoteText is not null && settingsNoteText.Visibility == System.Windows.Visibility.Visible &&
+                  settingsNoteText.Message == SettingsPanelViewModel.LayoutHintText,
                 "Cards layout button click opens the card layout settings page");
+            var settingsGeneralTab = window.FindName("SettingsGeneralTabButton") as System.Windows.Controls.Button;
+            settingsGeneralTab?.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            window.UpdateLayout();
+            Check(window.SettingsPanel.IsGeneralTab && !window.SettingsPanel.HasNote &&
+                  settingsNoteText is not null && settingsNoteText.Visibility == System.Windows.Visibility.Collapsed,
+                "Cards layout banner clears when leaving the appearance settings tab");
+            layoutButton?.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            window.UpdateLayout();
+            bool layoutHintShown = window.ViewModel.IsSettingsTab && window.SettingsPanel.IsAppearanceTab &&
+                                   window.SettingsPanel.NoteText == SettingsPanelViewModel.LayoutHintText &&
+                                   settingsNoteText is not null &&
+                                   settingsNoteText.Visibility == System.Windows.Visibility.Visible;
+            window.ViewModel.SelectPanelTab(MiniPanelTab.Servers);
+            window.UpdateLayout();
+            Check(layoutHintShown && !window.SettingsPanel.HasNote &&
+                  settingsNoteText is not null && settingsNoteText.Visibility == System.Windows.Visibility.Collapsed,
+                "Cards layout banner clears when switching away from the settings panel tab");
+            layoutButton?.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            window.UpdateLayout();
+            bool layoutHintBeforeTimeout = window.SettingsPanel.NoteText == SettingsPanelViewModel.LayoutHintText &&
+                                           settingsNoteText is not null &&
+                                           settingsNoteText.Visibility == System.Windows.Visibility.Visible;
+            PumpDispatcher((int)MiniHomeWindow.LayoutHintDuration.TotalMilliseconds + 700);
+            window.UpdateLayout();
+            Check(layoutHintBeforeTimeout && !window.SettingsPanel.HasNote &&
+                  settingsNoteText is not null && settingsNoteText.Visibility == System.Windows.Visibility.Collapsed,
+                "Cards layout banner is transient and hides itself after the timeout");
         }
         catch (Exception ex)
         {

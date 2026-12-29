@@ -24,6 +24,7 @@ public partial class MiniHomeWindow : Window
 {
     public const double MiniWindowWidth = MiniHomeLayout.MiniWidth;
     public const double MiniWindowHeight = MiniHomeLayout.MiniHeight;
+    public static readonly TimeSpan LayoutHintDuration = TimeSpan.FromMilliseconds(2500);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct Margins { public int Left, Right, Top, Bottom; }
@@ -44,6 +45,7 @@ public partial class MiniHomeWindow : Window
     private readonly MiniHomeViewModel _viewModel;
     private readonly DispatcherTimer _timer;
     private readonly DispatcherTimer _ipTimer;
+    private readonly DispatcherTimer _layoutNoteTimer = new();
     private ServerHealthStore _healthStore;
     private List<ServerTarget> _allTargets = new();
     private Dictionary<string, string> _displayNames = new(StringComparer.OrdinalIgnoreCase);
@@ -219,6 +221,14 @@ public partial class MiniHomeWindow : Window
         {
             if (IsVisible && _tray is not null && _viewModel.ShowCards) _ = RefreshPublicIpAsync();
         };
+        _layoutNoteTimer.Tick += (_, _) =>
+        {
+            _layoutNoteTimer.Stop();
+            if (string.Equals(_settingsPanel.NoteText, SettingsPanelViewModel.LayoutHintText, StringComparison.Ordinal))
+            {
+                _settingsPanel.ClearNote();
+            }
+        };
 
         Loaded += async (_, _) =>
         {
@@ -248,6 +258,7 @@ public partial class MiniHomeWindow : Window
         {
             _timer.Stop();
             _ipTimer.Stop();
+            _layoutNoteTimer.Stop();
             CancelActiveTests();
             _viewModel.PropertyChanged -= ViewModel_PropertyChanged;
             _globalHotkey.Pressed -= ToggleConnectionFromHotkey;
@@ -398,6 +409,7 @@ public partial class MiniHomeWindow : Window
 
     private void OnPanelTabChanged()
     {
+        ClearLayoutHint();
         if (_viewModel.IsAccountTab)
         {
             SyncAccountPanel(DateTimeOffset.UtcNow);
@@ -456,7 +468,24 @@ public partial class MiniHomeWindow : Window
         }
         _viewModel.SelectPanelTab(MiniPanelTab.Settings);
         _settingsPanel.SelectTab(SettingsPageTab.Appearance);
-        _settingsPanel.SetNote("چیدمان کارت ها را از این بخش تغییر دهید.", StatusTone.Muted);
+        ShowLayoutHint();
+    }
+
+    private void ShowLayoutHint()
+    {
+        _settingsPanel.SetNote(SettingsPanelViewModel.LayoutHintText, StatusTone.Muted);
+        _layoutNoteTimer.Stop();
+        _layoutNoteTimer.Interval = LayoutHintDuration;
+        _layoutNoteTimer.Start();
+    }
+
+    private void ClearLayoutHint()
+    {
+        _layoutNoteTimer.Stop();
+        if (string.Equals(_settingsPanel.NoteText, SettingsPanelViewModel.LayoutHintText, StringComparison.Ordinal))
+        {
+            _settingsPanel.ClearNote();
+        }
     }
 
     private void ApplyNativeWindowFrame()
@@ -1781,6 +1810,7 @@ public partial class MiniHomeWindow : Window
         if (!int.TryParse(button.CommandParameter?.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var index)) return;
         if (!Enum.IsDefined(typeof(SettingsPageTab), index)) return;
         var tab = (SettingsPageTab)index;
+        ClearLayoutHint();
         _settingsPanel.SelectTab(tab);
         if (tab == SettingsPageTab.Usage) _settingsPanel.RefreshUsage(DateTimeOffset.UtcNow);
     }
