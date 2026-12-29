@@ -4808,13 +4808,13 @@ internal static class Program
 
         int connects = 0, cancels = 0, disconnects = 0, panels = 0, logins = 0;
         var vm = new MiniHomeViewModel(
-            "0.11.1",
+            "0.11.2",
             connect: () => { connects++; return Task.CompletedTask; },
             cancelConnect: () => { cancels++; return Task.CompletedTask; },
             disconnect: () => { disconnects++; return Task.CompletedTask; },
             openPanel: () => panels++,
             openLogin: () => logins++);
-        Check(vm.VersionText == "نسخه " + MainLogic.Ltr("0.11.1"), "MiniHomeViewModel version text comes from the app and uses Ltr");
+        Check(vm.VersionText == "نسخه " + MainLogic.Ltr("0.11.2"), "MiniHomeViewModel version text comes from the app and uses Ltr");
 
         var texts = new List<string>();
         void Collect()
