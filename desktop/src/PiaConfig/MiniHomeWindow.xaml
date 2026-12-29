@@ -609,9 +609,9 @@
     </Style>
 
     <Style x:Key="ServerTreeRowStyle" TargetType="Border">
+      <Setter Property="Height" Value="40"/>
       <Setter Property="Margin" Value="5,0,0,4"/>
-      <Setter Property="Padding" Value="10,6"/>
-      <Setter Property="MinHeight" Value="52"/>
+      <Setter Property="Padding" Value="10,0"/>
       <Setter Property="Background" Value="{DynamicResource UiWindowBrush}"/>
       <Setter Property="BorderBrush" Value="{DynamicResource UiLineBrush}"/>
       <Setter Property="BorderThickness" Value="1"/>
@@ -1902,44 +1902,35 @@
                             <Grid>
                               <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="{x:Static local:ServerColumns.Name}"/>
+                                <ColumnDefinition Width="{x:Static local:ServerColumns.Ip}"/>
                                 <ColumnDefinition Width="{x:Static local:ServerColumns.Latency}"/>
                                 <ColumnDefinition Width="{x:Static local:ServerColumns.Speed}"/>
                                 <ColumnDefinition Width="{x:Static local:ServerColumns.Actions}"/>
                               </Grid.ColumnDefinitions>
-                              <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                  <TextBlock Text="{Binding DisplayName}"
-                                             Style="{DynamicResource UiListRowText}"
-                                             FontWeight="SemiBold"
-                                             FontSize="12.5"
-                                             MaxWidth="200"
-                                             VerticalAlignment="Center"/>
-                                  <Border Style="{StaticResource StreamPlusRowBadgeStyle}" Margin="5,0,0,0">
-                                    <TextBlock Text="{Binding StreamPlusText}" FontSize="11"
-                                               FlowDirection="LeftToRight"
-                                               Foreground="{DynamicResource UiAccentBrush}"/>
-                                  </Border>
-                                </StackPanel>
-                                <Grid Margin="0,2,0,0">
-                                  <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                  </Grid.ColumnDefinitions>
-                                  <StackPanel Grid.Column="0" Orientation="Horizontal">
-                                    <TextBlock Text="{Binding CountryPersianName}" FontSize="11.5"
-                                               Foreground="{DynamicResource UiMutedBrush}"/>
-                                    <TextBlock Text=" · " FontSize="11.5"
-                                               Foreground="{DynamicResource UiMutedBrush}"
-                                               Visibility="{Binding HasCity, Converter={StaticResource BoolToVis}}"/>
-                                    <TextBlock Text="{Binding CityText}" FontSize="11.5"
-                                               Foreground="{DynamicResource UiMutedBrush}"
-                                               Visibility="{Binding HasCity, Converter={StaticResource BoolToVis}}"/>
-                                  </StackPanel>
-                                  <TextBlock Grid.Column="1" Text="{Binding IpText}" FontSize="11.5"
-                                             Foreground="{DynamicResource UiMutedBrush}"/>
-                                </Grid>
+                              <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding DisplayName}"
+                                           Style="{DynamicResource UiListRowText}"
+                                           FontWeight="SemiBold"
+                                           FontSize="12.5"
+                                           MaxWidth="240"
+                                           VerticalAlignment="Center"/>
+                                <Border Style="{StaticResource StreamPlusRowBadgeStyle}" Margin="5,0,0,0">
+                                  <TextBlock Text="{Binding StreamPlusText}" FontSize="11"
+                                             FlowDirection="LeftToRight"
+                                             Foreground="{DynamicResource UiAccentBrush}"/>
+                                </Border>
                               </StackPanel>
                               <TextBlock Grid.Column="1"
+                                         Margin="5,0,0,0"
+                                         Text="{Binding IpText}"
+                                         FontSize="11.5"
+                                         FlowDirection="LeftToRight"
+                                         Foreground="{DynamicResource UiMutedBrush}"
+                                         HorizontalAlignment="Center"
+                                         VerticalAlignment="Center"
+                                         TextTrimming="CharacterEllipsis"/>
+                              <TextBlock Grid.Column="2"
+                                         Margin="5,0,0,0"
                                          Text="{Binding LatencyText}"
                                          Tag="{Binding LatencyTone}"
                                          Style="{StaticResource ToneTagTextStyle}"
@@ -1947,11 +1938,13 @@
                                          FontWeight="SemiBold"
                                          HorizontalAlignment="Center"
                                          VerticalAlignment="Center"/>
-                              <TextBlock Grid.Column="2"
+                              <TextBlock Grid.Column="3"
+                                         Margin="5,0,0,0"
                                          Text="{Binding SpeedText}"
                                          Style="{StaticResource SpeedCellStyle}"
                                          ToolTip="{Binding SpeedToolTip}"/>
-                              <StackPanel Grid.Column="3" Orientation="Horizontal"
+                              <StackPanel Grid.Column="4" Orientation="Horizontal"
+                                          Margin="5,0,0,0"
                                           HorizontalAlignment="Center" VerticalAlignment="Center">
                                 <Button Style="{StaticResource RowIconButtonStyle}"
                                         IsEnabled="{Binding ActionsEnabled}"
@@ -2004,10 +1997,10 @@
                                         SnapsToDevicePixels="True"/>
                                 </Button>
                               </StackPanel>
-                              <Border Grid.ColumnSpan="4" Width="3" HorizontalAlignment="Right" CornerRadius="2,0,0,2"
+                              <Border Grid.ColumnSpan="5" Width="3" HorizontalAlignment="Right" CornerRadius="2,0,0,2"
                                       Background="{DynamicResource UiAccentBrush}"
                                       Visibility="{Binding IsSelected, Converter={StaticResource BoolToVis}}"/>
-                              <Border Grid.ColumnSpan="4" Width="3" HorizontalAlignment="Right" CornerRadius="2,0,0,2"
+                              <Border Grid.ColumnSpan="5" Width="3" HorizontalAlignment="Right" CornerRadius="2,0,0,2"
                                       Background="{DynamicResource UiSuccessBrush}"
                                       Visibility="{Binding IsConnected, Converter={StaticResource BoolToVis}}"/>
                             </Grid>

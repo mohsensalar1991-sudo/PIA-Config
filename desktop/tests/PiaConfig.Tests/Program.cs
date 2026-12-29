@@ -7757,6 +7757,61 @@ internal static class Program
                   headerSpeedLabel!.Text.Contains("Mbps") &&
                   headerActionsLabel!.Text == "عملیات",
                 "Server table header name aligns with server names and latency, speed and actions headers are centered over their columns");
+            double flatRowHeight = sampleFlatRow?.ActualHeight ?? 0;
+            window.ServerPanel.SetTreeView(true);
+            window.UpdateLayout();
+            if (!window.ServerPanel.Rows.Any(r => r.IsTreeServer))
+            {
+                var firstGroup = window.ServerPanel.Rows.FirstOrDefault(r => r.IsGroup);
+                if (firstGroup is not null) window.ServerPanel.ToggleCountry(firstGroup.CountryCode);
+            }
+            window.UpdateLayout();
+            PumpDispatcher(100);
+            window.UpdateLayout();
+            var treeRows = FindVisualChildren<System.Windows.Controls.Border>(serverList)
+                .Where(b => b.Name == "TreeRow" && b.Visibility == System.Windows.Visibility.Visible &&
+                            b.DataContext is ServerPanelRow r && r.IsTreeServer)
+                .ToList();
+            var treeRowGrids = treeRows
+                .Select(b => FindVisualChildren<System.Windows.Controls.Grid>(b)
+                    .FirstOrDefault(g => g.ColumnDefinitions.Count == 5))
+                .ToList();
+            bool treeColumnsOk = treeRowGrids.Count > 0 && treeRowGrids.All(g => g is not null &&
+                g.ColumnDefinitions[0].Width.GridUnitType == System.Windows.GridUnitType.Star &&
+                Math.Abs(g.ColumnDefinitions[1].Width.Value - ServerColumns.IpWidth) < 0.01 &&
+                Math.Abs(g.ColumnDefinitions[2].Width.Value - ServerColumns.LatencyWidth) < 0.01 &&
+                Math.Abs(g.ColumnDefinitions[3].Width.Value - ServerColumns.SpeedWidth) < 0.01 &&
+                Math.Abs(g.ColumnDefinitions[4].Width.Value - ServerColumns.ActionsWidth) < 0.01);
+            bool treeTextsFit = treeRows.Count > 0 && treeRows.All(border =>
+            {
+                var rowBounds = BoundsInWindow(border, window);
+                var texts = FindVisualChildren<System.Windows.Controls.TextBlock>(border)
+                    .Where(t => t.IsVisible && !string.IsNullOrEmpty(t.Text))
+                    .ToList();
+                return Math.Abs(border.ActualHeight - flatRowHeight) < 0.5 &&
+                       Math.Abs(border.ActualHeight - 40) < 0.5 &&
+                       texts.Count >= 4 &&
+                       texts.All(t =>
+                       {
+                           var bounds = BoundsInWindow(t, window);
+                           return bounds.Top >= rowBounds.Top - 0.5 &&
+                                  bounds.Bottom <= rowBounds.Bottom + 0.5 &&
+                                  t.ActualHeight >= t.DesiredSize.Height - 0.5;
+                       });
+            });
+            bool treeIpPresent = treeRowGrids.Any(g => g is not null &&
+                g.DataContext is ServerPanelRow ipRow &&
+                g.Children.OfType<System.Windows.Controls.TextBlock>().Any(t =>
+                    System.Windows.Controls.Grid.GetColumn(t) == 1 && t.Text == ipRow.IpText));
+            Console.WriteLine("TREE ROW MEASURE rows=" + treeRows.Count + " flatHeight=" + flatRowHeight +
+                              " treeHeight=" + (treeRows.FirstOrDefault()?.ActualHeight ?? 0) +
+                              " columns=" + treeColumnsOk + " fit=" + treeTextsFit + " ip=" + treeIpPresent);
+            Check(ServerColumns.Gap > 0 &&
+                  Math.Abs(ServerColumns.IpWidth - ServerColumns.IpContentWidth - ServerColumns.Gap) < 0.01 &&
+                  treeRows.Count > 0 && treeColumnsOk && treeTextsFit && treeIpPresent,
+                "Tree server rows are single-line at flat row height with fixed name, IP, latency, speed and actions columns and unclipped text");
+            window.ServerPanel.SetTreeView(false);
+            window.UpdateLayout();
             window.ServerPanel.SearchText = "Amsterdam";
             window.UpdateLayout();
             Check(serverList is not null && serverList.Items.Count == 1 && searchBox is not null &&
