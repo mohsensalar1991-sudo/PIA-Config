@@ -951,6 +951,16 @@
                          HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"
                          MaxWidth="280" Margin="0,3,0,0"/>
 
+              <Button x:Name="GoToAccountButton"
+                      Style="{DynamicResource UiButtonSecondary}"
+                      Height="26" Padding="10,0" FontSize="11"
+                      Content="{Binding GoToAccountText}"
+                      Command="{Binding GoToAccountCommand}"
+                      ToolTip="{Binding GoToAccountToolTip}"
+                      Visibility="{Binding ShowGoToAccount, Converter={StaticResource BoolToVis}}"
+                      HorizontalAlignment="Center" Margin="0,4,0,0"
+                      AutomationProperties.Name="رفتن به حساب"/>
+
               <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,5,0,0">
                 <Button x:Name="PrimaryActionButton"
                         Style="{DynamicResource UiButtonPrimary}"
@@ -2191,10 +2201,10 @@
                         <WrapPanel Margin="0,8,0,0">
                           <Button x:Name="AccountRenewButton"
                                   Style="{StaticResource PanelChipStyle}"
-                                  Content="تمدید نشست"
+                                  Content="{Binding RenewButtonText}"
                                   Click="AccountRenew_Click"
                                   IsEnabled="{Binding CanRenew}"
-                                  ToolTip="تمدید نشست PIA"
+                                  ToolTip="{Binding RenewButtonToolTip}"
                                   Margin="0,0,6,4"/>
                           <Button x:Name="AccountLogoutButton"
                                   Style="{DynamicResource UiButtonDanger}"

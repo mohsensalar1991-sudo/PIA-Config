@@ -92,6 +92,7 @@ internal static class Program
         TestIpCardValues();
         TestServerPanel();
         TestPanelPages();
+        TestSessionRenewal();
         TestMiniHomeWindow();
         TestMiniHomeWindowBehaviors();
         RunServerListPerformanceBenchmark();
@@ -4707,7 +4708,8 @@ internal static class Program
         string connectingTargetName = "",
         MiniQuickTarget? quickTarget = null,
         string connectedDisplayName = "",
-        DateTimeOffset? nowUtc = null)
+        DateTimeOffset? nowUtc = null,
+        bool sessionExpired = false)
     {
         return new MiniHomeUpdate(
             status ?? new QuickStatus(),
@@ -4723,7 +4725,8 @@ internal static class Program
             connectingTargetName,
             quickTarget ?? MiniTestQuickTarget(),
             connectedDisplayName,
-            nowUtc ?? new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero));
+            nowUtc ?? new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero),
+            sessionExpired);
     }
 
     private static void TestMiniHomeViewModel()
@@ -6321,13 +6324,18 @@ internal static class Program
         account.SyncLogin("user1", now.AddHours(-2), now);
         Check(account.IsLoggedIn && !account.IsLoggedOut && account.LoggedInText.Contains("user1") &&
               account.UsernameInput == "user1" && account.SessionExpiryText.Contains("ساعت دیگر") &&
-              account.CanLogout && account.CanRenew,
-            "AccountPanelViewModel logged-in state and session expiry");
+              account.CanLogout && account.CanRenew && !account.IsSessionExpired &&
+              account.RenewButtonText == "بروزرسانی اعتبار" &&
+              account.RenewButtonToolTip == AccountPanelService.RenewButtonToolTip,
+            "AccountPanelViewModel logged-in state, session expiry and renew button text");
         account.SetBusy(true);
         Check(account.IsBusy && !account.CanLogin && !account.CanLogout && !account.CanRenew &&
               account.LoginButtonText == "در حال بررسی…",
             "AccountPanelViewModel busy state disables account actions");
         account.SetBusy(false);
+        account.SyncLogin("user1", now.AddHours(-25), now);
+        Check(account.IsSessionExpired && account.SessionExpiryText == "منقضی شده" && account.CanRenew,
+            "AccountPanelViewModel shows the expired session state while keeping renew enabled");
         account.SetMessage("پیام", StatusTone.Error);
         Check(account.HasMessage && account.MessageText == "پیام" && account.MessageTone == StatusTone.Error,
             "AccountPanelViewModel shows login messages");
@@ -6335,8 +6343,35 @@ internal static class Program
         Check(account.MessageText == PanelFeatureText.NotImplemented,
             "AccountPanelViewModel subscription placeholder reports unavailable feature");
         account.SyncLogin("", null, now);
-        Check(account.IsLoggedOut && account.SessionExpiryText.Length == 0 && account.CanLogin && !account.CanLogout,
+        Check(account.IsLoggedOut && account.SessionExpiryText.Length == 0 && account.CanLogin && !account.CanLogout &&
+              !account.IsSessionExpired,
             "AccountPanelViewModel returns to logged-out state");
+        Check(!AccountPanelService.IsSessionExpired(null, now) &&
+              !AccountPanelService.IsSessionExpired(now.AddHours(-19), now) &&
+              AccountPanelService.IsSessionExpired(now.AddHours(-25), now),
+            "AccountPanelService detects expired and valid sessions");
+        var clientSession = new PiaClientSession.SessionInfo("User1", "token-1");
+        Check(AccountPanelService.PlanRenewal("user1", "pass", null) == AccountPanelService.AccountRenewalPlan.Password &&
+              AccountPanelService.PlanRenewal("user1", "", null) == AccountPanelService.AccountRenewalPlan.NoPasswordNoClientSession &&
+              AccountPanelService.PlanRenewal("user1", "", new PiaClientSession.SessionInfo("other", "token-2")) ==
+                  AccountPanelService.AccountRenewalPlan.ClientSessionMismatch &&
+              AccountPanelService.PlanRenewal("user1", "", clientSession) == AccountPanelService.AccountRenewalPlan.ClientSession &&
+              AccountPanelService.RenewNoPasswordMessage.Contains("رمز عبور") &&
+              AccountPanelService.RenewNoPasswordMessage.Contains("کلاینت") &&
+              AccountPanelService.RenewClientMismatchMessage.Contains("حساب دیگری"),
+            "AccountPanelService plans password and PIA client session renewal and explains impossible renewal");
+        string renewedUser = "";
+        string renewedToken = "";
+        string renewedSessionUser = "";
+        Check(AccountPanelService.ApplyClientSessionRenewal(
+                "user1", clientSession,
+                (u, t) => { renewedUser = u; renewedToken = t; },
+                u => renewedSessionUser = u) &&
+              renewedUser == "User1" && renewedToken == "token-1" && renewedSessionUser == "User1" &&
+              !AccountPanelService.ApplyClientSessionRenewal(
+                  "user1", new PiaClientSession.SessionInfo("other", "token-2"),
+                  (_, _) => { }, _ => { }),
+            "AccountPanelService applies a matching PIA client session renewal");
 
         string dir = Path.Combine(Path.GetTempPath(), "PiaConfigPanelTests-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
@@ -6965,7 +7000,10 @@ internal static class Program
             AccountPanelService.LoginSuccessMessage, AccountPanelService.SessionSuccessMessage,
             AccountPanelService.LogoutSuccessMessage, AccountPanelService.RenewBusyMessage,
             AccountPanelService.RenewSuccessMessage, AccountPanelService.RenewNoPasswordMessage,
-            AccountPanelService.RenewFailureMessage, AccountPanelService.DpapiNote,
+            AccountPanelService.RenewClientMismatchMessage,
+            AccountPanelService.RenewFailureMessage, AccountPanelService.RenewButtonText,
+            AccountPanelService.RenewButtonToolTip, AccountPanelService.SessionExpiredMessage,
+            AccountPanelService.DpapiNote,
             AccountPanelService.LoggedOutNote, AccountPanelService.SubscriptionNote,
             AccountPanelService.SubscriptionToolTip, PanelFeatureText.NotImplemented,
             eventsVm.EmptyStateText, EventsPanelViewModel.CopyEmptyText, EventsPanelViewModel.CopiedMessage,
@@ -6992,7 +7030,8 @@ internal static class Program
         return new[]
         {
             account.LoggedInText, account.SessionExpiryText, account.MessageText, account.LoginButtonText,
-            account.SessionButtonText, account.UsernamePlaceholder, account.PasswordPlaceholder,
+            account.SessionButtonText, account.RenewButtonText, account.RenewButtonToolTip,
+            account.UsernamePlaceholder, account.PasswordPlaceholder,
             account.DpapiNote, account.LoggedOutNote, account.SubscriptionNote, account.SubscriptionToolTip,
         };
     }
@@ -7060,6 +7099,150 @@ internal static class Program
         encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
         using var stream = File.Create(path);
         encoder.Save(stream);
+    }
+
+    private static void TestSessionRenewal()
+    {
+        int logins = 0;
+        var vm = new MiniHomeViewModel("0.11.2", openLogin: () => logins++);
+        vm.Update(MiniTestUpdate(sessionExpired: true));
+        Check(vm.State == MiniConnectionState.Disconnected &&
+              vm.HintText == AccountPanelService.SessionExpiredMessage &&
+              vm.ShowGoToAccount && vm.GoToAccountCommand.CanExecute(null) &&
+              vm.GoToAccountText == "رفتن به حساب" &&
+              vm.GoToAccountToolTip.Contains("حساب"),
+            "MiniHomeViewModel shows the session expiry message with the go-to-account action");
+        vm.GoToAccountCommand.Execute(null);
+        Check(logins == 1, "MiniHomeViewModel go-to-account command opens the account page");
+        vm.Update(MiniTestUpdate(lastConnectCode: 1, lastError: "PC-1002", sessionExpired: true));
+        Check(vm.State == MiniConnectionState.Error &&
+              vm.HintText == AccountPanelService.SessionExpiredMessage && vm.ShowGoToAccount,
+            "MiniHomeViewModel shows the session expiry message in error state");
+        var connectedStatus = new QuickStatus
+        {
+            Connected = true,
+            Region = "us_california",
+            ServerIp = "147.90.21.29",
+            ServerCn = "Server-1",
+        };
+        vm.Update(MiniTestUpdate(status: connectedStatus,
+            connectedDisplayName: "United States - Los Angeles 1", sessionExpired: true));
+        Check(vm.State == MiniConnectionState.Connected && !vm.ShowGoToAccount,
+            "MiniHomeViewModel hides the expiry action while connected");
+
+        string settingsPath = SettingsStore.DefaultPath;
+        bool existed = File.Exists(settingsPath);
+        string? originalText = existed ? File.ReadAllText(settingsPath) : null;
+        MiniHomeWindow? window = null;
+        try
+        {
+            var baseSettings = SettingsStore.Load();
+            baseSettings.NewUiCardsExpanded = false;
+            baseSettings.MiniWindowLeft = null;
+            baseSettings.MiniWindowTop = null;
+            baseSettings.CardOrder = new List<string>();
+            baseSettings.HiddenCards = new List<string>();
+            baseSettings.AlwaysOnTop = false;
+            baseSettings.Hotkey = HotkeyLogic.DefaultText;
+            baseSettings.CloseToTray = false;
+            baseSettings.StartInTray = false;
+            baseSettings.WindowSize = "standard";
+            baseSettings.SearchText = "";
+            baseSettings.FavoritesOnly = false;
+            baseSettings.SelectedCountryCode = "";
+            SettingsStore.Save(baseSettings);
+
+            window = new MiniHomeWindow();
+            window.Show();
+            window.UpdateLayout();
+            var now = DateTimeOffset.UtcNow;
+            window.ViewModel.Update(MiniTestUpdate(sessionExpired: true, nowUtc: now));
+            window.UpdateLayout();
+            window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Render);
+            window.UpdateLayout();
+            var goToAccountButton = window.FindName("GoToAccountButton") as System.Windows.Controls.Button;
+            var hintText = window.FindName("HintText") as System.Windows.Controls.TextBlock;
+            Check(goToAccountButton is not null && hintText is not null &&
+                  goToAccountButton.Visibility == System.Windows.Visibility.Visible &&
+                  goToAccountButton.Content?.ToString() == "رفتن به حساب" &&
+                  goToAccountButton.IsEnabled &&
+                  goToAccountButton.Command is not null &&
+                  hintText.Text == AccountPanelService.SessionExpiredMessage,
+                "MiniHomeWindow shows the expiry message and rendered go-to-account button");
+            if (goToAccountButton is not null && hintText is not null)
+            {
+                var hintRect = BoundsInWindow(hintText, window);
+                var buttonRect = BoundsInWindow(goToAccountButton, window);
+                Check(buttonRect.Width >= 70 && buttonRect.Height >= 24 &&
+                      buttonRect.Top >= hintRect.Bottom - 0.5 &&
+                      Math.Abs((buttonRect.Left + buttonRect.Width / 2) -
+                               (hintRect.Left + hintRect.Width / 2)) <= 2,
+                    "go-to-account button is centered below the expiry message with a real hit area");
+            }
+            else
+            {
+                Check(false, "go-to-account button is centered below the expiry message with a real hit area");
+            }
+            goToAccountButton?.Command?.Execute(null);
+            window.UpdateLayout();
+            Check(window.ViewModel.PanelOpen && window.ViewModel.IsAccountTab,
+                "go-to-account button opens the account tab");
+
+            window.AccountPanel.SyncLogin("tester", now.AddHours(-25), now);
+            window.UpdateLayout();
+            window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Render);
+            window.UpdateLayout();
+            var renewButton = window.FindName("AccountRenewButton") as System.Windows.Controls.Button;
+            var logoutButton = window.FindName("AccountLogoutButton") as System.Windows.Controls.Button;
+            var expiryText = window.FindName("AccountSessionExpiryText") as System.Windows.Controls.TextBlock;
+            Check(renewButton is not null && logoutButton is not null && expiryText is not null &&
+                  renewButton.Content?.ToString() == "بروزرسانی اعتبار" &&
+                  renewButton.ToolTip?.ToString() == AccountPanelService.RenewButtonToolTip &&
+                  renewButton.IsEnabled &&
+                  logoutButton.Content?.ToString() == "خروج از حساب" &&
+                  expiryText.Text == "منقضی شده",
+                "Account page shows the renew-credit button, keeps logout and renders the expired state");
+            if (renewButton is not null && logoutButton is not null && expiryText is not null)
+            {
+                var expiryRect = BoundsInWindow(expiryText, window);
+                var renewRect = BoundsInWindow(renewButton, window);
+                var logoutRect = BoundsInWindow(logoutButton, window);
+                Check(renewRect.Width >= 80 && renewRect.Height >= 24 &&
+                      logoutRect.Width >= 80 && logoutRect.Height >= 24 &&
+                      renewRect.Top >= expiryRect.Bottom - 0.5 &&
+                      logoutRect.Top >= expiryRect.Bottom - 0.5 &&
+                      Math.Abs(renewRect.Top - logoutRect.Top) <= 2,
+                    "renew-credit and logout buttons sit below the expiry row on the same line");
+            }
+            else
+            {
+                Check(false, "renew-credit and logout buttons sit below the expiry row on the same line");
+            }
+        }
+        catch (Exception ex)
+        {
+            Check(false, "session renewal test threw " + ex.GetType().Name + ": " + ex.Message);
+        }
+        finally
+        {
+            try { window?.Close(); } catch { }
+            try
+            {
+                if (existed && originalText is not null)
+                {
+                    string? dir = Path.GetDirectoryName(settingsPath);
+                    if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                    File.WriteAllText(settingsPath, originalText, new UTF8Encoding(false));
+                }
+                else if (!existed && File.Exists(settingsPath))
+                {
+                    File.Delete(settingsPath);
+                }
+            }
+            catch
+            {
+            }
+        }
     }
 
     private static void TestMiniHomeWindow()

@@ -45,7 +45,8 @@ public sealed record MiniHomeUpdate(
     string ConnectingTargetName,
     MiniQuickTarget QuickTarget,
     string ConnectedDisplayName,
-    DateTimeOffset NowUtc);
+    DateTimeOffset NowUtc,
+    bool SessionExpired = false);
 
 /// <summary>
 /// Picks the quick-connect target for Mini Home: the server with the lowest latency from existing
@@ -296,6 +297,7 @@ public sealed class MiniHomeViewModel : INotifyPropertyChanged
     private readonly MiniRelayCommand _panelCommand;
     private readonly MiniRelayCommand _toggleCardsCommand;
     private readonly MiniRelayCommand _openServersPanelCommand;
+    private readonly MiniRelayCommand _goToAccountCommand;
 
     private DateTimeOffset? _connectedSinceUtc;
     private MiniConnectionState _state = MiniConnectionState.Disconnected;
@@ -317,6 +319,7 @@ public sealed class MiniHomeViewModel : INotifyPropertyChanged
     private bool _panelOpen;
     private bool _showCards;
     private bool _serverCardVisible = true;
+    private bool _showGoToAccount;
     private bool _maximizeEnabled;
     private string _toggleCardsToolTip = "نمایش کارت ها";
     private string _panelToolTip = "پنل: سرورها، حساب، تنظیمات و رویدادها";
@@ -439,11 +442,19 @@ public sealed class MiniHomeViewModel : INotifyPropertyChanged
     public ICommand ToggleCardsCommand => _toggleCardsCommand;
     public ICommand TogglePanelCommand => _panelCommand;
     public ICommand OpenServersPanelCommand => _openServersPanelCommand;
+    public ICommand GoToAccountCommand => _goToAccountCommand;
 
     public bool CardsExpanded => _cardsExpanded;
     public bool PanelOpen => _panelOpen;
     public bool ShowCards => _showCards;
     public bool ShowHeroServerName => !ShowCards || !_serverCardVisible;
+    public bool ShowGoToAccount
+    {
+        get => _showGoToAccount;
+        private set => SetField(ref _showGoToAccount, value);
+    }
+    public string GoToAccountText => "رفتن به حساب";
+    public string GoToAccountToolTip => "رفتن به صفحه حساب برای بروزرسانی اعتبار نشست";
     public bool MaximizeEnabled => _maximizeEnabled;
     public string ToggleCardsToolTip => _toggleCardsToolTip;
     public string PanelToolTip => _panelToolTip;
@@ -596,6 +607,7 @@ public sealed class MiniHomeViewModel : INotifyPropertyChanged
         _panelCommand = new MiniRelayCommand(TogglePanel);
         _toggleCardsCommand = new MiniRelayCommand(ToggleCards);
         _openServersPanelCommand = new MiniRelayCommand(() => SelectPanelTab(MiniPanelTab.Servers));
+        _goToAccountCommand = new MiniRelayCommand(() => _openLogin?.Invoke(), () => ShowGoToAccount);
     }
 
     private void ToggleCards()
@@ -728,6 +740,7 @@ public sealed class MiniHomeViewModel : INotifyPropertyChanged
         bool showSnooze = false;
         bool powerEnabled = false;
         string powerToolTip = "اتصال";
+        bool showGoToAccount = false;
         bool spinning = state is MiniConnectionState.Connecting or MiniConnectionState.Reconnecting;
 
         if (connected && state == MiniConnectionState.Connected)
@@ -805,6 +818,11 @@ public sealed class MiniHomeViewModel : INotifyPropertyChanged
                     hintText = quick.Available || string.IsNullOrWhiteSpace(quick.Explanation)
                         ? "جزئیات در بخش رویدادها ثبت شد."
                         : quick.Explanation;
+                    if (update.SessionExpired)
+                    {
+                        hintText = AccountPanelService.SessionExpiredMessage;
+                        showGoToAccount = true;
+                    }
                 }
                 primaryText = "تلاش دوباره";
                 primaryEnabled = quick.Available;
@@ -841,6 +859,11 @@ public sealed class MiniHomeViewModel : INotifyPropertyChanged
 
             default:
                 statusText = "قطع";
+                if (update.SessionExpired)
+                {
+                    hintText = AccountPanelService.SessionExpiredMessage;
+                    showGoToAccount = true;
+                }
                 if (quick.Available)
                 {
                     serverText = MainLogic.Ltr(quick.DisplayName);
@@ -853,9 +876,12 @@ public sealed class MiniHomeViewModel : INotifyPropertyChanged
                 }
                 else
                 {
-                    hintText = string.IsNullOrWhiteSpace(quick.Explanation)
-                        ? "سروری برای اتصال موجود نیست."
-                        : quick.Explanation;
+                    if (!update.SessionExpired)
+                    {
+                        hintText = string.IsNullOrWhiteSpace(quick.Explanation)
+                            ? "سروری برای اتصال موجود نیست."
+                            : quick.Explanation;
+                    }
                     primaryEnabled = false;
                     powerEnabled = false;
                     powerToolTip = hintText;
@@ -884,10 +910,12 @@ public sealed class MiniHomeViewModel : INotifyPropertyChanged
         PowerEnabled = powerEnabled;
         PowerToolTip = powerToolTip;
         IsSpinning = spinning;
+        ShowGoToAccount = showGoToAccount;
 
         _powerCommand.RaiseCanExecuteChanged();
         _primaryActionCommand.RaiseCanExecuteChanged();
         _panelCommand.RaiseCanExecuteChanged();
+        _goToAccountCommand.RaiseCanExecuteChanged();
     }
 
     private void ExecutePower()

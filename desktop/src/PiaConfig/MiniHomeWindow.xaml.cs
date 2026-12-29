@@ -53,6 +53,7 @@ public partial class MiniHomeWindow : Window
     private ServerTarget? _serverCardTarget;
     private string _lastConnectedTargetKey = "";
     private string _lastAccountUsername = "";
+    private DateTimeOffset? _accountTokenObtainedAtUtc;
     private DateTimeOffset _lastEventsRefreshUtc = DateTimeOffset.MinValue;
     private DateTimeOffset? _listFetchedAtUtc;
     private bool _listFromCache;
@@ -747,6 +748,7 @@ public partial class MiniHomeWindow : Window
         var quick = _testQuick ?? MiniHomeService.SelectQuickTarget(_allTargets, records, settings, _displayNames);
         _viewModel.SetSnoozeVisible(settings.ShowSnooze);
         bool loggedIn = _testLoggedIn ?? !string.IsNullOrWhiteSpace(username);
+        bool sessionExpired = loggedIn && AccountPanelService.IsSessionExpired(_accountTokenObtainedAtUtc, now);
         var update = new MiniHomeUpdate(
             snapshot.Status,
             snapshot.StatusError,
@@ -761,7 +763,8 @@ public partial class MiniHomeWindow : Window
             snapshot.ConnectingTargetName,
             quick,
             ResolveConnectedName(snapshot.Status),
-            now);
+            now,
+            sessionExpired);
         _viewModel.Update(update);
         UpdateWindowIcon(_viewModel.State);
         UpdateSpinner(_viewModel.IsSpinning);
@@ -1605,6 +1608,7 @@ public partial class MiniHomeWindow : Window
         string? username = CredentialStore.LoadUsername();
         _lastAccountUsername = username ?? "";
         DateTimeOffset? obtained = string.IsNullOrWhiteSpace(username) ? null : TokenStore.TryGetObtainedAtUtc(username);
+        _accountTokenObtainedAtUtc = obtained;
         _accountPanel.SyncLogin(username ?? "", obtained, now);
     }
 
@@ -1690,17 +1694,39 @@ public partial class MiniHomeWindow : Window
             SyncAccountPanel(DateTimeOffset.UtcNow);
             return;
         }
-        if (string.IsNullOrEmpty(credentials.Password))
+        PiaClientSession.SessionInfo? clientSession = string.IsNullOrEmpty(credentials.Password)
+            ? PiaClientSession.TryRead(null, out _)
+            : null;
+        var plan = AccountPanelService.PlanRenewal(credentials.Username, credentials.Password, clientSession);
+        if (plan == AccountPanelService.AccountRenewalPlan.NoPasswordNoClientSession)
         {
             _accountPanel.SetMessage(AccountPanelService.RenewNoPasswordMessage, StatusTone.Accent);
+            return;
+        }
+        if (plan == AccountPanelService.AccountRenewalPlan.ClientSessionMismatch)
+        {
+            _accountPanel.SetMessage(AccountPanelService.RenewClientMismatchMessage, StatusTone.Accent);
             return;
         }
         _accountPanel.SetBusy(true);
         _accountPanel.SetMessage(AccountPanelService.RenewBusyMessage, StatusTone.Muted);
         try
         {
-            await PiaSession.GetTokenAsync(credentials.Username, credentials.Password, forceRefresh: true);
-            AppLog.Info("PC-2010", "token refreshed");
+            if (plan == AccountPanelService.AccountRenewalPlan.ClientSession)
+            {
+                if (!AccountPanelService.ApplyClientSessionRenewal(
+                        credentials.Username, clientSession, TokenStore.Save, CredentialStore.SaveSession))
+                {
+                    _accountPanel.SetMessage(AccountPanelService.RenewNoPasswordMessage, StatusTone.Accent);
+                    return;
+                }
+                AppLog.Info("PC-2010", "token refreshed from PIA client session");
+            }
+            else
+            {
+                await PiaSession.GetTokenAsync(credentials.Username, credentials.Password, forceRefresh: true);
+                AppLog.Info("PC-2010", "token refreshed");
+            }
             _accountPanel.SetMessage(AccountPanelService.RenewSuccessMessage, StatusTone.Success);
         }
         catch (PiaStepException ex)

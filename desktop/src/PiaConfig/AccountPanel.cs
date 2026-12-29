@@ -18,15 +18,62 @@ public static class AccountPanelService
     public const string LoginSuccessMessage = "ورود موفق بود و رمز به صورت رمزنگاری شده ذخیره شد.";
     public const string SessionSuccessMessage = "ورود با نشست PIA انجام شد.";
     public const string LogoutSuccessMessage = "از حساب خارج شدید.";
-    public const string RenewBusyMessage = "در حال تمدید نشست…";
-    public const string RenewSuccessMessage = "نشست PIA تمدید شد.";
-    public const string RenewNoPasswordMessage = "این نشست از کلاینت PIA وارد شده است؛ برای تمدید دوباره وارد شوید یا نشست PIA را وارد کنید.";
-    public const string RenewFailureMessage = "تمدید نشست ناموفق بود.";
+    public const string RenewBusyMessage = "در حال بروزرسانی اعتبار…";
+    public const string RenewSuccessMessage = "اعتبار نشست بروزرسانی شد.";
+    public const string RenewNoPasswordMessage = "رمز عبور در برنامه ذخیره نشده و نشست از کلاینت PIA وارد شده است؛ برای بروزرسانی اعتبار، کلاینت رسمی PIA باید روی همین سیستم وارد باشد، وگرنه یک بار با نام کاربری و رمز وارد شوید.";
+    public const string RenewClientMismatchMessage = "نشست کلاینت PIA روی این سیستم مربوط به حساب دیگری است و رمز عبور در برنامه ذخیره نشده؛ برای بروزرسانی اعتبار یک بار با نام کاربری و رمز وارد شوید.";
+    public const string RenewFailureMessage = "بروزرسانی اعتبار ناموفق بود.";
+    public const string RenewButtonText = "بروزرسانی اعتبار";
+    public const string RenewButtonToolTip = "بروزرسانی اعتبار نشست PIA";
+    public const string SessionExpiredMessage = "اعتبار نشست منقضی شده است.";
     public const string LoginGenericFailureMessage = "خطا در ورود. جزییات در بخش رویدادها ثبت شد.";
     public const string DpapiNote = "رمز و توکن به صورت رمزنگاری شده با DPAPI ذخیره شده اند و فقط مدیران و SYSTEM به آن دسترسی دارند.";
     public const string LoggedOutNote = "پس از خروج، برای اتصال دوباره باید نام کاربری و رمز عبور را وارد کنید.";
     public const string SubscriptionNote = "نمایش وضعیت اشتراک نیاز به بررسی API حساب PIA دارد.";
     public const string SubscriptionToolTip = "در حال تحقیق: نیاز به بررسی API حساب PIA";
+
+    public enum AccountRenewalPlan
+    {
+        Password,
+        ClientSession,
+        NoPasswordNoClientSession,
+        ClientSessionMismatch,
+    }
+
+    public static AccountRenewalPlan PlanRenewal(string? username, string? storedPassword, PiaClientSession.SessionInfo? clientSession)
+    {
+        if (!string.IsNullOrEmpty(storedPassword)) return AccountRenewalPlan.Password;
+        if (clientSession is null || string.IsNullOrWhiteSpace(clientSession.Username) ||
+            string.IsNullOrWhiteSpace(clientSession.Token))
+        {
+            return AccountRenewalPlan.NoPasswordNoClientSession;
+        }
+        if (!string.Equals((username ?? "").Trim(), clientSession.Username.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            return AccountRenewalPlan.ClientSessionMismatch;
+        }
+        return AccountRenewalPlan.ClientSession;
+    }
+
+    public static bool ApplyClientSessionRenewal(
+        string? username,
+        PiaClientSession.SessionInfo? clientSession,
+        Action<string, string> saveToken,
+        Action<string> saveSession)
+    {
+        if (saveToken is null || saveSession is null) return false;
+        if (PlanRenewal(username, "", clientSession) != AccountRenewalPlan.ClientSession) return false;
+        string user = clientSession!.Username.Trim();
+        saveToken(user, clientSession.Token);
+        saveSession(user);
+        return true;
+    }
+
+    public static bool IsSessionExpired(DateTimeOffset? obtainedAtUtc, DateTimeOffset nowUtc)
+    {
+        if (!obtainedAtUtc.HasValue) return false;
+        return obtainedAtUtc.Value.Add(TokenStore.MaxTokenAge) <= nowUtc;
+    }
 
     public static string BuildSessionExpiryText(DateTimeOffset? obtainedAtUtc, DateTimeOffset nowUtc)
     {
@@ -58,6 +105,7 @@ public sealed class AccountPanelViewModel : INotifyPropertyChanged
     private string _username = "";
     private string _usernameInput = "";
     private string _sessionExpiryText = "";
+    private bool _sessionExpired;
     private DateTimeOffset? _tokenObtainedAtUtc;
     private string _messageText = "";
     private StatusTone _messageTone = StatusTone.Muted;
@@ -77,6 +125,9 @@ public sealed class AccountPanelViewModel : INotifyPropertyChanged
     public bool CanSessionImport => !_busy;
     public bool CanLogout => !_busy && _loggedIn;
     public bool CanRenew => !_busy && _loggedIn;
+    public bool IsSessionExpired => _sessionExpired;
+    public string RenewButtonText => AccountPanelService.RenewButtonText;
+    public string RenewButtonToolTip => AccountPanelService.RenewButtonToolTip;
     public string LoginButtonText => _busy ? "در حال بررسی…" : "ورود";
     public string SessionButtonText => "ورود با نشست PIA";
     public string UsernamePlaceholder => "نام کاربری PIA";
@@ -114,6 +165,12 @@ public sealed class AccountPanelViewModel : INotifyPropertyChanged
             _sessionExpiryText = expiry;
             OnPropertyChanged(nameof(SessionExpiryText));
         }
+        bool expired = nextLoggedIn && AccountPanelService.IsSessionExpired(tokenObtainedAtUtc, nowUtc);
+        if (_sessionExpired != expired)
+        {
+            _sessionExpired = expired;
+            OnPropertyChanged(nameof(IsSessionExpired));
+        }
         if (!changed) return;
         OnPropertyChanged(nameof(IsLoggedIn));
         OnPropertyChanged(nameof(IsLoggedOut));
@@ -127,9 +184,17 @@ public sealed class AccountPanelViewModel : INotifyPropertyChanged
         string expiry = _loggedIn
             ? AccountPanelService.BuildSessionExpiryText(_tokenObtainedAtUtc, nowUtc)
             : "";
-        if (string.Equals(_sessionExpiryText, expiry, StringComparison.Ordinal)) return;
-        _sessionExpiryText = expiry;
-        OnPropertyChanged(nameof(SessionExpiryText));
+        if (!string.Equals(_sessionExpiryText, expiry, StringComparison.Ordinal))
+        {
+            _sessionExpiryText = expiry;
+            OnPropertyChanged(nameof(SessionExpiryText));
+        }
+        bool expired = _loggedIn && AccountPanelService.IsSessionExpired(_tokenObtainedAtUtc, nowUtc);
+        if (_sessionExpired != expired)
+        {
+            _sessionExpired = expired;
+            OnPropertyChanged(nameof(IsSessionExpired));
+        }
     }
 
     public void SetBusy(bool busy)
