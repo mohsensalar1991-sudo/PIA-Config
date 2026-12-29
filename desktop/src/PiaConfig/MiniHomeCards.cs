@@ -31,9 +31,9 @@ public static class MiniHomeLayout
     public const double MiniWidth = 312;
     public const double MiniHeight = 312;
     public const double CardsWidth = 436;
-    public const double CardsHeight = 896;
+    public const double CardsHeight = 926;
     public const double PanelWidth = 1076;
-    public const double PanelHeight = 896;
+    public const double PanelHeight = 926;
     public const double HeroFixedHeight = 244;
     public const double CardsMinWidth = 400;
     public const double CardsMinHeight = 420;

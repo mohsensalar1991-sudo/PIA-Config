@@ -267,8 +267,8 @@ public static class AppDialog
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 var flag = new FlagIcon
                 {
-                    Width = 26,
-                    Height = 18,
+                    Width = 30,
+                    Height = 22,
                     CountryCode = choice.CountryCode,
                     BorderBrush = lineBrush,
                     VerticalAlignment = VerticalAlignment.Center,

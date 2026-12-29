@@ -118,6 +118,7 @@ internal static class Program
         }
         TestFixedWindowSize();
         TestPowerAndHeroStability();
+        TestFlagSizingSpacing();
 
         Console.WriteLine($"Tests: {_passed} passed, {_failed} failed");
         if (_failed == 0) Console.WriteLine("ALL TESTS PASSED");
@@ -4964,13 +4965,13 @@ internal static class Program
               !miniSpec.MaximizeEnabled && !miniSpec.CardsVisible && !miniSpec.PanelVisible,
             "MiniHomeLayout Mini Home is fixed 312x312 with maximize disabled");
         var cardsSpec = MiniHomeLayout.Compute(true, false, 1920, 1080);
-        Check(cardsSpec.Width == 436 && cardsSpec.Height == 896 && cardsSpec.CanResize &&
+        Check(cardsSpec.Width == 436 && cardsSpec.Height == 926 && cardsSpec.CanResize &&
               cardsSpec.MaximizeEnabled && cardsSpec.CardsVisible && !cardsSpec.PanelVisible,
-            "MiniHomeLayout cards view uses the fixed 436x896 main column with maximize enabled");
+            "MiniHomeLayout cards view uses the fixed 436x926 main column with maximize enabled");
         var panelSpec = MiniHomeLayout.Compute(false, true, 1920, 1080);
-        Check(panelSpec.Width == 1076 && panelSpec.Height == 896 && panelSpec.CardsVisible &&
+        Check(panelSpec.Width == 1076 && panelSpec.Height == 926 && panelSpec.CardsVisible &&
               panelSpec.PanelVisible && panelSpec.MaximizeEnabled,
-            "MiniHomeLayout panel view uses the fixed 1076x896 size with cards and panel visible");
+            "MiniHomeLayout panel view uses the fixed 1076x926 size with cards and panel visible");
         var clampedHeight = MiniHomeLayout.Compute(true, false, 1280, 720);
         Check(clampedHeight.Width == 436 && clampedHeight.Height == 704, "MiniHomeLayout clamps height to small work area");
         var clampedPanel = MiniHomeLayout.Compute(false, true, 900, 700);
@@ -4986,11 +4987,11 @@ internal static class Program
               MiniCardLayout.TitleFor("server") == "سرور و IP" &&
               MiniCardLayout.TitleFor("selected") == "سرور و IP" &&
               MiniCardLayout.TitleFor("ip") == "سرور و IP" &&
-              MiniCardLayout.ComputeCardsHeight(null) == 896,
-            "MiniCardLayout exposes the default five cards with merged server and IP card and 896 height");
-        Check(MiniCardLayout.ComputeCardsHeight(new[] { "usage" }) == 896 - 112 - 7 &&
-              MiniCardLayout.ComputeCardsHeight(new[] { "favorites" }) == 896 - 132 - 7 &&
-              MiniCardLayout.ComputeCardsHeight(new[] { "server" }) == 896 - 168 - 7 &&
+              MiniCardLayout.ComputeCardsHeight(null) == 926,
+            "MiniCardLayout exposes the default five cards with merged server and IP card and 926 height");
+        Check(MiniCardLayout.ComputeCardsHeight(new[] { "usage" }) == 926 - 112 - 7 &&
+              MiniCardLayout.ComputeCardsHeight(new[] { "favorites" }) == 926 - 132 - 7 &&
+              MiniCardLayout.ComputeCardsHeight(new[] { "server" }) == 926 - 168 - 7 &&
               MiniCardLayout.ComputeCardsHeight(MiniCardLayout.DefaultOrder) == MiniCardLayout.MinCardsHeight,
             "MiniCardLayout lowers height for hidden cards and stops at the minimum");
         var normalizedCards = MiniCardLayout.NormalizeOrder(new[] { "usage", "unknown", "USAGE", "ip", "selected" });
@@ -5015,14 +5016,14 @@ internal static class Program
             true, false, 1280, 600, MiniCardLayout.ComputeCardsHeight(new[] { "usage" }));
         var reducedPanelSpec = MiniHomeLayout.Compute(
             false, true, 1920, 1080, MiniCardLayout.ComputeCardsHeight(new[] { "usage" }));
-        Check(reducedCardsSpec.Height == 777 && smallScreenReducedSpec.Height == 584 &&
-              reducedPanelSpec.Height == 896,
+        Check(reducedCardsSpec.Height == 807 && smallScreenReducedSpec.Height == 584 &&
+              reducedPanelSpec.Height == 926,
             "MiniHomeLayout uses dynamic card height, clamps to the screen and keeps panel height");
-        var smallSpec = MiniHomeLayout.Compute(false, true, 1920, 1080, 896, "small");
-        var largeSpec = MiniHomeLayout.Compute(false, true, 1920, 1080, 896, "large");
-        var largeCards = MiniHomeLayout.Compute(true, false, 1920, 1080, 896, "large");
+        var smallSpec = MiniHomeLayout.Compute(false, true, 1920, 1080, 926, "small");
+        var largeSpec = MiniHomeLayout.Compute(false, true, 1920, 1080, 926, "large");
+        var largeCards = MiniHomeLayout.Compute(true, false, 1920, 1080, 926, "large");
         Check(smallSpec.Width == 1076 && largeSpec.Width == 1076 &&
-              largeCards.Width == 436 && largeCards.Height == 896 &&
+              largeCards.Width == 436 && largeCards.Height == 926 &&
               MiniHomeLayout.CardsWidthFor("small") == 436 &&
               MiniHomeLayout.CardsWidthFor("large") == 436,
             "MiniHomeLayout ignores saved window size presets and keeps one fixed size");
@@ -8214,6 +8215,128 @@ internal static class Program
         catch (Exception ex)
         {
             Check(false, "power and hero stability test threw " + ex.GetType().Name + ": " + ex.Message);
+        }
+        finally
+        {
+            try { window?.Close(); } catch { }
+            try
+            {
+                if (existed && originalText is not null)
+                {
+                    string? dir = Path.GetDirectoryName(settingsPath);
+                    if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                    File.WriteAllText(settingsPath, originalText, new UTF8Encoding(false));
+                }
+                else if (!existed && File.Exists(settingsPath))
+                {
+                    File.Delete(settingsPath);
+                }
+            }
+            catch
+            {
+            }
+        }
+    }
+
+    private static void TestFlagSizingSpacing()
+    {
+        string settingsPath = SettingsStore.DefaultPath;
+        bool existed = File.Exists(settingsPath);
+        string? originalText = existed ? File.ReadAllText(settingsPath) : null;
+        MiniHomeWindow? window = null;
+        try
+        {
+            var baseSettings = SettingsStore.Load();
+            baseSettings.NewUiCardsExpanded = false;
+            baseSettings.MiniWindowLeft = null;
+            baseSettings.MiniWindowTop = null;
+            baseSettings.CardOrder = new List<string>();
+            baseSettings.HiddenCards = new List<string>();
+            baseSettings.AlwaysOnTop = false;
+            baseSettings.Hotkey = HotkeyLogic.DefaultText;
+            baseSettings.CloseToTray = false;
+            baseSettings.StartInTray = false;
+            baseSettings.WindowSize = "standard";
+            baseSettings.SearchText = "";
+            baseSettings.FavoritesOnly = false;
+            baseSettings.SelectedCountryCode = "";
+            SettingsStore.Save(baseSettings);
+
+            window = new MiniHomeWindow();
+            window.Show();
+            window.UpdateLayout();
+            window.ViewModel.ToggleCardsCommand.Execute(null);
+            window.UpdateLayout();
+            var now = new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero);
+            window.ViewModel.UpdateCards(MiniTestCardsUpdate(now, favoriteCount: 3));
+            window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Render);
+            window.UpdateLayout();
+            var recentCard = window.FindName("RecentCard") as System.Windows.Controls.Border;
+            var favoritesCard = window.FindName("FavoritesCard") as System.Windows.Controls.Border;
+            var cardFlags = new List<FlagIcon>();
+            if (recentCard is not null) cardFlags.AddRange(FindVisualChildren<FlagIcon>(recentCard));
+            if (favoritesCard is not null) cardFlags.AddRange(FindVisualChildren<FlagIcon>(favoritesCard));
+            cardFlags = cardFlags.Where(f => f.IsVisible && f.ActualWidth > 0 && f.ActualHeight > 0).ToList();
+            Check(recentCard is not null && favoritesCard is not null && cardFlags.Count >= 4 &&
+                  cardFlags.All(f => Math.Abs(f.ActualWidth - 36) <= 0.5 && Math.Abs(f.ActualHeight - 27) <= 0.5),
+                "recent and favorite card flags render at 36x27 with 4:3 aspect");
+            bool equalSpacing = cardFlags.Count > 0;
+            double worstDelta = 0;
+            foreach (var flag in cardFlags)
+            {
+                System.Windows.Controls.Button? tile = null;
+                System.Windows.DependencyObject? cursor = flag;
+                while (cursor is not null && tile is null)
+                {
+                    if (cursor is System.Windows.Controls.Button found) tile = found;
+                    cursor = System.Windows.Media.VisualTreeHelper.GetParent(cursor);
+                }
+                if (tile is null) { equalSpacing = false; continue; }
+                var stack = FindVisualChildren<System.Windows.Controls.StackPanel>(tile)
+                    .FirstOrDefault(s => s.Orientation == System.Windows.Controls.Orientation.Vertical);
+                if (stack is null) { equalSpacing = false; continue; }
+                var tileRect = BoundsInWindow(tile, window);
+                var stackRect = BoundsInWindow(stack, window);
+                double topGap = stackRect.Top - tileRect.Top;
+                double bottomGap = tileRect.Bottom - stackRect.Bottom;
+                worstDelta = Math.Max(worstDelta, Math.Abs(topGap - bottomGap));
+                if (topGap < 1 || Math.Abs(topGap - bottomGap) > 1.5) equalSpacing = false;
+            }
+            Check(equalSpacing, "recent and favorite tile content has equal top and bottom spacing [delta=" + worstDelta + "]");
+
+            window.ViewModel.PanelCommand.Execute(null);
+            window.UpdateLayout();
+            var sample = BuildServerPanelSample(now);
+            window.ServerPanel.UpdateSource(sample.Targets, sample.Names, sample.Infos, sample.Records, now);
+            window.UpdateLayout();
+            window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Render);
+            window.UpdateLayout();
+            var serverList = window.FindName("ServerList") as System.Windows.Controls.ListBox;
+            var flatFlags = serverList is null
+                ? new List<FlagIcon>()
+                : FindVisualChildren<FlagIcon>(serverList)
+                    .Where(f => f.IsVisible && f.ActualWidth > 0 && f.ActualHeight > 0)
+                    .ToList();
+            Check(flatFlags.Count >= 1 &&
+                  flatFlags.All(f => Math.Abs(f.ActualWidth - 30) <= 0.5 && Math.Abs(f.ActualHeight - 22) <= 0.5),
+                "server list flags render at 30x22");
+            window.ServerPanel.SetTreeView(true);
+            window.UpdateLayout();
+            window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Render);
+            window.UpdateLayout();
+            var treeFlags = serverList is null
+                ? new List<FlagIcon>()
+                : FindVisualChildren<FlagIcon>(serverList)
+                    .Where(f => f.IsVisible && f.ActualWidth > 0 && f.ActualHeight > 0)
+                    .ToList();
+            Check(treeFlags.Count == 0 || treeFlags.All(f =>
+                    (Math.Abs(f.ActualWidth - 28) <= 0.5 && Math.Abs(f.ActualHeight - 21) <= 0.5) ||
+                    (Math.Abs(f.ActualWidth - 30) <= 0.5 && Math.Abs(f.ActualHeight - 22) <= 0.5)),
+                "tree group flags keep a 4:3 aspect");
+        }
+        catch (Exception ex)
+        {
+            Check(false, "flag sizing test threw " + ex.GetType().Name + ": " + ex.Message);
         }
         finally
         {
