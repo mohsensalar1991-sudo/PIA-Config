@@ -4990,15 +4990,16 @@ internal static class Program
             "MiniCardLayout lowers height for hidden cards and stops at the minimum");
         var normalizedCards = MiniCardLayout.NormalizeOrder(new[] { "usage", "unknown", "USAGE", "ip", "selected" });
         Check(normalizedCards.Count == 5 && normalizedCards[0] == "usage" &&
-              normalizedCards.Skip(1).SequenceEqual(new[] { "protection", "server", "recent", "favorites" }) &&
+              normalizedCards.Skip(1).SequenceEqual(new[] { "server", "protection", "recent", "favorites" }) &&
               MiniCardLayout.NormalizeHidden(new[] { "IP ", "bogus", "ip", "selected" }).SequenceEqual(new[] { "server" }) &&
               MiniCardLayout.IsVisible("server", new[] { "usage" }) &&
               MiniCardLayout.IsVisible("ip", new[] { "usage" }) &&
               !MiniCardLayout.IsVisible("selected", new[] { "server" }) &&
               !MiniCardLayout.IsVisible("usage", new[] { "usage" }),
             "MiniCardLayout normalizes order, hidden keys, legacy aliases and visibility");
-        var movedCards = MiniCardLayout.Move("server", -1, normalizedCards);
-        Check(movedCards.IndexOf("server") == movedCards.IndexOf("protection") - 1 &&
+        var movedCards = MiniCardLayout.Move("server", -1, MiniCardLayout.DefaultOrder);
+        Check(movedCards.IndexOf("server") == 0 && movedCards[1] == "protection" &&
+              MiniCardLayout.Move("server", 1, MiniCardLayout.DefaultOrder).IndexOf("server") == 2 &&
               MiniCardLayout.Move("ip", 1, normalizedCards).IndexOf("server") == normalizedCards.IndexOf("server") + 1 &&
               MiniCardLayout.Move("usage", -1, normalizedCards).SequenceEqual(normalizedCards) &&
               MiniCardLayout.Move("unknown", 1, normalizedCards).SequenceEqual(normalizedCards),
@@ -5626,6 +5627,11 @@ internal static class Program
                     .Where(t => t.Text.Contains("Stream+", StringComparison.Ordinal) &&
                                 t.Visibility == System.Windows.Visibility.Visible)
                     .ToList();
+            Console.WriteLine("CARDDBG card=" + cardRect + " title=" + titleRect + " dot=" + dotRect +
+                " flag=" + flagRect + " name=" + nameRect + " ping=" + pingRect +
+                " flagSize=" + flag?.ActualWidth + "x" + flag?.ActualHeight +
+                " dotSize=" + statusDot?.ActualWidth + "x" + statusDot?.ActualHeight +
+                " badge=" + streamBadge?.Visibility + " stream=" + streamTexts.Count);
             Check(cardRect.Width > 300 && titleRect.Width > 0 &&
                   Math.Abs((cardRect.Right - 8) - titleRect.Right) <= 3 &&
                   titleRect.Left + titleRect.Width / 2 > cardMidX &&
