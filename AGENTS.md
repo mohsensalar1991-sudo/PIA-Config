@@ -1,9 +1,10 @@
 # AGENTS.md — instructions for agents working on PIA-Config
 
 PiaConfig is a Windows desktop app (C# / WPF on .NET 10 LTS) under `desktop/`, distributed as a
-self-contained win-x64 build and installed with `Setup.exe`. Read `desktop/README.md`,
-`desktop/GUIDE.md`, `desktop/THIRDPARTY.md` and the design documents in `desktop/design/` before
-making changes.
+self-contained win-x64 build and installed with `Setup.exe`. **Read `docs/PROJECT_CONTEXT.md`
+first** (context, version, branches, limits and document index), then `DEVELOPMENT_WORKFLOW.md`
+(development and release workflow), `desktop/README.md`, `desktop/GUIDE.md`,
+`desktop/THIRDPARTY.md` and the design documents in `desktop/design/` before making changes.
 
 ## Branch and release rules
 
@@ -16,6 +17,10 @@ making changes.
   a short imperative subject; each logical change in its own commit.
 - **Approval gate:** stop at the end of each requested item and report; do not start later phases
   unless the owner asks.
+- **Development workflow:** follow `DEVELOPMENT_WORKFLOW.md` (recovery point before changes, work
+  only in `dev/*`, no tag or release before v2.0.0, pre-releases and stable releases per that
+  document, never delete or rewrite stable tags/releases, no force push, update
+  `docs/BUGS.md`, `docs/ARCHITECTURE.md` and CHANGELOG with every code change).
 
 ## Layout and stack
 
@@ -26,9 +31,12 @@ making changes.
 - `desktop/phase0/`, `desktop/phase1/`, `desktop/testing/` — feasibility and integration harnesses and
   their reports.
 - `desktop/docs/` — internal documents; `desktop/design/` — design references and handoff.
+- `docs/` — current project documents (`PROJECT_CONTEXT.md`, `ARCHITECTURE.md`, `BUGS.md`,
+  `TESTING.md`, `AUDIT.md`) and `docs/history/`; `DEVELOPMENT_WORKFLOW.md` is the development and
+  release policy.
 - `desktop/tools/` — build-time helpers for the app icon and flags.
-- The repo root holds only `README.md`, `LICENSE`, `AGENTS.md`, `.gitignore`, `.gitattributes`,
-  `.github/` and `desktop/`.
+- The repo root holds `README.md`, `LICENSE`, `AGENTS.md`, `DEVELOPMENT_WORKFLOW.md`, `docs/`,
+  `.gitignore`, `.gitattributes`, `.github/` and `desktop/`.
 - Do not introduce a new dependency, package, framework or build tool unless the task needs it; when
   a third-party asset or binary is added, record its source URL, pinned version/commit, SHA-256 and
   license in `desktop/THIRDPARTY.md` and check hashes in CI/build.
