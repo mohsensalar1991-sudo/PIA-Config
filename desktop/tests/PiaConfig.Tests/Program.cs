@@ -4666,9 +4666,9 @@ internal static class Program
         var neutral = FlagIconProvider.GetNeutral() as System.Windows.Media.Imaging.BitmapSource;
         var unknown = FlagIconProvider.GetFlag("zz") as System.Windows.Media.Imaging.BitmapSource;
         Check(neutral is not null && unknown is not null &&
-              neutral.PixelWidth == 48 && neutral.PixelHeight == 36 &&
-              unknown.PixelWidth == 48 && unknown.PixelHeight == 36,
-            "FlagIconProvider neutral icon loads for unknown codes");
+              neutral.PixelWidth == 320 && neutral.PixelHeight == 213 &&
+              unknown.PixelWidth == 320 && unknown.PixelHeight == 213,
+            "FlagIconProvider neutral icon loads at 320x213 for unknown codes");
         var us = FlagIconProvider.GetFlag(" us ") as System.Windows.Media.Imaging.BitmapSource;
         Check(us is not null && us.PixelWidth == 320 && us.PixelHeight > 0,
             "FlagIconProvider trims and resolves known country codes");
