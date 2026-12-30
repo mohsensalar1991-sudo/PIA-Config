@@ -122,6 +122,7 @@ public partial class MiniHomeWindow : Window
     {
         _tray = tray;
         InitializeComponent();
+        StartupTiming.Mark("xaml");
         var settings = SettingsStore.Load();
         ApplyThemeResources(settings.ThemeMode);
         ApplyCardLayout(settings);
@@ -132,6 +133,7 @@ public partial class MiniHomeWindow : Window
 
         var windowIcon = UiTheme.LoadWindowIcon();
         if (windowIcon is not null) Icon = windowIcon;
+        StartupTiming.Mark("theme");
         foreach (var button in new[] { MinimizeButton, MaximizeButton, CloseButton, PanelButton, CardsLayoutButton, ThemeToggleButton })
         {
             System.Windows.Shell.WindowChrome.SetIsHitTestVisibleInChrome(button, true);
@@ -141,6 +143,7 @@ public partial class MiniHomeWindow : Window
 
         _healthStore = ServerHealthStore.Load();
         LoadTargetsFromCache();
+        StartupTiming.Mark("cache");
         try
         {
             if (SettingsStore.MigrateFavorites(settings, _allTargets))
@@ -155,6 +158,7 @@ public partial class MiniHomeWindow : Window
         {
             AppLog.Warn("PC-8308", "mini home favorite migration failed: " + ex.GetType().Name);
         }
+        StartupTiming.Mark("favMigrate");
         _serverPanel = new ServerPanelViewModel(
             settings,
             refreshList: RefreshTargetsAsync,
@@ -169,6 +173,7 @@ public partial class MiniHomeWindow : Window
         };
         ServersContent.DataContext = _serverPanel;
         SyncServerPanelSource(DateTimeOffset.UtcNow, settings);
+        StartupTiming.Mark("panel");
         _accountPanel = new AccountPanelViewModel();
         _eventsPanel = new EventsPanelViewModel();
         _settingsPanel = new SettingsPanelViewModel(
@@ -190,6 +195,7 @@ public partial class MiniHomeWindow : Window
         EventsContent.DataContext = _eventsPanel;
         SettingsContent.DataContext = _settingsPanel;
         SyncAccountPanel(DateTimeOffset.UtcNow);
+        StartupTiming.Mark("account");
         _viewModel = new MiniHomeViewModel(
             AppPaths.Version,
             connect: ConnectQuickAsync,
@@ -207,6 +213,7 @@ public partial class MiniHomeWindow : Window
         TaskbarItemInfo = _taskbarItemInfo;
         SourceInitialized += OnWindowSourceInitialized;
         ApplyLayout(initial: true, settings.MiniWindowLeft, settings.MiniWindowTop);
+        StartupTiming.Mark("layout");
 
         _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _timer.Tick += (_, _) =>

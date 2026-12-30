@@ -111,11 +111,64 @@ jobs:
         run: |
           $exe = Join-Path $PWD 'desktop\src\PiaConfig\bin\Release\net10.0-windows\PiaConfig.exe'
           if (-not (Test-Path $exe)) { throw "missing $exe" }
+          Add-Type @"
+          using System;
+          using System.Runtime.InteropServices;
+          using System.Text;
+          public static class WinWait {
+            public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+            [DllImport("user32.dll")] static extern bool EnumWindows(EnumWindowsProc cb, IntPtr lParam);
+            [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+            [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hWnd);
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr hWnd, StringBuilder sb, int max);
+            public static IntPtr FindWpfWindow(uint pid) {
+              IntPtr found = IntPtr.Zero;
+              EnumWindows((h, l) => {
+                uint p; GetWindowThreadProcessId(h, out p);
+                if (p != pid || !IsWindowVisible(h)) return true;
+                var sb = new StringBuilder(256); GetClassName(h, sb, sb.Capacity);
+                if (sb.ToString().StartsWith("HwndWrapper")) { found = h; return false; }
+                return true;
+              }, IntPtr.Zero);
+              return found;
+            }
+          }
+          "@
+          $dataDir = Join-Path $env:ProgramData 'PiaConfig'
+          if (Test-Path -LiteralPath $dataDir) { Remove-Item -LiteralPath $dataDir -Recurse -Force -ErrorAction SilentlyContinue }
+          New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
+          $regions = @()
+          for ($r = 0; $r -lt 120; $r++) {
+            $servers = @()
+            for ($s = 0; $s -lt 5; $s++) {
+              $servers += [ordered]@{ ip = "10.$r.$s.1"; cn = "Server-$($r * 5 + $s + 1)"; port = 1338 }
+            }
+            $regions += [ordered]@{
+              id = "region_$r"; name = "Region $r City $r"; country = 'US'; geo = $true
+              servers = [ordered]@{ awg = $servers }
+            }
+          }
+          $raw = [ordered]@{ regions = $regions } | ConvertTo-Json -Depth 8 -Compress
+          [System.IO.File]::WriteAllText((Join-Path $dataDir 'serverlist-v7.json'), $raw, [System.Text.UTF8Encoding]::new($false))
+          [System.IO.File]::WriteAllText((Join-Path $dataDir 'serverlist-v7.json.meta.json'), ('{"fetchedAtUtc":"' + (Get-Date).ToUniversalTime().ToString('o') + '"}'), [System.Text.UTF8Encoding]::new($false))
+          $sw = [System.Diagnostics.Stopwatch]::StartNew()
           $p = Start-Process -FilePath $exe -PassThru
-          Start-Sleep -Seconds 5
+          $windowMs = -1
+          while ($sw.ElapsedMilliseconds -lt 30000) {
+            Start-Sleep -Milliseconds 25
+            if ($p.HasExited) { throw ("tray app exited early with code " + $p.ExitCode) }
+            if ([WinWait]::FindWpfWindow([uint32]$p.Id) -ne [IntPtr]::Zero) { $windowMs = $sw.ElapsedMilliseconds; break }
+          }
+          Write-Host ("STARTUP window_ms=" + $windowMs)
+          Start-Sleep -Seconds 2
           if ($p.HasExited) { throw ("tray app exited early with code " + $p.ExitCode) }
           Stop-Process -Id $p.Id -Force
-          Write-Host 'tray app stayed alive for 5s'
+          $logPath = Join-Path $dataDir 'logs\pia-config.log'
+          if (Test-Path -LiteralPath $logPath) {
+            Get-Content -LiteralPath $logPath -Tail 40 | Select-String 'PC-8300' | ForEach-Object { Write-Host $_.Line }
+          }
+          if ($windowMs -lt 0 -or $windowMs -gt 15000) { throw ("tray window did not open in time: " + $windowMs + "ms") }
+          Write-Host ("tray app stayed alive for 2s after window opened in " + $windowMs + "ms")
       - name: Compiler dead-code diagnostics (report only)
         continue-on-error: true
         shell: pwsh

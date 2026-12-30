@@ -39,8 +39,8 @@ public sealed class TrayController : IDisposable
     private readonly List<Drawing.Bitmap> _trayMenuImages = new();
     private readonly WF.Timer _timer;
     private readonly WF.Timer _blinkTimer;
-    private readonly Drawing.Font _trayFont;
-    private readonly Drawing.Font _trayFontBold;
+    private Drawing.Font? _trayFont;
+    private Drawing.Font? _trayFontBold;
     private Drawing.Icon? _currentIcon;
     private TrayVisualState? _currentVisual;
     private bool _currentIconAlternate;
@@ -78,10 +78,9 @@ public sealed class TrayController : IDisposable
     public TrayController(Dispatcher dispatcher)
     {
         _dispatcher = dispatcher;
-        _trayFont = CreateTrayFont(Drawing.FontStyle.Regular);
-        _trayFontBold = CreateTrayFont(Drawing.FontStyle.Bold);
-        _menu = new WF.ContextMenuStrip { RightToLeft = WF.RightToLeft.Yes, Font = _trayFont, ShowImageMargin = false };
-        _menu.Renderer = new TrayMenuRenderer(TrayMenuPalette.FromSettings());
+        _trayFont = null;
+        _trayFontBold = null;
+        _menu = new WF.ContextMenuStrip { RightToLeft = WF.RightToLeft.Yes, ShowImageMargin = false };
         _menu.Opening += (_, _) =>
         {
             try
@@ -248,8 +247,19 @@ public sealed class TrayController : IDisposable
         return country.Length > 0 ? country : MainLogic.CleanRegionName(status.Region ?? "");
     }
 
+    private void EnsureTrayFonts()
+    {
+        if (_trayFont is null)
+        {
+            _trayFont = CreateTrayFont(Drawing.FontStyle.Regular);
+            _trayFontBold = CreateTrayFont(Drawing.FontStyle.Bold);
+            _menu.Font = _trayFont;
+        }
+    }
+
     private void BuildMenu()
     {
+        EnsureTrayFonts();
         _menu.Items.Clear();
         foreach (var image in _trayMenuImages)
         {
@@ -275,7 +285,7 @@ public sealed class TrayController : IDisposable
                 case TrayMenuEntryKind.Label:
                 {
                     var label = MenuItem(entry.Text, false, entry.Tag);
-                    label.Font = _trayFont;
+                    label.Font = _trayFont!;
                     _menu.Items.Add(label);
                     break;
                 }
@@ -336,7 +346,7 @@ public sealed class TrayController : IDisposable
 
     private WF.ToolStripMenuItem MenuItem(string text, bool enabled = true, string tag = "")
     {
-        return new WF.ToolStripMenuItem(text) { Enabled = enabled, Font = _trayFont, Tag = tag };
+        return new WF.ToolStripMenuItem(text) { Enabled = enabled, Font = _trayFont!, Tag = tag };
     }
 
     private Drawing.Bitmap? TryLoadTrayFlag(string countryCode)
@@ -492,17 +502,20 @@ public sealed class TrayController : IDisposable
     private void CreateAndShowWindow(bool showLog, bool showLogin)
     {
         var created = new MiniHomeWindow(this);
+        StartupTiming.Mark("windowCtor");
         _window = created;
         created.Closed += (_, _) =>
         {
             if (ReferenceEquals(_window, created)) _window = null;
         };
         created.Show();
+        StartupTiming.Mark("windowShow");
         if (showLog) created.ShowEventsPage();
         if (showLogin) created.ShowAccountPage();
         created.Activate();
         var handle = new WindowInteropHelper(created).Handle;
         if (handle != IntPtr.Zero) SetForegroundWindow(handle);
+        StartupTiming.Mark("windowActivate");
     }
 
     public TrayUiSnapshot GetUiSnapshot()
@@ -1424,8 +1437,8 @@ public sealed class TrayController : IDisposable
         _trayMenuImages.Clear();
         try { _currentIcon?.Dispose(); } catch { }
         _currentIcon = null;
-        try { _trayFont.Dispose(); } catch { }
-        try { _trayFontBold.Dispose(); } catch { }
+        try { _trayFont?.Dispose(); } catch { }
+        try { _trayFontBold?.Dispose(); } catch { }
     }
 
     private sealed class TrayMenuColorTable : WF.ProfessionalColorTable

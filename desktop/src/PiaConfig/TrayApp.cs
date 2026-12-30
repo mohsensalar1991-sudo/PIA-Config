@@ -8,6 +8,7 @@ public static class TrayApp
 
     public static int Run()
     {
+        StartupTiming.Reset();
         using var mutex = new Mutex(true, "Local\\PiaConfigTrayInstance", out bool createdNew);
         if (!createdNew)
         {
@@ -25,9 +26,8 @@ public static class TrayApp
         RegisteredWaitHandle? showWait = null;
         app.Startup += (_, _) =>
         {
-            try { SettingsStore.MigrateFavoritesFromCache(); }
-            catch (Exception ex) { AppLog.Warn("PC-8316", "favorite migration failed: " + ex.GetType().Name); }
             controller = new TrayController(app.Dispatcher);
+            StartupTiming.Mark("controller");
             showWait = ThreadPool.RegisterWaitForSingleObject(showEvent, (_, _) =>
             {
                 try { app.Dispatcher.BeginInvoke(new Action(() => controller?.ShowMainWindow())); } catch { }
@@ -36,7 +36,22 @@ public static class TrayApp
             bool showWindowOnStart = true;
             try { showWindowOnStart = !SettingsStore.Load().StartInTray; }
             catch { }
+            StartupTiming.Mark("settings");
             if (showWindowOnStart) controller?.ShowMainWindow();
+            StartupTiming.Mark("windowReady");
+            var startupSummary = StartupTiming.Summary();
+            _ = Task.Run(() =>
+            {
+                try { AppLog.Info("PC-8300", "startup timing " + startupSummary); }
+                catch { }
+            });
+            // Favorites migration does not need to block the first window paint; the window itself
+            // also migrates favorites against the cached server list during construction.
+            app.Dispatcher.BeginInvoke(new Action(() =>
+            {
+                try { SettingsStore.MigrateFavoritesFromCache(); }
+                catch (Exception ex) { AppLog.Warn("PC-8316", "favorite migration failed: " + ex.GetType().Name); }
+            }), System.Windows.Threading.DispatcherPriority.Background);
             _ = Task.Run(() => RunStartupRecoveryAsync());
             // Refresh the server list cache in the background on app start; never blocks the UI.
             _ = Task.Run(async () =>
