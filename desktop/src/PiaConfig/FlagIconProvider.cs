@@ -4,7 +4,7 @@ using System.Windows.Media.Imaging;
 namespace PiaConfig;
 
 /// <summary>
-/// Loads the embedded high-resolution flag-icons PNG for a server-list country code. Unknown or
+/// Loads the embedded high-resolution country-flag-icons PNG for a server-list country code. Unknown or
 /// malformed codes return the neutral placeholder icon instead of failing.
 /// </summary>
 public static class FlagIconProvider

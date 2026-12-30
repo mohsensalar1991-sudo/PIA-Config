@@ -32,12 +32,36 @@ WPF resources; 119 country codes + `neutral.png`):
 
 | Files | Source | Version / commit | SHA-256 | License |
 |---|---|---|---|---|
-| `Flags/*.png` (119 country codes + `neutral.png`) | نامشخص | نامشخص | committed in `desktop/src/PiaConfig/Flags/` (added directly by the owner; commits `247a851` to `1243ebe`) | نامشخص |
+| `Flags/*.png` (119 country codes + `neutral.png`) | https://github.com/catamphetamine/country-flag-icons | version/commit not recorded (files added by the owner; commits `247a851` to `1243ebe`) | committed in `desktop/src/PiaConfig/Flags/` | MIT |
 
-Note: an earlier flag set was generated from `https://github.com/lipis/flag-icons`
-(`flags/4x3/*.svg`, v7.10.0, commit `a5c42303493da4afb43613011795c7910e115e0e`, MIT) by a
-flag-generation script that has since been removed. The current files were uploaded by the owner
-and their source and license are not recorded in this repository (نامشخص).
+The flag PNGs in `desktop/src/PiaConfig/Flags/` come from
+`https://github.com/catamphetamine/country-flag-icons` (MIT). The complete license text below is
+copied from the `LICENSE` file in that repository (master branch):
+
+```
+(The MIT License)
+
+Copyright (c) 2020 @catamphetamine <purecatamphetamine@gmail.com>
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+'Software'), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
 
 Build-time only (not shipped in the app): Inno Setup 6.7.1 (`https://jrsoftware.org/isinfo.php`,
 preinstalled on `windows-latest`) compiles `desktop/setup/PiaConfig.iss` into `Setup.exe`;

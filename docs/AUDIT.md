@@ -48,8 +48,9 @@
 
 ## موردهای نامطمئن باقی مانده
 
-- منبع و مجوز پرچم های فعلی `desktop/src/PiaConfig/Flags/` در `desktop/THIRDPARTY.md` «نامشخص»
-  است؛ این فایل ها را مالک مستقیما در گیت گذاشته است.
+- منبع و مجوز پرچم های فعلی `desktop/src/PiaConfig/Flags/` اکنون در `desktop/THIRDPARTY.md` ثبت شده
+  است: `https://github.com/catamphetamine/country-flag-icons` با مجوز MIT و متن کامل مجوز. ابزار
+  `make-flags` و workflow تولید پرچم در مخزن وجود ندارند (قبلا حذف شده بودند).
 - `desktop/design/FEATURE-IDEAS.md` و `PiaConfig-HANDOFF.md` اسناد طراحی/تاریخی هستند و در
   build/workflow ارجاعی ندارند؛ نگه داشته شدند.
 - `desktop/docs/` پس از انتقال خالی شد و در گیت وجود ندارد.

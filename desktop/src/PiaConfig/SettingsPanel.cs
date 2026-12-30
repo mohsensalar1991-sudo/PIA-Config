@@ -330,7 +330,7 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
         MainLogic.Ltr("wintun.dll") + " — " + MainLogic.Ltr("WireGuard") + " " + MainLogic.Ltr("(GPL-2.0)"),
         MainLogic.Ltr("wireproxy-awg.exe") + " — تست سلامت و سرعت",
         MainLogic.Ltr("Vazirmatn") + " — فونت فارسی " + MainLogic.Ltr("(SIL OFL)"),
-        MainLogic.Ltr("flag-icons") + " — پرچم کشورها " + MainLogic.Ltr("(MIT)"),
+        MainLogic.Ltr("country-flag-icons") + " — پرچم کشورها " + MainLogic.Ltr("(MIT)"),
     };
 
     public string BypassNoteText => "موتور Bypass هنوز انتخاب نشده است؛ این بخش بر اساس سند امکان سنجی طراحی شده است.";

@@ -277,7 +277,7 @@
 | `Themes/ThemeColorsDark.xaml` | رنگ تم تیره | متغیرهای رنگ تم تیره | — |
 | `app.ico` | آیکون | آیکون برنامه و نصب کننده (تولید با `make-icon.ps1`) | — |
 | `Fonts/Vazirmatn-*.ttf` و `OFL.txt` | فونت | فونت فارسی همراه برنامه (v33.003، SIL OFL) | — |
-| `Flags/*.png` | پرچم ها | 119 پرچم کشور + `neutral.png` (جایگزین شده توسط مالک)، ابعاد 320x213 | — |
+| `Flags/*.png` | پرچم ها | 119 پرچم کشور + `neutral.png` از `country-flag-icons` (MIT)، ابعاد 320x213 | — |
 
 ## جدول تست ها، ابزارها و اسکریپت ها
 
@@ -334,7 +334,7 @@
 | `wireproxy-awg.exe` | پروکسی userspace AWG | v1.0.18، کامیت `84f4795ea76f9c3168a61e478d0fe0e5c3238308`، SHA-256 `3e59b2c518cf2402f8d858caf977205dfa9277703eddb266a34395c93674bbec` | تست سلامت/سرعت بدون قطع تونل | ISC |
 | `ca.rsa.4096.crt` | گواهی CA پیا | SHA-256 `32e9b1d1433ea97614f2a14c6e358e3f57c0570cc9f6b2ee812699ba696c66ab` | بررسی TLS سرورهای پیا | MIT، pia-foss/manual-connections |
 | فونت های Vazirmatn | فونت رابط | v33.003 (Regular/Medium/Bold) | جاسازی در برنامه | SIL OFL 1.1 |
-| `Flags/*.png` | پرچم کشورها | منبع و مجوز نامشخص (119 کشور + neutral، 320x213؛ جایگزین شده توسط مالک) | نمایش پرچم | نامشخص |
+| `Flags/*.png` | پرچم کشورها | `https://github.com/catamphetamine/country-flag-icons` (119 کشور + neutral، 320x213؛ MIT، متن مجوز در `desktop/THIRDPARTY.md`) | نمایش پرچم | MIT |
 | .NET 10 LTS | پلتفرم اجرا | `net10.0-windows`، SDK 10.0.x در CI؛ publish self-contained | build و اجرا | — |
 | WPF / WindowsForms | UI | همراه .NET 10 | پنجره و tray | — |
 | Inno Setup | ساخت نصب کننده | 6.7.1 (پیش نصب روی windows-latest) | build-time | Inno Setup |

@@ -30,3 +30,6 @@
 - گزارش فاز ۹ (0.11.2، ۲۰۲۶-۱۲-۳۰) در `docs/TESTING.md` و `docs/BUGS.md` ثبت شد.
 - `docs/PROJECT_CONTEXT.md`، `docs/ARCHITECTURE.md` و `DEVELOPMENT_WORKFLOW.md` با نسخه `2.0.0`
   به روز شدند.
+- منبع پرچم ها به `https://github.com/catamphetamine/country-flag-icons` (MIT) با متن کامل مجوز
+  در `desktop/THIRDPARTY.md` ثبت شد، ورودی قدیمی `flag-icons` حذف شد، متن «درباره» برنامه به
+  `country-flag-icons` تغییر کرد و کندی باز شدن پنجره به عنوان باگ باز `PC-BUG-0022` ثبت شد.
