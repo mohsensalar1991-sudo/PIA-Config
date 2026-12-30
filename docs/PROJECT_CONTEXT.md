@@ -13,7 +13,7 @@ Access (PIA) با حساب کاربری خود کاربر است. برنامه �
 
 ## نسخه
 
-- نسخه فعلی: `0.11.2` (منبع: `desktop/src/PiaConfig/PiaConfig.csproj`،
+- نسخه فعلی: `2.0.0` (منبع: `desktop/src/PiaConfig/PiaConfig.csproj`،
   `desktop/src/PiaConfig/app.manifest` و مقدار پیش فرض `desktop/setup/PiaConfig.iss`).
 - نسخه در رابط از `AppPaths.Version` خوانده می شود و در کد UI ثابت نوشته نمی شود.
 
@@ -34,14 +34,16 @@ Access (PIA) با حساب کاربری خود کاربر است. برنامه �
 ## وضعیت فعلی (از گزارش ها و کد)
 
 - رابط XAML/MVVM (`MiniHomeWindow`) تنها رابط است؛ پنجره قدیم در نسخه 0.10.0 حذف شد.
-- آخرین نسخه تست شده روی تونل واقعی PIA: `0.9.3` (گزارش فاز ۸، ۲۰۲۶-۱۲-۲۸). از 0.9.4 تا
-  0.11.2 فقط تست های واحد/رندر/CI/نصب و smoke اجرا شده است.
+- آخرین نسخه تست شده روی تونل واقعی PIA: `0.11.2` (گزارش فاز ۹، ۲۰۲۶-۱۲-۳۰): همه موارد PASS شد
+  به جز `test4` با `yerevan` که به دلیل یک سرور AWG بودن BLOCKED و با `tr` PASS شد. نسخه فعلی
+  `2.0.0` فقط تست های واحد/رندر/CI/نصب و smoke دارد و روی تونل واقعی تست نشده است.
 - CI فعلی روی `windows-latest` این ها را اجرا می کند:
   `ci.yml` (بررسی syntax پایتون/PowerShell، dry-run فاز ۴، smoke ایمنی، فایل های لازم و فایل های
-  حساس)، `desktop-build.yml` (build، تست واحد، شبکه بومی، اسکرین شات ها و smoke tray)،
-  `desktop-setup-build.yml` (ساخت `Setup.exe`، اسکن Defender و smoke نصب/حذف) و
-  `phase0-verify.yml` (تایید بازیابی بدون رمز از `desktop/build/`). `make-icon.yml` هم برای
-  تولید آیکون باقی است.
+  حساس)، `desktop-build.yml` (build، تست واحد، شبکه بومی، اسکرین شات ها، اندازه گیری زمان باز شدن
+  پنجره و smoke tray)، `desktop-setup-build.yml` (ساخت `Setup.exe`، اسکن Defender و smoke
+  نصب/حذف) و `phase0-verify.yml` (تایید بازیابی بدون رمز از `desktop/build/`). `desktop-build` و
+  `desktop-setup-build` روی `main` هم با push اجرا می شوند. `make-icon.yml` هم برای تولید آیکون
+  باقی است.
 - workflowهای نیازمند رازهای `PIA_USER`/`PIA_PASS` (`phase0.yml`، `phase1.yml`،
   `setup-integration.yml`) و ابزارهای فقط آن ها حذف شدند؛ تست تونل واقعی اکنون اجرای دستی روی
   ویندوز با watchdog ایمنی است.
@@ -51,6 +53,10 @@ Access (PIA) با حساب کاربری خود کاربر است. برنامه �
   `neutral.png`)؛ منبع و مجوز آن ها در `desktop/THIRDPARTY.md` «نامشخص» ثبت شده و تست ابعاد
   پرچم ها با 320x213 هماهنگ است. ابزار/workflow تولید پرچم حذف شد تا پرچم ها بازنویسی نشوند.
 - طرح `PHASE0.2C-DESIGN.md` در `docs/history/PHASE0.2C-DESIGN.md` نگهداری می شود.
+- تغییرات `2.0.0`: رفع BUG-001 (`PC-BUG-0021`، جلوگیری از lease یتیم در قطع هم زمان)، نمایش IP
+  عمومی فعلی با کوئری تازه بعد از قطع اتصال، اندازه گیری و کاهش کارهای شروع پیش از نمایش پنجره
+  (`PC-8300`) و اجرای workflowهای دسکتاپ روی `main`؛ گزارش فاز ۹ هم در `docs/TESTING.md` و
+  `docs/BUGS.md` ثبت شد.
 
 ## محدودیت ها
 
@@ -71,7 +77,8 @@ Access (PIA) با حساب کاربری خود کاربر است. برنامه �
 
 ## کارهای بعدی (ثبت شده در گزارش ها)
 
-- اجرای دستی تست تونل واقعی روی نسخه فعلی (0.11.2) و اسکریپت های phase4.
+- اجرای دستی تست تونل واقعی روی نسخه فعلی (2.0.0) و اسکریپت های phase4 (فاز ۹ روی 0.11.2 PASS
+  شد).
 - اجرای طرح تست `docs/history/PHASE0.2C-DESIGN.md` (گروه های A تا F؛ بخشی نیازمند VM و برخی
   BLOCKED است).
 - تایید چشمی رابط در مقیاس 100/125/150 درصد و بررسی دیالوگ ها، منوها و پاپ آپ ها.
@@ -109,6 +116,7 @@ Access (PIA) با حساب کاربری خود کاربر است. برنامه �
 | `docs/ARCHITECTURE.md` | جریان اتصال/قطع/مانیتور/watchdog/پاک سازی/نصب و جدول فایل ها |
 | `docs/BUGS.md` | فهرست باگ ها با شناسه، علت، اصلاح و وضعیت |
 | `docs/TESTING.md` | چک لیست تست دستی و سابقه تست های CI/ایجنت/کاربر/ادعای کد |
+| `docs/CHANGELOG.md` | تاریخچه تغییرات برنامه دسکتاپ (از `2.0.0`) |
 | `docs/AUDIT.md` | بازرسی فایل ها و پوشه ها و ساختار فعلی |
 | `docs/USER-GUIDE-FA.md` | راهنمای ساده فارسی برای کاربران |
 | `docs/BYPASS-FEASIBILITY.md` | گزارش امکان سنجی Bypass |
@@ -120,7 +128,7 @@ Access (PIA) با حساب کاربری خود کاربر است. برنامه �
 | `desktop/build/` | `prepare_binaries.ps1`، `ca.rsa.4096.crt`، `verify-phase0.ps1`، `compose_recovery_report.py`، `watchdog.ps1`، `verify-trigger.txt` و `results/` |
 | `desktop/testing/README.md` | ابزارهای تست دستی (snapshot شبکه، mutex، watchdog ایمنی) |
 | `desktop/testing/phase4/README.md` | تست های تونل واقعی فاز ۴ و تسک ایمنی |
-| `desktop/testing/reports/فاز*.md` | گزارش تست های ویندوز واقعی فازهای ۱ تا ۸ |
+| `desktop/testing/reports/فاز*.md` | گزارش تست های ویندوز واقعی فازهای ۱ تا ۹ |
 | `desktop/design/PiaConfig-HANDOFF.md` و `FEATURE-IDEAS.md` | سند تحویل طراحی و فهرست ایده ها/وضعیت |
 | `desktop/design/PiaConfig-Design-v6_1.html` | مرجع طراحی فعلی (CI از آن اسکرین شات می سازد) |
 | `docs/history/desktop-docs/` | گزارش ها و طرح های قدیمی رابط (FEATURE-STATUS، FINAL-ROADMAP-REPORT، UI-PARITY، UI-REWRITE-PLAN، DESIGN-GAP، UI-FIX-*، REVIEW-0.8.2، HOME-PAGE-DESIGNS، PROPOSALS) |

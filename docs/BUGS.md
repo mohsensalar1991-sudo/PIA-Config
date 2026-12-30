@@ -258,7 +258,7 @@
 - کاشف: بازبینی کد
 - علت: در طرح 0.7.0، `RemoveWatchdogTask` بدون شرط بعد از `StopTunnelAndApp` اجرا می شد و
   نصب/حذف با وجود پاکسازی ناقص ادامه می داد؛ همچنین ثبت دوباره تسک watchdog در نصب وجود نداشت.
-- اصلاح: در `PiaConfig.iss` فعلی (0.11.2) رفتار عوض شده است: در `TunnelIncomplete` نصب/ارتقا و
+- اصلاح: در `PiaConfig.iss` فعلی (2.0.0) رفتار عوض شده است: در `TunnelIncomplete` نصب/ارتقا و
   حذف متوقف می شوند و فایل های بازیابی/تسک حفظ می شوند؛ `RemoveWatchdogTask` فقط بعد از پاکسازی
   کامل اجرا می شود و حذف با COM انجام می شود. کامیت دقیق تغییر این رفتار در تاریخچه بررسی نشد
   (تاییدنشده)؛ در کد فعلی دیده شد. تسک watchdog همچنان هنگام اتصال توسط برنامه نصب/تضمین می شود.
@@ -288,3 +288,24 @@
 - تست جلوگیری: ندارد.
 - وضعیت: باز (در گزارش فاز ۸ ثبت شد؛ نیاز به تصمیم/تغییر کد دارد و تغییر کد در این مرحله
   مجاز نبود).
+
+## PC-BUG-0021 — باقی ماندن lease یتیم در قطع هم زمان (BUG-001)
+
+- نسخه: تا 0.11.2
+- کاشف: بازبینی کد / گزارش کاربر (BUG-001)
+- علت: در `TrayController.EnsureLeaseHeartbeat` پس از گرفتن mutex عملیات، وجود سرویس تونل دوباره
+  بررسی نمی شد و `LeaseStore.AdoptForCurrentProcess` در نبود lease، lease تازه با حالت
+  `OwnedActive` می ساخت؛ اگر پروسه دیگری در همان فاصله disconnect را تمام کرده بود، تونل/lease
+  حذف می شد و این lease تازه یتیم باقی می ماند.
+- اصلاح: `c4552e8` — افزودن `TrayController.AdoptLeaseForHeartbeat` که داخل mutex عملیات
+  `ServiceManager.NativeQuery` را بررسی می کند؛ اگر سرویس تونل وجود نداشته یا در حال اجرا نباشد
+  (`!Exists || !Running`) lease ساخته نمی شود، heartbeat متوقف و مانیتور خاموش می شود
+  (`PC-8148`). تونل سالم با state/lease ناموجود یا خراب همچنان adopt می شود و lease خراب قرنطینه
+  می شود. `LeaseStore.AdoptForCurrentProcess` پارامتر اختیاری `leasePath` برای تست گرفت تا
+  تست ها به `%ProgramData%\PiaConfig` دست نزنند.
+- تست جلوگیری: `TestBug001LeaseHeartbeatRecheck` در `desktop/tests/PiaConfig.Tests/Program.cs`:
+  سرویس ناموجود/متوقف lease نمی سازد و state را نمی خواند؛ تونل سالم با state/lease ناموجود
+  lease تازه `OwnedActive` می سازد؛ با state ناموجود و lease معتبر همان lease را حفظ می کند؛
+  lease خراب را قرنطینه و lease تازه می سازد. تست های قبلی lease هم بدون تغییر در CI سبز هستند.
+- وضعیت: اصلاح شده و تاییدنشده (فقط تست واحد/CI؛ سناریوی رقابتی disconnect واقعی روی ویندوز
+  تست نشده است).
