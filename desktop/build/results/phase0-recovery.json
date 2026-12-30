@@ -1,9 +1,9 @@
 {
   "phase0_verification": {
     "status": "passed",
-    "started_at": "2026-12-26T04:49:22.4918422Z",
-    "commit": "7442fe419176a1536d0a1db2dcc20050f1da2037",
-    "app_version": "0.8.0",
+    "started_at": "2026-12-30T04:51:24.3272539Z",
+    "commit": "976e8e4fbc2e8afbc9739abafd61c051f89688fa",
+    "app_version": "0.11.2",
     "environment": {
       "os": "Microsoft Windows Server 2025 Datacenter 10.0.26100",
       "powershell": "7.6.11",
@@ -442,7 +442,7 @@
           "disconnect_busy_reported": true,
           "disconnect_waited": true,
           "disconnect_bounded": true,
-          "disconnect_elapsed_ms": 30078,
+          "disconnect_elapsed_ms": 30127,
           "no_state_lease": true,
           "routes_unchanged": true,
           "dns_unchanged": true
