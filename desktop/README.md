@@ -15,10 +15,15 @@ endorsed by Private Internet Access. Persian install/user guide: `desktop/GUIDE.
   EXE hosts the tunnel service with `/service <conf> <name>`.
 - `desktop/tests/PiaConfig.Tests/` — offline unit tests (no NuGet packages).
 - `desktop/setup/` — `Setup.exe` Inno Setup script (`PiaConfig.iss`), build script, installer
-  tests, Farsi language file and sanitized results; see `desktop/setup/README.md`.
-- `desktop/phase0/` — Phase 0 feasibility harness and results (kept for reference).
-- `desktop/phase1/` — Phase 1 integration test harness, workflow trigger and results.
+  tests and Farsi language file; see `desktop/setup/README.md`.
+- `desktop/build/` — build and verification helpers: `prepare_binaries.ps1`, `ca.rsa.4096.crt`,
+  `verify-phase0.ps1`, `compose_recovery_report.py`, `watchdog.ps1`, `verify-trigger.txt` and
+  its verification results.
+- `desktop/testing/` — manual test helpers, phase 4 scripts and real-Windows test reports.
+- `desktop/design/` — design reference `PiaConfig-Design-v6_1.html` and handoff documents.
+- `desktop/tools/` — build-time app icon helper.
 - `desktop/THIRDPARTY.md` — third-party binaries, pinned versions and hashes.
+- `docs/` — project documents and `docs/history/` for old reports and plans.
 
 ## Setup and uninstall
 
@@ -33,9 +38,9 @@ The uninstaller stops the app, disconnects/removes the `PIAConfigTunnel` service
 `session.conf`, asks whether to delete or keep `%ProgramData%\PiaConfig` and removes installed
 files, shortcuts and registry. In silent mode data is kept unless `/DELETEDATA=1` is passed.
 
-`Setup.exe` is not code-signed; SmartScreen may warn, so the SHA-256 published in
-`desktop/setup/results/SETUP-REPORT.md` must be checked before running (details in
-`desktop/GUIDE.md` and `desktop/setup/README.md`).
+`Setup.exe` is not code-signed; SmartScreen may warn, so the SHA-256 in `setup-artifact.json`
+(published next to `Setup.exe` in the `PiaConfig-Setup` artifact) must be checked before running
+(details in `desktop/GUIDE.md` and `desktop/setup/README.md`).
 
 ## Tray interface
 
@@ -92,7 +97,8 @@ Monitoring starts for connections made from the tray, for a tunnel already conne
 starts, and for a connection made by the CLI while the tray is running. It does not run when the
 tray app is closed. Real-tunnel auto-reconnect could not be re-tested after the PIA test secrets
 were removed; the decision logic and candidate selection are covered by unit tests and the build
-and Setup smoke tests.
+and Setup smoke tests. The CI workflows that needed the PIA test secrets were removed later;
+real-tunnel tests are manual runs on Windows with the safety watchdog.
 
 ## Main window
 
@@ -283,20 +289,19 @@ have the same ACL and are deleted after each run and on startup/uninstall.
 
 ```powershell
 dotnet publish desktop/src/PiaConfig/PiaConfig.csproj -c Release -r win-x64 --self-contained true -o publish
-# tunnel.dll + wintun.dll are built and wireproxy-awg.exe is downloaded by desktop/phase0/prepare_binaries.ps1;
+# tunnel.dll + wintun.dll are built and wireproxy-awg.exe is downloaded by desktop/build/prepare_binaries.ps1;
 # it pins Go 1.25.0 (official zip SHA-256 verified) and fails unless tunnel.dll, wintun.dll and wireproxy hashes match desktop/THIRDPARTY.md
 dotnet run --project desktop/tests/PiaConfig.Tests/PiaConfig.Tests.csproj -c Release
 ```
 
-CI: `.github/workflows/desktop-build.yml` (build + unit tests + tray smoke),
-`.github/workflows/desktop-setup-build.yml` (Setup.exe build + clean-runner install/uninstall
-smoke), `.github/workflows/setup-integration.yml` (Setup.exe build, clean smoke, real-tunnel
-uninstall integration; triggered by changing `desktop/setup/run-trigger.txt`) and
-`.github/workflows/phase1.yml` (online integration tests on a real Windows tunnel with a SYSTEM
-watchdog, plus a real server health-test integration through wireproxy; triggered by changing
-`desktop/phase1/run-trigger.txt`). The real-tunnel workflows need the repository secrets
-`PIA_USER` and `PIA_PASS`; these secrets were removed after the final verification at the user's
-request, so re-add them before running those workflows again.
+CI: `.github/workflows/desktop-build.yml` (build + unit tests + native network integration +
+screenshots + tray smoke), `.github/workflows/desktop-setup-build.yml` (Setup.exe build +
+clean-runner install/uninstall smoke), `.github/workflows/phase0-verify.yml` (no-secret
+verification using `desktop/build/verify-phase0.ps1`), `.github/workflows/ci.yml` (syntax,
+Phase 4 dry-run, safety smoke, required files and secret-file checks) and
+`.github/workflows/make-icon.yml` (app icon generation). The workflows that needed the PIA test
+secrets (`PIA_USER`/`PIA_PASS`) were removed after the final verification at the user's request;
+real-tunnel checks now require manual runs on Windows with the safety watchdog.
 
 Test hook: the integration test sets `PIACONFIG_TEST_ENDPOINT_OVERRIDE` (for example
 `192.0.2.1:1338`) to simulate a dead endpoint without changing any user-facing option.

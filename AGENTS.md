@@ -28,13 +28,15 @@ first** (context, version, branches, limits and document index), then `DEVELOPME
   service with the `/service` switch. The app runs with Administrator rights.
 - `desktop/tests/PiaConfig.Tests/` — offline unit tests (no NuGet packages).
 - `desktop/setup/` — `Setup.exe` Inno Setup script, build script, installer tests and results.
-- `desktop/phase0/`, `desktop/phase1/`, `desktop/testing/` — feasibility and integration harnesses and
-  their reports.
-- `desktop/docs/` — internal documents; `desktop/design/` — design references and handoff.
+- `desktop/build/` — build and verification helpers (third-party binaries, CA, verify-phase0,
+  watchdog helper and verification results); `desktop/testing/` — manual test helpers, phase 4
+  scripts and real-Windows test reports.
+- `desktop/design/` — design reference and handoff.
 - `docs/` — current project documents (`PROJECT_CONTEXT.md`, `ARCHITECTURE.md`, `BUGS.md`,
-  `TESTING.md`, `AUDIT.md`) and `docs/history/`; `DEVELOPMENT_WORKFLOW.md` is the development and
-  release policy.
-- `desktop/tools/` — build-time helpers for the app icon and flags.
+  `TESTING.md`, `AUDIT.md`, `USER-GUIDE-FA.md`, `BYPASS-FEASIBILITY.md`) and `docs/history/` for
+  old reports, design plans and historical setup/phase0 documents; `DEVELOPMENT_WORKFLOW.md` is
+  the development and release policy.
+- `desktop/tools/` — build-time helper for the app icon.
 - The repo root holds `README.md`, `LICENSE`, `AGENTS.md`, `DEVELOPMENT_WORKFLOW.md`, `docs/`,
   `.gitignore`, `.gitattributes`, `.github/` and `desktop/`.
 - Do not introduce a new dependency, package, framework or build tool unless the task needs it; when

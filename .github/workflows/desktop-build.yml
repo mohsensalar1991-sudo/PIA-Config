@@ -6,6 +6,7 @@ on:
     paths:
       - 'desktop/src/**'
       - 'desktop/tests/**'
+      - 'desktop/build/ca.rsa.4096.crt'
       - '.github/workflows/desktop-build.yml'
 
 permissions:
@@ -115,3 +116,20 @@ jobs:
           if ($p.HasExited) { throw ("tray app exited early with code " + $p.ExitCode) }
           Stop-Process -Id $p.Id -Force
           Write-Host 'tray app stayed alive for 5s'
+      - name: Compiler dead-code diagnostics (report only)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $log = Join-Path $env:RUNNER_TEMP 'dead-code-build.log'
+          dotnet build desktop/src/PiaConfig/PiaConfig.csproj -c Release --nologo -p:EnableNETAnalyzers=true -p:AnalysisMode=All -p:EnforceCodeStyleInBuild=true -v:m *> $log
+          $fmtLog = Join-Path $env:RUNNER_TEMP 'dead-code-format.log'
+          dotnet format desktop/src/PiaConfig/PiaConfig.csproj style --verify-no-changes --severity info --diagnostics IDE0051 IDE0052 IDE0059 IDE0060 IDE0005 --verbosity diagnostic *> $fmtLog
+          $lines = @()
+          foreach ($file in @($log, $fmtLog)) {
+            if (Test-Path -LiteralPath $file) {
+              $lines += @(Select-String -LiteralPath $file -Pattern '(IDE0051|IDE0052|IDE0059|IDE0060|IDE0005|CS0169|CS0414|CS0649|CS8321)' | ForEach-Object { $_.Line.Trim() })
+            }
+          }
+          $unique = @($lines | Sort-Object -Unique)
+          Write-Host ("dead_code_findings=" + $unique.Count)
+          foreach ($line in $unique) { Write-Host $line }

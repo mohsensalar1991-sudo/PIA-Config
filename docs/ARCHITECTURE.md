@@ -1,7 +1,7 @@
 # معماری PiaConfig (نسخه 0.11.2)
 
-این سند از خواندن کد، `desktop/README.md`، `AGENTS.md`، `desktop/phase0/PHASE0.1-DESIGN-FA.md`،
-`desktop/phase0/PHASE0.2C-DESIGN.md` (طرح قدیمی 0.7.0)، `desktop/setup/PiaConfig.iss` و گزارش
+این سند از خواندن کد، `desktop/README.md`، `AGENTS.md`، `docs/history/phase0/PHASE0.1-DESIGN-FA.md`،
+`docs/history/PHASE0.2C-DESIGN.md` (طرح قدیمی 0.7.0)، `desktop/setup/PiaConfig.iss` و گزارش
 های تست نوشته شده است. هر جا فقط از نام/اعلان کلاس فهمیده شده و پیاده سازی دیده نشده، همان
 طور ذکر شده است.
 
@@ -115,7 +115,7 @@
 ## watchdog مستقل
 
 منبع: `WatchdogRunner.cs`، `WatchdogLogic.cs`، `WatchdogLiveness.cs`، `WatchdogTaskManager.cs`،
-`TunnelLease.cs`، `LeaseHeartbeat.cs`، `PHASE0.1-DESIGN-FA.md` و گزارش `PHASE0-RECOVERY-REPORT`.
+`TunnelLease.cs`، `LeaseHeartbeat.cs`، `docs/history/phase0/PHASE0.1-DESIGN-FA.md` و گزارش `desktop/build/results/PHASE0-RECOVERY-REPORT.md`.
 
 - تسک زمان بندی `PIAConfigTunnelWatchdog` با کاربر `SYSTEM`، بالاترین دسترسی، مخفی، هر 1 دقیقه
   (`PT1M`)، `MultipleInstancesPolicy=IgnoreNew`، محدودیت 2 دقیقه، بدون رمز در XML؛ action:
@@ -166,7 +166,7 @@
 
 ## نصب و حذف
 
-- باینری های شخص ثالث با `desktop/phase0/prepare_binaries.ps1` با نسخه/کامیت/هش ثابت ساخته یا
+- باینری های شخص ثالث با `desktop/build/prepare_binaries.ps1` با نسخه/کامیت/هش ثابت ساخته یا
   دانلود می شوند (`tunnel.dll` از amneziawg-windows با Go 1.25.0 و llvm-mingw، `wintun.dll`
   0.14.1، `wireproxy-awg.exe` v1.0.18) و هش آن ها در `build-setup.ps1` دوباره بررسی می شود.
 - publish: `dotnet publish ... -c Release -r win-x64 --self-contained true -p:DebugType=None
@@ -276,7 +276,7 @@
 | `Themes/ThemeColorsDark.xaml` | رنگ تم تیره | متغیرهای رنگ تم تیره | — |
 | `app.ico` | آیکون | آیکون برنامه و نصب کننده (تولید با `make-icon.ps1`) | — |
 | `Fonts/Vazirmatn-*.ttf` و `OFL.txt` | فونت | فونت فارسی همراه برنامه (v33.003، SIL OFL) | — |
-| `Flags/*.png` | پرچم ها | 94 پرچم کشور + `neutral.png`، 48x36، از flag-icons (MIT) | — |
+| `Flags/*.png` | پرچم ها | 119 پرچم کشور + `neutral.png` (جایگزین شده توسط مالک)، ابعاد 320x213 | — |
 
 ## جدول تست ها، ابزارها و اسکریپت ها
 
@@ -288,28 +288,16 @@
 | `desktop/setup/Farsi.isl` | ترجمه فارسی Inno | متن فارسی نصب کننده | Inno Setup | ترجمه غیررسمی |
 | `desktop/setup/build-setup.ps1` | ساخت نصب کننده | بررسی هش/فایل ها، پاکسازی متن فارسی، اجرای ISCC، خروجی `Setup.exe` و `setup-artifact.json` | `prepare_binaries.ps1`, ISCC, `app.ico`, بنرها | — |
 | `desktop/setup/installer-test.ps1` | تست smoke نصب | نصب بی صدا، بررسی فایل/هش/رجیستری/میانبر/نبود راز، diagnose/status/tray، حذف با/بدون داده، سناریوهای D11/D12/D13، مقایسه snapshot | `Setup.exe` artifact | — |
-| `desktop/setup/integration-uninstall-test.ps1` | تست حذف با تونل واقعی | نصب، login، اتصال با watchdog، حذف در حالت متصل با `/DELETEDATA=1`، بررسی بازگشت اینترنت/DNS/IP | `PIA_USER/PIA_PASS`, Windows | نیازمند رازها |
-| `desktop/setup/compose_report.py` | گزارش ساز | ساخت `setup-results.json` و `SETUP-REPORT.md` پاکسازی شده | Python stdlib | — |
-| `desktop/setup/run-trigger.txt` | ماشه workflow | تغییر آن workflow `setup-integration.yml` را اجرا می کند | — | — |
 | `desktop/setup/setup-banner.png`، `setup-small.png` | تصاویر نصب | بنر و لوگوی کوچک نصب (تولید با `make-icon.ps1`) | — | تولیدشده |
-| `desktop/setup/results/*` | نتایج CI | گزارش های 0.3.0 و 0.7.0 (تاریخی؛ طبق README برای نسخه های بعدی مدرک نیستند) | workflowها | تاریخی |
-| `desktop/phase0/prepare_binaries.ps1` | آماده سازی باینری ها | ساخت `tunnel.dll` (کامیت ثابت، Go 1.25.0، llvm-mingw)، دانلود `wintun.dll` و `wireproxy-awg.exe` با هش ثابت، ساخت `TunnelStub.cs` | git, Go 1.25.0, curl, llvm-mingw, .NET csc | — |
-| `desktop/phase0/experiment1.py` | آزمایش 1 | توکن PIA، serverlist v6/v7، بررسی TLS با CA و cn، add-awg-key؛ بدون چاپ راز | Python stdlib | — |
-| `desktop/phase0/experiment2.ps1` | آزمایش 2 | اتصال با `tunnel.dll` و `PIAConfigTunnelStub.exe`، بررسی مسیر/DNS/ترافیک و بازگشت | `prepare_binaries.ps1`, `TunnelStub.cs`, `watchdog.ps1` | — |
-| `desktop/phase0/experiment3.ps1` | آزمایش 3 | اتصال userspace با `wireproxy-awg.exe` و SOCKS5 بدون تغییر مسیر/DNS | `wireproxy-awg.exe` | — |
-| `desktop/phase0/watchdog.ps1` | watchdog ایمنی قدیمی | بعد از تاخیر، فقط سرویس های با الگوی `PIAConfig*` را stop/delete می کند | PowerShell | — |
-| `desktop/phase0/verify-phase0.ps1` | تایید بازیابی | تست های بدون رمز watchdog/lease/قرنطینه/mutex/تسک/بازیابی شروع/نصب کننده روی runner؛ نیازمند Admin | برنامه build شده | — |
-| `desktop/phase0/compose_report.py`، `compose_recovery_report.py` | گزارش ساز | ساخت گزارش و JSON پاکسازی شده Phase 0 | Python stdlib | — |
-| `desktop/phase0/read_tunnel_log.py` | خواننده لاگ | خواندن ringlogger باینری `tunnel.dll` و نوشتن خطوط پاکسازی شده | Python stdlib | — |
-| `desktop/phase0/TunnelStub.cs` | stub سرویس | EXE کوچک برای آزمایش 2 که `WireGuardTunnelService` را صدا می زند | `tunnel.dll` | — |
-| `desktop/phase0/ca.rsa.4096.crt` | گواهی CA | گواهی رسمی CA پیا برای بررسی TLS | — | MIT |
-| `desktop/phase0/run-trigger.txt`، `verify-trigger.txt` | ماشه workflow | تغییر آن ها workflow مربوط را اجرا می کند | — | — |
-| `desktop/phase0/*.md` | اسناد | README، طرح های watchdog/Phase 0.1، طرح Phase 0.2C (کپی در `docs/history`)، `STATE-SCHEMA.md` | — | — |
-| `desktop/phase0/results/*` | نتایج | گزارش های Phase 0 و تایید بازیابی (تاریخی، تولید workflow) | workflowها | تاریخی |
-| `desktop/phase1/integration-test.ps1` | تست یکپارچه واقعی | login و 20 چرخه اتصال/قطع، تست endpoint مرده، بازیابی kill، watchdog | `PIA_USER/PIA_PASS`, `phase0/watchdog.ps1` | نیازمند رازها |
-| `desktop/phase1/compose_report.py` | گزارش ساز | ساخت `phase1-results.json` و `PHASE1-REPORT.md` | Python stdlib | — |
-| `desktop/phase1/run-trigger.txt` | ماشه workflow | تغییر آن workflow `phase1.yml` را اجرا می کند | — | — |
-| `desktop/phase1/results/*` | نتایج | گزارش آخرین اجرای Phase 1 (تاریخی) | workflowها | تاریخی |
+| `desktop/build/prepare_binaries.ps1` | آماده سازی باینری ها | ساخت `tunnel.dll` (کامیت ثابت، Go 1.25.0، llvm-mingw)، دانلود `wintun.dll` و `wireproxy-awg.exe` با هش ثابت | git, Go 1.25.0, curl, llvm-mingw | — |
+| `desktop/build/watchdog.ps1` | watchdog ایمنی قدیمی | بعد از تاخیر، فقط سرویس های با الگوی `PIAConfig*` را stop/delete می کند | PowerShell | — |
+| `desktop/build/verify-phase0.ps1` | تایید بازیابی | تست های بدون رمز watchdog/lease/قرنطینه/mutex/تسک/بازیابی شروع/نصب کننده روی runner؛ نیازمند Admin | برنامه build شده، `desktop/build/watchdog.ps1` | — |
+| `desktop/build/compose_recovery_report.py` | گزارش ساز | ساخت گزارش و JSON پاکسازی شده تایید بازیابی | Python stdlib | — |
+| `desktop/build/ca.rsa.4096.crt` | گواهی CA | گواهی رسمی CA پیا برای بررسی TLS | — | MIT |
+| `desktop/build/verify-trigger.txt` | ماشه workflow | تغییر آن workflow `phase0-verify.yml` را اجرا می کند | — | — |
+| `desktop/build/results/*` | نتایج | گزارش تایید بازیابی (تاریخی، تولید workflow) | workflowها | تاریخی |
+| `docs/history/setup/*` | گزارش های قدیمی | گزارش های نصب 0.3.0 و 0.7.0 | — | تاریخی |
+| `docs/history/phase0/*` | اسناد قدیمی Phase 0 | README، طرح ها، `STATE-SCHEMA.md` و نتایج قدیمی Phase 0 | — | تاریخی |
 | `desktop/testing/network-snapshot.ps1` | snapshot شبکه | گرفتن adapters/routes/DNS/services با ماسک IPv4/IPv6/نام/مسیر | PowerShell | — |
 | `desktop/testing/network-compare.ps1` | مقایسه snapshot | مقایسه دو snapshot، خروج 0 فقط اگر برابر باشند | PowerShell | — |
 | `desktop/testing/hold-mutex.ps1` | نگه دارنده mutex | نگه داشتن mutexهای Operation/Watchdog/Lease برای تست A18/رقابت | PowerShell | — |
@@ -324,22 +312,16 @@
 | `desktop/testing/phase4/test5.ps1` | تست 5 | تونل جداشده + UDP مسدود، تشخیص watchdog و بازگشت اینترنت | همان | همان |
 | `desktop/testing/phase4/ci-safety-smoke.ps1` | smoke CI | تست چرخه تسک ایمنی و اجرای test1..5 با stub در Windows PowerShell 5.1 | `phase4-common.ps1`, stub | — |
 | `desktop/tools/make-icon.ps1` | ابزار ساخت آیکون | تولید `app.ico` و بنرهای نصب با System.Drawing | PowerShell | build-only |
-| `desktop/tools/make-flags.cjs` | ابزار پرچم ها | تبدیل SVGهای flag-icons v7.10.0 به PNG 48x36 با sharp | Node, sharp@0.33.5 | build-only |
 
 ## جدول workflowها (`.github/workflows/`)
 
 | فایل | چیست | ماشه و کار | وابستگی |
 |---|---|---|---|
 | `ci.yml` | CI عمومی | push به `main`/`dev/**` و PR: بررسی syntax پایتون در `desktop`، syntax همه `.ps1`، dry-run تست های phase4 و safety-restore، smoke تسک ایمنی، بررسی فایل های لازم، بررسی نبود فایل های حساس/راز | windows-latest, Python 3.12 |
-| `desktop-build.yml` | build برنامه | push به `dev/desktop-app` با تغییر src/tests/phase1/workflow: build، تست واحد، اتصال شبکه بومی واقعی، اسکرین شات های Mini Home و طراحی HTML، آپلود `MiniHomeScreenshots`، smoke آیکون tray 5 ثانیه | windows-latest, .NET 10, Edge/Chrome |
-| `desktop-setup-build.yml` | ساخت و smoke نصب | ساخت باینری ها، publish self-contained با ReadyToRun، build `Setup.exe`، اسکن Defender، آپلود `PiaConfig-Setup`، smoke نصب/حذف روی runner تمیز | windows-latest, .NET 10, Inno Setup, `installer-test.ps1` |
-| `setup-integration.yml` | تست یکپارچه نصب | ماشه `setup/run-trigger.txt`: build، smoke، تست حذف با تونل واقعی (نیازمند رازها)، گزارش در `setup/results` و commit روی شاخه | windows-latest, `PIA_USER/PIA_PASS` |
-| `phase1.yml` | تست هسته واقعی | ماشه `phase1/run-trigger.txt`: آماده سازی باینری ها، publish، تست واحد، تست یکپارچه تونل واقعی، تست سلامت با wireproxy، گزارش در `phase1/results` و commit | windows-latest, `PIA_USER/PIA_PASS` |
-| `phase0.yml` | آزمایش های Phase 0 | ماشه `phase0/run-trigger.txt`: experiment1/2/3، اسکن تاریخچه برای راز، گزارش در `phase0/results` و commit | windows-latest, Python 3.12, Go 1.25.0, `PIA_USER/PIA_PASS` |
-| `phase0-verify.yml` | تایید بازیابی | ماشه تغییر فایل های phase0 یا dispatch: build برنامه و اجرای `verify-phase0.ps1` بدون رمز، گزارش در `phase0/results` و commit | windows-latest, .NET 10, Python 3.12 |
+| `desktop-build.yml` | build برنامه | push به `dev/desktop-app` با تغییر src/tests/workflow: build، تست واحد، اتصال شبکه بومی واقعی، اسکرین شات های Mini Home و طراحی HTML، آپلود `MiniHomeScreenshots`، smoke آیکون tray 5 ثانیه | windows-latest, .NET 10, Edge/Chrome |
+| `desktop-setup-build.yml` | ساخت و smoke نصب | ساخت باینری ها از `desktop/build`، publish self-contained با ReadyToRun، build `Setup.exe`، اسکن Defender، آپلود `PiaConfig-Setup`، smoke نصب/حذف روی runner تمیز | windows-latest, .NET 10, Inno Setup, `installer-test.ps1` |
+| `phase0-verify.yml` | تایید بازیابی | ماشه تغییر فایل های `desktop/build` یا dispatch: build برنامه و اجرای `desktop/build/verify-phase0.ps1` بدون رمز، گزارش در `desktop/build/results` و commit | windows-latest, .NET 10, Python 3.12 |
 | `make-icon.yml` | تولید آیکون | ماشه تغییر `make-icon.ps1` یا dispatch: اجرای ابزار و commit `app.ico` و بنرها | windows-latest |
-| `make-flags.yml` | تولید پرچم ها (غیرفعال) | فقط `workflow_dispatch` با `if: ${{ false }}`؛ چون پرچم های فعلی را مالک مستقیما در گیت اضافه کرده و اجرای آن ها را بازنویسی می کرد | windows-latest, Node, sharp 0.33.5 |
-| `release.yml` | Release | push tag `v*`: ساخت zip منبع بدون فایل های حساس و ساخت/به روزرسانی GitHub Release | ubuntu-latest |
 
 ## باینری ها، دارایی ها و وابستگی ها
 
@@ -351,12 +333,11 @@
 | `wireproxy-awg.exe` | پروکسی userspace AWG | v1.0.18، کامیت `84f4795ea76f9c3168a61e478d0fe0e5c3238308`، SHA-256 `3e59b2c518cf2402f8d858caf977205dfa9277703eddb266a34395c93674bbec` | تست سلامت/سرعت بدون قطع تونل | ISC |
 | `ca.rsa.4096.crt` | گواهی CA پیا | SHA-256 `32e9b1d1433ea97614f2a14c6e358e3f57c0570cc9f6b2ee812699ba696c66ab` | بررسی TLS سرورهای پیا | MIT، pia-foss/manual-connections |
 | فونت های Vazirmatn | فونت رابط | v33.003 (Regular/Medium/Bold) | جاسازی در برنامه | SIL OFL 1.1 |
-| `Flags/*.png` | پرچم کشورها | از flag-icons v7.10.0 (commit `a5c42303493da4afb43613011795c7910e115e0e`) | نمایش پرچم | MIT |
+| `Flags/*.png` | پرچم کشورها | منبع و مجوز نامشخص (119 کشور + neutral، 320x213؛ جایگزین شده توسط مالک) | نمایش پرچم | نامشخص |
 | .NET 10 LTS | پلتفرم اجرا | `net10.0-windows`، SDK 10.0.x در CI؛ publish self-contained | build و اجرا | — |
 | WPF / WindowsForms | UI | همراه .NET 10 | پنجره و tray | — |
 | Inno Setup | ساخت نصب کننده | 6.7.1 (پیش نصب روی windows-latest) | build-time | Inno Setup |
-| Go 1.25.0 + llvm-mingw 20201020 | ساخت tunnel.dll | نسخه/هش ثابت در `prepare_binaries.ps1` | build-time | — |
-| Node + `sharp@0.33.5` | ساخت پرچم ها | نسخه ثابت در `make-flags.yml` | build-time | Apache-2.0 |
+| Go 1.25.0 + llvm-mingw 20201020 | ساخت tunnel.dll | نسخه/هش ثابت در `desktop/build/prepare_binaries.ps1` | build-time | — |
 | Python 3.12 | اسکریپت ها و گزارش سازها | stdlib | build/گزارش | — |
 | PowerShell 5.1/7 | اسکریپت های نصب/تست/شبکه | سیستم/CI | تست و برخی عملیات شبکه | — |
-| GitHub Actions | CI | checkout@v4، setup-dotnet@v4، setup-python@v5، upload/download-artifact@v4، softprops/action-gh-release@v2 | CI | — |
+| GitHub Actions | CI | checkout@v4، setup-dotnet@v4، setup-python@v5، upload/download-artifact@v4 | CI | — |

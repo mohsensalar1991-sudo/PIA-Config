@@ -26,9 +26,10 @@ PiaConfig یک برنامه غیررسمی و مستقل است و وابسته 
 
 ## نصب
 
-1. فایل `Setup.exe` را از آخرین اجرای موفق workflow «Desktop setup build» (artifact با نام
-   `PiaConfig-Setup`) دانلود کنید.
-2. چون فایل امضای دیجیتال ندارد، SHA-256 آن را با مقدار گزارش‌شده مقایسه کنید و سپس اجرا کنید.
+1. فایل `Setup.exe` و فایل `setup-artifact.json` را از آخرین اجرای موفق workflow «Desktop setup
+   build» (artifact با نام `PiaConfig-Setup`) دانلود کنید.
+2. چون فایل امضای دیجیتال ندارد، SHA-256 فایل `Setup.exe` را با مقدار `setup_sha256` در
+   `setup-artifact.json` مقایسه کنید و سپس اجرا کنید.
 3. پس از نصب با نام کاربری و رمز PIA خودتان وارد شوید.
 
 راهنمای گام به گام فارسی: [desktop/GUIDE.md](desktop/GUIDE.md)
@@ -49,18 +50,17 @@ dotnet run --project desktop/tests/PiaConfig.Tests/PiaConfig.Tests.csproj -c Rel
 
 ```
 PIA-Config/
-├─ README.md · LICENSE · AGENTS.md · .gitignore · .gitattributes
-├─ .github/workflows/              ci.yml · release.yml · desktop-*.yml · phase0*.yml · phase1.yml · setup-integration.yml
+├─ README.md · LICENSE · AGENTS.md · DEVELOPMENT_WORKFLOW.md · .gitignore · .gitattributes
+├─ docs/                           سندهای جاری، راهنمای کاربر، امکان سنجی Bypass و history
+├─ .github/workflows/              ci.yml · desktop-build.yml · desktop-setup-build.yml · phase0-verify.yml · make-icon.yml
 └─ desktop/
    ├─ src/PiaConfig/               کد برنامه (WPF، سرویس تونل در همان EXE با کلید /service)
    ├─ tests/PiaConfig.Tests/       تست های واحد (بدون پکیج NuGet)
-   ├─ setup/                       اسکریپت Inno Setup، تست نصب و حذف، نتایج
-   ├─ phase0/                      ابزار و نتایج بررسی امکان سنجی
-   ├─ phase1/                      ابزار و نتایج تست یکپارچه تونل واقعی
-   ├─ docs/                        مستندات داخلی و برنامه بازنویسی رابط
-   ├─ design/                      مراجع طراحی و سند تحویل
+   ├─ setup/                       اسکریپت Inno Setup، ساخت و تست نصب و حذف
+   ├─ build/                       ساخت و تایید: باینری های ثابت، CA، verify-phase0 و نتایج آن
+   ├─ design/                      مرجع طراحی v6_1 و سند تحویل
    ├─ testing/                     تست های ایمنی و گزارش های تست
-   ├─ tools/                       ابزارهای ساخت آیکون و پرچم
+   ├─ tools/                       ابزار ساخت آیکون
    └─ README.md · GUIDE.md · THIRDPARTY.md
 ```
 
@@ -75,6 +75,8 @@ PIA-Config/
 
 ## مستندات
 
+- [docs/PROJECT_CONTEXT.md](docs/PROJECT_CONTEXT.md) — زمینه پروژه برای ایجنت تازه
+- [DEVELOPMENT_WORKFLOW.md](DEVELOPMENT_WORKFLOW.md) — روند توسعه و انتشار
 - [desktop/README.md](desktop/README.md) — توضیح کامل برنامه، دستورها، طراحی شبکه و تست ها
 - [desktop/GUIDE.md](desktop/GUIDE.md) — راهنمای کاربر
 - [desktop/setup/README.md](desktop/setup/README.md) — ساخت و تست Setup.exe

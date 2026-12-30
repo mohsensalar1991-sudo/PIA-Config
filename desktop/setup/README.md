@@ -53,8 +53,9 @@
   affiliated with or endorsed by Private Internet Access. The publisher/company metadata is
   `PiaConfig` only; no builder account, email, URL or personal path is embedded in the package.
 - `Setup.exe` is not code-signed. Windows SmartScreen may show "Windows protected your PC" when
-  it is downloaded from the internet; the user should compare its SHA-256 with the published
-  value first, then choose **More info → Run anyway** if it matches.
+  it is downloaded from the internet; the user should compare its SHA-256 with the `setup_sha256`
+  value in `setup-artifact.json` (published next to `Setup.exe` in the `PiaConfig-Setup` artifact
+  of the workflow run) first, then choose **More info → Run anyway** if it matches.
 - Unsigned Inno Setup installers are sometimes flagged as a false positive by Windows Defender,
   especially when a new build produces a new file hash with no reputation. The build workflow runs
   a Defender scan on `Setup.exe` (and an extracted copy with Zone.Identifier) and reports the result.
@@ -64,10 +65,10 @@
   Authenticode code signing of `Setup.exe` and `PiaConfig.exe` is the permanent way to avoid
   reputation and SmartScreen warnings; the installer uses native Task Scheduler COM, registry
   queries and `pnputil` instead of PowerShell commands.
-- The SHA-256 of the built `Setup.exe` is published in the CI evidence report for the current
-  version (`desktop/docs/FINAL-ROADMAP-REPORT.md` for 0.10.0) and printed in the workflow log.
-  `desktop/setup/results/SETUP-REPORT.md` and `setup-results.json` are the preserved historical
-  version 0.3.0 report and must not be used as evidence for later versions. Verify with:
+- The SHA-256 of the built `Setup.exe` and its version are published in `setup-artifact.json`
+  next to `Setup.exe` in the `PiaConfig-Setup` artifact and printed in the workflow log. The old
+  version 0.3.0 and 0.7.0 reports are preserved in `docs/history/setup/` and must not be used as
+  evidence for later versions. Verify with:
 
   ```powershell
   Get-FileHash .\Setup.exe -Algorithm SHA256
@@ -77,7 +78,7 @@
 
 ```powershell
 # 1. binaries (tunnel.dll, wintun.dll, wireproxy-awg.exe) into a work dir
-desktop/phase0/prepare_binaries.ps1 -WorkDir C:\work\setup
+desktop/build/prepare_binaries.ps1 -WorkDir C:\work\setup
 # 2. self-contained publish without debug symbols
 dotnet publish desktop/src/PiaConfig/PiaConfig.csproj -c Release -r win-x64 --self-contained true -o C:\work\setup\publish -p:DebugType=None -p:DebugSymbols=false
 Copy-Item C:\work\setup\bin\tunnel.dll, C:\work\setup\bin\wintun.dll, C:\work\setup\bin\wireproxy-awg.exe C:\work\setup\publish -Force
@@ -85,18 +86,11 @@ Copy-Item C:\work\setup\bin\tunnel.dll, C:\work\setup\bin\wintun.dll, C:\work\se
 desktop/setup/build-setup.ps1 -PublishDir C:\work\setup\publish -OutputDir C:\work\setup\out
 ```
 
-- `.github/workflows/desktop-setup-build.yml` — on pushes touching the app/setup: builds
-  `Setup.exe` and runs `desktop/setup/installer-test.ps1` on a fresh `windows-latest` runner
+- `.github/workflows/desktop-setup-build.yml` — on pushes touching the app/setup/build files:
+  builds `Setup.exe` and runs `desktop/setup/installer-test.ps1` on a fresh `windows-latest` runner
   (artifact only, no `setup-dotnet` step, restricted `PATH`, `DOTNET_ROOT` removed): silent
   install, required files and hashes, uninstall registry entry, shortcuts, version metadata, no
   builder/account strings, no secret files/PDBs, `diagnose`/`status`/tray startup, uninstall
   keeping data, reinstall preserving data, uninstall closing the running tray and deleting data.
-- `.github/workflows/setup-integration.yml` — triggered by `desktop/setup/run-trigger.txt`; builds
-  `Setup.exe`, runs the same clean-runner smoke test, then installs, logs in with the repository
-  secrets `PIA_USER`/`PIA_PASS` (removed after the final verification at the user's request;
-  re-add them before re-running this workflow), connects a real tunnel under a SYSTEM watchdog
-  (self-tested first), uninstalls while connected with `/DELETEDATA=1`, and verifies the service,
-  adapter, files, data, registry entry, shortcut and processes are gone and the internet/DNS/
-  public IP are restored. Sanitized results are committed to `desktop/setup/results/`.
 - The interactive uninstall data question is not clicked by the automated tests; the silent
   default (keep) and `/DELETEDATA=1` paths are what CI exercises.

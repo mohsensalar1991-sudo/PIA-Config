@@ -7,9 +7,9 @@ PIA به شمار نمی آید. برای استفاده به حساب کارب�
 
 ## نصب
 
-1. فایل `Setup.exe` را از بخش Artifact های همان اجرای GitHub Actions (با نام
-   `PiaConfig-Setup`) دانلود کنید. نسخه و SHA-256 آن در
-   `desktop/setup/results/SETUP-REPORT.md` نوشته شده است.
+1. فایل `Setup.exe` و فایل `setup-artifact.json` را از بخش Artifact های همان اجرای GitHub Actions
+   (با نام `PiaConfig-Setup`) دانلود کنید. نسخه و SHA-256 در `setup_sha256` فایل
+   `setup-artifact.json` نوشته شده است.
 2. چون `Setup.exe` امضای دیجیتال ندارد، ویندوز ممکن است هنگام دانلود از اینترنت پیام
    **Windows protected your PC** (SmartScreen) نشان دهد. ابتدا هش فایل را بررسی کنید:
 
@@ -17,8 +17,8 @@ PIA به شمار نمی آید. برای استفاده به حساب کارب�
    Get-FileHash .\Setup.exe -Algorithm SHA256
    ```
 
-   اگر با مقدار منتشرشده در `SETUP-REPORT.md` برابر بود، روی **More info** و سپس **Run anyway**
-   بزنید. اگر برابر نبود، فایل را اجرا نکنید.
+   اگر با مقدار `setup_sha256` در `setup-artifact.json` برابر بود، روی **More info** و سپس
+   **Run anyway** بزنید. اگر برابر نبود، فایل را اجرا نکنید.
 3. `Setup.exe` را اجرا کنید (درخواست دسترسی Administrator نمایش داده می شود). برنامه در
    `C:\Program Files\PiaConfig` نصب می شود، میانبری در منوی استارت می سازد و میانبر دسکتاپ
    اختیاری است. به Python، ‎.NET، AmneziaWG یا کلاینت PIA نیازی نیست.

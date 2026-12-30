@@ -278,8 +278,8 @@ HD1، HD2، HD3، HD9، HD11، HD12.
 - Mullvad: <https://mullvad.net/en/why-mullvad-vpn>
 - Amnezia: <https://amnezia.org/>
 - Hiddify: <https://hiddify.com/> و <https://github.com/hiddify/hiddify-app>
-- اسناد داخلی: `desktop/docs/BYPASS-FEASIBILITY.md`، `desktop/docs/PROPOSALS.md`،
-  `desktop/docs/REVIEW-0.8.2.md`، `desktop/README.md`، `desktop/GUIDE.md`
+- اسناد داخلی: `docs/BYPASS-FEASIBILITY.md`، `docs/history/desktop-docs/PROPOSALS.md`،
+  `docs/history/desktop-docs/REVIEW-0.8.2.md`، `desktop/README.md`، `desktop/GUIDE.md`
 
 ## ۹. تصمیم های ثابت طراحی و راهنمای نگهداری این صفحه
 

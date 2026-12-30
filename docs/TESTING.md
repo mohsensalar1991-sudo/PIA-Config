@@ -75,7 +75,7 @@ PASS شد (بخش «ایجنت دسکتاپ روی ویندوز واقعی» پ�
 - [ ] ACL پوشه `%ProgramData%\PiaConfig` و فایل های حساس فقط SYSTEM/Administrators؛ کاربر
       استاندارد نتواند بخواند.
 - [ ] نبود رمز/توکن/کلید خصوصی در گیت، لاگ، گزارش، `diagnose`، XML تسک و خروجی تست ها.
-- [ ] تست های `desktop/testing/phase4` و `verify-phase0.ps1` طبق README خودشان؛ برای هر تست
+- [ ] تست های `desktop/testing/phase4` و `desktop/build/verify-phase0.ps1` طبق README خودشان؛ برای هر تست
       تونل watchdog ایمنی قبل از اتصال armed و تست شده باشد.
 - [ ] مقایسه snapshot شبکه قبل/بعد (`network-snapshot.ps1` و `network-compare.ps1`) بدون تغییر
       ناخواسته adapters/routes/DNS/services.
@@ -86,14 +86,14 @@ PASS شد (بخش «ایجنت دسکتاپ روی ویندوز واقعی» پ�
 
 | زمان/نسخه | بررسی | نتیجه ثبت شده | منبع |
 |---|---|---|---|
-| هر push | `ci.yml`: syntax پایتون/PowerShell، dry-run اسکریپت های phase4، smoke تسک ایمنی، فایل های لازم، بررسی فایل های حساس | سبز در آخرین وضعیت ثبت شده | workflow، `UI-FIX-REPORT-0.11.2.md` (CI/check سبز) |
-| 0.11.2 (`eebcc62`) | `desktop-build.yml`: build، تست واحد، اتصال شبکه بومی واقعی، اسکرین شات ها، smoke tray 5 ثانیه | سبز (5m 43s در گزارش) | `UI-FIX-REPORT-0.11.2.md` |
+| هر push | `ci.yml`: syntax پایتون/PowerShell، dry-run اسکریپت های phase4، smoke تسک ایمنی، فایل های لازم، بررسی فایل های حساس | سبز در آخرین وضعیت ثبت شده | workflow، `docs/history/desktop-docs/UI-FIX-REPORT-0.11.2.md` (CI/check سبز) |
+| 0.11.2 (`eebcc62`) | `desktop-build.yml`: build، تست واحد، اتصال شبکه بومی واقعی، اسکرین شات ها، smoke tray 5 ثانیه | سبز (5m 43s در گزارش) | `docs/history/desktop-docs/UI-FIX-REPORT-0.11.2.md` |
 | 0.11.2 (`eebcc62`) | `desktop-setup-build.yml`: ساخت `Setup.exe` و smoke نصب/حذف روی runner تمیز | build و smoke سبز؛ `Setup.exe` SHA-256 `2129bb11...0bd5f3` | همان |
-| 0.8.0 (`7442fe4`) | `phase0-verify.yml`: 22 گروه تست بازیابی/watchdog/lease/مقرنطینه/مutex/نصب، بدون رمز | `passed`؛ گروه هایی مثل C03/C05/D01/C01/C06/D04/D02/D10 به دلیل نبود آداپتور شبیه سازی BLOCKED | `PHASE0-RECOVERY-REPORT.md` |
-| 0.3.0 (تاریخی) | `setup-integration.yml`: نصب/حذف + تست حذف در حالت متصل با تونل واقعی | `passed` (تاریخی؛ از README برای نسخه های بعد مدرک نیست) | `SETUP-REPORT.md`، `setup-results.json` |
-| تاریخی | `phase1.yml`: login، 20/20 چرخه اتصال/قطع، endpoint مرده، kill recovery، تست سلامت wireproxy (2/2) و تست سرعت (42.33 Mbps) | `passed` (تاریخی؛ نیازمند رازهای PIA) | `PHASE1-REPORT.md` |
-| تاریخی | `phase0.yml`: آزمایش 1/2/3 (توکن، tunnel.dll، wireproxy) | `passed` (تاریخی؛ نیازمند رازها) | `PHASE0-REPORT.md` |
-| 0.7.0 (`1a8995a`) | smoke نصب/حذف 0.7.0 | PASS؛ تونل واقعی/تعاملی NOT TESTED | `SETUP-REPORT-0.7.0.md` |
+| 0.8.0 (`7442fe4`) | `phase0-verify.yml`: 22 گروه تست بازیابی/watchdog/lease/مقرنطینه/مutex/نصب، بدون رمز | `passed`؛ گروه هایی مثل C03/C05/D01/C01/C06/D04/D02/D10 به دلیل نبود آداپتور شبیه سازی BLOCKED | `desktop/build/results/PHASE0-RECOVERY-REPORT.md` |
+| 0.3.0 (تاریخی) | `setup-integration.yml` (حذف شده): نصب/حذف + تست حذف در حالت متصل با تونل واقعی | `passed` (تاریخی؛ از README برای نسخه های بعد مدرک نیست) | `docs/history/setup/SETUP-REPORT.md`، `setup-results.json` |
+| تاریخی | `phase1.yml` (حذف شده): login، 20/20 چرخه اتصال/قطع، endpoint مرده، kill recovery، تست سلامت wireproxy (2/2) و تست سرعت (42.33 Mbps) | `passed` (تاریخی؛ نیازمند رازهای PIA بود) | فایل ها با حذف پوشه phase1 حذف شدند |
+| تاریخی | `phase0.yml` (حذف شده): آزمایش 1/2/3 (توکن، tunnel.dll، wireproxy) | `passed` (تاریخی؛ نیازمند رازها بود) | `docs/history/phase0/PHASE0-REPORT.md` |
+| 0.7.0 (`1a8995a`) | smoke نصب/حذف 0.7.0 | PASS؛ تونل واقعی/تعاملی NOT TESTED | `docs/history/setup/SETUP-REPORT-0.7.0.md` |
 
 - اسکن Defender در workflow ساخت (اجرای ۱۰۴، 0.10.0) هر ۶ فایل را بدون تهدید دید، ولی runner
   بدون `RealTimeProtection` و cloud بود؛ این نتیجه اثبات رفع تشخیص ابری/ML نیست
