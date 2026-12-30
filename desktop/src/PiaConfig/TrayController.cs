@@ -201,7 +201,7 @@ public sealed class TrayController : IDisposable
             ResetProbeFailureState();
             _nextProbeUtc = DateTime.UtcNow + HealthyProbeInterval;
             EnsureLeaseHeartbeat("startup-adopt");
-            AppLog.Info("PC-8110", "tunnel monitor active region=" + _status.Region);
+            if (_monitorActive) AppLog.Info("PC-8110", "tunnel monitor active region=" + _status.Region);
         }
         UpdateVisuals();
     }
@@ -1240,6 +1240,29 @@ public sealed class TrayController : IDisposable
         }
     }
 
+    internal sealed record LeaseHeartbeatAdoption(TunnelLease? Lease, bool AdoptedExisting, string? Error, bool TunnelMissing);
+
+    /// <summary>
+    /// Adopts or creates the lease heartbeat for the current tunnel after re-checking that the
+    /// tunnel service still exists inside the operation mutex. This prevents an orphan lease when
+    /// another process finished a disconnect between the caller's status check and this call.
+    /// A healthy tunnel with missing or corrupt state/lease is still adopted.
+    /// </summary>
+    internal static LeaseHeartbeatAdoption AdoptLeaseForHeartbeat(
+        string reason,
+        Func<PiaState?> loadState,
+        Func<(bool Exists, bool Running)> queryTunnelService,
+        string? leasePath = null)
+    {
+        var tunnel = queryTunnelService();
+        if (!tunnel.Exists || !tunnel.Running)
+        {
+            return new LeaseHeartbeatAdoption(null, false, null, true);
+        }
+        var lease = LeaseStore.AdoptForCurrentProcess(loadState(), reason, out bool adoptedExisting, out var error, leasePath: leasePath);
+        return new LeaseHeartbeatAdoption(lease, adoptedExisting, error, false);
+    }
+
     private void EnsureLeaseHeartbeat(string reason)
     {
         if (_disposed) return;
@@ -1254,10 +1277,22 @@ public sealed class TrayController : IDisposable
                 }
                 return;
             }
-            var lease = LeaseStore.AdoptForCurrentProcess(StateStore.Load(), reason, out bool adoptedExisting, out var error);
+            var adoption = AdoptLeaseForHeartbeat(
+                reason,
+                () => StateStore.Load(),
+                () => ServiceManager.NativeQuery(ServiceManager.TunnelName));
+            if (adoption.TunnelMissing)
+            {
+                StopLeaseHeartbeat();
+                _monitorActive = false;
+                ResetProbeFailureState();
+                AppLog.Info("PC-8148", "tray: lease adoption skipped, tunnel service is not running");
+                return;
+            }
+            var lease = adoption.Lease;
             if (lease is null)
             {
-                AppLog.Warn("PC-8212", "tray: could not start lease heartbeat: " + error);
+                AppLog.Warn("PC-8212", "tray: could not start lease heartbeat: " + adoption.Error);
                 return;
             }
             if (_leaseHeartbeat is not null && string.Equals(_leaseHeartbeat.ConnectionId, lease.ConnectionId, StringComparison.OrdinalIgnoreCase))
@@ -1268,7 +1303,7 @@ public sealed class TrayController : IDisposable
             StopLeaseHeartbeat();
             _leaseHeartbeat = new LeaseHeartbeat(lease.ConnectionId);
             _leaseHeartbeat.Start();
-            AppLog.Info("PC-8146", "tray: lease heartbeat started mode=OwnedActive adoptedExisting=" + (adoptedExisting ? "true" : "false"));
+            AppLog.Info("PC-8146", "tray: lease heartbeat started mode=OwnedActive adoptedExisting=" + (adoption.AdoptedExisting ? "true" : "false"));
         }
         catch (Exception ex)
         {

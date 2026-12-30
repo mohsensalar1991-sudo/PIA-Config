@@ -61,6 +61,7 @@ internal static class Program
         TestDnsProbeBypassesResolverCache();
         TestProbeDiagnosticsAndDnsRetries();
         TestTrayExitLeaseMutex();
+        TestBug001LeaseHeartbeatRecheck();
         TestA05DetachPersistence();
         TestOwnerBoundaryAndStartTolerance();
         TestLeaseValidationAndMutexGaps();
@@ -1797,6 +1798,61 @@ internal static class Program
                   updated.EndpointIp == lease.EndpointIp && updated.EndpointIfIndex == lease.EndpointIfIndex &&
                   updated.EndpointNextHop == lease.EndpointNextHop,
                 "A18 lease is marked DetachedIntentional only after acquiring the operation mutex" + (afterError is not null ? " (" + afterError + ")" : ""));
+        }
+        finally
+        {
+            try { Directory.Delete(dir, true); } catch { }
+        }
+    }
+
+    private static void TestBug001LeaseHeartbeatRecheck()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "PiaConfigBug001Tests-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var leasePath = Path.Combine(dir, "tunnel-lease.json");
+            bool stateLoaded = false;
+            PiaState? LoadState() { stateLoaded = true; return null; }
+
+            var missing = TrayController.AdoptLeaseForHeartbeat("connected", LoadState, () => (false, false), leasePath);
+            Check(missing.TunnelMissing && missing.Lease is null && !stateLoaded && !File.Exists(leasePath),
+                "BUG-001 missing tunnel service skips lease creation");
+
+            var stopped = TrayController.AdoptLeaseForHeartbeat("connected", LoadState, () => (true, false), leasePath);
+            Check(stopped.TunnelMissing && stopped.Lease is null && !stateLoaded && !File.Exists(leasePath),
+                "BUG-001 stopped tunnel service skips lease creation");
+
+            var state = new PiaState
+            {
+                EndpointIp = "147.90.21.29",
+                EndpointIfIndex = 5,
+                EndpointNextHop = "10.1.0.1",
+            };
+
+            var created = TrayController.AdoptLeaseForHeartbeat("connected", () => null, () => (true, true), leasePath);
+            var stored = LeaseStore.Load(leasePath);
+            Check(!created.TunnelMissing && created.Error is null && created.Lease is not null && !created.AdoptedExisting &&
+                  stored is not null && stored.ConnectionId == created.Lease!.ConnectionId &&
+                  stored.Mode == LeaseModes.OwnedActive && stored.Reason == "connected",
+                "BUG-001 healthy tunnel with missing state and lease creates a fresh OwnedActive lease");
+
+            var existingLease = created.Lease!;
+            var adopted = TrayController.AdoptLeaseForHeartbeat("reconnect", () => null, () => (true, true), leasePath);
+            Check(!adopted.TunnelMissing && adopted.Error is null && adopted.Lease is not null && adopted.AdoptedExisting &&
+                  adopted.Lease!.ConnectionId == existingLease.ConnectionId && adopted.Lease.Mode == LeaseModes.OwnedActive &&
+                  adopted.Lease.Reason == "reconnect",
+                "BUG-001 healthy tunnel with missing state still adopts the existing lease");
+
+            File.WriteAllText(leasePath, "{broken lease", new UTF8Encoding(false));
+            var repaired = TrayController.AdoptLeaseForHeartbeat("connected", () => state, () => (true, true), leasePath);
+            var repairedLease = LeaseStore.Load(leasePath);
+            var quarantined = Directory.GetFiles(dir, LeaseStore.QuarantinePrefix + "*" + LeaseStore.QuarantineSuffix);
+            Check(!repaired.TunnelMissing && repaired.Error is null && repaired.Lease is not null && !repaired.AdoptedExisting &&
+                  repairedLease is not null && repairedLease.Mode == LeaseModes.OwnedActive &&
+                  repairedLease.EndpointIp == state.EndpointIp && repairedLease.EndpointIfIndex == state.EndpointIfIndex &&
+                  repairedLease.EndpointNextHop == state.EndpointNextHop && quarantined.Length == 1,
+                "BUG-001 healthy tunnel with corrupt lease quarantines it and adopts a fresh lease");
         }
         finally
         {

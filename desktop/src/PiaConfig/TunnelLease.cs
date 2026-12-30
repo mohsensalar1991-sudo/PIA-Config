@@ -712,7 +712,7 @@ public static class LeaseStore
     /// Adopts the active tunnel for this process. Keeps an existing valid connectionId and endpoint
     /// metadata, quarantines an invalid lease, or creates a fresh lease when missing.
     /// </summary>
-    public static TunnelLease? AdoptForCurrentProcess(PiaState? state, string reason, out bool adoptedExisting, out string? error, int mutexTimeoutMs = 3000)
+    public static TunnelLease? AdoptForCurrentProcess(PiaState? state, string reason, out bool adoptedExisting, out string? error, int mutexTimeoutMs = 3000, string? leasePath = null)
     {
         adoptedExisting = false;
         error = null;
@@ -724,11 +724,11 @@ public static class LeaseStore
         }
         try
         {
-            var read = InspectUnlocked();
+            var read = InspectUnlocked(leasePath);
             TunnelLease? lease = read.Lease;
             if (read.IsInvalid)
             {
-                if (!TryQuarantineCorruptUnlocked(out _, out var qErr, AppPaths.LeaseFile, MaxQuarantineFiles, read.Reason, isDefaultPath: true))
+                if (!TryQuarantineCorruptUnlocked(out _, out var qErr, leasePath ?? AppPaths.LeaseFile, MaxQuarantineFiles, read.Reason, isDefaultPath: leasePath is null))
                 {
                     error = "invalid lease could not be quarantined: " + qErr;
                     return null;
@@ -767,7 +767,7 @@ public static class LeaseStore
                     lease.EndpointNextHop = state.EndpointNextHop;
                 }
             }
-            SaveUnlocked(lease);
+            SaveUnlocked(lease, leasePath);
             return lease;
         }
         catch (Exception ex)
