@@ -71,6 +71,7 @@ public partial class MiniHomeWindow : Window
     private string _publicIp = "";
     private DateTimeOffset _publicIpFetchedUtc = DateTimeOffset.MinValue;
     private DateTimeOffset _publicIpLastAttemptUtc = DateTimeOffset.MinValue;
+    private bool _publicIpRefreshPending;
     private bool _wasConnected;
     private bool _loadingIp;
     private bool _statsLoading;
@@ -314,6 +315,7 @@ public partial class MiniHomeWindow : Window
             _publicIp = publicIp.Trim();
             _publicIpFetchedUtc = DateTimeOffset.UtcNow;
             _publicIpLastAttemptUtc = DateTimeOffset.UtcNow;
+            _publicIpRefreshPending = false;
         }
     }
 
@@ -326,7 +328,10 @@ public partial class MiniHomeWindow : Window
         _publicIp = (ip ?? "").Trim();
         _publicIpFetchedUtc = DateTimeOffset.UtcNow;
         _publicIpLastAttemptUtc = DateTimeOffset.UtcNow;
+        _publicIpRefreshPending = false;
     }
+
+    internal bool PublicIpRefreshPendingForTest => _publicIpRefreshPending;
 
     internal void RefreshForTest() => RefreshView();
 
@@ -905,9 +910,10 @@ public partial class MiniHomeWindow : Window
         else if (_wasConnected)
         {
             _wasConnected = false;
-            _publicIp = "";
             _publicIpFetchedUtc = DateTimeOffset.MinValue;
             _publicIpLastAttemptUtc = DateTimeOffset.MinValue;
+            _publicIpRefreshPending = true;
+            _ = RefreshPublicIpAsync();
         }
         var (publicIp, vpnIp) = MiniHomeCardsService.SelectIpAddresses(
             _testState ?? StateStore.Load(), connectedNow, _publicIp);
@@ -1119,8 +1125,12 @@ public partial class MiniHomeWindow : Window
         if (snapshot.Status.Connected) return;
         var now = DateTimeOffset.UtcNow;
         var interval = TimeSpan.FromSeconds(15);
-        if (_publicIp.Length > 0 && now - _publicIpFetchedUtc < interval) return;
-        if (now - _publicIpLastAttemptUtc < interval) return;
+        if (!_publicIpRefreshPending)
+        {
+            if (_publicIp.Length > 0 && now - _publicIpFetchedUtc < interval) return;
+            if (now - _publicIpLastAttemptUtc < interval) return;
+        }
+        _publicIpRefreshPending = false;
         _publicIpLastAttemptUtc = now;
         _loadingIp = true;
         try
@@ -1140,6 +1150,7 @@ public partial class MiniHomeWindow : Window
         {
             _loadingIp = false;
             if (IsLoaded && IsVisible) RefreshView(fast: true);
+            if (_publicIpRefreshPending) _ = RefreshPublicIpAsync();
         }
     }
 

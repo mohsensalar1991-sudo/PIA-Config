@@ -5684,6 +5684,25 @@ internal static class Program
                   window.LastAttemptTargetForTest is null,
                 "server card connected state shows the connected server, success dot and baseline/exit IP from state");
 
+            // Disconnect transition keeps the last public IP visible and requests a fresh query.
+            window.SetTestState(null);
+            window.SetTestView(new TrayUiSnapshot(new QuickStatus(), false, false, false, false, false, 0, "", "", false),
+                new MiniQuickTarget(true, names[targetB.Key], targetB.RegionId, targetB.Server.Ip, "", "fastest"),
+                loggedIn: true);
+            window.RefreshForTest();
+            window.UpdateLayout();
+            Check(window.ViewModel.State == MiniConnectionState.Disconnected &&
+                  window.ViewModel.PublicIpText == MainLogic.Ltr("198.51.100.7") &&
+                  window.ViewModel.VpnIpText == "—" &&
+                  window.PublicIpRefreshPendingForTest,
+                "server card disconnect transition keeps the last public IP and requests a fresh query instead of showing a dash");
+            window.SetTestState(new PiaState { BaselinePublicIp = "172.16.0.10", ExitPublicIp = "147.90.21.111" });
+            window.SetTestView(connectedSnapshot,
+                new MiniQuickTarget(true, names[targetB.Key], targetB.RegionId, targetB.Server.Ip, "", "fastest"),
+                loggedIn: true, publicIp: "198.51.100.7");
+            window.RefreshForTest();
+            window.UpdateLayout();
+
             window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Render);
             window.UpdateLayout();
             var cardRect = card is not null ? BoundsInWindow(card, window) : default;
