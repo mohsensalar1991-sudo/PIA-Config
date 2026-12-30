@@ -6,13 +6,10 @@ on:
     paths:
       - 'desktop/setup/**'
       - 'desktop/src/**'
-      - 'desktop/phase0/prepare_binaries.ps1'
-      - 'desktop/phase0/ca.rsa.4096.crt'
-      - 'desktop/phase0/watchdog.ps1'
+      - 'desktop/build/prepare_binaries.ps1'
+      - 'desktop/build/ca.rsa.4096.crt'
+      - 'desktop/build/watchdog.ps1'
       - '.github/workflows/desktop-setup-build.yml'
-      - '.github/workflows/setup-integration.yml'
-      - '!desktop/setup/run-trigger.txt'
-      - '!desktop/setup/results/**'
 
 permissions:
   contents: read
@@ -30,7 +27,7 @@ jobs:
         run: |
           $work = Join-Path $env:RUNNER_TEMP 'setup'
           New-Item -ItemType Directory -Path $work -Force | Out-Null
-          & desktop/phase0/prepare_binaries.ps1 -WorkDir $work
+          & desktop/build/prepare_binaries.ps1 -WorkDir $work
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Publish app (self-contained win-x64, no debug symbols)
         shell: pwsh

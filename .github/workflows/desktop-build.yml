@@ -6,7 +6,6 @@ on:
     paths:
       - 'desktop/src/**'
       - 'desktop/tests/**'
-      - 'desktop/phase1/integration-test.ps1'
       - '.github/workflows/desktop-build.yml'
 
 permissions:

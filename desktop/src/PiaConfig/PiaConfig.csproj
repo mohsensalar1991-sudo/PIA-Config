@@ -37,7 +37,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Include="..\..\phase0\ca.rsa.4096.crt" Link="ca.rsa.4096.crt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\build\ca.rsa.4096.crt" Link="ca.rsa.4096.crt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Resource Include="app.ico" />
     <Resource Include="Fonts\Vazirmatn-Regular.ttf" />
     <Resource Include="Fonts\Vazirmatn-Medium.ttf" />

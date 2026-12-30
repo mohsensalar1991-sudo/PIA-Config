@@ -39,10 +39,10 @@ foreach ($name in $expectedThirdParty.Keys) {
         throw ('third-party hash mismatch for ' + $name + ': got ' + $got + ', expected ' + $expectedThirdParty[$name])
     }
 }
-$caRepo = Join-Path $repoRoot 'desktop\phase0\ca.rsa.4096.crt'
+$caRepo = Join-Path $repoRoot 'desktop\build\ca.rsa.4096.crt'
 if (-not (Test-Path -LiteralPath $caRepo)) { throw 'repository CA certificate is missing' }
 if ((Get-Sha256 (Join-Path $publishFull 'ca.rsa.4096.crt')) -ne (Get-Sha256 $caRepo)) {
-    throw 'publish ca.rsa.4096.crt does not match desktop/phase0/ca.rsa.4096.crt'
+    throw 'publish ca.rsa.4096.crt does not match desktop/build/ca.rsa.4096.crt'
 }
 
 $pdb = @(Get-ChildItem -LiteralPath $publishFull -Recurse -File -Filter '*.pdb' -ErrorAction SilentlyContinue)

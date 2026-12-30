@@ -57,7 +57,7 @@ jobs:
                     'desktop/src/PiaConfig/Themes/ThemeColorsDark.xaml',
                     'desktop/tests/PiaConfig.Tests/PiaConfig.Tests.csproj',
                     'desktop/setup/PiaConfig.iss','desktop/setup/build-setup.ps1',
-                    'desktop/phase0/prepare_binaries.ps1')
+                    'desktop/build/prepare_binaries.ps1','desktop/build/ca.rsa.4096.crt')
           foreach ($n in $need) { if (-not (Test-Path $n)) { throw "missing $n" } }
       - name: Secret leak check (no .conf/.msi/account.json/manifests)
         shell: pwsh
