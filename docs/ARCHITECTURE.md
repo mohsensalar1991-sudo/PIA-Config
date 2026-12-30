@@ -338,7 +338,7 @@
 | `phase0.yml` | آزمایش های Phase 0 | ماشه `phase0/run-trigger.txt`: experiment1/2/3، اسکن تاریخچه برای راز، گزارش در `phase0/results` و commit | windows-latest, Python 3.12, Go 1.25.0, `PIA_USER/PIA_PASS` |
 | `phase0-verify.yml` | تایید بازیابی | ماشه تغییر فایل های phase0 یا dispatch: build برنامه و اجرای `verify-phase0.ps1` بدون رمز، گزارش در `phase0/results` و commit | windows-latest, .NET 10, Python 3.12 |
 | `make-icon.yml` | تولید آیکون | ماشه تغییر `make-icon.ps1` یا dispatch: اجرای ابزار و commit `app.ico` و بنرها | windows-latest |
-| `make-flags.yml` | تولید پرچم ها | ماشه تغییر `make-flags.cjs` یا dispatch: نصب sharp و ساخت PNGها و commit در `Flags/` | windows-latest, Node, sharp 0.33.5 |
+| `make-flags.yml` | تولید پرچم ها (غیرفعال) | فقط `workflow_dispatch` با `if: ${{ false }}`؛ چون پرچم های فعلی را مالک مستقیما در گیت اضافه کرده و اجرای آن ها را بازنویسی می کرد | windows-latest, Node, sharp 0.33.5 |
 | `release.yml` | Release | push tag `v*`: ساخت zip منبع بدون فایل های حساس و ساخت/به روزرسانی GitHub Release | ubuntu-latest |
 
 ## باینری ها، دارایی ها و وابستگی ها
