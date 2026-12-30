@@ -2,7 +2,7 @@ name: Desktop setup build
 
 on:
   push:
-    branches: [dev/desktop-app]
+    branches: [main, dev/desktop-app]
     paths:
       - 'desktop/setup/**'
       - 'desktop/src/**'
