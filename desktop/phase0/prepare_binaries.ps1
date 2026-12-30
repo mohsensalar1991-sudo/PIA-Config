@@ -107,15 +107,6 @@ try {
         throw ('wintun.dll sha256 mismatch: got ' + $meta.wintun_dll_sha256 + ', expected ' + $meta.wintun_dll_expected_sha256)
     }
 
-    # tiny C# service stub that calls the exported WireGuardTunnelService(conf, name)
-    $stubSrc = Join-Path $repoRoot 'desktop\phase0\TunnelStub.cs'
-    $stubExe = Join-Path $binDir 'PIAConfigTunnelStub.exe'
-    $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-    if (-not (Test-Path -LiteralPath $csc)) { throw ('csc.exe not found at ' + $csc) }
-    & $csc /nologo /target:exe ("/out:" + $stubExe) $stubSrc
-    if ($LASTEXITCODE -ne 0) { throw ('csc failed exit=' + $LASTEXITCODE) }
-    $meta.stub_exe_sha256 = Get-Sha256 $stubExe
-
     # wireproxy-awg official windows amd64 release
     $wpTgz = Join-Path $deps 'wireproxy_windows_amd64.tar.gz'
     Download-Verified 'https://github.com/artem-russkikh/wireproxy-awg/releases/download/v1.0.18/wireproxy_windows_amd64.tar.gz' $wpTgz '0b7c5e72930196b2b3e0c1d79068fad706148e4b5bbe44c8ee6374caf2c3b8b7'
