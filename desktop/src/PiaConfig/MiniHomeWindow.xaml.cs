@@ -73,6 +73,7 @@ public partial class MiniHomeWindow : Window
     private DateTimeOffset _publicIpLastAttemptUtc = DateTimeOffset.MinValue;
     private bool _publicIpRefreshPending;
     private bool _wasConnected;
+    private bool _activatedOnce;
     private bool _loadingIp;
     private bool _statsLoading;
     private bool _trafficActive;
@@ -240,11 +241,15 @@ public partial class MiniHomeWindow : Window
 
         Loaded += async (_, _) =>
         {
+            StartupTiming.Mark("loaded");
             RefreshView();
+            StartupTiming.Mark("loadedRefreshView");
             UpdateTimersForVisibility();
+            StartupTiming.Mark("loadedTimers");
             if (_tray is not null)
             {
                 await RefreshTargetsAsync();
+                StartupTiming.Mark("loadedTargets");
                 _ = RefreshPublicIpAsync();
                 if (_viewModel.ShowCards)
                 {
@@ -254,6 +259,12 @@ public partial class MiniHomeWindow : Window
         };
         Activated += (_, _) =>
         {
+            if (!_activatedOnce)
+            {
+                _activatedOnce = true;
+                StartupTiming.Mark("activated");
+                return;
+            }
             ReloadLocalState();
             SyncAccountPanel(DateTimeOffset.UtcNow);
             if (_viewModel.PanelOpen && _viewModel.IsEventsTab) RefreshEventsPanel();
@@ -561,7 +572,9 @@ public partial class MiniHomeWindow : Window
 
     private void OnWindowSourceInitialized(object? sender, EventArgs e)
     {
+        StartupTiming.Mark("sourceInit");
         ApplyNativeWindowFrame();
+        StartupTiming.Mark("nativeFrame");
         var handle = new WindowInteropHelper(this).Handle;
         if (handle != IntPtr.Zero)
         {
@@ -574,7 +587,9 @@ public partial class MiniHomeWindow : Window
         {
             AppLog.Warn("PC-8314", "hotkey registration failed: " + error);
         }
+        StartupTiming.Mark("hotkey");
         UpdateTaskbarProgress();
+        StartupTiming.Mark("taskbar");
     }
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
