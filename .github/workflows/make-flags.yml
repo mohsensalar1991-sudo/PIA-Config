@@ -1,11 +1,8 @@
-name: Generate country flags
+name: Generate country flags (disabled)
 
+# Disabled: the owner maintains desktop/src/PiaConfig/Flags directly.
+# Running this workflow would regenerate and overwrite the owner's flag PNGs.
 on:
-  push:
-    branches: [dev/desktop-app]
-    paths:
-      - 'desktop/tools/make-flags.cjs'
-      - '.github/workflows/make-flags.yml'
   workflow_dispatch:
 
 permissions:
@@ -13,6 +10,7 @@ permissions:
 
 jobs:
   flags:
+    if: ${{ false }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
