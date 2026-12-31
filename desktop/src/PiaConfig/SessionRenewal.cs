@@ -87,8 +87,8 @@ public static class SessionRenewalService
                 bool applied = AccountPanelService.ApplyClientSessionRenewal(
                     credentials.Username,
                     clientSession,
-                    saveToken,
-                    saveSession);
+                    (user, token) => { saveToken(user, token); },
+                    user => { saveSession(user); });
                 return applied
                     ? new SessionRenewalResult(SessionRenewalOutcome.Renewed, plan)
                     : new SessionRenewalResult(
