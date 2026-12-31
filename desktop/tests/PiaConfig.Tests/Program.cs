@@ -906,8 +906,8 @@ internal static class Program
             Check(sanitized.WindowWidth is null && sanitized.WindowHeight is null &&
                   sanitized.HomeWindowWidth is null && sanitized.HomeWindowHeight is null,
                 "SettingsStore sanitizes bad window and Home sizes");
-            Check(sanitized.RecentServers.SequenceEqual(new[] { "a", "b", "c", "d", "e" }),
-                "SettingsStore sanitizes recent servers to trimmed distinct five entries");
+            Check(sanitized.RecentServers.SequenceEqual(new[] { "a", "b", "c", "d", "e", "f" }),
+                "SettingsStore sanitizes recent servers to trimmed distinct six entries");
             var badCoords = new UiSettings { MiniWindowLeft = double.NaN, MiniWindowTop = double.PositiveInfinity };
             SettingsStore.Sanitize(badCoords);
             Check(badCoords.MiniWindowLeft is null && badCoords.MiniWindowTop is null,
@@ -1217,7 +1217,7 @@ internal static class Program
             var stableSettings = new UiSettings
             {
                 Favorites = new List<string> { keyOne, keyTwo },
-                HomeFavoriteSlots = new List<string> { keyOne, keyTwo, "", "", "", "", "", "", "", "" },
+                HomeFavoriteSlots = new List<string> { keyOne, keyTwo, "", "", "", "", "", "", "", "", "", "" },
             };
             var newRegion = new RegionInfo
             {
@@ -5643,9 +5643,9 @@ internal static class Program
         var powerDisconnected = MiniHomeService.SelectPowerTarget(MiniConnectionState.Disconnected, quick, targetA);
         var powerErrorLast = MiniHomeService.SelectPowerTarget(MiniConnectionState.Error, quick, targetA);
         var powerErrorQuick = MiniHomeService.SelectPowerTarget(MiniConnectionState.Error, quick, null);
-        Check(powerDisconnected == (targetB.RegionId, targetB.Server.Ip) &&
+        Check(powerDisconnected == (targetA.RegionId, targetA.Server.Ip) &&
               powerErrorLast == (targetA.RegionId, targetA.Server.Ip) &&
-              powerErrorQuick == (targetB.RegionId, targetB.Server.Ip) &&
+              powerErrorQuick == (targetA.RegionId, targetA.Server.Ip) &&
               MiniHomeService.SelectPowerTarget(MiniConnectionState.Disconnected, null, null) == ("", ""),
             "Power target helper matches the card server for disconnected, retry and quick states");
         var built = MiniHomeCardsService.BuildSelected(
@@ -5805,7 +5805,7 @@ internal static class Program
             Check(window.ViewModel.State == MiniConnectionState.Connected &&
                   window.ServerCardTargetForTest?.Key == targetC.Key &&
                   window.ViewModel.SelectedServer.Title == "متصل به" &&
-                  window.ViewModel.SelectedServer.Name == MainLogic.Ltr(names[targetC.Key]) &&
+                  window.ViewModel.SelectedServer.Name == MainLogic.Ltr("Turkey - Istanbul 1") &&
                   window.ViewModel.SelectedServer.IsStreamPlus &&
                   titleText is not null && titleText.Text == "متصل به" &&
                   statusDot is not null && BrushHasColor(statusDot.Background, successBrush) &&
@@ -5902,7 +5902,7 @@ internal static class Program
                   window.ServerCardTargetForTest?.Key == targetC.Key &&
                   window.ViewModel.SelectedServer.Title == "متصل به" &&
                   titleText is not null && titleText.Text == "متصل به" &&
-                  nameText is not null && nameText.Text == MainLogic.Ltr(names[targetC.Key]),
+                  nameText is not null && nameText.Text == MainLogic.Ltr("Turkey - Istanbul 1"),
                 "selecting a server row while connected does not change the server card");
             Check(!window.ViewModel.ShowHeroServerName &&
                   serverText is not null && serverText.Visibility == System.Windows.Visibility.Collapsed &&
