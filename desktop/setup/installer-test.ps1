@@ -575,7 +575,7 @@ try {
 
     # ---- hot update package smoke (optional, supplied by CI workflow)
     if (-not [string]::IsNullOrWhiteSpace($HotUpdateZipPath)) {
-        $hu = $res.smoke.hot_update
+        $hu = $res.hot_update
         $hu.status = 'running'
         try {
             Assert (Test-Path -LiteralPath $HotUpdateZipPath) 'hot update zip was not found'
@@ -683,7 +683,6 @@ try {
             $hu.already_current_exit_code = $alreadyRun.exit
             Assert ($alreadyRun.exit -eq 2) ('hot update already-current expected exit 2, got ' + $alreadyRun.exit)
             $hu.status = 'passed'
-            $res.smoke['hot_update_ok'] = $true
         } catch {
             $hu.status = 'failed'
             $hu.errors += $_.Exception.Message
