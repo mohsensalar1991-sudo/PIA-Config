@@ -15,8 +15,8 @@ Access (PIA) با حساب کاربری خود کاربر است. برنامه �
 
 - نسخه فعلی: `2.1.2` (منبع: `desktop/src/PiaConfig/PiaConfig.csproj`،
   `desktop/src/PiaConfig/app.manifest` و مقدار پیش فرض `desktop/setup/PiaConfig.iss`)؛ پیش انتشار
-  `v2.1.1-beta.1` و به روزرسانی رابط 2.1.2 در `dev/desktop-app`؛ نسخه پایدار
-  منتشر شده `2.0.0` است.
+  `v2.1.2-beta.1` (release id `505724920`) در `dev/desktop-app` و Pre-release قبلی
+  `v2.1.1-beta.1`؛ نسخه پایدار منتشر شده `2.0.0` است.
 - نسخه در رابط از `AppPaths.Version` خوانده می شود و در کد UI ثابت نوشته نمی شود.
 
 ## شاخه ها و مرجع های محافظت شده
@@ -77,7 +77,15 @@ Access (PIA) با حساب کاربری خود کاربر است. برنامه �
   سریع و ارسال IP آخرین سرور در tray، انتخاب چندتایی/کیبورد استاندارد فهرست سرورها و دکمه
   «تست فیلترشده»، حذف چیپ های preset بازی/دانلود، حذف tooltipهای تکراری، گوشه های شفاف پاپ آپ
   ها، کارت های ۶ ستونه با ۱۲ جایگاه علاقه مندی و ۶ سرور اخیر، و حذف حاشیه/برش اضافه پرچم ها؛
-  جزئیات در `docs/CHANGELOG.md` ثبت شده است.
+  CI روی `f17a621` (Desktop build #203، ۱۴۶۴ تست، ۶۲ اسکرین شات، شبکه بومی و smoke tray) و
+  Desktop setup build #174 روی `b1ae34f` سبز شد؛ Pre-release `v2.1.2-beta.1` (release id
+  `505724920`، tag روی `c15105b`) با `Setup.exe` (SHA-256
+  `6c1093842ce0876ef92baa645beb1133ade9068e500dd547dc28014437f00e23`) و
+  `PiaConfig-HotUpdate.zip` (SHA-256
+  `90b77d4c1fc995e6d9b282f4c6a4962e34f5339b23ec1222ecb5a88b8eb545ae`) منتشر شد؛ گزارش با
+  تصاویر در `docs/reports/2026-12-31-2.1.2-beta.1.md` و `docs/reports/2.1.2-screenshots/` و
+  جزئیات تغییرات در `docs/CHANGELOG.md` ثبت شده است. تست دستی ویندوز واقعی 2.1.2 هنوز اجرا
+  نشده است.
 
 ## محدودیت ها
 
