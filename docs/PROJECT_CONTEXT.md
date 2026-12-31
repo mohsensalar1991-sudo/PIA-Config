@@ -13,8 +13,9 @@ Access (PIA) با حساب کاربری خود کاربر است. برنامه �
 
 ## نسخه
 
-- نسخه فعلی: `2.0.0` (منبع: `desktop/src/PiaConfig/PiaConfig.csproj`،
-  `desktop/src/PiaConfig/app.manifest` و مقدار پیش فرض `desktop/setup/PiaConfig.iss`).
+- نسخه فعلی: `2.1.0` (منبع: `desktop/src/PiaConfig/PiaConfig.csproj`،
+  `desktop/src/PiaConfig/app.manifest` و مقدار پیش فرض `desktop/setup/PiaConfig.iss`)؛ پیش انتشار
+  `v2.1.0-beta.1` روی شاخه `dev/desktop-app` قرار دارد و نسخه پایدار منتشر شده `2.0.0` است.
 - نسخه در رابط از `AppPaths.Version` خوانده می شود و در کد UI ثابت نوشته نمی شود.
 
 ## شاخه ها و مرجع های محافظت شده
@@ -58,6 +59,10 @@ Access (PIA) با حساب کاربری خود کاربر است. برنامه �
   عمومی فعلی با کوئری تازه بعد از قطع اتصال، اندازه گیری و کاهش کارهای شروع پیش از نمایش پنجره
   (`PC-8300`) و اجرای workflowهای دسکتاپ روی `main` و `dev/**`؛ گزارش فاز ۹ و فاز ۱۰ هم در
   `docs/TESTING.md` و `docs/BUGS.md` ثبت شد و تست تونل واقعی 2.0.0 در فاز ۱۰ PASS شد.
+- تغییرات `2.1.0` (موج 2.1 در شاخه `dev/desktop-app`): تمدید خودکار و بی صدای توکن با آستانه
+  ۱۸ ساعت و backoff 429، یادآوری انتخاب خروج، مدت اتصال در tooltip، تست سلامت علاقه مندی ها،
+  مقایسه چندسرور و لینک واقعی صفحه حساب PIA؛ جزئیات در `docs/CHANGELOG.md` و برنامه تست در
+  `docs/testing/PLAN-2.1.md`. تست ویندوز واقعی این نسخه هنوز اجرا نشده است.
 
 ## محدودیت ها
 
@@ -126,6 +131,7 @@ Access (PIA) با حساب کاربری خود کاربر است. برنامه �
 | `docs/PROMPTS.md` | سه پرامپت آماده برای شروع کار |
 | `docs/ROADMAP.md` | نقشه راه موج های 2.1 تا 2.5 و موارد بعدا |
 | `docs/reports/` | گزارش های تحویل و تست با کامیت، CI، build و SHA-256 |
+| `docs/testing/` | برنامه تست هر موج (`PLAN-2.1.md`) و پیشرفت تست (`PROGRESS.md`) |
 | `docs/USER-GUIDE-FA.md` | راهنمای ساده فارسی برای کاربران |
 | `docs/BYPASS-FEASIBILITY.md` | گزارش امکان سنجی Bypass |
 | `docs/history/` | طرح ها، گزارش ها و اسناد قدیمی (شامل `PHASE0.2C-DESIGN.md`، `desktop-docs/`، `phase0/`، `setup/`) |

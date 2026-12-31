@@ -1,4 +1,4 @@
-# معماری PiaConfig (نسخه 2.0.0)
+# معماری PiaConfig (نسخه 2.1.0)
 
 این سند از خواندن کد، `desktop/README.md`، `AGENTS.md`، `docs/history/phase0/PHASE0.1-DESIGN-FA.md`،
 `docs/history/PHASE0.2C-DESIGN.md` (طرح قدیمی 0.7.0)، `desktop/setup/PiaConfig.iss` و گزارش
@@ -189,7 +189,7 @@
 
 ## جدول کد برنامه (`desktop/src/PiaConfig/`)
 
-ستون نسخه برای همه فایل های برنامه `2.0.0` (همراه برنامه) است و در جدول تکرار نشده است.
+ستون نسخه برای همه فایل های برنامه `2.1.0` (همراه برنامه) است و در جدول تکرار نشده است.
 
 | فایل | چیست | چه می کند | وابسته به |
 |---|---|---|---|
@@ -274,8 +274,8 @@
 | `TrayMenu.cs` | منوی tray | مدل/سازنده منوی tray و رندر پالت تم | `TrayLogic`, `ServerNaming` |
 | `TrayLogic.cs` | وضعیت tray | متن/رنگ/حالت آیکون، tooltip (سرور، IP، مدت اتصال با سقف ۶۳ کاراکتر) و انتخاب خروج | — |
 | `TrayIconFactory.cs` | آیکون tray | ساخت آیکون رنگی بر اساس وضعیت/تم | `Drawing` |
-| `PiaConfig.csproj` | پروژه | تنظیمات build، نسخه 2.0.0، منابع فونت/پرچم/آیکون/CA/GUIDE | .NET 10 WPF |
-| `app.manifest` | manifest | `requireAdministrator`، نسخه 2.0.0.0، supportedOS | — |
+| `PiaConfig.csproj` | پروژه | تنظیمات build، نسخه 2.1.0، منابع فونت/پرچم/آیکون/CA/GUIDE | .NET 10 WPF |
+| `app.manifest` | manifest | `requireAdministrator`، نسخه 2.1.0.0، supportedOS | — |
 | `Themes/ThemeBase.xaml` | منابع استایل | استایل کنترل ها و پنجره WPF | `ThemeColors*` |
 | `Themes/ThemeColorsLight.xaml` | رنگ تم روشن | متغیرهای رنگ تم روشن | — |
 | `Themes/ThemeColorsDark.xaml` | رنگ تم تیره | متغیرهای رنگ تم تیره | — |
@@ -289,7 +289,7 @@
 |---|---|---|---|---|
 | `desktop/tests/PiaConfig.Tests/Program.cs` | تست های آفلاین | تست واحد/رندر/منطق (بیش از 70 تابع تست بدون پکیج NuGet)، تست های اختیاری با متغیر محیطی برای اتصال شبکه بومی/سلامت/سرعت | پروژه برنامه، `PiaConfig.Tests.csproj` | بدون نسخه؛ با برنامه |
 | `desktop/tests/PiaConfig.Tests/PiaConfig.Tests.csproj` | پروژه تست | ارجاع به برنامه و کپی `ca.rsa.4096.crt` | برنامه | — |
-| `desktop/setup/PiaConfig.iss` | اسکریپت Inno Setup | نصب/ارتقا/حذف، پاکسازی تونل/دستگاه Wintun/تسک ها، سوال داده ها | Inno Setup 6.7.1 | پیش فرض 2.0.0 |
+| `desktop/setup/PiaConfig.iss` | اسکریپت Inno Setup | نصب/ارتقا/حذف، پاکسازی تونل/دستگاه Wintun/تسک ها، سوال داده ها | Inno Setup 6.7.1 | پیش فرض 2.1.0 |
 | `desktop/setup/Farsi.isl` | ترجمه فارسی Inno | متن فارسی نصب کننده | Inno Setup | ترجمه غیررسمی |
 | `desktop/setup/build-setup.ps1` | ساخت نصب کننده | بررسی هش/فایل ها، پاکسازی متن فارسی، اجرای ISCC، خروجی `Setup.exe` و `setup-artifact.json` | `prepare_binaries.ps1`, ISCC, `app.ico`, بنرها | — |
 | `desktop/setup/installer-test.ps1` | تست smoke نصب | نصب بی صدا، بررسی فایل/هش/رجیستری/میانبر/نبود راز، diagnose/status/tray، حذف با/بدون داده، سناریوهای D11/D12/D13، مقایسه snapshot | `Setup.exe` artifact | — |
@@ -332,7 +332,7 @@
 
 | مورد | چیست | نسخه/هش | استفاده | مجوز/منبع |
 |---|---|---|---|---|
-| `PiaConfig.exe` | خروجی برنامه | 2.0.0 (build از `PiaConfig.csproj`) | tray/CLI/سرویس `/service` | کد خود پروژه |
+| `PiaConfig.exe` | خروجی برنامه | 2.1.0 (build از `PiaConfig.csproj`) | tray/CLI/سرویس `/service` | کد خود پروژه |
 | `tunnel.dll` | کتابخانه تونل AmneziaWG | کامیت `e90531d15802cb976773f3b63443bc281f738ca3`، Go 1.25.0، SHA-256 `e1ea685c311bb62f72b2a9a1974fd64925b92fd89f76b0f5759c688ff14cc552` | سرویس تونل با `WireGuardTunnelService` | MIT، amnezia-vpn/amneziawg-windows |
 | `wintun.dll` | درایور/کتابخانه TUN ویندوز | 0.14.1 (amd64)، SHA-256 `e5da8447dc2c320edc0fc52fa01885c103de8c118481f683643cacc3220dafce` | آداپتور تونل | Wintun/WireGuard LLC |
 | `wireproxy-awg.exe` | پروکسی userspace AWG | v1.0.18، کامیت `84f4795ea76f9c3168a61e478d0fe0e5c3238308`، SHA-256 `3e59b2c518cf2402f8d858caf977205dfa9277703eddb266a34395c93674bbec` | تست سلامت/سرعت بدون قطع تونل | ISC |

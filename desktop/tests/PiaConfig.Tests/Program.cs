@@ -4931,13 +4931,13 @@ internal static class Program
 
         int connects = 0, cancels = 0, disconnects = 0, panels = 0, logins = 0;
         var vm = new MiniHomeViewModel(
-            "2.0.0",
+            "2.1.0",
             connect: () => { connects++; return Task.CompletedTask; },
             cancelConnect: () => { cancels++; return Task.CompletedTask; },
             disconnect: () => { disconnects++; return Task.CompletedTask; },
             openPanel: () => panels++,
             openLogin: () => logins++);
-        Check(vm.VersionText == "نسخه " + MainLogic.Ltr("2.0.0"), "MiniHomeViewModel version text comes from the app and uses Ltr");
+        Check(vm.VersionText == "نسخه " + MainLogic.Ltr("2.1.0"), "MiniHomeViewModel version text comes from the app and uses Ltr");
 
         var texts = new List<string>();
         void Collect()
@@ -7342,7 +7342,7 @@ internal static class Program
     private static void TestSessionRenewal()
     {
         int logins = 0;
-        var vm = new MiniHomeViewModel("2.0.0", openLogin: () => logins++);
+        var vm = new MiniHomeViewModel("2.1.0", openLogin: () => logins++);
         vm.Update(MiniTestUpdate(sessionExpired: true));
         Check(vm.State == MiniConnectionState.Disconnected &&
               vm.HintText == AccountPanelService.SessionExpiredMessage &&
