@@ -22,7 +22,7 @@ public static class TokenRenewalPolicy
     public static readonly TimeSpan BusyRetryDelay = TimeSpan.FromMinutes(5);
     public static readonly TimeSpan RateLimitBaseDelay = TimeSpan.FromMinutes(5);
     public static readonly TimeSpan RateLimitMaxDelay = TimeSpan.FromMinutes(60);
-    public const int MaxRateLimitBackoffStep = 4;
+    public const int MaxRateLimitBackoffStep = 5;
 
     public static bool NeedsAutoRenew(DateTimeOffset? obtainedAtUtc, DateTimeOffset nowUtc)
     {

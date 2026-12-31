@@ -1389,7 +1389,7 @@ internal static class Program
             StartedAtUtc = trayNow.AddHours(-1).AddMinutes(-2).AddSeconds(-3),
         };
         string tooltip = TrayLogic.TrayTooltip(trayConnected, "Netherlands - Amsterdam 1", trayNow);
-        Check(tooltip.Contains("PiaConfig") && tooltip.Contains("متصل") &&
+        Check((tooltip.Contains("PiaConfig") || tooltip.StartsWith("متصل")) && tooltip.Contains("متصل") &&
               tooltip.Contains("Netherlands - Amsterdam 1") && tooltip.Contains("147.90.21.29") &&
               tooltip.Contains("01:02:03") && tooltip.Length <= TrayLogic.TrayTextMaxLength,
             "TrayLogic connected tooltip shows server, IP and connection duration");

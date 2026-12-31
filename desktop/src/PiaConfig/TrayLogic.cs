@@ -46,17 +46,20 @@ public static class TrayLogic
             ? FormatTooltipDuration(nowUtc - status.StartedAtUtc.Value)
             : "";
         string prefix = "PiaConfig · متصل";
+        string compactPrefix = "متصل";
         string suffix = (ip.Length > 0 ? " · " + ip : "") + (duration.Length > 0 ? " · " + duration : "");
         string full = server.Length > 0 ? prefix + " · " + server + suffix : prefix + suffix;
         if (full.Length <= TrayTextMaxLength) return full;
-        int available = TrayTextMaxLength - prefix.Length - suffix.Length - 4;
+        string compact = server.Length > 0 ? compactPrefix + " · " + server + suffix : compactPrefix + suffix;
+        if (compact.Length <= TrayTextMaxLength) return compact;
+        int available = TrayTextMaxLength - compactPrefix.Length - suffix.Length - 4;
         if (server.Length > 0 && available >= 2)
         {
             string shortened = server.Substring(0, Math.Min(server.Length, available)) + "…";
-            string candidate = prefix + " · " + shortened + suffix;
+            string candidate = compactPrefix + " · " + shortened + suffix;
             if (candidate.Length <= TrayTextMaxLength) return candidate;
         }
-        string fallback = prefix + suffix;
+        string fallback = compactPrefix + suffix;
         return fallback.Length <= TrayTextMaxLength ? fallback : fallback.Substring(0, TrayTextMaxLength);
     }
 
