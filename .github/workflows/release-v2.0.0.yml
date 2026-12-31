@@ -15,6 +15,11 @@ jobs:
   release:
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout repository (for gh CLI)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
       - name: Download PiaConfig-Setup artifact from run 52820127265
         uses: actions/download-artifact@v4
         with:
