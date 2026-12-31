@@ -1,4 +1,4 @@
-# معماری PiaConfig (نسخه 2.1.1)
+# معماری PiaConfig (نسخه 2.1.2)
 
 این سند از خواندن کد، `desktop/README.md`، `AGENTS.md`، `docs/history/phase0/PHASE0.1-DESIGN-FA.md`،
 `docs/history/PHASE0.2C-DESIGN.md` (طرح قدیمی 0.7.0)، `desktop/setup/PiaConfig.iss` و گزارش
@@ -214,7 +214,7 @@
 
 ## جدول کد برنامه (`desktop/src/PiaConfig/`)
 
-ستون نسخه برای همه فایل های برنامه `2.1.1` (همراه برنامه) است و در جدول تکرار نشده است.
+ستون نسخه برای همه فایل های برنامه `2.1.2` (همراه برنامه) است و در جدول تکرار نشده است.
 
 | فایل | چیست | چه می کند | وابسته به |
 |---|---|---|---|
@@ -230,7 +230,7 @@
 | `StatusBanner.cs` | بنر وضعیت | نمایش بنر با نوار لهجه هم راستا با گوشه ها | `UiTheme` |
 | `NoMirror.cs` | کمک RTL | جلوگیری از آینه شدن محتوا در RTL | — |
 | `IconPath.cs` | کنترل آیکون | شکل خطی آیکون با `NoMirror` | `NoMirror` |
-| `FlagIcon.cs` | کنترل پرچم | کشیدن پرچم کشور با نسبت درست و بدون آینه | `FlagIconProvider`, `NoMirror` |
+| `FlagIcon.cs` | کنترل پرچم | کشیدن پرچم کشور با نسبت درست، بدون حاشیه/برش اضافه (گوشه های گرد داخل خود PNG) و بدون آینه | `FlagIconProvider`, `NoMirror` |
 | `FlagIconProvider.cs` | منابع پرچم | بارگذاری PNGهای جاسازی شده `Flags/*.png` و کد ناشناخته -> `neutral` | منابع برنامه |
 | `Sparkline.cs` | نمودار کوچک | رسم نمودار ترافیک زنده | — |
 | `StackedBar.cs` | نوار پیشرفت | نوار چندبخشی وضعیت تست/سرعت | — |
@@ -239,13 +239,13 @@
 | `MiniHomeWindow.xaml` | پنجره اصلی WPF | Mini Home، کارت ها، پنل سرورها/حساب/تنظیمات/رویدادها، منابع تم | `Themes/*`, `ServerColumns` |
 | `MiniHomeWindow.xaml.cs` | کد پنجره اصلی | tray، اتصال/قطع/لغو، تست ها، تنظیمات، رویدادها، تایمرها، میانبر سراسری، taskbar، جای پنجره | همه ViewModelها و هسته |
 | `MiniHomeViewModel.cs` | ViewModel صفحه اصلی | وضعیت اتصال، دکمه Power، سرور انتخاب شده، IP، ترافیک، فرمان ها | `MainWindowService`, `MiniHomeCards` |
-| `MiniHomeCards.cs` | سرویس کارت ها | ساخت داده کارت های محافظت/سرور/اخیر/IP/ترافیک/علاقه مندی، انتخاب IP و VPN IP، مبدل پرچم | `StateStore`, `ServerHealth`, `MainLogic`, `ServerNaming` |
+| `MiniHomeCards.cs` | سرویس کارت ها | ساخت داده کارت های محافظت/سرور/اخیر/IP/ترافیک/علاقه مندی (۶ سرور اخیر و ۱۲ جایگاه علاقه مندی)، حذف پسوند Stream+ از نام کارت سرور، انتخاب IP و VPN IP، مبدل پرچم | `StateStore`, `ServerHealth`, `MainLogic`, `ServerNaming` |
 | `MiniCardLayout.cs` | چیدمان کارت ها | تعریف کارت ها، ترتیب/نمایش و ارتفاع تخمینی | `SettingsStore` |
-| `ServerPanel.cs` | ViewModel/سرویس سرورها | فهرست مجازی/درختی، فیلتر کشور/وضعیت/علاقه مندی/سریع/Stream+/اخیر، مرتب سازی، تست سلامت/سرعت، ویرایش ردیف | `ServerHealth`, `HealthTester`, `SpeedTester`, `PiaApi`, `MainLogic` |
+| `ServerPanel.cs` | ViewModel/سرویس سرورها | فهرست مجازی/درختی، فیلتر کشور/وضعیت/علاقه مندی/سریع/Stream+/اخیر، مرتب سازی، انتخاب چندتایی و کیبورد (Ctrl/Shift/Home/End/Page/Space/Esc/Ctrl+A)، تست سلامت پیش فرض/همه/فیلترشده و تست سرعت، ویرایش ردیف | `ServerHealth`, `HealthTester`, `SpeedTester`, `PiaApi`, `MainLogic` |
 | `AccountPanel.cs` | صفحه حساب | ورود با رمز یا نشست PIA، وضعیت/تمدید/خروج، پیام ها و پیوند صفحه رسمی حساب PIA | `CredentialStore`, `PiaSession`, `PiaClientSession`, `TokenStore` |
 | `SessionRenewal.cs` | تمدید خودکار توکن | سیاست آستانه ۱۸ ساعت و backoff 429، منطق مشترک تمدید دستی/پس زمینه و سریال سازی با mutex عملیات | `AccountPanelService`, `TokenStore`, `PiaSession`, `PiaClientSession`, `NamedMutexGuard` |
 | `ServerComparison.cs` | مقایسه سرورها | ساخت ردیف های مقایسه تست ها (مرتب بر اساس تاخیر، ناموفق ها آخر، سقف ۸) و انتخاب بهترین سرور | `ServerHealth`, `MainLogic`, `ServerNaming` |
-| `EventsPanel.cs` | صفحه رویدادها | صفحه بندی/کپی/حذف رویدادهای مهم | `ImportantEvents`, `AppLog` |
+| `EventsPanel.cs` | صفحه رویدادها | فهرست مجازی تک صفحه ای (بدون صفحه بندی) با جدیدترین رویداد اول، کپی/حذف رویدادهای مهم و به روزرسانی بدون بازسازی در صورت تغییر نکردن داده | `ImportantEvents`, `AppLog` |
 | `SettingsPanel.cs` | صفحه تنظیمات | تب های ظاهر/کارت ها، اتصال، Bypass، عمومی، مصرف، داده، درباره؛ پرچم ها و ذخیره | `SettingsStore`, `UsageStats`, `DataMaintenance`, `UpdateChecker`, `StartupTaskManager` |
 | `ServerColumns.cs` | تعریف ستون ها | عرض/ترتیب مشترک ستون های سرور برای XAML و تست | — |
 | `SettingsStore.cs` | settings.json | خواندن/نوشتن/پاکسازی تنظیمات، `FeatureFlags`، مهاجرت علاقه مندی با backup | `MainLogic`, `ServerListCache` |
@@ -297,10 +297,10 @@
 | `StartupTiming.cs` | زمان بندی شروع | ثبت یک بار مراحل شروع برای لاگ `PC-8300` و بررسی CI زمان تا پنجره | — |
 | `TrayController.cs` | کنترل tray | آیکون/منو، مانیتور، اتصال/قطع/لغو/اتصال مجدد، خروج، heartbeat، usage | همه سرویس های مربوط |
 | `TrayMenu.cs` | منوی tray | مدل/سازنده منوی tray و رندر پالت تم | `TrayLogic`, `ServerNaming` |
-| `TrayLogic.cs` | وضعیت tray | متن/رنگ/حالت آیکون، tooltip (سرور، IP، مدت اتصال با سقف ۶۳ کاراکتر) و انتخاب خروج | — |
+| `TrayLogic.cs` | وضعیت tray | متن/رنگ/حالت آیکون، tooltip (سرور، IP، مدت اتصال با سقف ۶۳ کاراکتر)، انتخاب خروج و انتخاب IP آخرین سرور برای اتصال tray | — |
 | `TrayIconFactory.cs` | آیکون tray | ساخت آیکون رنگی بر اساس وضعیت/تم | `Drawing` |
-| `PiaConfig.csproj` | پروژه | تنظیمات build، نسخه 2.1.1، منابع فونت/پرچم/آیکون/CA/GUIDE | .NET 10 WPF |
-| `app.manifest` | manifest | `requireAdministrator`، نسخه 2.1.1.0، supportedOS | — |
+| `PiaConfig.csproj` | پروژه | تنظیمات build، نسخه 2.1.2، منابع فونت/پرچم/آیکون/CA/GUIDE | .NET 10 WPF |
+| `app.manifest` | manifest | `requireAdministrator`، نسخه 2.1.2.0، supportedOS | — |
 | `Themes/ThemeBase.xaml` | منابع استایل | استایل کنترل ها و پنجره WPF | `ThemeColors*` |
 | `Themes/ThemeColorsLight.xaml` | رنگ تم روشن | متغیرهای رنگ تم روشن | — |
 | `Themes/ThemeColorsDark.xaml` | رنگ تم تیره | متغیرهای رنگ تم تیره | — |
@@ -314,7 +314,7 @@
 |---|---|---|---|---|
 | `desktop/tests/PiaConfig.Tests/Program.cs` | تست های آفلاین | تست واحد/رندر/منطق (بیش از 70 تابع تست بدون پکیج NuGet)، تست های اختیاری با متغیر محیطی برای اتصال شبکه بومی/سلامت/سرعت | پروژه برنامه، `PiaConfig.Tests.csproj` | بدون نسخه؛ با برنامه |
 | `desktop/tests/PiaConfig.Tests/PiaConfig.Tests.csproj` | پروژه تست | ارجاع به برنامه و کپی `ca.rsa.4096.crt` | برنامه | — |
-| `desktop/setup/PiaConfig.iss` | اسکریپت Inno Setup | نصب/ارتقا/حذف، پاکسازی تونل/دستگاه Wintun/تسک ها، سوال داده ها | Inno Setup 6.7.1 | پیش فرض 2.1.1 |
+| `desktop/setup/PiaConfig.iss` | اسکریپت Inno Setup | نصب/ارتقا/حذف، پاکسازی تونل/دستگاه Wintun/تسک ها، سوال داده ها | Inno Setup 6.7.1 | پیش فرض 2.1.2 |
 | `desktop/setup/Farsi.isl` | ترجمه فارسی Inno | متن فارسی نصب کننده | Inno Setup | ترجمه غیررسمی |
 | `desktop/setup/build-setup.ps1` | ساخت نصب کننده | بررسی هش/فایل ها، پاکسازی متن فارسی، اجرای ISCC، خروجی `Setup.exe` و `setup-artifact.json` | `prepare_binaries.ps1`, ISCC, `app.ico`, بنرها | — |
 | `desktop/setup/installer-test.ps1` | تست smoke نصب | نصب بی صدا، بررسی فایل/هش/رجیستری/میانبر/نبود راز، diagnose/status/tray، حذف با/بدون داده، سناریوهای D11/D12/D13، مقایسه snapshot | `Setup.exe` artifact | — |
@@ -342,8 +342,8 @@
 | `desktop/testing/phase4/test5.ps1` | تست 5 | تونل جداشده + UDP مسدود، تشخیص watchdog و بازگشت اینترنت | همان | همان |
 | `desktop/testing/phase4/ci-safety-smoke.ps1` | smoke CI | تست چرخه تسک ایمنی و اجرای test1..5 با stub در Windows PowerShell 5.1 | `phase4-common.ps1`, stub | — |
 | `desktop/tools/make-icon.ps1` | ابزار ساخت آیکون | تولید `app.ico` و بنرهای نصب با System.Drawing | PowerShell | build-only |
-| `desktop/tools/Update-PiaConfig.ps1` | به روزرسانی کوچک | اعتبارسنجی manifest/hash، بررسی سازگاری ساختار، قطع امن تونل، پشتیبان/برگشت خودکار، کپی فایل های تغییرکرده، DryRun و Rollback؛ PowerShell 5.1 با BOM | `PiaConfig.exe`, ProgramData | 2.1.1 |
-| `desktop/tools/Update-PiaConfig.cmd` | اجرای به روزرسانی | drag & drop فایل zip و self-elevate با UAC سپس اجرای اسکریپت | `Update-PiaConfig.ps1` | 2.1.1 |
+| `desktop/tools/Update-PiaConfig.ps1` | به روزرسانی کوچک | اعتبارسنجی manifest/hash، بررسی سازگاری ساختار، قطع امن تونل، پشتیبان/برگشت خودکار، کپی فایل های تغییرکرده، DryRun و Rollback؛ PowerShell 5.1 با BOM | `PiaConfig.exe`, ProgramData | 2.1.2 |
+| `desktop/tools/Update-PiaConfig.cmd` | اجرای به روزرسانی | drag & drop فایل zip و self-elevate با UAC سپس اجرای اسکریپت | `Update-PiaConfig.ps1` | 2.1.2 |
 
 ## جدول workflowها (`.github/workflows/`)
 
@@ -359,7 +359,7 @@
 
 | مورد | چیست | نسخه/هش | استفاده | مجوز/منبع |
 |---|---|---|---|---|
-| `PiaConfig.exe` | خروجی برنامه | 2.1.1 (build از `PiaConfig.csproj`) | tray/CLI/سرویس `/service` | کد خود پروژه |
+| `PiaConfig.exe` | خروجی برنامه | 2.1.2 (build از `PiaConfig.csproj`) | tray/CLI/سرویس `/service` | کد خود پروژه |
 | `tunnel.dll` | کتابخانه تونل AmneziaWG | کامیت `e90531d15802cb976773f3b63443bc281f738ca3`، Go 1.25.0، SHA-256 `e1ea685c311bb62f72b2a9a1974fd64925b92fd89f76b0f5759c688ff14cc552` | سرویس تونل با `WireGuardTunnelService` | MIT، amnezia-vpn/amneziawg-windows |
 | `wintun.dll` | درایور/کتابخانه TUN ویندوز | 0.14.1 (amd64)، SHA-256 `e5da8447dc2c320edc0fc52fa01885c103de8c118481f683643cacc3220dafce` | آداپتور تونل | Wintun/WireGuard LLC |
 | `wireproxy-awg.exe` | پروکسی userspace AWG | v1.0.18، کامیت `84f4795ea76f9c3168a61e478d0fe0e5c3238308`، SHA-256 `3e59b2c518cf2402f8d858caf977205dfa9277703eddb266a34395c93674bbec` | تست سلامت/سرعت بدون قطع تونل | ISC |

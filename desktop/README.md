@@ -108,12 +108,13 @@ removed. Only one main window is open at a time, and existing `settings.json` va
 last server, theme, card layout and saved positions) keep loading unchanged.
 
 - **Mini Home (312x312):** centered PiaConfig title and status word in the same state colour, power
-  button, server name, connection timer, app version bottom-left, and quick connect to the
-  lowest-latency tested server (otherwise the last server; disabled with an explanation when neither
-  exists). «توقف موقت» stays disabled with «به زودی».
+  button, server name, connection timer, app version bottom-left, and quick connect to the last
+  connected server (when still available, otherwise the lowest-latency tested server; disabled with
+  an explanation when neither exists). «توقف موقت» stays disabled with «به زودی».
 - **Cards view (380x744):** the cards arrow expands the window to protection, selected server,
-  recent servers, public IP, live traffic and favorites cards (recent servers are recorded from
-  successful connections). Cards can be reordered, hidden and reset from Settings, and the height
+  recent servers, public IP, live traffic and favorites cards (the six most recent servers are kept;
+  favorites and recent tiles sit in six columns with twelve favorite slots; recent servers are
+  recorded from successful connections). Cards can be reordered, hidden and reset from Settings, and the height
   follows the visible cards (744 by default, down to 360, clamped to the screen for high display
   scaling). The cards arrow collapses back to Mini Home. The selected view mode, card layout,
   always-on-top state and window position are saved in `settings.json`; the panel always starts
@@ -121,12 +122,14 @@ last server, theme, card layout and saved positions) keep loading unchanged.
 - **Panel (1020x744):** the «پنل» button opens the panel beside the cards with the server, account,
   settings and events tabs. The servers page provides a virtualized continuous list and a country
   tree view, search, country/status/favorites/fast/stream/recent/top-20-low-latency filters and clear
-  filters, name/latency/speed sorting, connect/favorite/ping/speed row actions, background health
-  tests (default and all) with progress and cancel, single and group speed tests with 5/20/50/100 MB
+  filters, name/latency/speed sorting, connect/favorite/ping/speed row actions, standard multi-select
+  and keyboard navigation (Ctrl/Shift click, arrows, Home/End, PageUp/PageDown, Space, Esc, Ctrl+A),
+  background health tests (default, all and current filtered list) with progress and cancel, single and group speed tests with 5/10/15/25 MB
   size options and cancel, server list refresh with last-updated text, and favorite/recent
   persistence. The account page signs in with a username/password or the PIA client session, shows
   token expiry, renews the session and logs out with the existing DPAPI credential and token store.
-  The events page pages important events, copies them, refreshes, deletes one event, removes events
+  The events page shows up to 150 important events newest first in one scrollable virtualized list
+  and copies them, refreshes, deletes one event, removes events
   older than 24 hours or clears all important events while keeping other log lines. The settings
   page has appearance/cards, connection, bypass, general, usage, data and about tabs: theme
   selection (auto/light/dark), always-on-top, card order/visibility, default speed test size,
