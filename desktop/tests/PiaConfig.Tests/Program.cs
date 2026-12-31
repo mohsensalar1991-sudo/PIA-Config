@@ -94,6 +94,7 @@ internal static class Program
         TestServerCard();
         TestIpCardValues();
         TestServerPanel();
+        TestServerComparison();
         TestPanelPages();
         TestSessionRenewal();
         TestAutoTokenRenewal();
@@ -6476,6 +6477,59 @@ internal static class Program
             "ServerPanelViewModel UI texts contain no ZWNJ or Arabic letter forms");
     }
 
+    private static void TestServerComparison()
+    {
+        var now = new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero);
+        var targetA = MakeServerPanelTarget("us_california", "US California", "US", "10.0.0.1", "Server-1");
+        var targetB = MakeServerPanelTarget("nl_amsterdam", "NL Amsterdam", "NL", "10.0.0.3", "Server-3");
+        var targetC = MakeServerPanelTarget("tr_so", "TR Istanbul Streaming Optimized", "TR", "10.0.0.5", "Server-5");
+        var targetD = MakeServerPanelTarget("de_frankfurt", "DE Frankfurt", "DE", "10.0.0.4", "Server-4");
+        var targets = new List<ServerTarget> { targetA, targetB, targetC, targetD };
+        var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            [targetA.Key] = "United States - Los Angeles 1",
+            [targetB.Key] = "Netherlands - Amsterdam 1",
+            [targetC.Key] = "Turkey - Istanbul 1 - Stream+",
+            [targetD.Key] = "Germany - Frankfurt 1",
+        };
+        var records = new Dictionary<string, ServerHealthRecord>(StringComparer.OrdinalIgnoreCase)
+        {
+            [targetA.Key] = new ServerHealthRecord { ServerKey = targetA.Key, Healthy = true, LatencyMs = 180, DownloadMbps = 32.5, TestedAtUtc = now },
+            [targetB.Key] = new ServerHealthRecord { ServerKey = targetB.Key, Healthy = true, LatencyMs = 90, TestedAtUtc = now },
+            [targetC.Key] = new ServerHealthRecord { ServerKey = targetC.Key, Healthy = false, TestedAtUtc = now, Error = "timeout" },
+            [targetD.Key] = new ServerHealthRecord { ServerKey = targetD.Key, Healthy = true, LatencyMs = 300, TestedAtUtc = DateTimeOffset.MinValue },
+        };
+        var rows = ServerComparisonLogic.BuildRows(targets, records, t => names[t.Key]);
+        Check(rows.Count == 3 &&
+              rows[0].Key == targetB.Key && rows[0].DisplayName == names[targetB.Key] &&
+              rows[0].LatencyMs == 90 && rows[0].SpeedText == "—" &&
+              rows[1].Key == targetA.Key && rows[1].SpeedText.Contains("32.5") &&
+              rows[2].Key == targetC.Key && !rows[2].Healthy && rows[2].LatencyText == "خطا",
+            "ServerComparisonLogic builds tested servers sorted by latency with failed rows last");
+        Check(!rows.Any(r => r.Key == targetD.Key) &&
+              rows[0].CountryCode == "NL" && rows[0].ServerIp == "10.0.0.3",
+            "ServerComparisonLogic skips untested records and keeps server identity fields");
+        var limited = ServerComparisonLogic.BuildRows(targets, records, t => names[t.Key], maxRows: 2);
+        Check(limited.Count == 2 && limited[0].Key == targetB.Key && limited[1].Key == targetA.Key &&
+              ServerComparisonLogic.BuildRows(Array.Empty<ServerTarget>(), records, t => names[t.Key]).Count == 0,
+            "ServerComparisonLogic limits comparison rows to the best results");
+        Check(ServerComparisonLogic.HasConnectableBest(rows) &&
+              ServerComparisonLogic.Best(rows)?.Key == targetB.Key &&
+              ServerComparisonLogic.BestSummary(rows).Contains("Netherlands - Amsterdam 1"),
+            "ServerComparisonLogic picks the lowest-latency healthy server as the best");
+        var failedOnly = rows.Where(r => !r.Healthy).ToList();
+        Check(!ServerComparisonLogic.HasConnectableBest(failedOnly) &&
+              ServerComparisonLogic.Best(failedOnly) is null &&
+              ServerComparisonLogic.BestSummary(failedOnly) == ServerComparisonLogic.NoBestText &&
+              ServerComparisonLogic.BestSummary(Array.Empty<ServerComparisonRow>()) == ServerComparisonLogic.NoBestText,
+            "ServerComparisonLogic reports no best server when all results failed");
+        Check(ServerComparisonLogic.DialogTitle == "مقایسه سرورها" &&
+              ServerComparisonLogic.EmptyMessage.Contains("تست سلامت") &&
+              ServerComparisonLogic.ConnectBestText == "اتصال به بهترین" &&
+              ServerComparisonLogic.RunDefaultTestText == "تست پیش فرض",
+            "ServerComparisonLogic exposes the dialog labels from the design");
+    }
+
     private static void TestPanelPages()
     {
         var now = new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero);
@@ -7708,6 +7762,7 @@ internal static class Program
                 "MiniHomeWindow merges the IP card into the server card and applies default card order");
             var favoritesList = window.FindName("FavoritesList") as System.Windows.Controls.ItemsControl;
             var favoritesTestButton = window.FindName("FavoritesTestButton") as System.Windows.Controls.Button;
+            var serverCompareButton = window.FindName("ServerCompareButton") as System.Windows.Controls.Button;
             Check(favoritesList is not null &&
                   ReferenceEquals(favoritesList.ItemsSource, window.ViewModel.FavoriteSlots) &&
                   window.ViewModel.FavoriteSlots.Count == MainLogic.HomeFavoriteSlotCount &&
@@ -7715,7 +7770,9 @@ internal static class Program
                   favoritesTestButton is not null &&
                   favoritesTestButton.Content?.ToString() == "تست پینگ" &&
                   favoritesTestButton.ToolTip?.ToString() == "تست سلامت علاقه مندی ها" &&
-                  favoritesTestButton.IsEnabled == window.ViewModel.HasFavoriteServers,
+                  favoritesTestButton.IsEnabled == window.ViewModel.HasFavoriteServers &&
+                  serverCompareButton is not null &&
+                  serverCompareButton.Content?.ToString() == "مقایسه",
                 "MiniHomeWindow favorites card binds ten fixed slots and the enabled favorites health test button");
             var alwaysOnTopCheckBox = window.FindName("SettingsAlwaysOnTopCheckBox") as System.Windows.Controls.CheckBox;
             var cardsList = window.FindName("SettingsCardsList") as System.Windows.Controls.ItemsControl;

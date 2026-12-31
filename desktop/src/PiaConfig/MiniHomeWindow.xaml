@@ -2116,6 +2116,12 @@
                                TextTrimming="CharacterEllipsis"/>
                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"
                                 Margin="6,0,0,0">
+                      <Button x:Name="ServerCompareButton"
+                              Style="{StaticResource PanelChipStyle}"
+                              Content="مقایسه"
+                              Click="ServerCompare_Click"
+                              ToolTip="مقایسه نتایج تست سرورها"
+                              Margin="4,0,0,0"/>
                       <Button x:Name="GroupSpeedButton"
                               Style="{StaticResource PanelChipStyle}"
                               Content="تست گروهی"

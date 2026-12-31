@@ -66,6 +66,251 @@ public static class AppDialog
         return result == 0 ? true : (result == 1 ? false : (bool?)null);
     }
 
+    /// <summary>B7 comparison dialog: tested servers side by side with connect-best or default-test actions.</summary>
+    public static ServerComparisonAction ShowServerComparison(Window? owner, IReadOnlyList<ServerComparisonRow>? rows)
+    {
+        var safeRows = rows?.Where(r => r is not null).ToList() ?? new List<ServerComparisonRow>();
+        var result = ServerComparisonAction.None;
+        var settings = SettingsStore.Load();
+        var theme = UiTheme.LoadThemeResources(UiTheme.ResolveThemeMode(settings.ThemeMode));
+        var windowBg = ResourceBrush(theme, "UiWindowBrush", Brushes.Black);
+        var panelBg = ResourceBrush(theme, "UiWindowAltBrush", Brushes.Black);
+        var lineBrush = ResourceBrush(theme, "UiLineBrush", Brushes.Gray);
+        var textBrush = ResourceBrush(theme, "UiTextBrush", Brushes.White);
+        var mutedBrush = ResourceBrush(theme, "UiMutedBrush", Brushes.Gray);
+        var successBrush = ResourceBrush(theme, "UiSuccessBrush", Brushes.Green);
+        var errorBrush = ResourceBrush(theme, "UiErrorBrush", Brushes.Red);
+        var font = theme["UiFontFamily"] as FontFamily ?? UiTheme.LoadAppFont();
+
+        var window = new Window
+        {
+            WindowStyle = WindowStyle.None,
+            ResizeMode = ResizeMode.NoResize,
+            ShowInTaskbar = false,
+            AllowsTransparency = true,
+            Background = Brushes.Transparent,
+            WindowStartupLocation = owner is not null && owner.IsLoaded ? WindowStartupLocation.CenterOwner : WindowStartupLocation.CenterScreen,
+            SizeToContent = SizeToContent.Height,
+            Width = 500,
+            Foreground = textBrush,
+            FontFamily = font,
+            FontSize = 12.5,
+            FlowDirection = FlowDirection.RightToLeft,
+        };
+        window.Resources.MergedDictionaries.Add(theme);
+        TextOptions.SetTextFormattingMode(window, TextFormattingMode.Ideal);
+        TextOptions.SetTextRenderingMode(window, TextRenderingMode.ClearType);
+        var icon = UiTheme.LoadWindowIcon();
+        if (icon is not null) window.Icon = icon;
+        if (owner is not null && owner.IsLoaded) window.Owner = owner;
+        else window.Topmost = true;
+
+        var outer = new Border
+        {
+            Background = windowBg,
+            BorderBrush = lineBrush,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(12),
+            Margin = new Thickness(18),
+            Effect = new DropShadowEffect
+            {
+                BlurRadius = 50,
+                ShadowDepth = 14,
+                Direction = 270,
+                Opacity = 0.5,
+                Color = Colors.Black,
+            },
+        };
+        var root = new Grid();
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+        var headerBorder = new Border
+        {
+            Background = panelBg,
+            BorderBrush = lineBrush,
+            BorderThickness = new Thickness(0, 0, 0, 1),
+            Height = 44,
+            CornerRadius = new CornerRadius(12, 12, 0, 0),
+        };
+        var headerGrid = new Grid();
+        headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var closeButton = new Button
+        {
+            Content = "×",
+            Style = (Style)window.FindResource("UiButtonGhost"),
+            Width = 32,
+            Height = 30,
+            Padding = new Thickness(0),
+            FontSize = 17,
+            Foreground = mutedBrush,
+            VerticalAlignment = VerticalAlignment.Top,
+            Focusable = false,
+        };
+        closeButton.Click += (_, _) =>
+        {
+            result = ServerComparisonAction.None;
+            window.Close();
+        };
+        Grid.SetColumn(closeButton, 0);
+        headerGrid.Children.Add(closeButton);
+        var titleText = new TextBlock
+        {
+            Text = ServerComparisonLogic.DialogTitle,
+            FontSize = 15,
+            FontWeight = FontWeights.Bold,
+            Foreground = textBrush,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 12, 0),
+        };
+        Grid.SetColumn(titleText, 1);
+        headerGrid.Children.Add(titleText);
+        headerBorder.Child = headerGrid;
+        Grid.SetRow(headerBorder, 0);
+        root.Children.Add(headerBorder);
+
+        var body = new StackPanel { Margin = new Thickness(16, 12, 16, 10) };
+        if (safeRows.Count == 0)
+        {
+            body.Children.Add(new TextBlock
+            {
+                Text = ServerComparisonLogic.EmptyMessage,
+                Foreground = mutedBrush,
+                FontSize = 12.5,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(2, 8, 2, 8),
+            });
+        }
+        else
+        {
+            var list = new StackPanel { MaxHeight = 380 };
+            var scroll = new ScrollViewer
+            {
+                Content = list,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            };
+            body.Children.Add(scroll);
+            foreach (var row in safeRows)
+            {
+                var rowGrid = new Grid { Margin = new Thickness(0, 3, 0, 3) };
+                rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                var flag = new FlagIcon
+                {
+                    Width = 28,
+                    Height = 20,
+                    CountryCode = row.CountryCode,
+                    BorderBrush = lineBrush,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(0, 0, 7, 0),
+                };
+                Grid.SetColumn(flag, 0);
+                rowGrid.Children.Add(flag);
+                var name = new TextBlock
+                {
+                    Text = MainLogic.Ltr(row.DisplayName),
+                    Foreground = textBrush,
+                    FontSize = 12,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                };
+                Grid.SetColumn(name, 1);
+                rowGrid.Children.Add(name);
+                var latency = new TextBlock
+                {
+                    Text = row.LatencyText,
+                    Foreground = row.Healthy ? successBrush : errorBrush,
+                    FontSize = 11.5,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(8, 0, 0, 0),
+                };
+                Grid.SetColumn(latency, 2);
+                rowGrid.Children.Add(latency);
+                var speed = new TextBlock
+                {
+                    Text = row.SpeedText,
+                    Foreground = mutedBrush,
+                    FontSize = 11.5,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    MinWidth = 36,
+                    TextAlignment = TextAlignment.Left,
+                    Margin = new Thickness(8, 0, 0, 0),
+                };
+                Grid.SetColumn(speed, 3);
+                rowGrid.Children.Add(speed);
+                list.Children.Add(rowGrid);
+            }
+            body.Children.Add(new TextBlock
+            {
+                Text = ServerComparisonLogic.BestSummary(safeRows),
+                Foreground = mutedBrush,
+                FontSize = 11.5,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(2, 8, 2, 0),
+            });
+        }
+        Grid.SetRow(body, 1);
+        root.Children.Add(body);
+
+        var buttonRow = new Grid { Margin = new Thickness(16, 0, 16, 14) };
+        buttonRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        buttonRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
+        buttonRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        buttonRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        bool hasBest = ServerComparisonLogic.HasConnectableBest(safeRows);
+        var primary = new Button
+        {
+            Content = hasBest ? ServerComparisonLogic.ConnectBestText : ServerComparisonLogic.RunDefaultTestText,
+            Style = (Style)window.FindResource("UiButtonPrimary"),
+            MinWidth = 96,
+            Height = 30,
+            IsDefault = true,
+        };
+        primary.Click += (_, _) =>
+        {
+            result = hasBest ? ServerComparisonAction.ConnectBest : ServerComparisonAction.RunDefaultTest;
+            window.Close();
+        };
+        Grid.SetColumn(primary, 0);
+        buttonRow.Children.Add(primary);
+        var cancel = new Button
+        {
+            Content = ServerComparisonLogic.CloseText,
+            Style = (Style)window.FindResource("UiButtonSecondary"),
+            MinWidth = 84,
+            Height = 30,
+            IsCancel = true,
+        };
+        cancel.Click += (_, _) =>
+        {
+            result = ServerComparisonAction.None;
+            window.Close();
+        };
+        Grid.SetColumn(cancel, 2);
+        buttonRow.Children.Add(cancel);
+        Grid.SetRow(buttonRow, 2);
+        root.Children.Add(buttonRow);
+
+        outer.Child = root;
+        window.Content = outer;
+        window.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape)
+            {
+                result = ServerComparisonAction.None;
+                window.Close();
+                e.Handled = true;
+            }
+        };
+        window.ShowDialog();
+        return result;
+    }
+
     /// <summary>Searchable picker for one of the saved favorite servers; returns null on cancel.</summary>
     public static MiniFavoriteChoice? PickFavorite(Window? owner, string title, IReadOnlyList<MiniFavoriteChoice> choices)
     {

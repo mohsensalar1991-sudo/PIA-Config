@@ -198,7 +198,7 @@
 | `ConnectionManager.cs` | هسته اتصال/قطع/وضعیت/تشخیص | جریان اتصال، بررسی و پذیرش، قطع و بازیابی، اتصال مجدد و probeهای عمومی | `PiaApi`, `PiaSession`, `ServiceManager`, `NetworkOps`, `NativeNetwork`, `StateStore`, `TunnelLease`, `WatchdogTaskManager`, `WintunPnpDevice`, `TunnelLogic`, `TunnelStats`, `HttpFactory`, `OperationTimer` |
 | `AppPaths.cs` | مسیرها و ACL | مسیرهای `%ProgramData%\PiaConfig`، محدود کردن ACL با `icacls`، خواندن نسخه برنامه | فایل سیستم، `icacls.exe` |
 | `AppLog.cs` | لاگ برنامه | نوشتن لاگ چرخشی با کد `PC-xxxx` در `logs\pia-config.log` | `AppPaths` |
-| `AppDialog.cs` | دیالوگ تم دار | جایگزین `MessageBox` سیستمی، انتخابگر علاقه مندی و دیالوگ سه گزینه ای با چک باکس «همیشه همین انتخاب» | `UiTheme`, `MessageCenter` |
+| `AppDialog.cs` | دیالوگ تم دار | جایگزین `MessageBox` سیستمی، انتخابگر علاقه مندی، مقایسه سرورها و دیالوگ سه گزینه ای با چک باکس «همیشه همین انتخاب» | `UiTheme`, `MessageCenter`, `ServerComparison` |
 | `AppToast.cs` | اعلان toast | نمایش اعلان درون برنامه با رنگ/آیکون تم | `UiTheme`, `MessageCenter` |
 | `UiTheme.cs` | تم | اعمال تم روشن/تیره و منابع رنگ | `Themes/*.xaml` |
 | `MessageCenter.cs` | مرکز پیام | نگه داشتن آخرین پیام های برنامه برای نمایش | `AppToast`, `AppDialog` |
@@ -219,6 +219,7 @@
 | `ServerPanel.cs` | ViewModel/سرویس سرورها | فهرست مجازی/درختی، فیلتر کشور/وضعیت/علاقه مندی/سریع/Stream+/اخیر، مرتب سازی، تست سلامت/سرعت، ویرایش ردیف | `ServerHealth`, `HealthTester`, `SpeedTester`, `PiaApi`, `MainLogic` |
 | `AccountPanel.cs` | صفحه حساب | ورود با رمز یا نشست PIA، وضعیت/تمدید/خروج، پیام های غیرفعال | `CredentialStore`, `PiaSession`, `PiaClientSession`, `TokenStore` |
 | `SessionRenewal.cs` | تمدید خودکار توکن | سیاست آستانه ۱۸ ساعت و backoff 429، منطق مشترک تمدید دستی/پس زمینه و سریال سازی با mutex عملیات | `AccountPanelService`, `TokenStore`, `PiaSession`, `PiaClientSession`, `NamedMutexGuard` |
+| `ServerComparison.cs` | مقایسه سرورها | ساخت ردیف های مقایسه تست ها (مرتب بر اساس تاخیر، ناموفق ها آخر، سقف ۸) و انتخاب بهترین سرور | `ServerHealth`, `MainLogic`, `ServerNaming` |
 | `EventsPanel.cs` | صفحه رویدادها | صفحه بندی/کپی/حذف رویدادهای مهم | `ImportantEvents`, `AppLog` |
 | `SettingsPanel.cs` | صفحه تنظیمات | تب های ظاهر/کارت ها، اتصال، Bypass، عمومی، مصرف، داده، درباره؛ پرچم ها و ذخیره | `SettingsStore`, `UsageStats`, `DataMaintenance`, `UpdateChecker`, `StartupTaskManager` |
 | `ServerColumns.cs` | تعریف ستون ها | عرض/ترتیب مشترک ستون های سرور برای XAML و تست | — |

@@ -1599,6 +1599,26 @@ public partial class MiniHomeWindow : Window
         }
     }
 
+    private async void ServerCompare_Click(object sender, RoutedEventArgs e)
+    {
+        var rows = ServerComparisonLogic.BuildRows(
+            _allTargets,
+            HealthRecords,
+            DisplayNameFor);
+        var action = AppDialog.ShowServerComparison(this, rows);
+        if (action == ServerComparisonAction.ConnectBest)
+        {
+            var best = ServerComparisonLogic.Best(rows);
+            if (best is null) return;
+            var target = _allTargets.FirstOrDefault(t => string.Equals(t.Key, best.Key, StringComparison.OrdinalIgnoreCase));
+            if (target is not null) await ConnectToTargetAsync(target);
+        }
+        else if (action == ServerComparisonAction.RunDefaultTest)
+        {
+            await RunHealthDefaultAsync();
+        }
+    }
+
     private async void ServerRowPing_Click(object sender, RoutedEventArgs e)
     {
         var target = TargetFromSender(sender);
