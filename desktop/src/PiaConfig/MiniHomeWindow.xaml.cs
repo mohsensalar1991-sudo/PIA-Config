@@ -2756,8 +2756,8 @@ public partial class MiniHomeWindow : Window
         var snapshot = _tray?.GetUiSnapshot() ?? ReadStandaloneSnapshot();
         var status = snapshot.Status;
         bool loggedIn = !string.IsNullOrEmpty(CredentialStore.LoadUsername());
-        bool singleConnected = targets.Count == 1 && MainLogic.MatchesConnectedServer(targets[0], status);
-        if (!singleConnected)
+        bool anyNonConnected = targets.Any(t => !MainLogic.MatchesConnectedServer(t, status));
+        if (anyNonConnected)
         {
             if (!loggedIn)
             {
@@ -2773,6 +2773,9 @@ public partial class MiniHomeWindow : Window
         if (targets.Count > 1)
         {
             string approx = SpeedTester.FormatSizeMb(bytes * targets.Count);
+            string transportText = status.Connected
+                ? "تست سرور متصل از داخل تونل و تست سرورهای دیگر از مسیر مستقیم بیرون از تونل انجام می شود؛ اتصال فعلی قطع نمی شود."
+                : "تست از طریق wireproxy-awg انجام می شود و اتصال فعلی قطع نمی شود.";
             bool go = AppDialog.Confirm(
                 this,
                 "تست سرعت چند سرور",
@@ -2780,7 +2783,7 @@ public partial class MiniHomeWindow : Window
                 " سرور به صورت پشت سر هم انجام می شود." + "\n" +
                 "حجم هر سرور: " + MainLogic.Ltr(SpeedTester.FormatSizeMb(bytes)) + " مگابایت" + "\n" +
                 "مصرف تقریبی کل: " + MainLogic.Ltr(approx) + " مگابایت" + "\n" +
-                "تست از طریق wireproxy-awg انجام می شود و اتصال فعلی قطع نمی شود." + "\n" +
+                transportText + "\n" +
                 "ادامه می دهید؟",
                 defaultYes: true,
                 yesText: "شروع تست",
@@ -2823,7 +2826,7 @@ public partial class MiniHomeWindow : Window
                 try
                 {
                     var token = cts.Token;
-                    if (singleConnected)
+                    if (MainLogic.MatchesConnectedServer(target, status))
                     {
                         result = await Task.Run(() => new SpeedTester(bytes).RunAsync(progress, token), token);
                     }

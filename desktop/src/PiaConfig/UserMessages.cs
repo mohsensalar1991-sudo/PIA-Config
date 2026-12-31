@@ -42,6 +42,8 @@ public static class UserMessages
             case "PC-6001": return "ابزار تست سلامت سرورها پیدا نشد.";
             case "PC-6004": return "پورت خالی برای تست سلامت سرورها پیدا نشد.";
             case "PC-6010": return "تست سلامت سرورها ناموفق بود.";
+            case "PC-6011": return TemporaryRouteManager.GatewayMissingMessage;
+            case "PC-6012": return TemporaryRouteManager.RouteSetupFailedMessage;
             case "PC-7000":
             case "PC-7001": return "خطا در خواندن وضعیت شبکه ویندوز.";
             case "PC-8101": return "ذخیره نشست کلاینت PIA ناموفق بود.";

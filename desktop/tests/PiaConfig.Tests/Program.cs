@@ -8,6 +8,7 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
@@ -55,6 +56,7 @@ internal static class Program
         TestServerNaming();
         TestStableFavorites();
         TestTunnelMonitorLogic();
+        TestBug0023MonitorDisconnectRace();
         TestTunnelStatsAndProbePolicy();
         TestDeadServerAndIdleTunnelHealth();
         TestMonitorProbeBaselineSequence();
@@ -103,6 +105,8 @@ internal static class Program
         TestMiniHomeWindowBehaviors();
         RunServerListPerformanceBenchmark();
         TestHealthLogic();
+        TestTemporaryRouteManager();
+        TestOutsideTunnelTestRoutes();
         TestSpeedLogic();
         TestServerListRefreshLogic();
         TestReadOnlyTimingDiagnostics();
@@ -1531,6 +1535,66 @@ internal static class Program
         Check(TunnelLogic.ShouldReconnectAfterLoss(new QuickStatus { StateExists = true, StateStatus = "connected" }), "Tunnel monitor reconnects when connected state remains but tunnel is down");
         Check(!TunnelLogic.ShouldReconnectAfterLoss(new QuickStatus { StateExists = false, StateStatus = "" }), "Tunnel monitor stops after clean external disconnect");
         Check(!TunnelLogic.ShouldReconnectAfterLoss(new QuickStatus { StateExists = true, StateStatus = "connecting" }), "Tunnel monitor ignores non-connected leftover state");
+    }
+
+    private static void TestBug0023MonitorDisconnectRace()
+    {
+        var transient = new QuickStatus
+        {
+            ServiceExists = true,
+            ServiceRunning = false,
+            StateExists = true,
+            LeaseExists = true,
+            StateStatus = "connected",
+            Connected = false,
+            Region = "tr",
+            ServerIp = "203.0.113.10",
+        };
+        Check(TunnelLogic.ShouldReconnectAfterLoss(transient),
+            "BUG-0023 reproduction: a mid-disconnect snapshot (service stopped, state still connected) satisfies the old reconnect predicate");
+        var cleanDisconnected = new QuickStatus
+        {
+            ServiceExists = false,
+            ServiceRunning = false,
+            StateExists = false,
+            StateStatus = "",
+            Connected = false,
+        };
+        var lost = new QuickStatus
+        {
+            ServiceExists = true,
+            ServiceRunning = false,
+            StateExists = true,
+            StateStatus = "connected",
+            Connected = false,
+            Region = "tr",
+            ServerIp = "203.0.113.10",
+        };
+        var stillConnected = new QuickStatus
+        {
+            ServiceExists = true,
+            ServiceRunning = true,
+            StateExists = true,
+            StateStatus = "connected",
+            Connected = true,
+            Region = "tr",
+            ServerIp = "203.0.113.10",
+        };
+        Check(TunnelLogic.DecideMonitorLossAfterRecheck(operationBusy: true, verifiedStatus: null) == MonitorLossDecision.WaitForOperation &&
+              TunnelLogic.DecideMonitorLossAfterRecheck(operationBusy: false, verifiedStatus: null) == MonitorLossDecision.WaitForOperation &&
+              TunnelLogic.DecideMonitorLossAfterRecheck(operationBusy: false, verifiedStatus: cleanDisconnected) == MonitorLossDecision.ExternalDisconnect &&
+              TunnelLogic.DecideMonitorLossAfterRecheck(operationBusy: false, verifiedStatus: lost) == MonitorLossDecision.Reconnect &&
+              TunnelLogic.DecideMonitorLossAfterRecheck(operationBusy: false, verifiedStatus: stillConnected) == MonitorLossDecision.StillConnected,
+            "BUG-0023 monitor defers while an operation is busy and trusts the rechecked status before reconnecting");
+        using var held = NamedMutexGuard.TryAcquire(NamedMutexGuard.OperationMutexName, 2500, out _, out var heldError);
+        Check(held is not null, "BUG-0023 test holds the operation mutex like a CLI disconnect" + (heldError is not null ? " (" + heldError + ")" : ""));
+        if (held is not null)
+        {
+            using var probe = NamedMutexGuard.TryAcquire(NamedMutexGuard.OperationMutexName, 150, out bool timedOut, out var probeError);
+            Check(probe is null && timedOut && probeError is null &&
+                  TunnelLogic.DecideMonitorLossAfterRecheck(operationBusy: probe is null, verifiedStatus: null) == MonitorLossDecision.WaitForOperation,
+                "BUG-0023 monitor tick defers reconnect while an external CLI disconnect holds the operation mutex");
+        }
     }
 
     private static void TestTunnelStatsAndProbePolicy()
@@ -4958,13 +5022,13 @@ internal static class Program
 
         int connects = 0, cancels = 0, disconnects = 0, panels = 0, logins = 0;
         var vm = new MiniHomeViewModel(
-            "2.1.2",
+            "2.2.0",
             connect: () => { connects++; return Task.CompletedTask; },
             cancelConnect: () => { cancels++; return Task.CompletedTask; },
             disconnect: () => { disconnects++; return Task.CompletedTask; },
             openPanel: () => panels++,
             openLogin: () => logins++);
-        Check(vm.VersionText == "نسخه " + MainLogic.Ltr("2.1.2"), "MiniHomeViewModel version text comes from the app and uses Ltr");
+        Check(vm.VersionText == "نسخه " + MainLogic.Ltr("2.2.0"), "MiniHomeViewModel version text comes from the app and uses Ltr");
 
         var texts = new List<string>();
         void Collect()
@@ -7511,7 +7575,7 @@ internal static class Program
     private static void TestSessionRenewal()
     {
         int logins = 0;
-        var vm = new MiniHomeViewModel("2.1.2", openLogin: () => logins++);
+        var vm = new MiniHomeViewModel("2.2.0", openLogin: () => logins++);
         vm.Update(MiniTestUpdate(sessionExpired: true));
         Check(vm.State == MiniConnectionState.Disconnected &&
               vm.HintText == AccountPanelService.SessionExpiredMessage &&
@@ -10865,6 +10929,299 @@ internal static class Program
         first?.Dispose();
         using var third = NamedMutexGuard.TryAcquire(name, 2000, out bool thirdTimedOut, out var thirdError);
         Check(third is not null && !thirdTimedOut && thirdError is null, "NamedMutexGuard reacquires after release");
+    }
+
+    private sealed class FakeTestRoutes
+    {
+        public List<string> Routes { get; } = new();
+        public PhysicalDefaultRoute? Gateway { get; set; } = new() { IfIndex = 5, NextHop = "10.0.0.1", Alias = "Ethernet" };
+        public List<PlannedRouteCreate> Created { get; } = new();
+        public List<PlannedRouteDelete> Deleted { get; } = new();
+        public bool FailCreate { get; set; }
+        public bool FailDelete { get; set; }
+
+        public SystemState Capture()
+        {
+            return new SystemState
+            {
+                Routes = Routes.ToList(),
+                DefaultRoute = Gateway,
+            };
+        }
+
+        public void Create(PlannedRouteCreate route)
+        {
+            if (FailCreate) throw new PiaStepException("PC-7000", "injected create failure");
+            Created.Add(route);
+            Routes.Add($"{route.Prefix}/{route.PrefixLength}|{route.NextHop}|{route.IfIndex}|{route.Metric}");
+        }
+
+        public void Delete(PlannedRouteDelete route)
+        {
+            Deleted.Add(route);
+            if (FailDelete) return;
+            Routes.RemoveAll(entry =>
+            {
+                var parts = entry.Split('|');
+                return parts.Length >= 3 &&
+                       string.Equals(parts[0], route.Prefix + "/" + route.PrefixLength, StringComparison.OrdinalIgnoreCase) &&
+                       string.Equals(parts[1], route.NextHop ?? "", StringComparison.OrdinalIgnoreCase) &&
+                       int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out int idx) && idx == route.IfIndex;
+            });
+        }
+    }
+
+    private static List<TemporaryRouteRecord> ReadTemporaryRouteRecords(string path)
+    {
+        try
+        {
+            if (!File.Exists(path)) return new List<TemporaryRouteRecord>();
+            var file = JsonSerializer.Deserialize<TemporaryRouteFile>(
+                File.ReadAllText(path), new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            return file?.Routes ?? new List<TemporaryRouteRecord>();
+        }
+        catch
+        {
+            return new List<TemporaryRouteRecord>();
+        }
+    }
+
+    private static void TestTemporaryRouteManager()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "PiaConfigTempRoutes-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            string routeFile = Path.Combine(dir, "temporary-routes.json");
+            var now = new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero);
+            var fake = new FakeTestRoutes();
+            var manager = new TemporaryRouteManager(routeFile, fake.Capture, fake.Create, fake.Delete, () => now);
+            manager.EnsureGatewayAvailable();
+            using (var first = manager.Acquire("203.0.113.10"))
+            {
+                using (var second = manager.Acquire("203.0.113.10"))
+                {
+                    var records = ReadTemporaryRouteRecords(routeFile);
+                    Check(first.Owned && second.Owned && fake.Created.Count == 1 && fake.Routes.Count == 1 &&
+                          manager.ActiveCount == 1 && records.Count == 1 && records[0].RefCount == 2 &&
+                          records[0].Ip == "203.0.113.10" && records[0].IfIndex == 5 &&
+                          records[0].NextHop == "10.0.0.1" && records[0].OwnerPid == Environment.ProcessId &&
+                          records[0].CreatedAtUtc == now &&
+                          fake.Routes[0] == "203.0.113.10/32|10.0.0.1|5|1",
+                        "temporary route manager creates one /32 route via the physical gateway and records refcount 2");
+                }
+                Check(fake.Routes.Count == 1 && fake.Deleted.Count == 0 && File.Exists(routeFile) &&
+                      ReadTemporaryRouteRecords(routeFile).Single().RefCount == 1,
+                    "temporary route manager keeps the shared route and decrements refcount until the last release");
+            }
+            Check(fake.Routes.Count == 0 && fake.Deleted.Count == 1 && !File.Exists(routeFile) &&
+                  manager.ActiveCount == 0 &&
+                  fake.Deleted[0].Prefix == "203.0.113.10" && fake.Deleted[0].PrefixLength == 32 &&
+                  fake.Deleted[0].IfIndex == 5 && fake.Deleted[0].NextHop == "10.0.0.1",
+                "temporary route manager removes the route and registry file after the last release");
+
+            fake.Routes.Add("198.51.100.7/32|10.0.0.1|5|1");
+            using (var existing = manager.Acquire("198.51.100.7"))
+            {
+                Check(!existing.Owned && fake.Created.Count == 1 && fake.Routes.Count == 1 && !File.Exists(routeFile),
+                    "temporary route manager leaves a pre-existing /32 route untouched and does not record it");
+            }
+            Check(fake.Routes.Count == 1 && fake.Deleted.Count == 1 &&
+                  fake.Routes[0] == "198.51.100.7/32|10.0.0.1|5|1",
+                "temporary route manager does not delete a route it did not create");
+            fake.Routes.Add("198.51.100.8/32|10.9.9.1|7|1");
+            using (var otherGatewayExisting = manager.Acquire("198.51.100.8"))
+            {
+                Check(!otherGatewayExisting.Owned && fake.Created.Count == 1 && fake.Deleted.Count == 1 &&
+                      fake.Routes.Contains("198.51.100.8/32|10.9.9.1|7|1"),
+                    "temporary route manager also preserves a pre-existing /32 route on another interface tuple");
+            }
+
+            var crashFake = new FakeTestRoutes();
+            var crashManager = new TemporaryRouteManager(routeFile, crashFake.Capture, crashFake.Create, crashFake.Delete);
+            var crashHandle = crashManager.Acquire("203.0.113.20");
+            Check(!crashHandle.IsDisposed && crashFake.Routes.Count == 1 && File.Exists(routeFile),
+                "temporary route manager crash scenario leaves the route and registry file behind");
+            var cleanupManager = new TemporaryRouteManager(routeFile, crashFake.Capture, crashFake.Create, crashFake.Delete);
+            int removed = cleanupManager.CleanupStale();
+            Check(removed == 1 && crashFake.Routes.Count == 0 && crashFake.Deleted.Count == 1 && !File.Exists(routeFile),
+                "temporary route crash cleanup removes recorded routes after an abrupt close");
+
+            var retryFake = new FakeTestRoutes();
+            var retryManager = new TemporaryRouteManager(routeFile, retryFake.Capture, retryFake.Create, retryFake.Delete);
+            var retryHandle = retryManager.Acquire("203.0.113.21");
+            retryFake.FailDelete = true;
+            int retryRemoved = new TemporaryRouteManager(routeFile, retryFake.Capture, retryFake.Create, retryFake.Delete).CleanupStale();
+            Check(retryRemoved == 0 && retryFake.Routes.Count == 1 && File.Exists(routeFile),
+                "temporary route cleanup keeps the registry entry when route deletion fails");
+            retryFake.FailDelete = false;
+            int retryRemoved2 = new TemporaryRouteManager(routeFile, retryFake.Capture, retryFake.Create, retryFake.Delete).CleanupStale();
+            Check(retryRemoved2 == 1 && retryFake.Routes.Count == 0 && !File.Exists(routeFile),
+                "temporary route cleanup retries and removes routes after a failed deletion");
+
+            var missingFake = new FakeTestRoutes { Gateway = null };
+            var missingManager = new TemporaryRouteManager(routeFile, missingFake.Capture, missingFake.Create, missingFake.Delete);
+            bool gatewayErr = false;
+            bool acquireErr = false;
+            try { missingManager.EnsureGatewayAvailable(); }
+            catch (PiaStepException ex) { gatewayErr = ex.Code == TemporaryRouteManager.GatewayMissingCode; }
+            try { using var handle = missingManager.Acquire("203.0.113.30"); }
+            catch (PiaStepException ex) { acquireErr = ex.Code == TemporaryRouteManager.GatewayMissingCode; }
+            Check(gatewayErr && acquireErr && missingFake.Created.Count == 0 && !File.Exists(routeFile) &&
+                  UserMessages.PersianError(TemporaryRouteManager.GatewayMissingCode) == TemporaryRouteManager.GatewayMissingMessage &&
+                  MainWindowService.DescribeSpeedError("PC-6011: missing gateway") == TemporaryRouteManager.GatewayMissingMessage,
+                "temporary route manager reports a clear Persian error and creates nothing when the physical gateway is missing");
+
+            var failFake = new FakeTestRoutes { FailCreate = true };
+            var failManager = new TemporaryRouteManager(routeFile, failFake.Capture, failFake.Create, failFake.Delete);
+            bool createErr = false;
+            try { using var handle = failManager.Acquire("203.0.113.31"); }
+            catch (PiaStepException ex)
+            {
+                createErr = ex.Code == TemporaryRouteManager.RouteSetupFailedCode &&
+                            failFake.Routes.Count == 0 && !File.Exists(routeFile) &&
+                            UserMessages.PersianError("PC-6012: x") == TemporaryRouteManager.RouteSetupFailedMessage;
+            }
+            Check(createErr && failManager.ActiveCount == 0,
+                "temporary route manager reports PC-6012 and leaves no registry on route creation failure");
+
+            var connectedStatus = new QuickStatus { Connected = true, Region = "us_california", ServerIp = "198.51.100.1" };
+            var connectedTarget = MakeServerPanelTarget("us_california", "US California", "US", "198.51.100.1", "S1");
+            var otherTarget = MakeServerPanelTarget("nl_amsterdam", "NL Amsterdam", "NL", "203.0.113.9", "S2");
+            Check(HealthTester.ShouldUseTemporaryRoute(connectedStatus, otherTarget) &&
+                  !HealthTester.ShouldUseTemporaryRoute(connectedStatus, connectedTarget) &&
+                  !HealthTester.ShouldUseTemporaryRoute(new QuickStatus { Connected = false, Region = "us_california", ServerIp = "198.51.100.1" }, otherTarget),
+                "temporary route policy applies only to other servers while connected; the connected server keeps the in-tunnel path");
+        }
+        finally
+        {
+            try { Directory.Delete(dir, true); } catch { }
+        }
+    }
+
+    private static void TestOutsideTunnelTestRoutes()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "PiaConfigOutsideTests-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            string dummyWireproxy = Path.Combine(dir, "wireproxy-awg.exe");
+            File.WriteAllText(dummyWireproxy, "dummy");
+            string tempHealth = Path.Combine(dir, "health");
+            Directory.CreateDirectory(tempHealth);
+            string routeFile = Path.Combine(dir, "temporary-routes.json");
+            var connectedStatus = new QuickStatus { Connected = true, Region = "us_california", ServerIp = "198.51.100.1" };
+            var targetOther = MakeServerPanelTarget("nl_amsterdam", "NL Amsterdam", "NL", "203.0.113.9", "S2");
+
+            var fake = new FakeTestRoutes();
+            var manager = new TemporaryRouteManager(routeFile, fake.Capture, fake.Create, fake.Delete);
+            bool healthSawRoute = false;
+            bool addKeyCalled = false;
+            var health = new HealthTester(
+                dummyWireproxy, tempHealth, manager, () => connectedStatus,
+                _ => Task.FromResult("test-token"),
+                (target, pubKey, ct) =>
+                {
+                    addKeyCalled = true;
+                    healthSawRoute = fake.Routes.Count == 1 &&
+                                     fake.Routes[0].StartsWith("203.0.113.9/32|10.0.0.1|5|", StringComparison.OrdinalIgnoreCase);
+                    return Task.FromException<AwgKeyResponse>(new PiaStepException("PC-2006", "injected add-awg-key failure"));
+                });
+            var healthResults = health.RunAsync(new[] { targetOther }, null, CancellationToken.None, concurrency: 1).GetAwaiter().GetResult();
+            Check(addKeyCalled && healthSawRoute && fake.Created.Count == 1 && healthResults.Count == 1 &&
+                  !healthResults[0].Healthy && healthResults[0].Error.Contains("PC-2006") &&
+                  fake.Routes.Count == 0 && fake.Deleted.Count == 1 && !File.Exists(routeFile),
+                "health test creates the temporary /32 route before add-awg-key and removes it after a failed test");
+
+            fake = new FakeTestRoutes();
+            manager = new TemporaryRouteManager(routeFile, fake.Capture, fake.Create, fake.Delete);
+            using var healthCancelCts = new CancellationTokenSource();
+            bool healthCancelSawRoute = false;
+            var healthCancel = new HealthTester(
+                dummyWireproxy, tempHealth, manager, () => connectedStatus,
+                _ => Task.FromResult("test-token"),
+                (target, pubKey, ct) =>
+                {
+                    healthCancelSawRoute = fake.Routes.Count == 1;
+                    healthCancelCts.Cancel();
+                    return Task.FromException<AwgKeyResponse>(new OperationCanceledException(ct));
+                });
+            var cancelResults = healthCancel.RunAsync(new[] { targetOther }, null, healthCancelCts.Token, concurrency: 1).GetAwaiter().GetResult();
+            Check(healthCancelSawRoute && cancelResults.Count == 0 &&
+                  fake.Routes.Count == 0 && fake.Deleted.Count == 1 && !File.Exists(routeFile),
+                "health test releases the temporary route when cancelled");
+
+            fake = new FakeTestRoutes();
+            manager = new TemporaryRouteManager(routeFile, fake.Capture, fake.Create, fake.Delete);
+            bool speedSawRoute = false;
+            var speed = new WireproxySpeedTester(
+                5_000_000, dummyWireproxy, tempHealth, manager, () => connectedStatus,
+                _ => Task.FromResult("test-token"),
+                (target, pubKey, ct) =>
+                {
+                    speedSawRoute = fake.Routes.Count == 1 &&
+                                    fake.Routes[0].StartsWith("203.0.113.9/32|10.0.0.1|5|", StringComparison.OrdinalIgnoreCase);
+                    return Task.FromException<AwgKeyResponse>(new PiaStepException("PC-2006", "injected add-awg-key failure"));
+                });
+            var speedResult = speed.RunAsync(targetOther, null, CancellationToken.None).GetAwaiter().GetResult();
+            Check(speedSawRoute && !speedResult.Ok && speedResult.Error.Contains("PC-2006") &&
+                  fake.Routes.Count == 0 && fake.Deleted.Count == 1 && !File.Exists(routeFile),
+                "wireproxy speed test creates the temporary /32 route before add-awg-key and removes it after error");
+
+            fake = new FakeTestRoutes();
+            manager = new TemporaryRouteManager(routeFile, fake.Capture, fake.Create, fake.Delete);
+            using var speedCancelCts = new CancellationTokenSource();
+            bool speedCancelSawRoute = false;
+            var speedCancel = new WireproxySpeedTester(
+                5_000_000, dummyWireproxy, tempHealth, manager, () => connectedStatus,
+                _ => Task.FromResult("test-token"),
+                (target, pubKey, ct) =>
+                {
+                    speedCancelSawRoute = fake.Routes.Count == 1;
+                    speedCancelCts.Cancel();
+                    return Task.FromException<AwgKeyResponse>(new OperationCanceledException(ct));
+                });
+            var speedCancelResult = speedCancel.RunAsync(targetOther, null, speedCancelCts.Token).GetAwaiter().GetResult();
+            Check(speedCancelSawRoute && speedCancelResult.Canceled &&
+                  fake.Routes.Count == 0 && fake.Deleted.Count == 1 && !File.Exists(routeFile),
+                "wireproxy speed test releases the temporary route when cancelled");
+
+            var missingFake = new FakeTestRoutes { Gateway = null };
+            var missingManager = new TemporaryRouteManager(routeFile, missingFake.Capture, missingFake.Create, missingFake.Delete);
+            bool addKeyNotCalled = true;
+            bool healthGatewayError = false;
+            var healthMissing = new HealthTester(
+                dummyWireproxy, tempHealth, missingManager, () => connectedStatus,
+                _ => Task.FromResult("test-token"),
+                (target, pubKey, ct) =>
+                {
+                    addKeyNotCalled = false;
+                    return Task.FromResult(new AwgKeyResponse());
+                });
+            try
+            {
+                healthMissing.RunAsync(new[] { targetOther }, null, CancellationToken.None, concurrency: 1).GetAwaiter().GetResult();
+            }
+            catch (PiaStepException ex)
+            {
+                healthGatewayError = ex.Code == TemporaryRouteManager.GatewayMissingCode;
+            }
+            Check(healthGatewayError && addKeyNotCalled && missingFake.Created.Count == 0 && !File.Exists(routeFile),
+                "health test fails clearly with PC-6011 and does not run inside the tunnel when no physical gateway exists");
+            var speedMissing = new WireproxySpeedTester(
+                5_000_000, dummyWireproxy, tempHealth, missingManager, () => connectedStatus,
+                _ => Task.FromResult("test-token"),
+                (target, pubKey, ct) => Task.FromResult(new AwgKeyResponse()));
+            var speedMissingResult = speedMissing.RunAsync(targetOther, null, CancellationToken.None).GetAwaiter().GetResult();
+            Check(!speedMissingResult.Ok && speedMissingResult.Error.Contains(TemporaryRouteManager.GatewayMissingCode) &&
+                  MainWindowService.DescribeSpeedError(speedMissingResult.Error) == TemporaryRouteManager.GatewayMissingMessage &&
+                  missingFake.Created.Count == 0,
+                "wireproxy speed test reports PC-6011 instead of falling back to testing inside the tunnel when gateway is missing");
+        }
+        finally
+        {
+            try { Directory.Delete(dir, true); } catch { }
+        }
     }
 
     private static void TestHealthLogic()

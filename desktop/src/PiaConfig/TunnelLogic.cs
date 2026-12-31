@@ -146,6 +146,29 @@ public static class TunnelLogic
         return status.StateExists &&
                string.Equals(status.StateStatus, "connected", StringComparison.OrdinalIgnoreCase);
     }
+
+    /// <summary>
+    /// Final monitor decision after re-checking the tunnel state while holding the tunnel operation
+    /// mutex. A transient snapshot taken in the middle of an external CLI disconnect can look like a
+    /// lost tunnel (service stopped while state.json still says connected); deferring when the
+    /// operation mutex is busy and trusting the re-checked status prevents an unwanted reconnect.
+    /// </summary>
+    public static MonitorLossDecision DecideMonitorLossAfterRecheck(bool operationBusy, QuickStatus? verifiedStatus)
+    {
+        if (operationBusy || verifiedStatus is null) return MonitorLossDecision.WaitForOperation;
+        if (verifiedStatus.Connected) return MonitorLossDecision.StillConnected;
+        return ShouldReconnectAfterLoss(verifiedStatus)
+            ? MonitorLossDecision.Reconnect
+            : MonitorLossDecision.ExternalDisconnect;
+    }
+}
+
+public enum MonitorLossDecision
+{
+    WaitForOperation,
+    Reconnect,
+    ExternalDisconnect,
+    StillConnected,
 }
 
 /// <summary>

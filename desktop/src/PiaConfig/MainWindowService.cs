@@ -269,6 +269,8 @@ public static class MainWindowService
         if (raw.Contains("PC-6001", StringComparison.OrdinalIgnoreCase)) return "ابزار wireproxy-awg.exe پیدا نشد.";
         if (raw.Contains("PC-1001", StringComparison.OrdinalIgnoreCase)) return "برای تست سرورهای دیگر ابتدا وارد حساب کاربری شوید.";
         if (raw.Contains("PC-6004", StringComparison.OrdinalIgnoreCase)) return "پورت خالی برای تست سرعت پیدا نشد.";
+        if (raw.Contains("PC-6011", StringComparison.OrdinalIgnoreCase)) return TemporaryRouteManager.GatewayMissingMessage;
+        if (raw.Contains("PC-6012", StringComparison.OrdinalIgnoreCase)) return TemporaryRouteManager.RouteSetupFailedMessage;
         if (raw.Contains("PC-6002", StringComparison.OrdinalIgnoreCase)) return "wireproxy-awg برای تست سرعت شروع نشد.";
         if (raw.StartsWith("PC-6003:", StringComparison.OrdinalIgnoreCase))
         {

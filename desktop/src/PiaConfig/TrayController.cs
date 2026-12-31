@@ -936,6 +936,7 @@ public sealed class TrayController : IDisposable
         _shutDown = true;
         _monitorActive = false;
         ResetProbeFailureState();
+        try { TemporaryRouteManager.CleanupStaleRoutes(); } catch { }
         try { _timer.Stop(); } catch { }
         try
         {
@@ -1030,15 +1031,72 @@ public sealed class TrayController : IDisposable
         }
         if (!_monitorActive) return;
         TryReclaimLeaseOwnership();
+        if (!_monitorActive) return;
         _leaseHeartbeat?.TouchMonitor();
         EnsureWatchdogTaskPeriodically();
         if (!_status.Connected)
         {
             if (TunnelLogic.ShouldReconnectAfterLoss(_status))
             {
-                AppLog.Warn("PC-8115", $"tunnel drop diagnostic source=monitor reason=tunnel-lost service_exists={_status.ServiceExists} service_running={_status.ServiceRunning} state_exists={_status.StateExists} lease_exists={_status.LeaseExists} state_status={_status.StateStatus} region={_status.Region} server_ip={_status.ServerIp} failure_streak={_probeTracker.ConsecutiveFailures}");
-                StopLeaseHeartbeat();
-                await TriggerAutoReconnectAsync("tunnel service or adapter is no longer connected");
+                var transientStatus = _status;
+                QuickStatus? verifiedStatus = null;
+                bool mutexTimedOut = false;
+                using (var operation = NamedMutexGuard.TryAcquire(NamedMutexGuard.OperationMutexName, 1500, out mutexTimedOut, out var mutexError))
+                {
+                    if (operation is not null)
+                    {
+                        try
+                        {
+                            verifiedStatus = new ConnectionManager().GetQuickStatus();
+                        }
+                        catch (Exception ex)
+                        {
+                            AppLog.Warn("PC-8115", "tunnel monitor: loss recheck failed: " + ex.GetType().Name);
+                        }
+                    }
+                    else if (!string.IsNullOrEmpty(mutexError))
+                    {
+                        AppLog.Warn("PC-8147", "tunnel monitor: loss recheck mutex error: " + mutexError);
+                    }
+                }
+                var decision = TunnelLogic.DecideMonitorLossAfterRecheck(mutexTimedOut || verifiedStatus is null, verifiedStatus);
+                if (decision == MonitorLossDecision.Reconnect)
+                {
+                    if (verifiedStatus is not null)
+                    {
+                        _status = verifiedStatus;
+                        UpdateVisuals();
+                    }
+                    AppLog.Warn("PC-8115", $"tunnel drop diagnostic source=monitor reason=tunnel-lost service_exists={_status.ServiceExists} service_running={_status.ServiceRunning} state_exists={_status.StateExists} lease_exists={_status.LeaseExists} state_status={_status.StateStatus} region={_status.Region} server_ip={_status.ServerIp} failure_streak={_probeTracker.ConsecutiveFailures}");
+                    StopLeaseHeartbeat();
+                    await TriggerAutoReconnectAsync("tunnel service or adapter is no longer connected");
+                }
+                else if (decision == MonitorLossDecision.ExternalDisconnect)
+                {
+                    if (verifiedStatus is not null)
+                    {
+                        _status = verifiedStatus;
+                        UpdateVisuals();
+                    }
+                    AppLog.Warn("PC-8115", $"tunnel drop diagnostic source=monitor reason=external-disconnect service_exists={_status.ServiceExists} service_running={_status.ServiceRunning} state_exists={_status.StateExists} lease_exists={_status.LeaseExists} state_status={_status.StateStatus} region={_status.Region} server_ip={_status.ServerIp}");
+                    AppLog.Info("PC-8113", "tunnel monitor: tunnel was disconnected externally; stopping monitor");
+                    _monitorActive = false;
+                    ResetProbeFailureState();
+                    StopLeaseHeartbeat();
+                }
+                else if (decision == MonitorLossDecision.StillConnected)
+                {
+                    if (verifiedStatus is not null)
+                    {
+                        _status = verifiedStatus;
+                        UpdateVisuals();
+                    }
+                    AppLog.Info("PC-8115", "tunnel monitor: loss recheck confirmed tunnel is still connected");
+                }
+                else
+                {
+                    AppLog.Info("PC-8115", $"tunnel monitor: reconnect deferred while another tunnel operation is in progress service_exists={transientStatus.ServiceExists} state_exists={transientStatus.StateExists} state_status={transientStatus.StateStatus}");
+                }
             }
             else
             {

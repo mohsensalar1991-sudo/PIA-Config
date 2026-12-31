@@ -145,6 +145,7 @@ public static class TrayApp
         try
         {
             HealthTester.CleanupStaleTempFiles();
+            TemporaryRouteManager.CleanupStaleRoutes();
             var inspection = RecoveryInspector.Inspect();
             var plan = RecoveryLogic.DecideStartupRecovery(inspection);
             if (plan.QuarantineCorruptState && !plan.RunDisconnectCleanup)
