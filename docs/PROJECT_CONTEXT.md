@@ -20,8 +20,8 @@ Access (PIA) با حساب کاربری خود کاربر است. برنامه �
 ## شاخه ها و مرجع های محافظت شده
 
 - شاخه کاری: `dev/desktop-app`.
-- `main` پس از انتشار v2.0.0 با fast-forward به وضعیت `dev/desktop-app` رسیده و برنامه دسکتاپ
-  نسخه 2.0.0 را دارد (برنامه قدیمی Python/PowerShell در تاریخچه قبلی `main` است).
+- `main` با fast-forward به وضعیت انتشار 2.0.0 (کامیت `1e4de32`) رسیده و برنامه دسکتاپ نسخه
+  2.0.0 را دارد (برنامه قدیمی Python/PowerShell در تاریخچه قبلی `main` است).
 - tag `v2.0.0` روی کامیت `4d30cf5` (همان بیلد تست شده 2.0.0، Desktop setup build #160) ساخته شده
   است؛ tagهای قدیمی `v1.0.0` و `v1.1.0` مربوط به برنامه قدیمی هستند و دست نخورده اند.
 - شاخه های قدیمی `dev/connect-detection`، `dev/layout-and-setup-fix`، `dev/panel-security`،
