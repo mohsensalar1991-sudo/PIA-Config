@@ -32,7 +32,13 @@
 - **CI پایدار:** نسخه SDK دات نت در `desktop-setup-build.yml` روی `10.0.405` ثابت شد تا فایل های
   پایه publish بی دلیل عوض نشوند.
 - **مستندات:** بخش Hot update در `desktop/setup/README.md`، `docs/ARCHITECTURE.md`،
-  `docs/BUGS.md` و `docs/PROJECT_CONTEXT.md` به روز شد؛ گزارش تحویل در `docs/reports/` ثبت شد.
+  `docs/BUGS.md` و `docs/PROJECT_CONTEXT.md` به روز شد؛ گزارش تحویل در
+  `docs/reports/2026-12-31-2.1.1-beta.1.md` ثبت شد.
+- **CI و artifact (run `52961823106`، Desktop setup build #173):** `Setup.exe` با SHA-256
+  `73d2a843c88dca5514f4d48ba476974ebdc77f99ff7c20f6bf48e43fd0283774` و
+  `PiaConfig-HotUpdate.zip` با حجم 2,278,990 bytes و SHA-256
+  `66579729aed373186126f8900e6ae8f5c4bf8ad2afb637ab10a1691bc3865e8f`؛ تست ویندوز واقعی
+  2.1.1 هنوز اجرا نشده است.
 
 ## 2.1.0 — 2026-12-31 (پیش انتشار `v2.1.0-beta.1`)
 
