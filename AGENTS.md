@@ -3,8 +3,22 @@
 PiaConfig is a Windows desktop app (C# / WPF on .NET 10 LTS) under `desktop/`, distributed as a
 self-contained win-x64 build and installed with `Setup.exe`. **Read `docs/PROJECT_CONTEXT.md`
 first** (context, version, branches, limits and document index), then `DEVELOPMENT_WORKFLOW.md`
-(development and release workflow), `desktop/README.md`, `desktop/GUIDE.md`,
-`desktop/THIRDPARTY.md` and the design documents in `desktop/design/` before making changes.
+(development and release workflow), `docs/TEAM.md` (roles and limits), `desktop/README.md`,
+`desktop/GUIDE.md`, `desktop/THIRDPARTY.md` and the design documents in `desktop/design/` before
+making changes.
+
+## Team roles and fixed coder rules
+
+- Roles and decision limits are in `docs/TEAM.md`: the owner decides; Claude is the guardian
+  (management, roadmap, report/code review, no coding, daily limit); freeMilk is the only coder,
+  GitHub tests, no access to the user's Windows; the desktop agent does real testing and
+  independent review only. All reports are committed in `docs/reports/` with commit, CI, build,
+  SHA-256 and untested items. Merge and stable release only with owner permission.
+- Fixed coder rules: change the connection core only when the task explicitly requires it; follow
+  the RTL/non-mirroring rules; never weaken tests to pass; never mark unverified work as done;
+  update `docs/BUGS.md`, `docs/ARCHITECTURE.md` and `docs/CHANGELOG.md` with every code change;
+  record a recovery point (base commit and clean tree) before changes; commit a task report in
+  `docs/reports/` with commit, CI, build, SHA-256 and untested items.
 
 ## Branch and release rules
 

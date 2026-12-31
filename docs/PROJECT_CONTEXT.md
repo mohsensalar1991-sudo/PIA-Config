@@ -121,6 +121,11 @@ Access (PIA) با حساب کاربری خود کاربر است. برنامه �
 | `docs/TESTING.md` | چک لیست تست دستی و سابقه تست های CI/ایجنت/کاربر/ادعای کد |
 | `docs/CHANGELOG.md` | تاریخچه تغییرات برنامه دسکتاپ (از `2.0.0`) |
 | `docs/AUDIT.md` | بازرسی فایل ها و پوشه ها و ساختار فعلی |
+| `docs/TEAM.md` | نقش ها، مرزها و قواعد همکاری تیم |
+| `docs/TESTER.md` | قواعد تست ویندوز واقعی و چک لیست رگرسیون ثابت |
+| `docs/PROMPTS.md` | سه پرامپت آماده برای شروع کار |
+| `docs/ROADMAP.md` | نقشه راه موج های 2.1 تا 2.5 و موارد بعدا |
+| `docs/reports/` | گزارش های تحویل و تست با کامیت، CI، build و SHA-256 |
 | `docs/USER-GUIDE-FA.md` | راهنمای ساده فارسی برای کاربران |
 | `docs/BYPASS-FEASIBILITY.md` | گزارش امکان سنجی Bypass |
 | `docs/history/` | طرح ها، گزارش ها و اسناد قدیمی (شامل `PHASE0.2C-DESIGN.md`، `desktop-docs/`، `phase0/`، `setup/`) |
