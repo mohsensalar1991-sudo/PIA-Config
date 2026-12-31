@@ -1944,7 +1944,23 @@ public partial class MiniHomeWindow : Window
 
     private void AccountSubscription_Click(object sender, RoutedEventArgs e)
     {
-        _accountPanel.ShowSubscriptionUnavailable();
+        string url = AccountPanelService.SubscriptionUrl;
+        if (!AccountPanelService.IsOfficialSubscriptionUrl(url))
+        {
+            _accountPanel.ShowSubscriptionLinkFailed();
+            return;
+        }
+        try
+        {
+            Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true });
+            AppLog.Info("PC-8319", "official PIA account page opened");
+            _accountPanel.SetMessage(AccountPanelService.SubscriptionOpenedMessage, StatusTone.Muted);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("PC-8319", "opening the PIA account page failed: " + ex.GetType().Name);
+            _accountPanel.ShowSubscriptionLinkFailed();
+        }
     }
 
     private void FeatureRow_Click(object sender, RoutedEventArgs e)

@@ -30,8 +30,21 @@ public static class AccountPanelService
     public const string LoginGenericFailureMessage = "خطا در ورود. جزییات در بخش رویدادها ثبت شد.";
     public const string DpapiNote = "رمز و توکن به صورت رمزنگاری شده با DPAPI ذخیره شده اند و فقط مدیران و SYSTEM به آن دسترسی دارند.";
     public const string LoggedOutNote = "پس از خروج، برای اتصال دوباره باید نام کاربری و رمز عبور را وارد کنید.";
-    public const string SubscriptionNote = "نمایش وضعیت اشتراک نیاز به بررسی API حساب PIA دارد.";
-    public const string SubscriptionToolTip = "در حال تحقیق: نیاز به بررسی API حساب PIA";
+    public const string SubscriptionNote = "مدیریت اشتراک و اطلاعات حساب در صفحه رسمی PIA انجام می شود؛ برای دیدن آن با حساب PIA وارد شوید.";
+    public const string SubscriptionToolTip = "باز کردن صفحه رسمی حساب PIA در مرورگر";
+    public const string SubscriptionBadge = "صفحه رسمی";
+    public const string SubscriptionUrl = "https://www.privateinternetaccess.com/account/client-sign-in";
+    public const string SubscriptionOpenedMessage = "صفحه رسمی حساب PIA در مرورگر باز شد.";
+    public const string SubscriptionOpenFailureMessage = "باز کردن صفحه رسمی حساب PIA ممکن نشد.";
+
+    public static bool IsOfficialSubscriptionUrl(string? url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return false;
+        if (uri.Scheme != Uri.UriSchemeHttps) return false;
+        string host = uri.Host;
+        return host.Equals("privateinternetaccess.com", StringComparison.OrdinalIgnoreCase) ||
+               host.EndsWith(".privateinternetaccess.com", StringComparison.OrdinalIgnoreCase);
+    }
 
     public enum AccountRenewalPlan
     {
@@ -137,6 +150,7 @@ public sealed class AccountPanelViewModel : INotifyPropertyChanged
     public string LoggedOutNote => AccountPanelService.LoggedOutNote;
     public string SubscriptionNote => AccountPanelService.SubscriptionNote;
     public string SubscriptionToolTip => AccountPanelService.SubscriptionToolTip;
+    public string SubscriptionBadge => AccountPanelService.SubscriptionBadge;
 
     public string UsernameInput
     {
@@ -221,9 +235,9 @@ public sealed class AccountPanelViewModel : INotifyPropertyChanged
         }
     }
 
-    public void ShowSubscriptionUnavailable()
+    public void ShowSubscriptionLinkFailed()
     {
-        SetMessage(PanelFeatureText.NotImplemented, StatusTone.Muted);
+        SetMessage(AccountPanelService.SubscriptionOpenFailureMessage, StatusTone.Error);
     }
 
     private void RaiseActionState()

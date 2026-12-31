@@ -31,6 +31,11 @@
   سالم «تست پیش فرض» ارائه می شود. منطق خالص در `ServerComparisonLogic` و ظاهر در
   `AppDialog.ShowServerComparison` است. تست ها: `TestServerComparison` و بررسی دکمه در
   `TestMiniHomeWindow`.
+- **پیوند واقعی صفحه حساب PIA (F6):** دکمه «باز کردن صفحه حساب PIA» نشانی رسمی
+  `https://www.privateinternetaccess.com/account/client-sign-in` را در مرورگر پیش فرض باز می
+  کند (فقط https و میزبان `privateinternetaccess.com`)، پیام باز شدن/خطا در صفحه حساب نمایش
+  داده می شود و نشان کارت از «در حال تحقیق» به «صفحه رسمی» تغییر کرد. تست ها: بخش حساب
+  `TestPanelPages` و بررسی دکمه در `TestSessionRenewal`.
 
 ## 2.0.0 — 2026-12-30
 

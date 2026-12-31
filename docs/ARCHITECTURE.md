@@ -217,7 +217,7 @@
 | `MiniHomeCards.cs` | سرویس کارت ها | ساخت داده کارت های محافظت/سرور/اخیر/IP/ترافیک/علاقه مندی، انتخاب IP و VPN IP، مبدل پرچم | `StateStore`, `ServerHealth`, `MainLogic`, `ServerNaming` |
 | `MiniCardLayout.cs` | چیدمان کارت ها | تعریف کارت ها، ترتیب/نمایش و ارتفاع تخمینی | `SettingsStore` |
 | `ServerPanel.cs` | ViewModel/سرویس سرورها | فهرست مجازی/درختی، فیلتر کشور/وضعیت/علاقه مندی/سریع/Stream+/اخیر، مرتب سازی، تست سلامت/سرعت، ویرایش ردیف | `ServerHealth`, `HealthTester`, `SpeedTester`, `PiaApi`, `MainLogic` |
-| `AccountPanel.cs` | صفحه حساب | ورود با رمز یا نشست PIA، وضعیت/تمدید/خروج، پیام های غیرفعال | `CredentialStore`, `PiaSession`, `PiaClientSession`, `TokenStore` |
+| `AccountPanel.cs` | صفحه حساب | ورود با رمز یا نشست PIA، وضعیت/تمدید/خروج، پیام ها و پیوند صفحه رسمی حساب PIA | `CredentialStore`, `PiaSession`, `PiaClientSession`, `TokenStore` |
 | `SessionRenewal.cs` | تمدید خودکار توکن | سیاست آستانه ۱۸ ساعت و backoff 429، منطق مشترک تمدید دستی/پس زمینه و سریال سازی با mutex عملیات | `AccountPanelService`, `TokenStore`, `PiaSession`, `PiaClientSession`, `NamedMutexGuard` |
 | `ServerComparison.cs` | مقایسه سرورها | ساخت ردیف های مقایسه تست ها (مرتب بر اساس تاخیر، ناموفق ها آخر، سقف ۸) و انتخاب بهترین سرور | `ServerHealth`, `MainLogic`, `ServerNaming` |
 | `EventsPanel.cs` | صفحه رویدادها | صفحه بندی/کپی/حذف رویدادهای مهم | `ImportantEvents`, `AppLog` |

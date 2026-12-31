@@ -6562,9 +6562,18 @@ internal static class Program
         account.SetMessage("پیام", StatusTone.Error);
         Check(account.HasMessage && account.MessageText == "پیام" && account.MessageTone == StatusTone.Error,
             "AccountPanelViewModel shows login messages");
-        account.ShowSubscriptionUnavailable();
-        Check(account.MessageText == PanelFeatureText.NotImplemented,
-            "AccountPanelViewModel subscription placeholder reports unavailable feature");
+        account.ShowSubscriptionLinkFailed();
+        Check(account.MessageText == AccountPanelService.SubscriptionOpenFailureMessage &&
+              account.MessageTone == StatusTone.Error &&
+              AccountPanelService.SubscriptionUrl == "https://www.privateinternetaccess.com/account/client-sign-in" &&
+              AccountPanelService.IsOfficialSubscriptionUrl(AccountPanelService.SubscriptionUrl) &&
+              !AccountPanelService.IsOfficialSubscriptionUrl("http://www.privateinternetaccess.com/account/client-sign-in") &&
+              !AccountPanelService.IsOfficialSubscriptionUrl("https://example.com/account") &&
+              !AccountPanelService.IsOfficialSubscriptionUrl("not a url") &&
+              AccountPanelService.SubscriptionToolTip.Contains("مرورگر") &&
+              AccountPanelService.SubscriptionBadge == "صفحه رسمی" &&
+              account.SubscriptionBadge == AccountPanelService.SubscriptionBadge,
+            "AccountPanelService links to the official PIA account page and reports open failures");
         account.SyncLogin("", null, now);
         Check(account.IsLoggedOut && account.SessionExpiryText.Length == 0 && account.CanLogin && !account.CanLogout &&
               !account.IsSessionExpired,
@@ -7231,7 +7240,9 @@ internal static class Program
             AccountPanelService.RenewButtonToolTip, AccountPanelService.SessionExpiredMessage,
             AccountPanelService.DpapiNote,
             AccountPanelService.LoggedOutNote, AccountPanelService.SubscriptionNote,
-            AccountPanelService.SubscriptionToolTip, PanelFeatureText.NotImplemented,
+            AccountPanelService.SubscriptionToolTip, AccountPanelService.SubscriptionBadge,
+            AccountPanelService.SubscriptionOpenedMessage, AccountPanelService.SubscriptionOpenFailureMessage,
+            PanelFeatureText.NotImplemented,
             eventsVm.EmptyStateText, EventsPanelViewModel.CopyEmptyText, EventsPanelViewModel.CopiedMessage,
             EventsPanelViewModel.CopyFailedMessage, EventsPanelViewModel.RefreshMessage,
             EventsPanelViewModel.DeleteOneMessage, EventsPanelViewModel.NothingToDeleteMessage,
@@ -7259,6 +7270,7 @@ internal static class Program
             account.SessionButtonText, account.RenewButtonText, account.RenewButtonToolTip,
             account.UsernamePlaceholder, account.PasswordPlaceholder,
             account.DpapiNote, account.LoggedOutNote, account.SubscriptionNote, account.SubscriptionToolTip,
+            account.SubscriptionBadge,
         };
     }
 
@@ -7421,12 +7433,16 @@ internal static class Program
             var renewButton = window.FindName("AccountRenewButton") as System.Windows.Controls.Button;
             var logoutButton = window.FindName("AccountLogoutButton") as System.Windows.Controls.Button;
             var expiryText = window.FindName("AccountSessionExpiryText") as System.Windows.Controls.TextBlock;
+            var subscriptionButton = window.FindName("AccountSubscriptionButton") as System.Windows.Controls.Button;
             Check(renewButton is not null && logoutButton is not null && expiryText is not null &&
                   renewButton.Content?.ToString() == "بروزرسانی اعتبار" &&
                   renewButton.ToolTip?.ToString() == AccountPanelService.RenewButtonToolTip &&
                   renewButton.IsEnabled &&
                   logoutButton.Content?.ToString() == "خروج از حساب" &&
-                  expiryText.Text == "منقضی شده",
+                  expiryText.Text == "منقضی شده" &&
+                  subscriptionButton is not null &&
+                  subscriptionButton.Content?.ToString() == "باز کردن صفحه حساب PIA" &&
+                  subscriptionButton.ToolTip?.ToString() == AccountPanelService.SubscriptionToolTip,
                 "Account page shows the renew-credit button, keeps logout and renders the expired state");
             if (renewButton is not null && logoutButton is not null && expiryText is not null)
             {

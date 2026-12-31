@@ -2298,7 +2298,7 @@
                           <Border Grid.Column="1" Background="{DynamicResource UiWindowBrush}"
                                   BorderBrush="{DynamicResource UiLineBrush}" BorderThickness="1"
                                   CornerRadius="10" Padding="7,2">
-                            <TextBlock Text="در حال تحقیق" FontSize="10.5" Foreground="{DynamicResource UiMutedBrush}"/>
+                            <TextBlock Text="{Binding SubscriptionBadge}" FontSize="10.5" Foreground="{DynamicResource UiMutedBrush}"/>
                           </Border>
                         </Grid>
                         <TextBlock Text="{Binding SubscriptionNote}"
