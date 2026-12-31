@@ -611,8 +611,16 @@ try {
             Assert (-not (Test-HashMapsEqual $expectedManifestHashes $perturbedSnapshot)) 'perturbation did not change installed files'
 
             # Negative test: runtime file hash in manifest differs -> exit 3 and no file changes.
+            $negativeFile = $null
+            foreach ($f in @($huManifest.files)) {
+                if (([bool]$f.in_payload) -eq $false -and ([string]$f.path).ToLowerInvariant().EndsWith('.dll')) {
+                    $negativeFile = [string]$f.path
+                    break
+                }
+            }
+            Assert (-not [string]::IsNullOrWhiteSpace($negativeFile)) 'hot update manifest has no non-payload runtime dll for negative test'
             $negZip = Join-Path (Split-Path -Parent $ResultsPath) 'hot-update-negative.zip'
-            New-NegativeHotUpdateZip -SourceZip $hotZipFull -TargetZip $negZip -FileName 'PiaConfig.dll'
+            New-NegativeHotUpdateZip -SourceZip $hotZipFull -TargetZip $negZip -FileName $negativeFile
             $beforeNeg = Get-ManifestInstalledHashes $installDir $huManifest
             $negRun = Invoke-HotUpdateTool @('-ZipPath', $negZip, '-InstallDir', $installDir, '-NoRestart')
             $hu.negative_exit_code = $negRun.exit
