@@ -150,7 +150,16 @@ public static class SessionRenewalService
                 SessionRenewalOutcome.Skipped,
                 AccountPanelService.AccountRenewalPlan.NoPasswordNoClientSession);
         }
-        bool entered = waitForGate ? await Gate.WaitAsync(ct).ConfigureAwait(false) : await Gate.WaitAsync(0, ct).ConfigureAwait(false);
+        bool entered;
+        if (waitForGate)
+        {
+            await Gate.WaitAsync(ct).ConfigureAwait(false);
+            entered = true;
+        }
+        else
+        {
+            entered = await Gate.WaitAsync(0, ct).ConfigureAwait(false);
+        }
         if (!entered)
         {
             return new SessionRenewalResult(
