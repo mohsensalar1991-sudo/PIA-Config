@@ -10,6 +10,7 @@ on:
 permissions:
   actions: read
   contents: write
+  workflows: write
 
 jobs:
   release:
@@ -17,6 +18,7 @@ jobs:
     permissions:
       actions: read
       contents: write
+      workflows: write
     steps:
       - uses: actions/checkout@v4
         with:
