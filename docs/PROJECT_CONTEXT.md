@@ -20,29 +20,29 @@ Access (PIA) با حساب کاربری خود کاربر است. برنامه �
 ## شاخه ها و مرجع های محافظت شده
 
 - شاخه کاری: `dev/desktop-app`.
-- شاخه پشتیبان پیش از پاکسازی ساختار: `backup/pre-cleanup`.
-- `main` روی کامیت `4c85f66` است و برنامه قدیمی Python/PowerShell نسخه 1.1.0 را دارد؛ کد برنامه
-  دسکتاپ هنوز به `main` merge نشده است.
-- شاخه `stable/v1.0.0` روی `9cf613e` و شاخه `stable/v1.1.0` روی `4c85f66` هستند.
-- شاخه های `dev/connect-detection`، `dev/layout-and-setup-fix`، `dev/panel-security`،
-  `dev/portable-paths` و `dev/robustness` هم وجود دارند.
-- وجود tagهای `v1.0.0` و `v1.1.0` و GitHub Release آن ها در سند `CHANGELOG.md` شاخه `main`
-  آمده است؛ فهرست tag با ابزار این محیط دیده نشد (تأییدنشده از این جهت).
-- `main`، همه شاخه های `stable/*` و tagهای موجود محافظت شده اند؛ بدون اجازه مالک به آن ها دست
-  نزن، merge نکن، tag یا Release نساز و تاریخچه را بازنویسی نکن.
+- `main` پس از انتشار v2.0.0 با fast-forward به وضعیت `dev/desktop-app` رسیده و برنامه دسکتاپ
+  نسخه 2.0.0 را دارد (برنامه قدیمی Python/PowerShell در تاریخچه قبلی `main` است).
+- tag `v2.0.0` روی کامیت `4d30cf5` (همان بیلد تست شده 2.0.0، Desktop setup build #160) ساخته شده
+  است؛ tagهای قدیمی `v1.0.0` و `v1.1.0` مربوط به برنامه قدیمی هستند و دست نخورده اند.
+- شاخه های قدیمی `dev/connect-detection`، `dev/layout-and-setup-fix`، `dev/panel-security`،
+  `dev/portable-paths`، `dev/robustness`، `stable/v1.0.0`، `stable/v1.1.0` و `backup/pre-cleanup`
+  پس از تایید قرار داشتن نوکشان در `main` حذف شدند. `main`، `dev/desktop-app` و همه tagها باقی
+  مانده اند.
+- `main`، `dev/desktop-app` و tagها محافظت شده اند؛ بدون اجازه مالک به آن ها دست نزن، merge نکن،
+  tag یا Release نساز و تاریخچه را بازنویسی نکن.
 
 ## وضعیت فعلی (از گزارش ها و کد)
 
 - رابط XAML/MVVM (`MiniHomeWindow`) تنها رابط است؛ پنجره قدیم در نسخه 0.10.0 حذف شد.
-- آخرین نسخه تست شده روی تونل واقعی PIA: `0.11.2` (گزارش فاز ۹، ۲۰۲۶-۱۲-۳۰): همه موارد PASS شد
-  به جز `test4` با `yerevan` که به دلیل یک سرور AWG بودن BLOCKED و با `tr` PASS شد. نسخه فعلی
-  `2.0.0` فقط تست های واحد/رندر/CI/نصب و smoke دارد و روی تونل واقعی تست نشده است.
+- آخرین نسخه تست شده روی تونل واقعی PIA: `2.0.0` (گزارش فاز ۱۰، ۲۰۲۶-۱۲-۳۱): همه ۶ مورد PASS
+  شد (از جمله BUG-001 در ۵/۵ چرخه، test1 با `tr`، توقف سرویس و اتصال مجدد خودکار، حذف و بازسازی
+  lease، ارتقا/حذف در حالت متصل و IP واقعی بعد از قطع). نسخه `0.11.2` هم در فاز ۹ PASS شده بود.
 - CI فعلی روی `windows-latest` این ها را اجرا می کند:
   `ci.yml` (بررسی syntax پایتون/PowerShell، dry-run فاز ۴، smoke ایمنی، فایل های لازم و فایل های
   حساس)، `desktop-build.yml` (build، تست واحد، شبکه بومی، اسکرین شات ها، اندازه گیری زمان باز شدن
   پنجره و smoke tray)، `desktop-setup-build.yml` (ساخت `Setup.exe`، اسکن Defender و smoke
   نصب/حذف) و `phase0-verify.yml` (تایید بازیابی بدون رمز از `desktop/build/`). `desktop-build` و
-  `desktop-setup-build` روی `main` هم با push اجرا می شوند. `make-icon.yml` هم برای تولید آیکون
+  `desktop-setup-build` روی `main` و `dev/**` اجرا می شوند. `make-icon.yml` هم برای تولید آیکون
   باقی است.
 - workflowهای نیازمند رازهای `PIA_USER`/`PIA_PASS` (`phase0.yml`، `phase1.yml`،
   `setup-integration.yml`) و ابزارهای فقط آن ها حذف شدند؛ تست تونل واقعی اکنون اجرای دستی روی
@@ -56,8 +56,8 @@ Access (PIA) با حساب کاربری خود کاربر است. برنامه �
 - طرح `PHASE0.2C-DESIGN.md` در `docs/history/PHASE0.2C-DESIGN.md` نگهداری می شود.
 - تغییرات `2.0.0`: رفع BUG-001 (`PC-BUG-0021`، جلوگیری از lease یتیم در قطع هم زمان)، نمایش IP
   عمومی فعلی با کوئری تازه بعد از قطع اتصال، اندازه گیری و کاهش کارهای شروع پیش از نمایش پنجره
-  (`PC-8300`) و اجرای workflowهای دسکتاپ روی `main`؛ گزارش فاز ۹ هم در `docs/TESTING.md` و
-  `docs/BUGS.md` ثبت شد.
+  (`PC-8300`) و اجرای workflowهای دسکتاپ روی `main` و `dev/**`؛ گزارش فاز ۹ و فاز ۱۰ هم در
+  `docs/TESTING.md` و `docs/BUGS.md` ثبت شد و تست تونل واقعی 2.0.0 در فاز ۱۰ PASS شد.
 
 ## محدودیت ها
 
@@ -74,13 +74,14 @@ Access (PIA) با حساب کاربری خود کاربر است. برنامه �
   «نیازمند تحقیق» غیرفعال با نشان و tooltip هستند (جزئیات در `docs/history/desktop-docs/FEATURE-STATUS.md`).
 - رابط فقط فارسی و راست به چپ است؛ زبان انگلیسی پیاده نشده است.
 - باگ باز: قطع اتصال هنگام دانلود حدود 1GB (علت نامعلوم)، متریک IPv6 آداپتور تونل 1 نمی شود
-  (گزارش فاز ۸) و کندی باز شدن پنجره در اجرای سرد (~۴ ثانیه در برابر ~۰٫۹ ثانیه 0.9.3؛
-  `PC-BUG-0022`) — جزئیات در `docs/BUGS.md`.
+  (گزارش فاز ۸)، کندی باز شدن پنجره در اجرای سرد (~۳٫۸ ثانیه در 2.0.0 در برابر ~۰٫۹ ثانیه 0.9.3؛
+  `PC-BUG-0022`) و اتصال مجدد خودکار یک بار پس از `disconnect` از CLI با tray باز
+  (`PC-BUG-0023`) — جزئیات در `docs/BUGS.md`.
 
 ## کارهای بعدی (ثبت شده در گزارش ها)
 
-- اجرای دستی تست تونل واقعی روی نسخه فعلی (2.0.0) و اسکریپت های phase4 (فاز ۹ روی 0.11.2 PASS
-  شد).
+- رفع و تست دوباره باگ های باز فاز ۱۰ (`PC-BUG-0022` کندی شروع و `PC-BUG-0023` اتصال مجدد
+  خودکار) و اجرای اسکریپت های phase4/تست تونل واقعی (فاز ۱۰ روی 2.0.0 PASS شد).
 - اجرای طرح تست `docs/history/PHASE0.2C-DESIGN.md` (گروه های A تا F؛ بخشی نیازمند VM و برخی
   BLOCKED است).
 - تایید چشمی رابط در مقیاس 100/125/150 درصد و بررسی دیالوگ ها، منوها و پاپ آپ ها.
@@ -130,7 +131,7 @@ Access (PIA) با حساب کاربری خود کاربر است. برنامه �
 | `desktop/build/` | `prepare_binaries.ps1`، `ca.rsa.4096.crt`، `verify-phase0.ps1`، `compose_recovery_report.py`، `watchdog.ps1`، `verify-trigger.txt` و `results/` |
 | `desktop/testing/README.md` | ابزارهای تست دستی (snapshot شبکه، mutex، watchdog ایمنی) |
 | `desktop/testing/phase4/README.md` | تست های تونل واقعی فاز ۴ و تسک ایمنی |
-| `desktop/testing/reports/فاز*.md` | گزارش تست های ویندوز واقعی فازهای ۱ تا ۹ |
+| `desktop/testing/reports/فاز*.md` | گزارش تست های ویندوز واقعی فازهای ۱ تا ۱۰ |
 | `desktop/design/PiaConfig-HANDOFF.md` و `FEATURE-IDEAS.md` | سند تحویل طراحی و فهرست ایده ها/وضعیت |
 | `desktop/design/PiaConfig-Design-v6_1.html` | مرجع طراحی فعلی (CI از آن اسکرین شات می سازد) |
 | `docs/history/desktop-docs/` | گزارش ها و طرح های قدیمی رابط (FEATURE-STATUS، FINAL-ROADMAP-REPORT، UI-PARITY، UI-REWRITE-PLAN، DESIGN-GAP، UI-FIX-*، REVIEW-0.8.2، HOME-PAGE-DESIGNS، PROPOSALS) |

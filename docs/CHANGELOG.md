@@ -22,12 +22,17 @@
   (`c3d2a61`، `b3557f9`)
 
 ### زیرساخت و انتشار
-- workflowهای `desktop-build` و `desktop-setup-build` علاوه بر `dev/desktop-app` روی `main` هم
-  با push اجرا می شوند.
+- workflowهای `desktop-build` و `desktop-setup-build` روی `main` و `dev/**` با push اجرا می شوند.
 - بررسی زمان باز شدن پنجره WPF در smoke تست tray به `desktop-build` اضافه شد.
+- انتشار `v2.0.0`: شاخه `main` با fast-forward به وضعیت انتشار رسید، tag `v2.0.0` روی کامیت
+  `4d30cf5` (بیلد تست شده 2.0.0، Desktop setup build #160) ساخته شد و شاخه های قدیمی پس از تایید
+  ادغام در `main` حذف شدند.
 
 ### مستندات
 - گزارش فاز ۹ (0.11.2، ۲۰۲۶-۱۲-۳۰) در `docs/TESTING.md` و `docs/BUGS.md` ثبت شد.
+- گزارش فاز ۱۰ (2.0.0، ۲۰۲۶-۱۲-۳۱) در `docs/TESTING.md` ثبت شد: همه ۶ مورد PASS (از جمله
+  BUG-001 در ۵/۵ چرخه و IP واقعی بعد از قطع)؛ دو مورد باز ثبت شد: کندی شروع حدود ۳٫۸ ثانیه
+  (`PC-BUG-0022`) و اتصال مجدد خودکار یک بار پس از `disconnect` از CLI (`PC-BUG-0023`).
 - `docs/PROJECT_CONTEXT.md`، `docs/ARCHITECTURE.md` و `DEVELOPMENT_WORKFLOW.md` با نسخه `2.0.0`
   به روز شدند.
 - منبع پرچم ها به `https://github.com/catamphetamine/country-flag-icons` (MIT) با متن کامل مجوز
