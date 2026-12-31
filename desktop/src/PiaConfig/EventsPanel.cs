@@ -1,7 +1,5 @@
 using System.ComponentModel;
 using System.Globalization;
-using System.Runtime.CompilerServices;
-using System.Windows.Input;
 
 namespace PiaConfig;
 
@@ -16,10 +14,9 @@ public sealed class EventPanelRow
     public string ToolTip { get; init; } = "";
 }
 
-/// <summary>Pure paging and text rules for the Events page in the new panel.</summary>
+/// <summary>Pure list and text rules for the Events page in the new panel.</summary>
 public sealed class EventsPanelViewModel : INotifyPropertyChanged
 {
-    public const int PageSize = 8;
     public const string EmptyText = "رویداد مهمی ثبت نشده است.";
     public const string CopyEmptyText = "رویداد مهمی ثبت نشده است.";
     public const string CopiedMessage = "گزارش رویدادها کپی شد.";
@@ -31,35 +28,18 @@ public sealed class EventsPanelViewModel : INotifyPropertyChanged
     public const string AllDeletedMessage = "همه رویدادها حذف شد.";
     public const string ClearConfirmMessage = "همه رویدادهای مهم حذف شوند؟ این کار برگشت پذیر نیست.";
 
-    private readonly MiniRelayCommand _previousCommand;
-    private readonly MiniRelayCommand _nextCommand;
     private List<ImportantEvent> _events = new();
     private IReadOnlyList<EventPanelRow> _rows = Array.Empty<EventPanelRow>();
-    private int _pageIndex;
     private string _noteText = "";
     private StatusTone _noteTone = StatusTone.Muted;
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
-    public EventsPanelViewModel()
-    {
-        _previousCommand = new MiniRelayCommand(Previous);
-        _nextCommand = new MiniRelayCommand(Next);
-    }
-
-    public ICommand PreviousCommand => _previousCommand;
-    public ICommand NextCommand => _nextCommand;
     public IReadOnlyList<EventPanelRow> Rows => _rows;
     public int TotalCount => _events.Count;
-    public int PageIndex => _pageIndex;
-    public int PageCount => Math.Max(1, (_events.Count + PageSize - 1) / PageSize);
     public bool ShowEmpty => _rows.Count == 0;
     public bool ShowList => _rows.Count > 0;
-    public bool CanPrevious => _pageIndex > 0;
-    public bool CanNext => _pageIndex < PageCount - 1;
     public string CountText => MainLogic.Ltr(_events.Count.ToString(CultureInfo.InvariantCulture)) + " رویداد";
-    public string PageText => "صفحه " + MainLogic.Ltr((_pageIndex + 1).ToString(CultureInfo.InvariantCulture)) +
-                              " از " + MainLogic.Ltr(PageCount.ToString(CultureInfo.InvariantCulture));
     public string NoteText => _noteText;
     public bool HasNote => !string.IsNullOrEmpty(_noteText);
     public StatusTone NoteTone => _noteTone;
@@ -85,14 +65,17 @@ public sealed class EventsPanelViewModel : INotifyPropertyChanged
         };
     }
 
-    public void UpdateEvents(IEnumerable<ImportantEvent>? events, bool resetPage = false)
+    public bool UpdateEvents(IEnumerable<ImportantEvent>? events, bool resetPage = false)
     {
-        _events = events?
+        var next = events?
             .Where(e => e is not null)
             .OrderByDescending(e => e.TimeUtc)
             .ToList() ?? new List<ImportantEvent>();
-        if (resetPage) _pageIndex = 0;
-        RebuildPage();
+        bool changed = !_events.SequenceEqual(next);
+        if (!changed && !resetPage) return false;
+        _events = next;
+        RebuildRows();
+        return changed;
     }
 
     public void SetNote(string? text, StatusTone tone = StatusTone.Muted)
@@ -109,20 +92,6 @@ public sealed class EventsPanelViewModel : INotifyPropertyChanged
             _noteTone = tone;
             OnPropertyChanged(nameof(NoteTone));
         }
-    }
-
-    public void Previous()
-    {
-        if (_pageIndex <= 0) return;
-        _pageIndex--;
-        RebuildPage();
-    }
-
-    public void Next()
-    {
-        if (_pageIndex >= PageCount - 1) return;
-        _pageIndex++;
-        RebuildPage();
     }
 
     public string BuildCopyText()
@@ -147,16 +116,11 @@ public sealed class EventsPanelViewModel : INotifyPropertyChanged
             string.Equals(row.Event.Level, item.Level, StringComparison.OrdinalIgnoreCase));
     }
 
-    private void RebuildPage()
+    private void RebuildRows()
     {
-        int pages = PageCount;
-        if (_pageIndex >= pages) _pageIndex = pages - 1;
-        if (_pageIndex < 0) _pageIndex = 0;
-        int start = _pageIndex * PageSize;
-        var rows = new List<EventPanelRow>();
-        for (int i = start; i < _events.Count && i < start + PageSize; i++)
+        var rows = new List<EventPanelRow>(_events.Count);
+        foreach (var item in _events)
         {
-            var item = _events[i];
             string localTime = item.TimeUtc.ToLocalTime().ToString("HH:mm:ss", CultureInfo.InvariantCulture);
             string fullTime = item.TimeUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
             string levelLabel = LevelLabel(item.Level);
@@ -168,22 +132,15 @@ public sealed class EventsPanelViewModel : INotifyPropertyChanged
                 LevelTone = LevelToneFor(item.Level),
                 CodeText = MainLogic.Ltr(item.Code),
                 Text = item.Text,
-                ToolTip = MainLogic.Ltr(fullTime) + " — " + levelLabel + " — " + MainLogic.Ltr(item.Code) + " — " + item.Text,
+                ToolTip = MainLogic.Ltr(fullTime),
             });
         }
         _rows = rows;
         OnPropertyChanged(nameof(Rows));
         OnPropertyChanged(nameof(TotalCount));
-        OnPropertyChanged(nameof(PageIndex));
-        OnPropertyChanged(nameof(PageCount));
         OnPropertyChanged(nameof(ShowEmpty));
         OnPropertyChanged(nameof(ShowList));
-        OnPropertyChanged(nameof(CanPrevious));
-        OnPropertyChanged(nameof(CanNext));
         OnPropertyChanged(nameof(CountText));
-        OnPropertyChanged(nameof(PageText));
-        _previousCommand.RaiseCanExecuteChanged();
-        _nextCommand.RaiseCanExecuteChanged();
     }
 
     private void OnPropertyChanged(string propertyName)

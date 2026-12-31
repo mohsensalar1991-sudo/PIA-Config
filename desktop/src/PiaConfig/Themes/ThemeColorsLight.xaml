@@ -14,6 +14,7 @@
   <SolidColorBrush x:Key="UiOnAccentBrush" Color="#FFFFFF"/>
   <SolidColorBrush x:Key="UiAccentSoftBrush" Color="#E7ECFD"/>
   <SolidColorBrush x:Key="UiSuccessBrush" Color="#0F9D6E"/>
+  <SolidColorBrush x:Key="UiSuccessSoftBrush" Color="#E8F6F0"/>
   <SolidColorBrush x:Key="UiWarningBrush" Color="#B26B00"/>
   <SolidColorBrush x:Key="UiErrorBrush" Color="#D6373D"/>
   <SolidColorBrush x:Key="UiErrorSoftBrush" Color="#FDECEC"/>

@@ -319,7 +319,9 @@ public sealed class TrayController : IDisposable
                             string lastRegion = (settings.LastRegion ?? "").Trim();
                             if (lastRegion.Length > 0)
                             {
-                                item.Click += async (_, _) => await ConnectWithUiAsync(lastRegion);
+                                string region = lastRegion;
+                                string? preferredIp = TrayLogic.PreferredServerIp(settings, region);
+                                item.Click += async (_, _) => await ConnectWithUiAsync(region, preferredIp);
                             }
                             else
                             {
@@ -423,7 +425,8 @@ public sealed class TrayController : IDisposable
             }
             if (!string.IsNullOrWhiteSpace(settings.LastRegion))
             {
-                await ConnectWithUiAsync(settings.LastRegion);
+                string region = settings.LastRegion.Trim();
+                await ConnectWithUiAsync(region, TrayLogic.PreferredServerIp(settings, region));
                 return;
             }
             if (_dispatcher.CheckAccess()) OpenChooseServer();

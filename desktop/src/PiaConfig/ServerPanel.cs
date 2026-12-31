@@ -44,6 +44,7 @@ public sealed class ServerPanelRow : INotifyPropertyChanged
     private int _groupHealthyCount;
     private int _groupServerCount;
     private string _speedText = "—";
+    private string _speedToolTip = "هنوز تست سرعت انجام نشده است.";
     private string _latencyText = "—";
     private StatusTone _latencyTone = StatusTone.Muted;
 
@@ -83,7 +84,7 @@ public sealed class ServerPanelRow : INotifyPropertyChanged
 
     public bool HasSpeed => _speedText != "—";
 
-    public string SpeedToolTip => HasSpeed ? _speedText : "هنوز تست سرعت انجام نشده است.";
+    public string SpeedToolTip => _speedToolTip;
 
     public bool IsSelected
     {
@@ -189,14 +190,29 @@ public sealed class ServerPanelRow : INotifyPropertyChanged
         LatencyTone = tone;
     }
 
-    public void SetSpeed(string? text)
+    public void SetSpeed(string? text, DateTimeOffset? speedTestedAtUtc = null)
     {
         string normalized = string.IsNullOrWhiteSpace(text) ? "—" : text!;
-        if (_speedText == normalized) return;
-        _speedText = normalized;
-        OnPropertyChanged(nameof(SpeedText));
-        OnPropertyChanged(nameof(HasSpeed));
-        OnPropertyChanged(nameof(SpeedToolTip));
+        string nextToolTip = normalized == "—"
+            ? "هنوز تست سرعت انجام نشده است."
+            : (speedTestedAtUtc.HasValue && speedTestedAtUtc.Value > DateTimeOffset.MinValue
+                ? "آخرین تست سرعت: " + MainLogic.Ltr(speedTestedAtUtc.Value.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture))
+                : "");
+        bool speedChanged = _speedText != normalized;
+        if (speedChanged)
+        {
+            _speedText = normalized;
+        }
+        if (_speedToolTip != nextToolTip)
+        {
+            _speedToolTip = nextToolTip;
+            OnPropertyChanged(nameof(SpeedToolTip));
+        }
+        if (speedChanged)
+        {
+            OnPropertyChanged(nameof(SpeedText));
+            OnPropertyChanged(nameof(HasSpeed));
+        }
     }
 
     public void SetSpeedBusy(bool busy)
@@ -556,6 +572,7 @@ public sealed class ServerPanelViewModel : INotifyPropertyChanged
     private readonly Func<Task>? _refreshList;
     private readonly Action? _runHealthDefault;
     private readonly Action? _runHealthAll;
+    private readonly Action? _runHealthFiltered;
     private readonly Action? _cancelHealth;
     private readonly Action? _runGroupSpeed;
     private readonly Action? _cancelSpeed;
@@ -573,8 +590,6 @@ public sealed class ServerPanelViewModel : INotifyPropertyChanged
     private readonly MiniRelayCommand _statusHealthyCommand;
     private readonly MiniRelayCommand _statusFailedCommand;
     private readonly MiniRelayCommand _statusUntestedCommand;
-    private readonly MiniRelayCommand _presetGameCommand;
-    private readonly MiniRelayCommand _presetDownloadCommand;
     private readonly MiniRelayCommand _clearFiltersCommand;
     private readonly MiniRelayCommand _sortNameCommand;
     private readonly MiniRelayCommand _sortLatencyCommand;
@@ -584,6 +599,7 @@ public sealed class ServerPanelViewModel : INotifyPropertyChanged
     private readonly MiniRelayCommand _toggleCountryPickerCommand;
     private readonly MiniRelayCommand _healthDefaultCommand;
     private readonly MiniRelayCommand _healthAllOrCancelCommand;
+    private readonly MiniRelayCommand _healthFilteredCommand;
     private readonly MiniRelayCommand _speedCancelCommand;
     private readonly MiniRelayCommand _groupSpeedCommand;
     private readonly MiniRelayCommand _refreshCommand;
@@ -599,7 +615,9 @@ public sealed class ServerPanelViewModel : INotifyPropertyChanged
     private List<ServerPanelCountryOption> _allCountryOptions = new();
     private List<ServerPanelCountryOption> _countryOptions = new();
     private IReadOnlyList<ServerPanelRow> _rows = Array.Empty<ServerPanelRow>();
+    private IReadOnlyList<ServerTarget> _filteredTargets = Array.Empty<ServerTarget>();
     private Dictionary<string, ServerPanelRow> _rowByKey = new(StringComparer.OrdinalIgnoreCase);
+    private string _selectionAnchorKey = "";
 
     private DateTimeOffset _now;
     private DateTimeOffset _lastTimeSyncUtc = DateTimeOffset.MinValue;
@@ -654,11 +672,13 @@ public sealed class ServerPanelViewModel : INotifyPropertyChanged
         Action? runHealthAll = null,
         Action? cancelHealth = null,
         Action? runGroupSpeed = null,
-        Action? cancelSpeed = null)
+        Action? cancelSpeed = null,
+        Action? runHealthFiltered = null)
     {
         _refreshList = refreshList;
         _runHealthDefault = runHealthDefault;
         _runHealthAll = runHealthAll;
+        _runHealthFiltered = runHealthFiltered;
         _cancelHealth = cancelHealth;
         _runGroupSpeed = runGroupSpeed;
         _cancelSpeed = cancelSpeed;
@@ -719,8 +739,6 @@ public sealed class ServerPanelViewModel : INotifyPropertyChanged
         _statusHealthyCommand = new MiniRelayCommand(() => SetStatusFilter(ServerPanelStatusFilter.Healthy));
         _statusFailedCommand = new MiniRelayCommand(() => SetStatusFilter(ServerPanelStatusFilter.Failed));
         _statusUntestedCommand = new MiniRelayCommand(() => SetStatusFilter(ServerPanelStatusFilter.Untested));
-        _presetGameCommand = new MiniRelayCommand(() => ApplyPreset(ServerPanelSortMode.Latency));
-        _presetDownloadCommand = new MiniRelayCommand(() => ApplyPreset(ServerPanelSortMode.Speed));
         _clearFiltersCommand = new MiniRelayCommand(ClearFilters);
         _sortNameCommand = new MiniRelayCommand(() => ToggleSort(ServerPanelSortMode.Name));
         _sortLatencyCommand = new MiniRelayCommand(() => ToggleSort(ServerPanelSortMode.Latency));
@@ -736,6 +754,10 @@ public sealed class ServerPanelViewModel : INotifyPropertyChanged
         {
             if (IsHealthTesting) _cancelHealth?.Invoke();
             else if (CanStartHealthTest) _runHealthAll?.Invoke();
+        });
+        _healthFilteredCommand = new MiniRelayCommand(() =>
+        {
+            if (HealthFilteredVisible && CanStartHealthTest) _runHealthFiltered?.Invoke();
         });
         _speedCancelCommand = new MiniRelayCommand(() =>
         {
@@ -865,6 +887,7 @@ public sealed class ServerPanelViewModel : INotifyPropertyChanged
     public string SortSpeedHeader => ServerPanelService.BuildSortHeader(MainLogic.Ltr("Mbps"), IsSortSpeed, _sortDescending);
 
     public IReadOnlyList<ServerPanelRow> Rows => _rows;
+    public IReadOnlyList<ServerTarget> FilteredTargets => _filteredTargets;
     public bool HasRows => _rows.Count > 0;
     public bool EmptyStateVisible => _emptyStateVisible;
     public string EmptyStateText => _emptyStateText;
@@ -887,6 +910,7 @@ public sealed class ServerPanelViewModel : INotifyPropertyChanged
     public bool RefreshEnabled => !_isRefreshing;
 
     public string SelectedTargetKey => _selectedTargetKey;
+    public string SelectionAnchorKey => _selectionAnchorKey;
     public string ConnectedTargetKey => _connectedTargetKey;
     public IReadOnlyList<string> SpeedSelectionKeys => _speedSelectionKeys;
     public bool HasSpeedSelection => _speedSelectionKeys.Count > 0;
@@ -908,6 +932,11 @@ public sealed class ServerPanelViewModel : INotifyPropertyChanged
     public bool HealthDefaultEnabled => CanStartHealthTest;
     public bool HealthAllEnabled => IsHealthTesting || CanStartHealthTest;
     public string HealthAllButtonText => IsHealthTesting ? "توقف" : "تست همه";
+    public bool HealthFilteredVisible => HasActiveFilters && VisibleServerCount > 0;
+    public bool HealthFilteredEnabled => HealthFilteredVisible && CanStartHealthTest;
+    public string HealthFilteredButtonText => "تست فیلترشده";
+    public string HealthFilteredToolTip => "تست سرورهای فیلترشده فعلی (" +
+                                          MainLogic.Ltr(VisibleServerCount.ToString(CultureInfo.InvariantCulture)) + " سرور)";
 
     public bool IsSpeedTesting => _isSpeedTesting;
     public string SpeedStatusText => _speedStatusText;
@@ -938,8 +967,6 @@ public sealed class ServerPanelViewModel : INotifyPropertyChanged
     public ICommand StatusHealthyCommand => _statusHealthyCommand;
     public ICommand StatusFailedCommand => _statusFailedCommand;
     public ICommand StatusUntestedCommand => _statusUntestedCommand;
-    public ICommand PresetGameCommand => _presetGameCommand;
-    public ICommand PresetDownloadCommand => _presetDownloadCommand;
     public ICommand ClearFiltersCommand => _clearFiltersCommand;
     public ICommand SortNameCommand => _sortNameCommand;
     public ICommand SortLatencyCommand => _sortLatencyCommand;
@@ -949,6 +976,7 @@ public sealed class ServerPanelViewModel : INotifyPropertyChanged
     public ICommand ToggleCountryPickerCommand => _toggleCountryPickerCommand;
     public ICommand HealthDefaultCommand => _healthDefaultCommand;
     public ICommand HealthAllOrCancelCommand => _healthAllOrCancelCommand;
+    public ICommand HealthFilteredCommand => _healthFilteredCommand;
     public ICommand SpeedCancelCommand => _speedCancelCommand;
     public ICommand GroupSpeedCommand => _groupSpeedCommand;
     public ICommand RefreshCommand => _refreshCommand;
@@ -1070,16 +1098,31 @@ public sealed class ServerPanelViewModel : INotifyPropertyChanged
     public void SelectTarget(string key, bool clearSpeedSelection = true)
     {
         if (string.IsNullOrWhiteSpace(key)) return;
-        if (clearSpeedSelection) ClearSpeedSelectionInternal();
-        string old = _selectedTargetKey;
-        bool changed = SetField(ref _selectedTargetKey, key, nameof(SelectedTargetKey));
-        if (changed) UpdateSelectionRows(old, key);
-        if (changed && TryFindTarget(key, out var target)) TargetSelected?.Invoke(target);
+        if (clearSpeedSelection && !_isSpeedTesting) ClearSpeedSelectionInternal();
+        _selectionAnchorKey = key;
+        OnPropertyChanged(nameof(SelectionAnchorKey));
+        SetActiveTarget(key);
+    }
+
+    public void SetSelectionAnchor(string key)
+    {
+        string next = (key ?? "").Trim();
+        if (string.Equals(_selectionAnchorKey, next, StringComparison.OrdinalIgnoreCase)) return;
+        _selectionAnchorKey = next;
+        OnPropertyChanged(nameof(SelectionAnchorKey));
+    }
+
+    public void ClearSpeedSelection()
+    {
+        if (_isSpeedTesting) return;
+        ClearSpeedSelectionInternal();
     }
 
     public void ToggleSpeedSelection(string key)
     {
         if (string.IsNullOrWhiteSpace(key) || _isSpeedTesting) return;
+        _selectionAnchorKey = key;
+        OnPropertyChanged(nameof(SelectionAnchorKey));
         int idx = _speedSelectionKeys.FindIndex(k => string.Equals(k, key, StringComparison.OrdinalIgnoreCase));
         bool nowSelected;
         if (idx >= 0)
@@ -1098,6 +1141,114 @@ public sealed class ServerPanelViewModel : INotifyPropertyChanged
         {
             SelectTarget(key, clearSpeedSelection: false);
         }
+    }
+
+    public void SelectRangeTo(string key, bool addToExisting)
+    {
+        if (string.IsNullOrWhiteSpace(key)) return;
+        var visibleKeys = VisibleServerKeys();
+        int targetIndex = IndexOfKey(visibleKeys, key);
+        if (targetIndex < 0) return;
+        if (_isSpeedTesting)
+        {
+            _selectionAnchorKey = key;
+            OnPropertyChanged(nameof(SelectionAnchorKey));
+            SetActiveTarget(key);
+            return;
+        }
+        int anchorIndex = IndexOfKey(visibleKeys, _selectionAnchorKey);
+        if (anchorIndex < 0)
+        {
+            if (!addToExisting) ClearSpeedSelectionInternal();
+            if (!_speedSelectionKeys.Any(k => string.Equals(k, key, StringComparison.OrdinalIgnoreCase)))
+            {
+                _speedSelectionKeys.Add(key);
+            }
+            SyncSpeedSelectionRows();
+            OnPropertyChanged(nameof(HasSpeedSelection));
+            _selectionAnchorKey = key;
+            OnPropertyChanged(nameof(SelectionAnchorKey));
+            SetActiveTarget(key);
+            return;
+        }
+        int start = Math.Min(anchorIndex, targetIndex);
+        int end = Math.Max(anchorIndex, targetIndex);
+        if (!addToExisting) ClearSpeedSelectionInternal();
+        for (int i = start; i <= end; i++)
+        {
+            string rangeKey = visibleKeys[i];
+            if (!_speedSelectionKeys.Any(k => string.Equals(k, rangeKey, StringComparison.OrdinalIgnoreCase)))
+            {
+                _speedSelectionKeys.Add(rangeKey);
+            }
+        }
+        SyncSpeedSelectionRows();
+        OnPropertyChanged(nameof(HasSpeedSelection));
+        SetActiveTarget(key);
+    }
+
+    public void SelectAllFiltered()
+    {
+        if (_isSpeedTesting) return;
+        var keys = _filteredTargets
+            .Where(t => t is not null && !string.IsNullOrWhiteSpace(t.Key))
+            .Select(t => t.Key)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (keys.Count == 0) return;
+        ClearSpeedSelectionInternal();
+        _speedSelectionKeys.AddRange(keys);
+        SyncSpeedSelectionRows();
+        OnPropertyChanged(nameof(HasSpeedSelection));
+        if (string.IsNullOrEmpty(_selectedTargetKey) ||
+            !keys.Any(k => string.Equals(k, _selectedTargetKey, StringComparison.OrdinalIgnoreCase)))
+        {
+            SetSelectionAnchor(keys[0]);
+            SetActiveTarget(keys[0]);
+        }
+        else
+        {
+            SetSelectionAnchor(_selectedTargetKey);
+        }
+    }
+
+    public void MoveActiveBy(int delta, bool extendRange = false, bool keepMultiSelection = false)
+    {
+        if (delta == 0) return;
+        var visibleKeys = VisibleServerKeys();
+        if (visibleKeys.Count == 0) return;
+        int currentIndex = IndexOfKey(visibleKeys, _selectedTargetKey);
+        int targetIndex = currentIndex < 0
+            ? (delta > 0 ? 0 : visibleKeys.Count - 1)
+            : Math.Clamp(currentIndex + delta, 0, visibleKeys.Count - 1);
+        MoveActiveToIndex(visibleKeys, targetIndex, extendRange, keepMultiSelection);
+    }
+
+    public void MoveActiveToEdge(bool toEnd, bool extendRange = false)
+    {
+        var visibleKeys = VisibleServerKeys();
+        if (visibleKeys.Count == 0) return;
+        MoveActiveToIndex(visibleKeys, toEnd ? visibleKeys.Count - 1 : 0, extendRange, keepMultiSelection: false);
+    }
+
+    public void MoveActiveByPage(int direction, bool extendRange, int pageSize)
+    {
+        if (direction == 0) return;
+        int step = Math.Max(1, pageSize);
+        MoveActiveBy(direction > 0 ? step : -step, extendRange, keepMultiSelection: false);
+    }
+
+    public void ToggleActiveSpeedSelection()
+    {
+        if (_isSpeedTesting) return;
+        var visibleKeys = VisibleServerKeys();
+        if (visibleKeys.Count == 0) return;
+        if (string.IsNullOrEmpty(_selectedTargetKey) || IndexOfKey(visibleKeys, _selectedTargetKey) < 0)
+        {
+            SetSelectionAnchor(visibleKeys[0]);
+            SelectTarget(visibleKeys[0], clearSpeedSelection: false);
+        }
+        ToggleSpeedSelection(_selectedTargetKey);
     }
 
     public void ToggleCountry(string countryCode)
@@ -1361,18 +1512,6 @@ public sealed class ServerPanelViewModel : INotifyPropertyChanged
         SetTreeView(!_treeView);
     }
 
-    private void ApplyPreset(ServerPanelSortMode mode)
-    {
-        _top20LowLatency = false;
-        _favoritesOnly = false;
-        _fastOnly = false;
-        _streamOnly = false;
-        _recentOnly = false;
-        _sortMode = mode;
-        _sortDescending = ServerPanelService.DefaultSortDescending(mode);
-        RebuildRows();
-    }
-
     private void ClearFilters()
     {
         _searchText = "";
@@ -1444,6 +1583,7 @@ public sealed class ServerPanelViewModel : INotifyPropertyChanged
             _now);
         var rows = new List<ServerPanelRow>();
         var rowByKey = new Dictionary<string, ServerPanelRow>(StringComparer.OrdinalIgnoreCase);
+        _filteredTargets = sorted;
         int visibleCountries = 0;
         if (_treeView)
         {
@@ -1499,6 +1639,7 @@ public sealed class ServerPanelViewModel : INotifyPropertyChanged
             : "سروری با این فیلترها پیدا نشد. فیلترها را پاک کنید.";
 
         OnPropertyChanged(nameof(Rows));
+        OnPropertyChanged(nameof(FilteredTargets));
         OnPropertyChanged(nameof(HasRows));
         OnPropertyChanged(nameof(EmptyStateVisible));
         OnPropertyChanged(nameof(EmptyStateText));
@@ -1528,8 +1669,12 @@ public sealed class ServerPanelViewModel : INotifyPropertyChanged
                          string.Equals(_speedBusyKey, target.Key, StringComparison.OrdinalIgnoreCase);
         string country = ServerPanelService.TargetCountryCode(target);
         string city = ServerNaming.CityName(target.Region).Trim();
-        string toolTip = MainLogic.Ltr(displayName) + " — " + MainLogic.Ltr(target.Server.Ip ?? "") +
-                         " — آخرین تست: " + MainLogic.FormatTestTime(record?.TestedAtUtc);
+        string lastTest = record is not null && record.TestedAtUtc > DateTimeOffset.MinValue
+            ? "آخرین تست: " + MainLogic.FormatTestTime(record.TestedAtUtc)
+            : "هنوز تست نشده";
+        string toolTip = isTreeServer
+            ? lastTest
+            : "IP: " + MainLogic.Ltr(target.Server.Ip ?? "") + " — " + lastTest;
         var row = new ServerPanelRow
         {
             Target = target,
@@ -1550,7 +1695,7 @@ public sealed class ServerPanelViewModel : INotifyPropertyChanged
             ActionsEnabled = CanRunRowActions,
         };
         row.SetLatency(latencyText, tone);
-        row.SetSpeed(ServerPanelService.FormatSpeedValue(record));
+        row.SetSpeed(ServerPanelService.FormatSpeedValue(record), record?.SpeedTestedAtUtc);
         if (speedBusy) row.SetSpeedBusy(true);
         return row;
     }
@@ -1559,6 +1704,87 @@ public sealed class ServerPanelViewModel : INotifyPropertyChanged
     {
         if (!string.IsNullOrEmpty(oldKey) && _rowByKey.TryGetValue(oldKey, out var oldRow)) oldRow.IsSelected = false;
         if (!string.IsNullOrEmpty(newKey) && _rowByKey.TryGetValue(newKey, out var newRow)) newRow.IsSelected = true;
+    }
+
+    private void SetActiveTarget(string key)
+    {
+        string old = _selectedTargetKey;
+        bool changed = SetField(ref _selectedTargetKey, key, nameof(SelectedTargetKey));
+        if (changed) UpdateSelectionRows(old, key);
+        if (changed && TryFindTarget(key, out var target)) TargetSelected?.Invoke(target);
+    }
+
+    private void MoveActiveToIndex(List<string> visibleKeys, int targetIndex, bool extendRange, bool keepMultiSelection)
+    {
+        if (targetIndex < 0 || targetIndex >= visibleKeys.Count) return;
+        string newKey = visibleKeys[targetIndex];
+        if (extendRange)
+        {
+            if (_isSpeedTesting)
+            {
+                SetSelectionAnchor(newKey);
+                SetActiveTarget(newKey);
+                return;
+            }
+            int anchorIndex = IndexOfKey(visibleKeys, _selectionAnchorKey);
+            if (anchorIndex < 0)
+            {
+                int currentIndex = IndexOfKey(visibleKeys, _selectedTargetKey);
+                anchorIndex = currentIndex >= 0 ? currentIndex : targetIndex;
+                SetSelectionAnchor(visibleKeys[anchorIndex]);
+            }
+            ClearSpeedSelectionInternal();
+            int start = Math.Min(anchorIndex, targetIndex);
+            int end = Math.Max(anchorIndex, targetIndex);
+            for (int i = start; i <= end; i++) _speedSelectionKeys.Add(visibleKeys[i]);
+            SyncSpeedSelectionRows();
+            OnPropertyChanged(nameof(HasSpeedSelection));
+            SetActiveTarget(newKey);
+            return;
+        }
+        if (keepMultiSelection)
+        {
+            SetSelectionAnchor(newKey);
+            SetActiveTarget(newKey);
+            return;
+        }
+        if (_isSpeedTesting)
+        {
+            SetSelectionAnchor(newKey);
+            SetActiveTarget(newKey);
+            return;
+        }
+        SelectTarget(newKey);
+    }
+
+    private List<string> VisibleServerKeys()
+    {
+        var keys = new List<string>();
+        foreach (var row in _rows)
+        {
+            if (row.IsServer && !string.IsNullOrEmpty(row.TargetKey)) keys.Add(row.TargetKey);
+        }
+        return keys;
+    }
+
+    private static int IndexOfKey(IReadOnlyList<string> keys, string? key)
+    {
+        if (string.IsNullOrEmpty(key)) return -1;
+        for (int i = 0; i < keys.Count; i++)
+        {
+            if (string.Equals(keys[i], key, StringComparison.OrdinalIgnoreCase)) return i;
+        }
+        return -1;
+    }
+
+    private void SyncSpeedSelectionRows()
+    {
+        foreach (var row in _rows)
+        {
+            if (!row.IsServer) continue;
+            row.IsSpeedSelected = _speedSelectionKeys.Any(k =>
+                string.Equals(k, row.TargetKey, StringComparison.OrdinalIgnoreCase));
+        }
     }
 
     private void ClearSpeedSelectionInternal()
@@ -1650,6 +1876,10 @@ public sealed class ServerPanelViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(ShowCloseAllCountries));
         OnPropertyChanged(nameof(GroupSpeedVisible));
         OnPropertyChanged(nameof(GroupSpeedEnabled));
+        OnPropertyChanged(nameof(HealthFilteredVisible));
+        OnPropertyChanged(nameof(HealthFilteredEnabled));
+        OnPropertyChanged(nameof(HealthFilteredToolTip));
+        OnPropertyChanged(nameof(HealthFilteredButtonText));
     }
 
     private void RaiseHealthProperties()
@@ -1665,6 +1895,9 @@ public sealed class ServerPanelViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(HealthProgressPercent));
         OnPropertyChanged(nameof(HealthStatusText));
         OnPropertyChanged(nameof(HasHealthStatus));
+        OnPropertyChanged(nameof(HealthFilteredVisible));
+        OnPropertyChanged(nameof(HealthFilteredEnabled));
+        OnPropertyChanged(nameof(HealthFilteredToolTip));
     }
 
     private void RaiseHealthStatusProperties()
@@ -1693,6 +1926,9 @@ public sealed class ServerPanelViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(HealthTestedText));
         OnPropertyChanged(nameof(HealthHealthyText));
         OnPropertyChanged(nameof(HealthFailedText));
+        OnPropertyChanged(nameof(HealthFilteredEnabled));
+        OnPropertyChanged(nameof(HealthFilteredVisible));
+        OnPropertyChanged(nameof(HealthFilteredToolTip));
     }
 
     private void OnPropertyChanged(string propertyName)

@@ -24,7 +24,7 @@ public static class MainLogic
     public const double CardBorderWidth = 1;
     public const double CardHorizontalPadding = 16;
     public const double VerticalScrollbarAllowance = 17;
-    public const int HomeFavoriteSlotCount = 10;
+    public const int HomeFavoriteSlotCount = 12;
     public static readonly double[] DefaultColumnWidths = { 44, 112, 110, 62, 68, 76, 140 };
     public static readonly double[] MinColumnWidths = { 38, 82, 92, 54, 58, 66, 132 };
 

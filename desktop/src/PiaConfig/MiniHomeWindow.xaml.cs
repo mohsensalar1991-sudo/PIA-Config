@@ -61,6 +61,7 @@ public partial class MiniHomeWindow : Window
     private string _lastAccountUsername = "";
     private DateTimeOffset? _accountTokenObtainedAtUtc;
     private DateTimeOffset _lastEventsRefreshUtc = DateTimeOffset.MinValue;
+    private bool _eventsRefreshPending;
     private DateTimeOffset? _listFetchedAtUtc;
     private bool _listFromCache;
     private string _listNote = "";
@@ -171,7 +172,8 @@ public partial class MiniHomeWindow : Window
             runHealthAll: () => _ = RunHealthAllAsync(),
             cancelHealth: CancelHealthTest,
             runGroupSpeed: () => _ = RunGroupSpeedTestAsync(),
-            cancelSpeed: CancelSpeedTest);
+            cancelSpeed: CancelSpeedTest,
+            runHealthFiltered: () => _ = RunHealthFilteredAsync());
         _serverPanel.TargetSelected += target =>
         {
             _selectedTarget = target;
@@ -775,6 +777,7 @@ public partial class MiniHomeWindow : Window
         Height = bounds.Height;
         Left = bounds.Left;
         Top = bounds.Top;
+        TitleText.FontSize = spec.CardsVisible || spec.PanelVisible ? 15 : 13.5;
         UpdateMaximizeGlyph();
     }
 
@@ -846,7 +849,7 @@ public partial class MiniHomeWindow : Window
         if (_viewModel.PanelOpen && _viewModel.IsEventsTab &&
             now - _lastEventsRefreshUtc >= TimeSpan.FromSeconds(3))
         {
-            RefreshEventsPanel();
+            QueueBackgroundEventsRefresh();
         }
     }
 
@@ -1507,18 +1510,96 @@ public partial class MiniHomeWindow : Window
     private void ServerRow_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         if ((sender as FrameworkElement)?.DataContext is not ServerPanelRow row || !row.IsServer) return;
-        if ((Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
+        ServerList.Focus();
+        bool ctrl = (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control;
+        bool shift = (Keyboard.Modifiers & ModifierKeys.Shift) == ModifierKeys.Shift;
+        if (shift)
+        {
+            _serverPanel.SelectRangeTo(row.TargetKey, addToExisting: ctrl);
+            ScrollSelectedRowIntoView();
+            e.Handled = true;
+            return;
+        }
+        if (ctrl)
         {
             _serverPanel.ToggleSpeedSelection(row.TargetKey);
+            ScrollSelectedRowIntoView();
             e.Handled = true;
             return;
         }
         _serverPanel.SelectTarget(row.TargetKey);
+        ScrollSelectedRowIntoView();
         if (e.ClickCount == 2)
         {
             e.Handled = true;
             var target = FindTarget(row.TargetKey);
             if (target is not null) _ = ConnectToTargetAsync(target);
+        }
+    }
+
+    private void ServerList_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (!_viewModel.PanelOpen || !_viewModel.IsServersTab) return;
+        bool ctrl = (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control;
+        bool shift = (Keyboard.Modifiers & ModifierKeys.Shift) == ModifierKeys.Shift;
+        bool handled = true;
+        switch (e.Key)
+        {
+            case Key.A when ctrl:
+                _serverPanel.SelectAllFiltered();
+                break;
+            case Key.Down:
+                if (ctrl) _serverPanel.MoveActiveBy(1, extendRange: false, keepMultiSelection: true);
+                else _serverPanel.MoveActiveBy(1, extendRange: shift);
+                break;
+            case Key.Up:
+                if (ctrl) _serverPanel.MoveActiveBy(-1, extendRange: false, keepMultiSelection: true);
+                else _serverPanel.MoveActiveBy(-1, extendRange: shift);
+                break;
+            case Key.Home:
+                _serverPanel.MoveActiveToEdge(toEnd: false, extendRange: shift);
+                break;
+            case Key.End:
+                _serverPanel.MoveActiveToEdge(toEnd: true, extendRange: shift);
+                break;
+            case Key.PageDown:
+                _serverPanel.MoveActiveByPage(1, shift, GetServerPageSize());
+                break;
+            case Key.PageUp:
+                _serverPanel.MoveActiveByPage(-1, shift, GetServerPageSize());
+                break;
+            case Key.Space:
+                _serverPanel.ToggleActiveSpeedSelection();
+                break;
+            case Key.Escape:
+                _serverPanel.ClearSpeedSelection();
+                break;
+            default:
+                handled = false;
+                break;
+        }
+        if (!handled) return;
+        e.Handled = true;
+        ScrollSelectedRowIntoView();
+    }
+
+    private int GetServerPageSize()
+    {
+        double height = ServerList is not null ? ServerList.ActualHeight : 0;
+        return Math.Max(1, (int)Math.Floor(Math.Max(40, height) / 40.0));
+    }
+
+    private void ScrollSelectedRowIntoView()
+    {
+        string key = _serverPanel.SelectedTargetKey;
+        if (string.IsNullOrEmpty(key) || ServerList is null) return;
+        foreach (var row in _serverPanel.Rows)
+        {
+            if (row.IsServer && string.Equals(row.TargetKey, key, StringComparison.OrdinalIgnoreCase))
+            {
+                ServerList.ScrollIntoView(row);
+                return;
+            }
         }
     }
 
@@ -1699,8 +1780,73 @@ public partial class MiniHomeWindow : Window
     private void RefreshEventsPanel(bool resetPage = false)
     {
         var events = ImportantEvents.LoadRecent(null, 150);
-        _eventsPanel.UpdateEvents(events, resetPage);
+        ApplyEventsUpdate(events, resetPage);
+    }
+
+    private void ApplyEventsUpdate(IEnumerable<ImportantEvent> events, bool resetPage)
+    {
+        var scroll = FindScrollViewer(EventsList);
+        double offset = scroll?.VerticalOffset ?? 0;
+        bool nearTop = offset <= 1.0;
+        bool changed = _eventsPanel.UpdateEvents(events, resetPage);
+        if (scroll is not null)
+        {
+            if (resetPage)
+            {
+                scroll.ScrollToVerticalOffset(0);
+            }
+            else if (changed && !nearTop)
+            {
+                EventsList.UpdateLayout();
+                scroll.ScrollToVerticalOffset(offset);
+            }
+        }
         _lastEventsRefreshUtc = DateTimeOffset.UtcNow;
+    }
+
+    private void QueueBackgroundEventsRefresh()
+    {
+        if (_eventsRefreshPending) return;
+        _eventsRefreshPending = true;
+        _lastEventsRefreshUtc = DateTimeOffset.UtcNow;
+        _ = Task.Run(() =>
+        {
+            List<ImportantEvent> events;
+            try
+            {
+                events = ImportantEvents.LoadRecent(null, 150);
+            }
+            catch
+            {
+                events = new List<ImportantEvent>();
+            }
+            try
+            {
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    _eventsRefreshPending = false;
+                    if (_windowClosed || !_viewModel.PanelOpen || !_viewModel.IsEventsTab) return;
+                    ApplyEventsUpdate(events, resetPage: false);
+                }));
+            }
+            catch
+            {
+                _eventsRefreshPending = false;
+            }
+        });
+    }
+
+    private static ScrollViewer? FindScrollViewer(DependencyObject? root)
+    {
+        if (root is null) return null;
+        if (root is ScrollViewer scroll) return scroll;
+        int count = VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < count; i++)
+        {
+            var found = FindScrollViewer(VisualTreeHelper.GetChild(root, i));
+            if (found is not null) return found;
+        }
+        return null;
     }
 
     private async void AccountLogin_Click(object sender, RoutedEventArgs e)
@@ -2480,6 +2626,27 @@ public partial class MiniHomeWindow : Window
             noText: "انصراف");
         if (!answer) return;
         await RunHealthTestsAsync(targets, "تست همه");
+    }
+
+    private async Task RunHealthFilteredAsync()
+    {
+        if (_healthTesting || _speedTesting) return;
+        var targets = _serverPanel.FilteredTargets.ToList();
+        if (targets.Count == 0)
+        {
+            _serverPanel.SetHealthStatus("سروری با این فیلترها پیدا نشد.");
+            return;
+        }
+        bool answer = AppDialog.Confirm(
+            this,
+            "تست فیلترشده",
+            MainLogic.Ltr(targets.Count.ToString(CultureInfo.InvariantCulture)) +
+            " سرور فیلترشده تست می شوند و ممکن است چند دقیقه طول بکشد. ادامه می دهید؟",
+            defaultYes: false,
+            yesText: "شروع تست",
+            noText: "انصراف");
+        if (!answer) return;
+        await RunHealthTestsAsync(targets, "تست فیلترشده");
     }
 
     private void CancelHealthTest()

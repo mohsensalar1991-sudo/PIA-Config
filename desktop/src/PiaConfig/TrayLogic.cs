@@ -136,7 +136,21 @@ public static class TrayLogic
     {
         if (string.IsNullOrWhiteSpace(settings.LastRegion)) return "اتصال";
         var label = string.IsNullOrWhiteSpace(displayLabel) ? settings.LastRegion : displayLabel.Trim();
-        return "اتصال به " + Ltr(label);
+        return "اتصال به " + label;
+    }
+
+    public static string? PreferredServerIp(UiSettings settings, string region)
+    {
+        string requested = (region ?? "").Trim();
+        if (requested.Length == 0) return null;
+        string lastServerRegion = (settings.LastServerRegion ?? "").Trim();
+        if (lastServerRegion.Length > 0 &&
+            !string.Equals(lastServerRegion, requested, StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+        string ip = (settings.LastServerIp ?? "").Trim();
+        return ip.Length > 0 ? ip : null;
     }
 
     public static string LastErrorOrDefault(IReadOnlyList<string> errors, string fallback)

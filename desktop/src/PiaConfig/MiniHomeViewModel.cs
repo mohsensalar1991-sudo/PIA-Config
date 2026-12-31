@@ -49,8 +49,9 @@ public sealed record MiniHomeUpdate(
     bool SessionExpired = false);
 
 /// <summary>
-/// Picks the quick-connect target for Mini Home: the server with the lowest latency from existing
-/// health results, otherwise the last connected server, otherwise none with an explanation.
+/// Picks the quick-connect target for Mini Home: the last connected server when it is still in
+/// the list, otherwise the server with the lowest latency from existing health results, otherwise
+/// none with an explanation.
 /// </summary>
 public static class MiniHomeService
 {
@@ -75,6 +76,16 @@ public static class MiniHomeService
                 : ServerNaming.SingleName(target);
         }
 
+        var current = settings ?? new UiSettings();
+        var lastRegion = !string.IsNullOrWhiteSpace(current.LastServerRegion)
+            ? current.LastServerRegion
+            : current.LastRegion;
+        var last = MainLogic.ResolveLastConnectedTarget(list, lastRegion, current.LastServerIp, current.LastServerCn);
+        if (last is not null)
+        {
+            return new MiniQuickTarget(true, NameOf(last), last.RegionId, last.Server.Ip, "", "last");
+        }
+
         if (healthRecords is not null && healthRecords.Count > 0)
         {
             ServerTarget? best = null;
@@ -97,16 +108,6 @@ public static class MiniHomeService
             {
                 return new MiniQuickTarget(true, bestName, best.RegionId, best.Server.Ip, "", "fastest");
             }
-        }
-
-        var current = settings ?? new UiSettings();
-        var lastRegion = !string.IsNullOrWhiteSpace(current.LastServerRegion)
-            ? current.LastServerRegion
-            : current.LastRegion;
-        var last = MainLogic.ResolveLastConnectedTarget(list, lastRegion, current.LastServerIp, current.LastServerCn);
-        if (last is not null)
-        {
-            return new MiniQuickTarget(true, NameOf(last), last.RegionId, last.Server.Ip, "", "last");
         }
 
         return new MiniQuickTarget(false, "", "", "",
@@ -655,13 +656,42 @@ public sealed class MiniHomeViewModel : INotifyPropertyChanged
     public void UpdateCards(MiniCardsUpdate update)
     {
         ArgumentNullException.ThrowIfNull(update);
-        SelectedServer = update.Selected ?? new MiniSelectedServer(false, "", "", "—", StatusTone.Muted, false, false,
+        bool oldHasRecent = HasRecentServers;
+        bool oldHasFavorite = HasFavoriteServers;
+
+        var selected = update.Selected ?? new MiniSelectedServer(false, "", "", "—", StatusTone.Muted, false, false,
             "سروری برای اتصال موجود نیست.", "سروری انتخاب نشده");
-        RecentServers = update.RecentServers?.ToList() ?? new List<MiniServerTile>();
-        FavoriteServers = update.FavoriteServers?.ToList() ?? new List<MiniServerTile>();
-        FavoriteSlots = update.FavoriteSlots is not null
+        if (!Equals(_selectedServer, selected))
+        {
+            _selectedServer = selected;
+            OnPropertyChanged(nameof(SelectedServer));
+            OnPropertyChanged(nameof(SelectedFavoriteToolTip));
+            OnPropertyChanged(nameof(SelectedServerAvailable));
+        }
+
+        var recent = update.RecentServers?.ToList() ?? new List<MiniServerTile>();
+        if (!_recentServers.SequenceEqual(recent))
+        {
+            _recentServers = recent;
+            OnPropertyChanged(nameof(RecentServers));
+        }
+        var favorite = update.FavoriteServers?.ToList() ?? new List<MiniServerTile>();
+        if (!_favoriteServers.SequenceEqual(favorite))
+        {
+            _favoriteServers = favorite;
+            OnPropertyChanged(nameof(FavoriteServers));
+        }
+        var favoriteSlots = update.FavoriteSlots is not null
             ? MiniHomeCardsService.NormalizeFavoriteSlots(update.FavoriteSlots)
-            : MiniHomeCardsService.FavoriteSlotsFromTiles(FavoriteServers);
+            : MiniHomeCardsService.FavoriteSlotsFromTiles(favorite);
+        if (!_favoriteSlots.SequenceEqual(favoriteSlots))
+        {
+            _favoriteSlots = favoriteSlots;
+            OnPropertyChanged(nameof(FavoriteSlots));
+        }
+        if (oldHasRecent != HasRecentServers) OnPropertyChanged(nameof(HasRecentServers));
+        if (oldHasFavorite != HasFavoriteServers) OnPropertyChanged(nameof(HasFavoriteServers));
+
         PublicIpText = string.IsNullOrWhiteSpace(update.PublicIp) ? "—" : MainLogic.Ltr(update.PublicIp.Trim());
         VpnIpText = string.IsNullOrWhiteSpace(update.VpnIp) ? "—" : MainLogic.Ltr(update.VpnIp.Trim());
         bool connected = update.Connected;
@@ -683,16 +713,20 @@ public sealed class MiniHomeViewModel : INotifyPropertyChanged
         {
             samples = samples.Skip(samples.Length - MiniHomeCardsService.TrafficSampleCount).ToArray();
         }
-        TrafficSamples = samples;
-        Ipv6Blocked = update.Ipv6Blocked;
-        DnsFromTunnel = update.DnsFromTunnel;
+        if (!_trafficSamples.SequenceEqual(samples))
+        {
+            _trafficSamples = samples;
+            OnPropertyChanged(nameof(TrafficSamples));
+        }
+        if (SetField(ref _ipv6Blocked, update.Ipv6Blocked, nameof(Ipv6Blocked)))
+        {
+            OnPropertyChanged(nameof(Ipv6Text));
+        }
+        if (SetField(ref _dnsFromTunnel, update.DnsFromTunnel, nameof(DnsFromTunnel)))
+        {
+            OnPropertyChanged(nameof(DnsText));
+        }
         ProtectionToolTip = update.ProtectionToolTip ?? "";
-        OnPropertyChanged(nameof(HasRecentServers));
-        OnPropertyChanged(nameof(HasFavoriteServers));
-        OnPropertyChanged(nameof(Ipv6Text));
-        OnPropertyChanged(nameof(DnsText));
-        OnPropertyChanged(nameof(SelectedFavoriteToolTip));
-        OnPropertyChanged(nameof(SelectedServerAvailable));
     }
 
     private void OnPropertyChanged(string propertyName)
@@ -864,15 +898,16 @@ public sealed class MiniHomeViewModel : INotifyPropertyChanged
                     hintText = AccountPanelService.SessionExpiredMessage;
                     showGoToAccount = true;
                 }
+                primaryText = quick.Source == "last" ? "اتصال به آخرین سرور" : "اتصال سریع به سریع ترین";
                 if (quick.Available)
                 {
                     serverText = MainLogic.Ltr(quick.DisplayName);
                     primaryEnabled = true;
                     powerEnabled = true;
                     powerToolTip = "اتصال";
-                    primaryToolTip = quick.Source == "fastest"
-                        ? "اتصال به سریع ترین سرور بر اساس کمترین تاخیر ثبت شده"
-                        : "اتصال به آخرین سرور";
+                    primaryToolTip = quick.Source == "last"
+                        ? "اتصال به آخرین سرور"
+                        : "اتصال به سریع ترین سرور بر اساس کمترین تاخیر ثبت شده";
                 }
                 else
                 {
@@ -887,7 +922,6 @@ public sealed class MiniHomeViewModel : INotifyPropertyChanged
                     powerToolTip = hintText;
                     primaryToolTip = hintText;
                 }
-                primaryText = "اتصال سریع به سریع ترین";
                 break;
         }
 

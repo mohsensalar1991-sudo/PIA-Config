@@ -205,7 +205,6 @@ public static class AppDialog
                     Width = 28,
                     Height = 20,
                     CountryCode = row.CountryCode,
-                    BorderBrush = lineBrush,
                     VerticalAlignment = VerticalAlignment.Center,
                     Margin = new Thickness(0, 0, 7, 0),
                 };
@@ -512,7 +511,9 @@ public static class AppDialog
                     Tag = choice,
                     Padding = new Thickness(8, 5, 8, 5),
                     Opacity = choice.IsAvailable ? 1.0 : 0.65,
-                    ToolTip = choice.IsAvailable ? choice.DisplayName : choice.DisplayName + " — در فهرست سرورها موجود نیست",
+                    ToolTip = choice.IsAvailable
+                        ? null
+                        : "در فهرست سرورها موجود نیست — ممکن است سرور در PIA جابه جا یا حذف شده باشد",
                 };
                 var row = new Grid();
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -523,7 +524,6 @@ public static class AppDialog
                     Width = 30,
                     Height = 22,
                     CountryCode = choice.CountryCode,
-                    BorderBrush = lineBrush,
                     VerticalAlignment = VerticalAlignment.Center,
                     Margin = new Thickness(0, 0, 7, 0),
                 };

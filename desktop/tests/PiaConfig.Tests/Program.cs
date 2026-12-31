@@ -1323,16 +1323,16 @@ internal static class Program
             var twelveSettings = new UiSettings
             {
                 Favorites = twelveKeys.ToList(),
-                HomeFavoriteSlots = twelveKeys.Take(10).ToList(),
+                HomeFavoriteSlots = twelveKeys.ToList(),
             };
             var twelveMenu = BuildTray(twelveSettings, twelveTargets);
             var twelveFavorites = twelveMenu.Where(e => e.Kind == TrayMenuEntryKind.Favorite).ToList();
             Check(twelveKeys.Count == 12 && twelveKeys.Distinct(StringComparer.OrdinalIgnoreCase).Count() == 12 &&
-                  twelveFavorites.Count == 10 &&
-                  twelveFavorites.Select(e => e.FavoriteKey).SequenceEqual(twelveKeys.Take(10)) &&
-                  twelveFavorites.Select(e => e.Text).Distinct(StringComparer.OrdinalIgnoreCase).Count() == 10 &&
+                  twelveFavorites.Count == 12 &&
+                  twelveFavorites.Select(e => e.FavoriteKey).SequenceEqual(twelveKeys.Take(12)) &&
+                  twelveFavorites.Select(e => e.Text).Distinct(StringComparer.OrdinalIgnoreCase).Count() == 12 &&
                   twelveFavorites.All(e => e.CountryCode == "TR"),
-                "tray menu shows only the ten home slots in order with no duplicates");
+                "tray menu shows all twelve home slots in order with no duplicates");
             var duplicateSlotSettings = new UiSettings
             {
                 Favorites = twelveKeys.ToList(),
@@ -1349,12 +1349,12 @@ internal static class Program
             });
             var twelveNewMenu = BuildTray(twelveSettings, twelveNewTargets);
             var twelveNewFavorites = twelveNewMenu.Where(e => e.Kind == TrayMenuEntryKind.Favorite).ToList();
-            Check(twelveNewFavorites.Count == 10 &&
+            Check(twelveNewFavorites.Count == 12 &&
                   twelveNewFavorites.Select(e => e.FavoriteKey).SequenceEqual(twelveFavorites.Select(e => e.FavoriteKey)) &&
                   twelveNewFavorites.Select(e => e.Text).SequenceEqual(twelveFavorites.Select(e => e.Text)) &&
                   !MainLogic.MigrateFavorites(twelveSettings, twelveNewTargets) &&
                   twelveSettings.Favorites.SequenceEqual(twelveKeys) &&
-                  twelveSettings.HomeFavoriteSlots!.SequenceEqual(twelveKeys.Take(10)),
+                  twelveSettings.HomeFavoriteSlots!.SequenceEqual(twelveKeys),
                 "tray menu and home slots stay unchanged after PIA changes every server CN");
         }
         finally
@@ -1432,7 +1432,19 @@ internal static class Program
         Check(TrayLogic.IsToggleClickAction("toggle") && TrayLogic.IsToggleClickAction(" TOGGLE ") &&
               !TrayLogic.IsToggleClickAction("window") && !TrayLogic.IsToggleClickAction(null),
             "TrayLogic resolves the tray click action");
-        Check(TrayLogic.ConnectMenuLabel(new UiSettings { LastRegion = "greenland" }).Contains("greenland"), "TrayLogic connect label with last region");
+        string connectLabelPlain = TrayLogic.ConnectMenuLabel(new UiSettings { LastRegion = "greenland" });
+        string connectLabelLatin = TrayLogic.ConnectMenuLabel(
+            new UiSettings { LastRegion = "us_california" }, "United States - us_washington_dc");
+        Check(connectLabelPlain.Contains("greenland") &&
+              connectLabelLatin == "اتصال به United States - us_washington_dc" &&
+              !connectLabelLatin.Any(c => c == '\u2066' || c == '\u2067' || c == '\u2068' || c == '\u2069' ||
+                                           (c >= '\u202A' && c <= '\u202E')),
+            "TrayLogic connect label uses plain text without isolate characters");
+        Check(TrayLogic.PreferredServerIp(new UiSettings { LastServerRegion = "tr", LastServerIp = "5.6.7.8" }, "tr") == "5.6.7.8" &&
+              TrayLogic.PreferredServerIp(new UiSettings { LastServerRegion = "", LastServerIp = "5.6.7.8" }, "tr") == "5.6.7.8" &&
+              TrayLogic.PreferredServerIp(new UiSettings { LastServerRegion = "nl", LastServerIp = "5.6.7.8" }, "tr") is null &&
+              TrayLogic.PreferredServerIp(new UiSettings { LastServerRegion = "tr", LastServerIp = "" }, "tr") is null,
+            "TrayLogic preferred IP only applies when the last server region matches");
         Check(TrayLogic.LastErrorOrDefault(new[] { "first", "last error" }, "fallback") == "last error", "TrayLogic last error picks last line");
         Check(TrayLogic.LastErrorOrDefault(Array.Empty<string>(), "fallback") == "fallback", "TrayLogic last error fallback");
         var genericOnly = new List<string> { "ERROR PC-3010: connection failed on all 3 candidate servers and the tunnel was removed." };
@@ -4152,13 +4164,12 @@ internal static class Program
             "Legacy region favorite fallback keeps region filter behavior");
 
         var slotSettings = new UiSettings();
-        for (int i = 0; i < 12; i++) MainLogic.ToggleFavorite(slotSettings, "tr|Server-" + i);
-        Check(slotSettings.Favorites.Count == 12 && slotSettings.HomeFavoriteSlots is not null &&
+        for (int i = 0; i < 13; i++) MainLogic.ToggleFavorite(slotSettings, "tr|Server-" + i);
+        Check(slotSettings.Favorites.Count == 13 && slotSettings.HomeFavoriteSlots is not null &&
               slotSettings.HomeFavoriteSlots.Count == MainLogic.HomeFavoriteSlotCount &&
-              slotSettings.HomeFavoriteSlots.SequenceEqual(Enumerable.Range(0, 10).Select(i => "tr|Server-" + i)) &&
-              !slotSettings.HomeFavoriteSlots.Contains("tr|Server-10") &&
-              !slotSettings.HomeFavoriteSlots.Contains("tr|Server-11"),
-            "Home favorite slots keep the first ten favorites and the eleventh plus do not change slots");
+              slotSettings.HomeFavoriteSlots.SequenceEqual(Enumerable.Range(0, 12).Select(i => "tr|Server-" + i)) &&
+              !slotSettings.HomeFavoriteSlots.Contains("tr|Server-12"),
+            "Home favorite slots keep the first twelve favorites and the thirteenth plus do not change slots");
         var addSlotSettings = new UiSettings { Favorites = new List<string> { "a|1" } };
         MainLogic.EnsureHomeFavoriteSlots(addSlotSettings);
         Check(MainLogic.SetHomeFavoriteSlot(addSlotSettings, 3, "a|1") &&
@@ -4178,10 +4189,10 @@ internal static class Program
               moveSettings.HomeFavoriteSlots!.Take(4).SequenceEqual(new[] { "b|2", "c|3", "a|1", "" }) &&
               moveSettings.HomeFavoriteSlots.Count == MainLogic.HomeFavoriteSlotCount,
             "Home favorite slots reorder by drag move without sorting or dropping slots");
-        Check(!MainLogic.ToggleFavorite(slotSettings, "tr|Server-10") &&
-              !slotSettings.Favorites.Contains("tr|Server-10") &&
-              slotSettings.HomeFavoriteSlots!.SequenceEqual(Enumerable.Range(0, 10).Select(i => "tr|Server-" + i)),
-            "Removing a favorite beyond the ten slots leaves the home slots unchanged");
+        Check(!MainLogic.ToggleFavorite(slotSettings, "tr|Server-12") &&
+              !slotSettings.Favorites.Contains("tr|Server-12") &&
+              slotSettings.HomeFavoriteSlots!.SequenceEqual(Enumerable.Range(0, 12).Select(i => "tr|Server-" + i)),
+            "Removing a favorite beyond the twelve slots leaves the home slots unchanged");
 
         Check(MainLogic.DefaultColumnWidths.Length == 7 && MainLogic.MinColumnWidths.Length == 7, "Table has seven configured columns");
         double tableWidth = MainLogic.TableWidth(MainLogic.DefaultColumnWidths, MainLogic.SplitterWidth);
@@ -4446,7 +4457,7 @@ internal static class Program
         {
             "UiBgBrush", "UiBgGradientBrush", "UiWindowBrush", "UiWindowAltBrush", "UiCardBrush", "UiLineBrush", "UiTextBrush",
             "UiMutedBrush", "UiAccentBrush", "UiAccentHoverBrush", "UiOnAccentBrush", "UiAccentSoftBrush",
-            "UiSuccessBrush", "UiWarningBrush", "UiErrorBrush", "UiErrorSoftBrush", "UiCardBorderBrush",
+            "UiSuccessBrush", "UiSuccessSoftBrush", "UiWarningBrush", "UiErrorBrush", "UiErrorSoftBrush", "UiCardBorderBrush",
             "UiCardHoverBrush", "UiSelectionBrush", "UiScrollThumbBrush",
         };
         bool KeysMatch(System.Windows.ResourceDictionary dict, string[] keys)
@@ -4739,8 +4750,12 @@ internal static class Program
         var connectItem = connectMenu.First();
         Check(connectItem.Kind == TrayMenuEntryKind.Action && connectItem.Action == TrayMenuAction.Connect &&
               connectItem.Text.StartsWith("اتصال به ") && connectItem.Enabled &&
+              !connectItem.Text.Any(c => c == '\u2066' || c == '\u2067' || c == '\u2068' || c == '\u2069' ||
+                                         (c >= '\u202A' && c <= '\u202E')) &&
               TrayMenuBuilder.Build(disconnected, busy: true, canCancelConnect: false, menuSettings).First().Enabled == false,
-            "Tray menu shows the connect-to-last-server action and disables it while busy");
+            "Tray menu shows the connect-to-last-server action without isolate glyphs and disables it while busy");
+        Check(connectMenu.All(e => !e.Text.Any(c => c == '\u2066' || c == '\u2067' || c == '\u2068' || c == '\u2069')),
+            "Tray menu items contain no isolate characters that Vazirmatn cannot draw");
         var emptyMenu = TrayMenuBuilder.Build(disconnected, busy: false, canCancelConnect: false, new UiSettings());
         Check(emptyMenu.First().Text == TrayMenuBuilder.ChooseServerText &&
               emptyMenu.Any(e => e.Text == TrayMenuBuilder.NoFavoritesText && !e.Enabled),
@@ -4805,8 +4820,9 @@ internal static class Program
         flagView.Measure(new System.Windows.Size(24, 16));
         flagView.Arrange(new System.Windows.Rect(0, 0, 24, 16));
         Check(Math.Abs(flagView.ActualWidth - 24) < 0.5 && Math.Abs(flagView.ActualHeight - 16) < 0.5 &&
-              FlagIcon.CountryCodeProperty is not null && FlagIcon.BorderBrushProperty is not null,
-            "FlagIcon lays out a rounded bordered flag view for country codes");
+              FlagIcon.CountryCodeProperty is not null &&
+              typeof(FlagIcon).GetProperty("BorderBrush") is null,
+            "FlagIcon lays out a borderless flag view for country codes");
     }
 
     private static void TestMainWindowConstruction()
@@ -4908,13 +4924,18 @@ internal static class Program
         var fastest = MiniHomeService.SelectQuickTarget(targets, health, new UiSettings(), names);
         Check(fastest.Available && fastest.Source == "fastest" && fastest.DisplayName == "Netherlands - Amsterdam 1" &&
               fastest.RegionId == "nl_amsterdam" && fastest.ServerIp == "1.2.3.4",
-            "MiniHomeService quick target picks the lowest healthy latency result");
+            "MiniHomeService quick target picks the lowest healthy latency result when no last server exists");
         var fallbackSettings = new UiSettings
         {
             LastServerRegion = "tr",
             LastServerIp = "5.6.7.8",
             LastServerCn = "Server-3",
         };
+        var lastPreferred = MiniHomeService.SelectQuickTarget(targets, health, fallbackSettings, names);
+        Check(lastPreferred.Available && lastPreferred.Source == "last" &&
+              lastPreferred.DisplayName == "Turkey - Istanbul 1" && lastPreferred.RegionId == "tr" &&
+              lastPreferred.ServerIp == "5.6.7.8",
+            "MiniHomeService quick target prefers the last connected server over the fastest server");
         var fallback = MiniHomeService.SelectQuickTarget(targets, new Dictionary<string, ServerHealthRecord>(), fallbackSettings, names);
         Check(fallback.Available && fallback.Source == "last" && fallback.DisplayName == "Turkey - Istanbul 1" &&
               fallback.RegionId == "tr",
@@ -4922,6 +4943,11 @@ internal static class Program
         var lastRegionOnly = MiniHomeService.SelectQuickTarget(targets, null, new UiSettings { LastRegion = "nl_amsterdam" }, names);
         Check(lastRegionOnly.Available && lastRegionOnly.Source == "last" && lastRegionOnly.RegionId == "nl_amsterdam",
             "MiniHomeService quick target falls back to the last region when the last server is missing");
+        var missingLast = MiniHomeService.SelectQuickTarget(targets, health,
+            new UiSettings { LastServerRegion = "missing_region", LastRegion = "missing_region" }, names);
+        Check(missingLast.Available && missingLast.Source == "fastest" &&
+              missingLast.RegionId == "nl_amsterdam",
+            "MiniHomeService quick target falls back to the fastest server when the saved server is not in the list");
         var none = MiniHomeService.SelectQuickTarget(targets, new Dictionary<string, ServerHealthRecord>(), new UiSettings(), names);
         Check(!none.Available && none.Source == "none" && none.Explanation.Length > 0,
             "MiniHomeService quick target is unavailable with an explanation when no server is known");
@@ -4931,13 +4957,13 @@ internal static class Program
 
         int connects = 0, cancels = 0, disconnects = 0, panels = 0, logins = 0;
         var vm = new MiniHomeViewModel(
-            "2.1.1",
+            "2.1.2",
             connect: () => { connects++; return Task.CompletedTask; },
             cancelConnect: () => { cancels++; return Task.CompletedTask; },
             disconnect: () => { disconnects++; return Task.CompletedTask; },
             openPanel: () => panels++,
             openLogin: () => logins++);
-        Check(vm.VersionText == "نسخه " + MainLogic.Ltr("2.1.1"), "MiniHomeViewModel version text comes from the app and uses Ltr");
+        Check(vm.VersionText == "نسخه " + MainLogic.Ltr("2.1.2"), "MiniHomeViewModel version text comes from the app and uses Ltr");
 
         var texts = new List<string>();
         void Collect()
@@ -4963,6 +4989,11 @@ internal static class Program
         vm.PrimaryActionCommand.Execute(null);
         vm.PowerCommand.Execute(null);
         Check(connects == 2, "MiniHomeViewModel quick connect and power commands connect");
+        vm.Update(MiniTestUpdate(quickTarget: MiniTestQuickTarget() with { Source = "last" }));
+        Check(vm.PrimaryActionText == "اتصال به آخرین سرور" &&
+              vm.PrimaryActionToolTip == "اتصال به آخرین سرور",
+            "MiniHomeViewModel shows the last-server action text and tooltip for source last");
+        vm.Update(MiniTestUpdate(quickTarget: MiniTestQuickTarget()));
 
         vm.Update(MiniTestUpdate(quickTarget: new MiniQuickTarget(false, "", "", "", "سروری پیدا نشد.", "none")));
         Collect();
@@ -5249,11 +5280,23 @@ internal static class Program
         Check(!unselectedTile.IsSelected, "MiniHomeCardsService tile selection flag");
         var settings = new UiSettings { Favorites = new List<string> { MainLogic.FavoriteKey(streamingTarget) } };
         var selected = MiniHomeCardsService.BuildSelected(streamingTarget, "Turkey - Istanbul 1 - Stream+", records, now, settings);
-        Check(selected.Available && selected.Name == MainLogic.Ltr("Turkey - Istanbul 1 - Stream+") &&
+        Check(selected.Available && selected.Name == MainLogic.Ltr("Turkey - Istanbul 1") &&
               selected.CountryCode == "TR" && selected.LatencyText == "—" &&
               selected.IsFavorite && selected.IsStreamPlus &&
-              selected.ToolTip.Contains("آخرین تست"),
-            "MiniHomeCardsService builds selected server with favorite and Stream+ flags");
+              selected.ToolTip == "هنوز تست نشده",
+            "MiniHomeCardsService builds selected server with favorite and Stream+ flags without duplicating the suffix");
+        var selectedTested = MiniHomeCardsService.BuildSelected(target, "United States - Los Angeles 1", records, now, settings);
+        Check(selectedTested.Name == MainLogic.Ltr("United States - Los Angeles 1") &&
+              selectedTested.ToolTip == "آخرین تست: " + MainLogic.FormatTestTime(now) &&
+              !selectedTested.ToolTip.Contains("United States"),
+            "MiniHomeCardsService selected server tooltip shows only the last test time");
+        var fallbackName = MiniHomeCardsService.BuildSelected(streamingTarget, " - Stream+", records, now, settings);
+        Check(fallbackName.Available && fallbackName.Name.Length > 0,
+            "MiniHomeCardsService falls back to the original name when stripping leaves it empty");
+        var nonStreamSelected = MiniHomeCardsService.BuildSelected(target, "United States - Los Angeles 1", records, now, settings);
+        Check(nonStreamSelected.Name == MainLogic.Ltr("United States - Los Angeles 1") &&
+              !nonStreamSelected.IsStreamPlus,
+            "MiniHomeCardsService keeps non-streaming selected server names unchanged");
         var missingSelected = MiniHomeCardsService.BuildSelected(null, "", records, now, settings);
         Check(!missingSelected.Available && missingSelected.LatencyText == "—" &&
               missingSelected.ToolTip.Contains("سروری برای اتصال موجود نیست"),
@@ -5293,7 +5336,7 @@ internal static class Program
               favoriteSlots[2].IsEmpty && favoriteSlots[2].LatencyShortText == "+" &&
               favoriteSlots[2].ToolTip.Contains("جایگاه خالی") &&
               favoriteSlots.Skip(3).All(s => s.IsEmpty),
-            "MiniHomeCardsService builds ten ordered favorite slots with plus placeholders and dimmed unavailable entries");
+            "MiniHomeCardsService builds twelve ordered favorite slots with plus placeholders and dimmed unavailable entries");
 
         var choiceFavorites = new List<string>
         {
@@ -5320,10 +5363,11 @@ internal static class Program
         {
             MiniHomeCardsService.RecordRecentServer(recentSettings, key);
         }
-        Check(recentSettings.RecentServers.SequenceEqual(new[] { "f|6", "e|5", "d|4", "c|3", "b|2" }),
-            "MiniHomeCardsService keeps the five most recent servers newest first");
+        Check(recentSettings.RecentServers.SequenceEqual(new[] { "f|6", "e|5", "d|4", "c|3", "b|2", "a|1" }) &&
+              MiniHomeCardsService.MaxRecentServers == 6,
+            "MiniHomeCardsService keeps the six most recent servers newest first");
         Check(MiniHomeCardsService.RecordRecentServer(recentSettings, "C|3") &&
-              recentSettings.RecentServers.SequenceEqual(new[] { "C|3", "f|6", "e|5", "d|4", "b|2" }),
+              recentSettings.RecentServers.SequenceEqual(new[] { "C|3", "f|6", "e|5", "d|4", "b|2", "a|1" }),
             "MiniHomeCardsService moves an existing recent server to the front");
         Check(!MiniHomeCardsService.RecordRecentServer(recentSettings, "c|3"),
             "MiniHomeCardsService reports no change when the server is already newest");
@@ -5372,12 +5416,23 @@ internal static class Program
               !vm.FavoriteSlots[0].IsEmpty && vm.FavoriteSlots[0].Key == "r2|cn2" &&
               vm.FavoriteSlots[0].IsAvailable &&
               vm.FavoriteSlots.Skip(1).All(s => s.IsEmpty && s.LatencyShortText == "+"),
-            "MiniHomeViewModel exposes ten favorite slots for the home card");
+            "MiniHomeViewModel exposes twelve favorite slots for the home card");
         vm.UpdateCards(cards with { FavoriteSlots = favoriteSlots });
         Check(vm.FavoriteSlots.Count == MainLogic.HomeFavoriteSlotCount &&
               vm.FavoriteSlots[0].IsAvailable && vm.FavoriteSlots[1].IsDimmed &&
               vm.FavoriteSlots[2].IsEmpty && vm.FavoriteSlots[2].LatencyShortText == "+",
             "MiniHomeViewModel applies explicit favorite slots including dimmed unavailable entries");
+        int unchangedNotifications = 0;
+        PropertyChangedEventHandler unchangedHandler = (_, _) => unchangedNotifications++;
+        vm.PropertyChanged += unchangedHandler;
+        vm.UpdateCards(cards with { FavoriteSlots = favoriteSlots });
+        bool quietOnSameCards = unchangedNotifications == 0;
+        vm.UpdateCards(cards with { FavoriteSlots = favoriteSlots, PublicIp = "203.0.113.9" });
+        bool changedOnNewCards = unchangedNotifications > 0;
+        vm.UpdateCards(cards with { FavoriteSlots = favoriteSlots });
+        vm.PropertyChanged -= unchangedHandler;
+        Check(quietOnSameCards && changedOnNewCards,
+            "MiniHomeViewModel UpdateCards raises PropertyChanged only when card data really changes");
         Check(vm.PublicIpText == MainLogic.Ltr("203.0.113.5") &&
               vm.VpnIpText == "—" &&
               vm.DownloadText == MainLogic.Ltr(MainLogic.FormatBytes(2 * 1024 * 1024)) &&
@@ -5407,7 +5462,7 @@ internal static class Program
             "MiniHomeViewModel empty cards state");
         Check(vm.FavoriteSlots.Count == MainLogic.HomeFavoriteSlotCount &&
               vm.FavoriteSlots.All(s => s.IsEmpty && s.LatencyShortText == "+"),
-            "MiniHomeViewModel shows ten plus placeholder slots when there are no favorites");
+            "MiniHomeViewModel shows twelve plus placeholder slots when there are no favorites");
 
         var cardTexts = new List<string>
         {
@@ -5538,11 +5593,18 @@ internal static class Program
         var quick = MiniHomeService.SelectQuickTarget(targets, records, settings, names);
         var disconnectedSelection = MiniHomeService.SelectServerCard(
             MiniConnectionState.Disconnected, new QuickStatus(), targets, records, settings, names);
-        Check(quick.Available && quick.RegionId == targetB.RegionId && quick.DisplayName == names[targetB.Key] &&
-              disconnectedSelection.Target?.Key == targetB.Key &&
+        Check(quick.Available && quick.RegionId == targetA.RegionId && quick.DisplayName == names[targetA.Key] &&
+              quick.Source == "last" &&
+              disconnectedSelection.Target?.Key == targetA.Key &&
               disconnectedSelection.Title == "آخرین سرور" && disconnectedSelection.TitleTone == StatusTone.Muted &&
-              disconnectedSelection.DisplayName == names[targetB.Key],
-            "server card follows the quick connect target (Power server) when disconnected, not the last selected row");
+              disconnectedSelection.DisplayName == names[targetA.Key],
+            "server card follows the last connected server (Power server) when disconnected");
+        var fastestQuick = MiniHomeService.SelectQuickTarget(targets, records, new UiSettings(), names);
+        var fastestSelection = MiniHomeService.SelectServerCard(
+            MiniConnectionState.Disconnected, new QuickStatus(), targets, records, new UiSettings(), names);
+        Check(fastestQuick.Available && fastestQuick.RegionId == targetB.RegionId &&
+              fastestQuick.Source == "fastest" && fastestSelection.Target?.Key == targetB.Key,
+            "server card follows the fastest healthy server when no last server is saved");
         var connectedSelection = MiniHomeService.SelectServerCard(
             MiniConnectionState.Connected,
             new QuickStatus { Connected = true, Region = targetA.RegionId, ServerIp = targetA.Server.Ip, ServerCn = targetA.Server.Cn },
@@ -5568,7 +5630,7 @@ internal static class Program
               errorSelection.Title == "اتصال ناموفق به" && errorSelection.TitleTone == StatusTone.Error,
             "server card shows the failed attempt server in error state");
         var errorQuickSelection = MiniHomeService.SelectServerCard(
-            MiniConnectionState.Error, new QuickStatus(), targets, records, settings, names);
+            MiniConnectionState.Error, new QuickStatus(), targets, records, new UiSettings(), names);
         Check(errorQuickSelection.Target?.Key == targetB.Key &&
               errorQuickSelection.Title == "اتصال ناموفق به",
             "server card falls back to the quick target when no failed attempt server is known");
@@ -6166,7 +6228,7 @@ internal static class Program
               countryOptions.Single(o => o.Code == "TR").DisplayText == MainLogic.Ltr("Turkey (ترکیه)"),
             "ServerPanelService country picker rows show English (Persian) and search both names");
 
-        int defaultTests = 0, allTests = 0, cancelTests = 0, groupSpeeds = 0, cancelSpeeds = 0, refreshes = 0;
+        int defaultTests = 0, allTests = 0, filteredTests = 0, cancelTests = 0, groupSpeeds = 0, cancelSpeeds = 0, refreshes = 0;
         var initialSettings = new UiSettings
         {
             SortMode = "Latency",
@@ -6180,13 +6242,15 @@ internal static class Program
             runHealthAll: () => allTests++,
             cancelHealth: () => cancelTests++,
             runGroupSpeed: () => groupSpeeds++,
-            cancelSpeed: () => cancelSpeeds++);
+            cancelSpeed: () => cancelSpeeds++,
+            runHealthFiltered: () => filteredTests++);
         int selectionEvents = 0;
         vm.TargetSelected += _ => selectionEvents++;
         vm.UpdateSource(targets, names, infos, records, now);
         Check(vm.SortMode == ServerPanelSortMode.Latency && !vm.SortDescending && vm.IsSpeedSize25 &&
               vm.SpeedDownloadBytes == 25_000_000 && vm.Rows.Count == 5 && vm.Rows[0].TargetKey == us2.Key &&
-              vm.TotalCount == 5 && vm.HealthTotalCount == 5 && vm.HealthyCount == 3 && vm.FailedCount == 1,
+              vm.TotalCount == 5 && vm.HealthTotalCount == 5 && vm.HealthyCount == 3 && vm.FailedCount == 1 &&
+              vm.FilteredTargets.Count == 5 && vm.FilteredTargets[0].Key == us2.Key,
             "ServerPanelViewModel restores settings and starts with latency-sorted rows and health counts");
         Check(vm.FooterSummaryText.Contains("5") && vm.ShowFlatHeader && !vm.IsTreeView &&
               vm.GroupSpeedVisible && vm.GroupSpeedEnabled,
@@ -6194,20 +6258,26 @@ internal static class Program
 
         vm.SearchText = "Amsterdam";
         Check(vm.Rows.Count == 1 && vm.Rows[0].TargetKey == nl1.Key && !vm.SearchPlaceholderVisible &&
-              vm.SearchClearVisible && vm.HasActiveFilters,
-            "ServerPanelViewModel search filters rows and hides the placeholder");
+              vm.SearchClearVisible && vm.HasActiveFilters &&
+              vm.FilteredTargets.Count == 1 && vm.FilteredTargets[0].Key == nl1.Key &&
+              vm.HealthFilteredVisible && vm.HealthFilteredEnabled &&
+              vm.HealthFilteredToolTip.Contains("1") && vm.HealthFilteredToolTip.Contains("فیلترشده"),
+            "ServerPanelViewModel search filters rows and exposes filtered targets and filtered health test");
+        vm.HealthFilteredCommand.Execute(null);
+        Check(filteredTests == 1, "ServerPanelViewModel filtered health command invokes the window callback");
         vm.ClearSearchCommand.Execute(null);
-        Check(vm.Rows.Count == 5 && vm.SearchPlaceholderVisible && !vm.SearchClearVisible,
-            "ServerPanelViewModel clear search restores rows");
+        Check(vm.Rows.Count == 5 && vm.SearchPlaceholderVisible && !vm.SearchClearVisible &&
+              !vm.HealthFilteredVisible && !vm.HealthFilteredEnabled,
+            "ServerPanelViewModel clear search restores rows and hides the filtered health button");
         vm.SetCountry("NL");
         Check(vm.Rows.Count == 1 && vm.Rows[0].TargetKey == nl1.Key &&
               vm.CountryButtonText == MainLogic.CountryDisplayName("NL") &&
               vm.CountryButtonText == "هلند" && !vm.CountryButtonText.Contains("Netherlands") &&
-              vm.CountryClearVisible && vm.HasActiveFilters,
+              vm.CountryClearVisible && vm.HasActiveFilters && vm.HealthFilteredVisible,
             "ServerPanelViewModel country filter updates rows and shows only the Persian name on the button");
         vm.ClearCountryCommand.Execute(null);
         Check(vm.CountryCode == "" && vm.Rows.Count == 5 && vm.CountryButtonText == "همه کشورها" &&
-              !vm.CountryClearVisible && vm.ClearCountryCommand.CanExecute(null),
+              !vm.CountryClearVisible && vm.ClearCountryCommand.CanExecute(null) && !vm.HealthFilteredVisible,
             "ServerPanelViewModel clears the country filter back to all countries");
         vm.SetCountry("NL");
         vm.SetCountry("ZZ");
@@ -6242,8 +6312,13 @@ internal static class Program
         Check(rowUs1.IsFavorite && rowUs1.FavoriteGlyph == "★" &&
               rowUs1.FavoriteToolTip == "حذف از علاقه مندی ها" &&
               rowUs1.DisplayName.Contains("Los Angeles 1") && rowUs1.LatencyText.Contains("180") &&
-              rowUs1.LatencyTone == StatusTone.Success,
-            "ServerPanelViewModel builds server row names, favorite state and latency tone");
+              rowUs1.LatencyTone == StatusTone.Success &&
+              rowUs1.ToolTip == "IP: " + MainLogic.Ltr("10.0.0.1") + " — آخرین تست: " + MainLogic.FormatTestTime(now.AddMinutes(-5)) &&
+              !rowUs1.ToolTip.Contains("Los Angeles") &&
+              rowUs1.SpeedToolTip == "هنوز تست سرعت انجام نشده است." &&
+              vm.Rows.First(r => r.TargetKey == trStream.Key).ToolTip ==
+                  "IP: " + MainLogic.Ltr("10.0.0.5") + " — هنوز تست نشده",
+            "ServerPanelViewModel builds server row names, favorite state, latency tone and non-duplicated tooltips");
         vm.ToggleFavoritesOnlyCommand.Execute(null);
         Check(vm.IsFavoritesOnly && vm.Rows.Count == 1 && vm.Rows[0].TargetKey == us1.Key,
             "ServerPanelViewModel favorites-only filter");
@@ -6278,15 +6353,9 @@ internal static class Program
         vm.ToggleAllCommand.Execute(null);
         Check(vm.IsAllChipActive && !vm.IsTop20Active && vm.Rows.Count == 5,
             "ServerPanelViewModel all chip clears view and extra filters");
-
-        vm.PresetGameCommand.Execute(null);
-        Check(vm.SortMode == ServerPanelSortMode.Latency && !vm.SortDescending &&
-              vm.SortLatencyHeader.Contains("↑"),
-            "ServerPanelViewModel game preset sorts by lowest latency");
-        vm.PresetDownloadCommand.Execute(null);
-        Check(vm.SortMode == ServerPanelSortMode.Speed && vm.SortDescending &&
-              vm.SortSpeedHeader.Contains("↓"),
-            "ServerPanelViewModel download preset sorts by highest speed");
+        Check(typeof(ServerPanelViewModel).GetProperty("PresetGameCommand") is null &&
+              typeof(ServerPanelViewModel).GetProperty("PresetDownloadCommand") is null,
+            "ServerPanelViewModel removes the game and download preset commands");
         vm.SortNameCommand.Execute(null);
         Check(vm.SortMode == ServerPanelSortMode.Name && !vm.SortDescending, "ServerPanelViewModel name sort starts ascending");
         vm.SortNameCommand.Execute(null);
@@ -6323,6 +6392,76 @@ internal static class Program
         vm.SelectTarget(us1.Key);
         Check(!vm.HasSpeedSelection && vm.Rows.All(r => !r.IsSpeedSelected),
             "ServerPanelViewModel normal selection clears speed selection");
+        vm.SyncSelection("");
+        vm.ClearSpeedSelection();
+        vm.SetSelectionAnchor("");
+        vm.SelectRangeTo(nl1.Key, addToExisting: false);
+        Check(vm.SelectedTargetKey == nl1.Key && vm.SelectionAnchorKey == nl1.Key &&
+              vm.SpeedSelectionKeys.SequenceEqual(new[] { nl1.Key }),
+            "ServerPanelViewModel shift selection without an anchor selects only the clicked row");
+        vm.SetSelectionAnchor(us1.Key);
+        vm.SelectRangeTo(nl1.Key, addToExisting: false);
+        var visibleOrder = vm.Rows.Where(r => r.IsServer).Select(r => r.TargetKey).ToList();
+        int us1Index = visibleOrder.FindIndex(k => string.Equals(k, us1.Key, StringComparison.OrdinalIgnoreCase));
+        int nl1Index = visibleOrder.FindIndex(k => string.Equals(k, nl1.Key, StringComparison.OrdinalIgnoreCase));
+        int rangeStart = Math.Min(us1Index, nl1Index);
+        int rangeEnd = Math.Max(us1Index, nl1Index);
+        var expectedRange = visibleOrder.GetRange(rangeStart, rangeEnd - rangeStart + 1);
+        Check(vm.SelectedTargetKey == nl1.Key && vm.SelectionAnchorKey == us1.Key &&
+              vm.SpeedSelectionKeys.SequenceEqual(expectedRange) &&
+              vm.Rows.Where(r => r.IsServer && expectedRange.Contains(r.TargetKey)).All(r => r.IsSpeedSelected) &&
+              vm.Rows.Where(r => r.IsServer && !expectedRange.Contains(r.TargetKey)).All(r => !r.IsSpeedSelected),
+            "ServerPanelViewModel shift selection picks the inclusive range from the anchor and keeps the clicked row active");
+        vm.SetSelectionAnchor(us2.Key);
+        vm.SelectRangeTo(us1.Key, addToExisting: true);
+        Check(vm.SpeedSelectionKeys.Contains(nl1.Key) && vm.SpeedSelectionKeys.Contains(us1.Key) &&
+              vm.SpeedSelectionKeys.Contains(us2.Key) && vm.SelectedTargetKey == us1.Key,
+            "ServerPanelViewModel ctrl-shift selection adds the range to the existing multi selection");
+        vm.SyncSelection(us2.Key);
+        vm.SelectAllFiltered();
+        Check(vm.SpeedSelectionKeys.Count == 5 && vm.SelectedTargetKey == us2.Key &&
+              vm.Rows.Where(r => r.IsServer).All(r => r.IsSpeedSelected),
+            "ServerPanelViewModel ctrl-a selects every filtered server and keeps the active row");
+        vm.SearchText = "Amsterdam";
+        vm.SelectAllFiltered();
+        Check(vm.SpeedSelectionKeys.SequenceEqual(new[] { nl1.Key }) && vm.SelectedTargetKey == nl1.Key,
+            "ServerPanelViewModel ctrl-a selects only filtered targets and moves the active row when needed");
+        vm.ClearSearchCommand.Execute(null);
+        if (vm.SortMode != ServerPanelSortMode.Name || vm.SortDescending) vm.SortNameCommand.Execute(null);
+        vm.SyncSelection(de1.Key);
+        vm.ClearSpeedSelection();
+        vm.MoveActiveBy(1);
+        Check(vm.SelectedTargetKey == nl1.Key && !vm.HasSpeedSelection && vm.SelectionAnchorKey == nl1.Key,
+            "ServerPanelViewModel down arrow moves the active row with single selection");
+        vm.MoveActiveBy(1, extendRange: true);
+        Check(vm.SelectedTargetKey == trStream.Key && vm.SelectionAnchorKey == nl1.Key &&
+              vm.SpeedSelectionKeys.SequenceEqual(new[] { nl1.Key, trStream.Key }),
+            "ServerPanelViewModel shift-down extends the range from the anchor");
+        vm.MoveActiveBy(1, keepMultiSelection: true);
+        Check(vm.SelectedTargetKey == us1.Key && vm.SpeedSelectionKeys.SequenceEqual(new[] { nl1.Key, trStream.Key }),
+            "ServerPanelViewModel ctrl-down moves only the active row without changing multi selection");
+        vm.ToggleActiveSpeedSelection();
+        Check(vm.SelectedTargetKey == us1.Key && vm.SpeedSelectionKeys.Contains(us1.Key) &&
+              vm.Rows.First(r => r.TargetKey == us1.Key).IsSelected &&
+              vm.Rows.First(r => r.TargetKey == us1.Key).IsSpeedSelected,
+            "ServerPanelViewModel space toggles speed selection on the active row");
+        vm.ClearSpeedSelection();
+        Check(!vm.HasSpeedSelection && vm.SelectedTargetKey == us1.Key &&
+              vm.Rows.First(r => r.TargetKey == us1.Key).IsSelected,
+            "ServerPanelViewModel escape clears multi selection and keeps the active row");
+        vm.MoveActiveToEdge(toEnd: false);
+        Check(vm.SelectedTargetKey == de1.Key, "ServerPanelViewModel home moves to the first server row");
+        vm.MoveActiveToEdge(toEnd: true);
+        Check(vm.SelectedTargetKey == us2.Key, "ServerPanelViewModel end moves to the last server row");
+        vm.MoveActiveByPage(-1, extendRange: false, pageSize: 2);
+        Check(vm.SelectedTargetKey == trStream.Key, "ServerPanelViewModel page up/down moves by a page");
+        vm.BeginSpeedTest(20_000_000);
+        vm.SelectAllFiltered();
+        vm.ToggleActiveSpeedSelection();
+        Check(!vm.HasSpeedSelection, "ServerPanelViewModel speed test keeps multi selection unchanged");
+        vm.EndSpeedTest("");
+        vm.SyncSelection(us1.Key);
+        vm.ClearSpeedSelection();
 
         vm.SetTreeView(true);
         var groupCodes = vm.Rows.Where(r => r.IsGroup).Select(r => r.CountryCode).ToList();
@@ -6331,7 +6470,10 @@ internal static class Program
               vm.VisibleCountryCount == 4 && vm.FooterSummaryText.Contains("4") && vm.FooterSummaryText.Contains("5") &&
               vm.Rows.Count == 6 &&
               vm.Rows.Any(r => r.IsTreeServer && r.TargetKey == us1.Key) &&
-              vm.Rows.Any(r => r.IsTreeServer && r.TargetKey == us2.Key),
+              vm.Rows.Any(r => r.IsTreeServer && r.TargetKey == us2.Key) &&
+              vm.Rows.First(r => r.IsTreeServer && r.TargetKey == us1.Key).ToolTip ==
+                  "آخرین تست: " + MainLogic.FormatTestTime(now.AddMinutes(-5)) &&
+              !vm.Rows.First(r => r.IsTreeServer && r.TargetKey == us1.Key).ToolTip.Contains("IP:"),
             "ServerPanelViewModel tree view sorts countries by English name and opens the selected country");
         var usGroup = vm.Rows.First(r => r.IsGroup && r.CountryCode == "US");
         Check(usGroup.GroupServerCount == 2 && usGroup.GroupHealthyCount == 2 &&
@@ -6344,6 +6486,10 @@ internal static class Program
             "ServerPanelViewModel expands another country group");
         vm.CloseAllCountriesCommand.Execute(null);
         Check(vm.Rows.Count == 4 && !vm.ShowCloseAllCountries, "ServerPanelViewModel closes all country groups");
+        vm.SelectAllFiltered();
+        Check(vm.SpeedSelectionKeys.Count == 5 && vm.SelectedTargetKey == us1.Key,
+            "ServerPanelViewModel ctrl-a in tree view selects filtered servers inside closed groups");
+        vm.ClearSpeedSelection();
         vm.FlatViewCommand.Execute(null);
         Check(!vm.IsTreeView && vm.Rows.Count == 5 && vm.ShowFlatHeader, "ServerPanelViewModel switches back to flat list");
 
@@ -6447,8 +6593,20 @@ internal static class Program
             [us1.Key] = new ServerHealthRecord { ServerKey = us1.Key, Healthy = true, LatencyMs = 100, DownloadMbps = 12.5, TestedAtUtc = now },
         }, now);
         Check(vm.Rows.First(r => r.TargetKey == us1.Key).SpeedText == MainLogic.Ltr("12.5") &&
-              vm.Rows.First(r => r.TargetKey == us1.Key).HasSpeed,
-            "ServerPanelViewModel shows saved speed values on rows");
+              vm.Rows.First(r => r.TargetKey == us1.Key).HasSpeed &&
+              vm.Rows.First(r => r.TargetKey == us1.Key).SpeedToolTip == "",
+            "ServerPanelViewModel shows saved speed values on rows without a duplicated speed tooltip");
+        vm.UpdateHealth(new Dictionary<string, ServerHealthRecord>(StringComparer.OrdinalIgnoreCase)
+        {
+            [us1.Key] = new ServerHealthRecord
+            {
+                ServerKey = us1.Key, Healthy = true, LatencyMs = 100, DownloadMbps = 12.5,
+                TestedAtUtc = now, SpeedTestedAtUtc = now.AddMinutes(-9),
+            },
+        }, now);
+        Check(vm.Rows.First(r => r.TargetKey == us1.Key).SpeedToolTip ==
+              "آخرین تست سرعت: " + MainLogic.Ltr(now.AddMinutes(-9).ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)),
+            "ServerPanelViewModel speed tooltip shows only the last speed test time");
         vm.EndHealthTest("");
         var noTexts = new List<string>
         {
@@ -6457,7 +6615,7 @@ internal static class Program
             vm.FooterSummaryText, vm.LastUpdatedText, vm.ListNoteText, vm.CountryButtonText,
             vm.FilterButtonText, vm.RefreshButtonText, vm.Top20Label, vm.FastFilterLabel,
             vm.SpeedSize5Label, vm.SpeedSize10Label, vm.SpeedSize15Label, vm.SpeedSize25Label,
-            vm.SpeedUnitLabel,
+            vm.SpeedUnitLabel, vm.HealthFilteredToolTip, vm.HealthFilteredButtonText,
         };
         foreach (var row in vm.Rows)
         {
@@ -6643,6 +6801,8 @@ internal static class Program
         }
 
         var eventsVm = new EventsPanelViewModel();
+        int eventNotifications = 0;
+        eventsVm.PropertyChanged += (_, _) => eventNotifications++;
         var sampleEvents = Enumerable.Range(0, 10)
             .Select(i => new ImportantEvent(now.AddMinutes(-i),
                 i % 3 == 0 ? "ERR" : (i % 3 == 1 ? "WARN" : "INFO"),
@@ -6650,22 +6810,19 @@ internal static class Program
                 "رویداد " + i.ToString(CultureInfo.InvariantCulture)))
             .ToList();
         eventsVm.UpdateEvents(sampleEvents);
-        Check(eventsVm.TotalCount == 10 && eventsVm.Rows.Count == 8 && eventsVm.PageCount == 2 &&
-              eventsVm.PageIndex == 0 && !eventsVm.CanPrevious && eventsVm.CanNext &&
-              eventsVm.PageText.Contains("1") && eventsVm.PageText.Contains("2") &&
-              eventsVm.CountText.Contains("10") && eventsVm.ShowList && !eventsVm.ShowEmpty,
-            "EventsPanelViewModel pages events newest first with eight rows per page");
+        Check(eventsVm.TotalCount == 10 && eventsVm.Rows.Count == 10 &&
+              eventsVm.CountText.Contains("10") && eventsVm.ShowList && !eventsVm.ShowEmpty &&
+              eventNotifications > 0,
+            "EventsPanelViewModel lists all events newest first without paging");
+        var fullTime = eventsVm.Rows[0].Event.TimeUtc.ToLocalTime()
+            .ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
         Check(eventsVm.Rows[0].LevelText == "خطا" && eventsVm.Rows[0].LevelTone == StatusTone.Error &&
               eventsVm.Rows[0].CodeText.Contains("PC-3000") && eventsVm.Rows[0].TimeText.Length > 0 &&
-              eventsVm.Rows[0].ToolTip.Contains("PC-3000"),
-            "EventsPanelViewModel formats event row time, level, code and tooltip");
-        eventsVm.Next();
-        Check(eventsVm.PageIndex == 1 && eventsVm.Rows.Count == 2 && eventsVm.CanPrevious && !eventsVm.CanNext,
-            "EventsPanelViewModel next and previous page bounds");
-        eventsVm.Next();
-        Check(eventsVm.PageIndex == 1, "EventsPanelViewModel next page stops at the last page");
-        eventsVm.Previous();
-        Check(eventsVm.PageIndex == 0, "EventsPanelViewModel previous page returns to first page");
+              eventsVm.Rows[0].ToolTip == MainLogic.Ltr(fullTime) &&
+              !eventsVm.Rows[0].ToolTip.Contains("PC-3000") &&
+              !eventsVm.Rows[0].ToolTip.Contains("خطا") &&
+              !eventsVm.Rows[0].ToolTip.Contains("رویداد"),
+            "EventsPanelViewModel formats event row time, level, code and full-date tooltip only");
         string copyText = eventsVm.BuildCopyText();
         Check(copyText.Split(Environment.NewLine).Length == 10 && copyText.Contains("PC-3000") &&
               copyText.Contains("خطا") && copyText.Contains("رویداد 0"),
@@ -6673,11 +6830,22 @@ internal static class Program
         eventsVm.SetNote("پیام", StatusTone.Muted);
         Check(eventsVm.HasNote && eventsVm.NoteText == "پیام",
             "EventsPanelViewModel shows action messages");
+        int notificationsBeforeSame = eventNotifications;
+        eventsVm.UpdateEvents(sampleEvents.ToList());
+        Check(eventNotifications == notificationsBeforeSame,
+            "EventsPanelViewModel UpdateEvents does not notify when events are unchanged");
+        var withNewEvent = sampleEvents.Concat(new[]
+        {
+            new ImportantEvent(now.AddMinutes(2), "INFO", "PC-3100", "رویداد تازه"),
+        }).ToList();
+        eventsVm.UpdateEvents(withNewEvent);
+        Check(eventsVm.Rows.Count == 11 && eventsVm.Rows[0].Text == "رویداد تازه" &&
+              eventNotifications > notificationsBeforeSame,
+            "EventsPanelViewModel UpdateEvents notifies and puts the newest event first when events change");
         eventsVm.UpdateEvents(Array.Empty<ImportantEvent>(), resetPage: true);
         Check(eventsVm.ShowEmpty && !eventsVm.ShowList && eventsVm.TotalCount == 0 &&
-              eventsVm.PageText.Contains("صفحه") && eventsVm.PageText.Contains("1") &&
               eventsVm.BuildCopyText().Length > 0,
-            "EventsPanelViewModel empty state and page text");
+            "EventsPanelViewModel empty state");
         Check(EventsPanelViewModel.LevelLabel("INFO") == "اطلاع" &&
               EventsPanelViewModel.LevelLabel("WARN") == "هشدار" &&
               EventsPanelViewModel.LevelLabel("ERR") == "خطا" &&
@@ -7247,7 +7415,7 @@ internal static class Program
             EventsPanelViewModel.CopyFailedMessage, EventsPanelViewModel.RefreshMessage,
             EventsPanelViewModel.DeleteOneMessage, EventsPanelViewModel.NothingToDeleteMessage,
             EventsPanelViewModel.NothingOldMessage, EventsPanelViewModel.AllDeletedMessage,
-            EventsPanelViewModel.ClearConfirmMessage, eventsVm.PageText, eventsVm.CountText,
+            EventsPanelViewModel.ClearConfirmMessage, eventsVm.CountText,
             settingsVm.ThemeNote, settingsVm.ScaleNote, settingsVm.CardsNote, settingsVm.SpeedUsageText,
             settingsVm.SpeedNote, settingsVm.DataNote, settingsVm.BackupNote, settingsVm.UsageNoteText,
             settingsVm.UsageTimeRangeNote, settingsVm.BypassNoteText, settingsVm.BypassBannerTitle,
@@ -7293,11 +7461,11 @@ internal static class Program
                 latencyB, toneB, "nl_amsterdam", "1.2.3.4", "Server-2", false,
                 MainLogic.Ltr(nameB)),
         };
-        string[] favCountries = { "US", "NL", "DE", "TR", "GB", "CA", "FR", "JP", "SE", "CH" };
-        string[] favRegions = { "us_california", "nl_amsterdam", "de_berlin", "tr", "uk_london", "ca_toronto", "fr_paris", "jp_tokyo", "se_stockholm", "ch_zurich" };
-        string[] favNames = { "United States - Los Angeles 1", "Netherlands - Amsterdam 1", "Germany - Berlin 1", "Turkey - Istanbul 1", "United Kingdom - London 1", "Canada - Toronto 1", "France - Paris 1", "Japan - Tokyo 1", "Sweden - Stockholm 1", "Switzerland - Zurich 1" };
+        string[] favCountries = { "US", "NL", "DE", "TR", "GB", "CA", "FR", "JP", "SE", "CH", "IT", "ES" };
+        string[] favRegions = { "us_california", "nl_amsterdam", "de_berlin", "tr", "uk_london", "ca_toronto", "fr_paris", "jp_tokyo", "se_stockholm", "ch_zurich", "it_rome", "es_madrid" };
+        string[] favNames = { "United States - Los Angeles 1", "Netherlands - Amsterdam 1", "Germany - Berlin 1", "Turkey - Istanbul 1", "United Kingdom - London 1", "Canada - Toronto 1", "France - Paris 1", "Japan - Tokyo 1", "Sweden - Stockholm 1", "Switzerland - Zurich 1", "Italy - Rome 1", "Spain - Madrid 1" };
         var favorites = new List<MiniServerTile>();
-        int count = Math.Clamp(favoriteCount, 1, 10);
+        int count = Math.Clamp(favoriteCount, 1, 12);
         for (int i = 0; i < count; i++)
         {
             string name = favNames[i];
@@ -7342,7 +7510,7 @@ internal static class Program
     private static void TestSessionRenewal()
     {
         int logins = 0;
-        var vm = new MiniHomeViewModel("2.1.1", openLogin: () => logins++);
+        var vm = new MiniHomeViewModel("2.1.2", openLogin: () => logins++);
         vm.Update(MiniTestUpdate(sessionExpired: true));
         Check(vm.State == MiniConnectionState.Disconnected &&
               vm.HintText == AccountPanelService.SessionExpiredMessage &&
@@ -7672,8 +7840,16 @@ internal static class Program
             var status = window.FindName("StatusText") as System.Windows.Controls.TextBlock;
             Check(title is not null && status is not null && title.Text == "PiaConfig" &&
                   title.HorizontalAlignment == System.Windows.HorizontalAlignment.Center &&
-                  ReferenceEquals(title.Style, status.Style),
-                "MiniHomeWindow centers PiaConfig and shares the status colour style");
+                  ReferenceEquals(title.Style, status.Style) &&
+                  Math.Abs(title.FontSize - 13.5) < 0.01 &&
+                  title.FontWeight == System.Windows.FontWeights.Bold,
+                "MiniHomeWindow centers PiaConfig at the Mini Home font size and shares the status colour style");
+            if (title is not null)
+            {
+                var titleBounds = BoundsInWindow(title, window);
+                Check(Math.Abs(titleBounds.Top + titleBounds.Height / 2 - 23) <= 1.0,
+                    "MiniHomeWindow title is vertically centered in the 46px title bar");
+            }
             var panelButton = window.FindName("PanelButton") as System.Windows.Controls.Button;
             var layoutButton = window.FindName("CardsLayoutButton") as System.Windows.Controls.Button;
             var themeToggleButton = window.FindName("ThemeToggleButton") as System.Windows.Controls.Button;
@@ -7789,7 +7965,7 @@ internal static class Program
                   favoritesTestButton.IsEnabled == window.ViewModel.HasFavoriteServers &&
                   serverCompareButton is not null &&
                   serverCompareButton.Content?.ToString() == "مقایسه",
-                "MiniHomeWindow favorites card binds ten fixed slots and the enabled favorites health test button");
+                "MiniHomeWindow favorites card binds twelve fixed slots and the enabled favorites health test button");
             var alwaysOnTopCheckBox = window.FindName("SettingsAlwaysOnTopCheckBox") as System.Windows.Controls.CheckBox;
             var cardsList = window.FindName("SettingsCardsList") as System.Windows.Controls.ItemsControl;
             var resetCardsButton = window.FindName("SettingsResetCardsButton") as System.Windows.Controls.Button;
@@ -7845,8 +8021,9 @@ internal static class Program
                   cardsPanel.Visibility == System.Windows.Visibility.Visible &&
                   panelHost.Visibility == System.Windows.Visibility.Collapsed &&
                   Math.Abs(window.Width - cardsSpec.Width) < 0.5 && Math.Abs(window.Height - cardsSpec.Height) < 0.5 &&
-                  double.IsPositiveInfinity(window.MaxWidth) && double.IsPositiveInfinity(window.MaxHeight),
-                "MiniHomeWindow expands to cards view with resizable maximize-enabled window");
+                  double.IsPositiveInfinity(window.MaxWidth) && double.IsPositiveInfinity(window.MaxHeight) &&
+                  title is not null && Math.Abs(title.FontSize - 15) < 0.01,
+                "MiniHomeWindow expands to cards view with resizable maximize-enabled window and 15px title");
 
             var smallCardTexts = FindVisualChildren<System.Windows.Controls.TextBlock>(window)
                 .Where(t => t.Text is "دانلود کل" or "آپلود کل" or "ترافیک لحظه ای")
@@ -7900,7 +8077,8 @@ internal static class Program
             Check(window.ViewModel.PanelOpen && window.ViewModel.IsServersTab &&
                   panelHost.Visibility == System.Windows.Visibility.Visible &&
                   cardsPanel.Visibility == System.Windows.Visibility.Visible &&
-                  Math.Abs(window.Width - panelSpec.Width) < 0.5 && Math.Abs(window.Height - panelSpec.Height) < 0.5,
+                  Math.Abs(window.Width - panelSpec.Width) < 0.5 && Math.Abs(window.Height - panelSpec.Height) < 0.5 &&
+                  title is not null && Math.Abs(title.FontSize - 15) < 0.01,
                 "MiniHomeWindow opens the panel beside the cards");
             var footerBar = window.FindName("FooterBar") as System.Windows.Controls.Border;
             Check(footerBar is not null && rootGrid is not null &&
@@ -7924,6 +8102,7 @@ internal static class Program
             var treeButton = window.FindName("TreeViewButton") as System.Windows.Controls.Button;
             var healthDefaultButton = window.FindName("HealthDefaultButton") as System.Windows.Controls.Button;
             var healthAllButton = window.FindName("HealthAllButton") as System.Windows.Controls.Button;
+            var healthFilteredButton = window.FindName("HealthFilteredButton") as System.Windows.Controls.Button;
             var groupSpeedButton = window.FindName("GroupSpeedButton") as System.Windows.Controls.Button;
             var refreshButton = window.FindName("RefreshButton") as System.Windows.Controls.Button;
             var speedSize5Button = window.FindName("SpeedSize5Button") as System.Windows.Controls.Button;
@@ -7940,7 +8119,8 @@ internal static class Program
             var clearFiltersButton = window.FindName("ClearFiltersButton") as System.Windows.Controls.Button;
             Check(searchBox is not null && countryButton is not null && filterToggle is not null &&
                   top20Button is not null && treeButton is not null && healthDefaultButton is not null &&
-                  healthAllButton is not null && groupSpeedButton is not null && refreshButton is not null &&
+                  healthAllButton is not null && healthFilteredButton is not null &&
+                  groupSpeedButton is not null && refreshButton is not null &&
                   speedSize5Button is not null && speedSize10Button is not null &&
                   speedSize15Button is not null && speedSize25Button is not null &&
                   speedCancelButton is not null && searchClearButton is not null &&
@@ -7949,25 +8129,35 @@ internal static class Program
                   searchBox.Text == window.ServerPanel.SearchText &&
                   countryButton.Content?.ToString() == window.ServerPanel.CountryButtonText &&
                   healthAllButton.Content?.ToString() == "تست همه" &&
+                  healthFilteredButton.Content?.ToString() == "تست فیلترشده" &&
+                  healthFilteredButton.Visibility == System.Windows.Visibility.Collapsed &&
                   refreshButton.Content?.ToString() == "بروزرسانی" &&
                   healthTestedText.Text == window.ServerPanel.HealthTestedText &&
                   healthHealthyText.Text == window.ServerPanel.HealthHealthyText &&
                   healthFailedText.Text == window.ServerPanel.HealthFailedText &&
                   top20Button.Command is not null && treeButton.Command is not null &&
                   healthDefaultButton.Command is not null && healthAllButton.Command is not null &&
+                  healthFilteredButton.Command is not null &&
                   groupSpeedButton.Command is not null && refreshButton.Command is not null &&
+                  groupSpeedButton.ToolTip?.ToString() == "تست سرعت سرورهای انتخاب شده (Ctrl+کلیک، Shift+کلیک، Ctrl+A)" &&
                   speedSize5Button.CommandParameter?.ToString() == "5" &&
                   speedSize10Button.CommandParameter?.ToString() == "10" &&
                   speedSize15Button.CommandParameter?.ToString() == "15" &&
                   speedSize25Button.CommandParameter?.ToString() == "25" &&
+                  speedSize5Button.ToolTip is null && speedSize10Button.ToolTip is null &&
+                  speedSize15Button.ToolTip is null && speedSize25Button.ToolTip is null &&
                   speedCancelButton.Command is not null &&
                   searchClearButton.Command is not null &&
                   searchClearButton.HorizontalAlignment == System.Windows.HorizontalAlignment.Left &&
                   searchClearButton.Visibility == System.Windows.Visibility.Collapsed &&
                   clearFiltersButton.Style == window.FindResource("ClearFiltersChipStyle") &&
                   !countryPopup.StaysOpen && countryPopup.AllowsTransparency &&
+                  window.FindName("GamePresetButton") is null && window.FindName("DownloadPresetButton") is null &&
+                  window.FindName("HealthSummaryPanel") is System.Windows.Controls.WrapPanel &&
+                  ((System.Windows.Controls.WrapPanel)window.FindName("HealthSummaryPanel")).ToolTip is null &&
+                  serverList is not null && serverList.Focusable &&
                   window.FindName("ListNoteText") is null,
-                "MiniHomeWindow server page controls are named and bound");
+                "MiniHomeWindow server page controls are named and bound without preset chips or duplicate tooltips");
             var healthHealthyBrush = healthHealthyText?.Foreground as System.Windows.Media.SolidColorBrush;
             var healthFailedBrush = healthFailedText?.Foreground as System.Windows.Media.SolidColorBrush;
             var successBrush = window.FindResource("UiSuccessBrush") as System.Windows.Media.SolidColorBrush;
@@ -8015,6 +8205,20 @@ internal static class Program
                   serverFooterGrid.Children.OfType<System.Windows.Controls.TextBlock>().Any(t => t.Name == "LastUpdatedText") &&
                   serverFooterGrid.Children.OfType<System.Windows.Controls.Button>().Any(b => b.Name == "RefreshButton"),
                 "Server list footer card is a compact single row");
+            var flatRowStyle = window.FindResource("ServerFlatRowStyle") as System.Windows.Style;
+            var flatTriggers = flatRowStyle?.Triggers.OfType<System.Windows.DataTrigger>().ToList() ?? new List<System.Windows.DataTrigger>();
+            int speedTriggerIndex = flatTriggers.FindIndex(t => (t.Binding as System.Windows.Data.Binding)?.Path.Path == "IsSpeedSelected");
+            int connectedTriggerIndex = flatTriggers.FindIndex(t => (t.Binding as System.Windows.Data.Binding)?.Path.Path == "IsConnected");
+            int selectedTriggerIndex = flatTriggers.FindIndex(t => (t.Binding as System.Windows.Data.Binding)?.Path.Path == "IsSelected");
+            var treeTriggers = (window.FindResource("ServerTreeRowStyle") as System.Windows.Style)?
+                .Triggers.OfType<System.Windows.DataTrigger>().ToList() ?? new List<System.Windows.DataTrigger>();
+            int treeConnectedIndex = treeTriggers.FindIndex(t => (t.Binding as System.Windows.Data.Binding)?.Path.Path == "IsConnected");
+            int treeSelectedIndex = treeTriggers.FindIndex(t => (t.Binding as System.Windows.Data.Binding)?.Path.Path == "IsSelected");
+            Check(speedTriggerIndex >= 0 && connectedTriggerIndex > speedTriggerIndex && selectedTriggerIndex > connectedTriggerIndex &&
+                  treeConnectedIndex >= 0 && treeSelectedIndex > treeConnectedIndex &&
+                  window.FindResource("UiSuccessSoftBrush") is System.Windows.Media.SolidColorBrush &&
+                  window.FindResource("ConnectedRowBadgeStyle") is System.Windows.Style,
+                "Server row triggers apply connected before selected with the new soft success brush");
             var samplePanel = BuildServerPanelSample(now);
             window.ServerPanel.UpdateSource(samplePanel.Targets, samplePanel.Names, samplePanel.Infos, samplePanel.Records, now);
             window.UpdateLayout();
@@ -8131,6 +8335,38 @@ internal static class Program
                   headerSpeedLabel!.Text.Contains("Mbps") &&
                   headerActionsLabel!.Text == "عملیات",
                 "Server table header name aligns with server names and latency, speed and actions headers are centered over their columns");
+            window.ServerPanel.SyncLive(samplePanel.Targets[0].Key, busy: false, loggedIn: true);
+            window.ServerPanel.SyncSelection(samplePanel.Targets[0].Key);
+            window.UpdateLayout();
+            PumpDispatcher(50);
+            window.UpdateLayout();
+            var connectedRow = serverList is null
+                ? null
+                : FindVisualChildren<System.Windows.Controls.Border>(serverList)
+                    .FirstOrDefault(b => b.Name == "FlatRow" && b.Visibility == System.Windows.Visibility.Visible &&
+                                         b.DataContext is ServerPanelRow cr &&
+                                         string.Equals(cr.TargetKey, samplePanel.Targets[0].Key, StringComparison.OrdinalIgnoreCase));
+            var connectedOverlay = connectedRow is null
+                ? null
+                : FindVisualChildren<System.Windows.Controls.Grid>(connectedRow)
+                    .FirstOrDefault(g => g.FlowDirection == System.Windows.FlowDirection.LeftToRight && !g.IsHitTestVisible);
+            var rowBars = connectedOverlay?.Children.OfType<System.Windows.Controls.Border>().ToList()
+                          ?? new List<System.Windows.Controls.Border>();
+            var connectedBadgeText = connectedRow is null
+                ? null
+                : FindVisualChildren<System.Windows.Controls.TextBlock>(connectedRow)
+                    .FirstOrDefault(t => t.Text == "متصل");
+            Check(connectedRow is not null && connectedOverlay is not null &&
+                  rowBars.Count == 2 &&
+                  rowBars.All(b => Math.Abs(b.Width - 3) < 0.01 && Math.Abs(b.Height - 20) < 0.01 &&
+                                   b.HorizontalAlignment == System.Windows.HorizontalAlignment.Right) &&
+                  rowBars[0].Visibility == System.Windows.Visibility.Visible &&
+                  rowBars[1].Visibility == System.Windows.Visibility.Visible &&
+                  connectedBadgeText is not null && connectedBadgeText.IsVisible,
+                "selected and connected server row shows both side bars and the connected badge");
+            window.ServerPanel.SyncLive("", busy: false, loggedIn: true);
+            window.ServerPanel.SyncSelection("");
+            window.UpdateLayout();
             double flatRowHeight = sampleFlatRow?.ActualHeight ?? 0;
             window.ServerPanel.SetTreeView(true);
             window.UpdateLayout();
@@ -8261,6 +8497,7 @@ internal static class Program
             var startInTrayBox = window.FindName("SettingsStartInTrayCheckBox") as System.Windows.Controls.CheckBox;
             var notificationsBox = window.FindName("SettingsNotificationsCheckBox") as System.Windows.Controls.CheckBox;
             var soundBox = window.FindName("SettingsNotificationSoundCheckBox") as System.Windows.Controls.CheckBox;
+            var snoozeBox = window.FindName("SettingsShowSnoozeCheckBox") as System.Windows.Controls.CheckBox;
             var trayClickWindowButton = window.FindName("SettingsTrayClickWindowButton") as System.Windows.Controls.Button;
             var trayClickToggleButton = window.FindName("SettingsTrayClickToggleButton") as System.Windows.Controls.Button;
             Check(diagnosticButton is not null && backupButton is not null && restoreButton is not null &&
@@ -8269,7 +8506,12 @@ internal static class Program
                   usageRowsList is not null && resetUsageButton is not null &&
                   startWithWindowsBox is not null && taskbarProgressBox is not null &&
                   closeToTrayBox is not null && startInTrayBox is not null &&
-                  notificationsBox is not null && soundBox is not null &&
+                  notificationsBox is not null && soundBox is not null && snoozeBox is not null &&
+                  new[]
+                  {
+                      alwaysOnTopCheckBox, startWithWindowsBox, startInTrayBox, closeToTrayBox,
+                      taskbarProgressBox, notificationsBox, soundBox, snoozeBox,
+                  }.All(c => c is not null && c.ToolTip is null) &&
                   trayClickWindowButton is not null && trayClickToggleButton is not null &&
                   trayClickWindowButton.CommandParameter is null &&
                   window.FindName("SettingsWindowSizeSmallButton") is null &&
@@ -8342,16 +8584,13 @@ internal static class Program
             window.ViewModel.SelectPanelTab(MiniPanelTab.Events);
             window.UpdateLayout();
             var eventsContent = window.FindName("EventsContent") as System.Windows.Controls.Grid;
-            var eventsList = window.FindName("EventsList") as System.Windows.Controls.ItemsControl;
+            var eventsList = window.FindName("EventsList") as System.Windows.Controls.ListBox;
             var eventsCountText = window.FindName("EventsCountText") as System.Windows.Controls.TextBlock;
-            var eventsPageText = window.FindName("EventsPageText") as System.Windows.Controls.TextBlock;
             var eventsMessagesButton = window.FindName("EventsMessagesButton") as System.Windows.Controls.Button;
             var eventsCopyButton = window.FindName("EventsCopyButton") as System.Windows.Controls.Button;
             var eventsCleanButton = window.FindName("EventsCleanButton") as System.Windows.Controls.Button;
             var eventsClearButton = window.FindName("EventsClearButton") as System.Windows.Controls.Button;
             var eventsRefreshButton = window.FindName("EventsRefreshButton") as System.Windows.Controls.Button;
-            var eventsPrevButton = window.FindName("EventsPrevButton") as System.Windows.Controls.Button;
-            var eventsNextButton = window.FindName("EventsNextButton") as System.Windows.Controls.Button;
             window.EventsPanel.UpdateEvents(new[]
             {
                 new ImportantEvent(now, "ERR", "PC-3006", "خطای تست"),
@@ -8361,13 +8600,16 @@ internal static class Program
                   ReferenceEquals(eventsContent.DataContext, window.EventsPanel) &&
                   eventsList is not null && eventsList.Items.Count == 1 &&
                   eventsCountText is not null && eventsCountText.Text == window.EventsPanel.CountText &&
-                  eventsPageText is not null && eventsPageText.Text == window.EventsPanel.PageText &&
+                  System.Windows.Controls.VirtualizingPanel.GetIsVirtualizing(eventsList) &&
+                  System.Windows.Controls.VirtualizingPanel.GetVirtualizationMode(eventsList) == System.Windows.Controls.VirtualizationMode.Recycling &&
+                  System.Windows.Controls.VirtualizingPanel.GetScrollUnit(eventsList) == System.Windows.Controls.ScrollUnit.Pixel &&
                   eventsMessagesButton is not null && eventsMessagesButton.ToolTip?.ToString() == "مرکز پیام ها" &&
                   eventsCopyButton is not null && eventsCleanButton is not null &&
                   eventsClearButton is not null && eventsRefreshButton is not null &&
-                  eventsPrevButton is not null && eventsNextButton is not null &&
-                  eventsPrevButton.Command is not null && eventsNextButton.Command is not null,
-                "MiniHomeWindow events page is bound to the events view model");
+                  window.FindName("EventsPageText") is null &&
+                  window.FindName("EventsPrevButton") is null &&
+                  window.FindName("EventsNextButton") is null,
+                "MiniHomeWindow events page is bound to the virtualized single event list without paging controls");
 
             window.ViewModel.ToggleCardsCommand.Execute(null);
             window.UpdateLayout();
@@ -8376,7 +8618,8 @@ internal static class Program
                   window.Height == MiniHomeWindow.MiniWindowHeight &&
                   window.ResizeMode == System.Windows.ResizeMode.NoResize &&
                   cardsPanel.Visibility == System.Windows.Visibility.Collapsed &&
-                  panelHost.Visibility == System.Windows.Visibility.Collapsed,
+                  panelHost.Visibility == System.Windows.Visibility.Collapsed &&
+                  title is not null && Math.Abs(title.FontSize - 13.5) < 0.01,
                 "MiniHomeWindow cards arrow closes the panel back to Mini Home");
             layoutButton?.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
             window.UpdateLayout();
@@ -9357,15 +9600,16 @@ internal static class Program
         };
         var expectedScreenshots = states.Select(s => s.File).Concat(new[]
         {
-            "mini-cards.png", "mini-cards-10-favorites.png", "mini-cards-high-ping.png",
+            "mini-cards.png", "mini-cards-12-favorites.png", "mini-cards-high-ping.png",
             "mini-cards-snooze-off.png",
-            "mini-panel.png", "mini-panel-snooze-off.png", "mini-panel-servers.png", "mini-panel-tree.png",
+            "mini-panel.png", "mini-panel-snooze-off.png", "mini-panel-servers.png",
+            "mini-panel-servers-selected.png", "mini-panel-servers-connected.png", "mini-panel-tree.png",
             "mini-panel-servers-high-ping.png", "mini-panel-favorites-40.png",
             "mini-panel-settings.png", "mini-panel-settings-connection.png",
             "mini-panel-settings-bypass.png", "mini-panel-settings-general.png",
             "mini-panel-settings-usage.png", "mini-panel-settings-data.png",
             "mini-panel-settings-about.png", "mini-panel-account.png",
-            "mini-panel-events.png", "message-center-dialog.png",
+            "mini-panel-events.png", "mini-panel-events-many.png", "message-center-dialog.png",
         }).ToArray();
         int screenshotErrors = 0;
         try
@@ -9423,8 +9667,8 @@ internal static class Program
                         connectedDisplayName: "United States - Los Angeles 1", nowUtc: now));
                     cardsWindow.ViewModel.UpdateCards(MiniTestCardsUpdate(now));
                     SaveWindowContent(cardsWindow, Path.Combine(dir, prefix + "mini-cards.png"));
-                    cardsWindow.ViewModel.UpdateCards(MiniTestCardsUpdate(now, favoriteCount: 10));
-                    SaveWindowContent(cardsWindow, Path.Combine(dir, prefix + "mini-cards-10-favorites.png"));
+                    cardsWindow.ViewModel.UpdateCards(MiniTestCardsUpdate(now, favoriteCount: 12));
+                    SaveWindowContent(cardsWindow, Path.Combine(dir, prefix + "mini-cards-12-favorites.png"));
                     cardsWindow.ViewModel.UpdateCards(MiniTestCardsUpdate(now, highPing: true));
                     SaveWindowContent(cardsWindow, Path.Combine(dir, prefix + "mini-cards-high-ping.png"));
                     cardsWindow.SettingsPanel.SetShowSnooze(false);
@@ -9451,6 +9695,16 @@ internal static class Program
                     cardsWindow.ViewModel.SelectPanelTab(MiniPanelTab.Servers);
                     cardsWindow.UpdateLayout();
                     SaveWindowContent(cardsWindow, Path.Combine(dir, prefix + "mini-panel-servers.png"));
+                    cardsWindow.ServerPanel.SyncLive("", busy: false, loggedIn: true);
+                    cardsWindow.ServerPanel.SyncSelection(sample.Targets[1].Key);
+                    cardsWindow.UpdateLayout();
+                    SaveWindowContent(cardsWindow, Path.Combine(dir, prefix + "mini-panel-servers-selected.png"));
+                    cardsWindow.ServerPanel.SyncLive(sample.Targets[1].Key, busy: false, loggedIn: true);
+                    cardsWindow.ServerPanel.SyncSelection("");
+                    cardsWindow.UpdateLayout();
+                    SaveWindowContent(cardsWindow, Path.Combine(dir, prefix + "mini-panel-servers-connected.png"));
+                    cardsWindow.ServerPanel.SyncLive(sample.Targets[0].Key, busy: false, loggedIn: true);
+                    cardsWindow.ServerPanel.SyncSelection(sample.Targets[0].Key);
                     cardsWindow.ServerPanel.SetTreeView(true);
                     cardsWindow.UpdateLayout();
                     SaveWindowContent(cardsWindow, Path.Combine(dir, prefix + "mini-panel-tree.png"));
@@ -9537,6 +9791,17 @@ internal static class Program
                     }, resetPage: true);
                     cardsWindow.UpdateLayout();
                     SaveWindowContent(cardsWindow, Path.Combine(dir, prefix + "mini-panel-events.png"));
+                    var manyEvents = new List<ImportantEvent>(138);
+                    for (int i = 0; i < 138; i++)
+                    {
+                        manyEvents.Add(new ImportantEvent(now.AddSeconds(-i * 17), i % 3 == 0 ? "ERR" : "INFO",
+                            i % 3 == 0 ? "PC-3006" : "PC-3100",
+                            "رویداد " + MainLogic.Ltr((i + 1).ToString()) + " — " +
+                            (i % 3 == 0 ? "خطای اتصال تونل" : "اتصال برقرار شد")));
+                    }
+                    cardsWindow.EventsPanel.UpdateEvents(manyEvents, resetPage: true);
+                    cardsWindow.UpdateLayout();
+                    SaveWindowContent(cardsWindow, Path.Combine(dir, prefix + "mini-panel-events-many.png"));
                     try
                     {
                         MessageCenter.Clear();

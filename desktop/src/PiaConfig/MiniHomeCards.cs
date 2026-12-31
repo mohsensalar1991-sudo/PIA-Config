@@ -167,8 +167,8 @@ public sealed record MiniCardsUpdate(
 /// </summary>
 public static class MiniHomeCardsService
 {
-    public const int MaxRecentServers = 5;
-    public const int MaxFavoriteTiles = 10;
+    public const int MaxRecentServers = 6;
+    public const int MaxFavoriteTiles = 12;
     public const int TrafficSampleCount = 24;
     // Realistic route latency boundaries for PIA servers: most healthy servers sit above 350 ms.
     public const long LatencyGoodMaxMs = 300;
@@ -260,10 +260,14 @@ public static class MiniHomeCardsService
         string country = ServerNaming.CountryCode(target.Region);
         bool favorite = MainLogic.IsFavoriteTarget(settings.Favorites, target);
         bool streaming = ServerNaming.IsStreaming(target.Region);
-        string toolTip = MainLogic.Ltr(displayName) + " — آخرین تست: " + MainLogic.FormatTestTime(record?.TestedAtUtc);
+        string cardName = streaming ? ServerNaming.StripStreamingSuffix(displayName) : displayName;
+        if (cardName.Length == 0) cardName = displayName;
+        string toolTip = record is not null && record.TestedAtUtc > DateTimeOffset.MinValue
+            ? "آخرین تست: " + MainLogic.FormatTestTime(record.TestedAtUtc)
+            : "هنوز تست نشده";
         return new MiniSelectedServer(
             true,
-            MainLogic.Ltr(displayName),
+            MainLogic.Ltr(cardName),
             country,
             latencyText,
             tone,
