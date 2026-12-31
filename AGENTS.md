@@ -19,6 +19,10 @@ making changes.
   update `docs/BUGS.md`, `docs/ARCHITECTURE.md` and `docs/CHANGELOG.md` with every code change;
   record a recovery point (base commit and clean tree) before changes; commit a task report in
   `docs/reports/` with commit, CI, build, SHA-256 and untested items.
+- **Version bump rule:** every user-visible change bumps the app version (`Version` in
+  `PiaConfig.csproj`, `app.manifest`, `PiaConfig.iss` and version literals in tests) in the same
+  commit, so About shows the update and the hot-update manifest carries the new version/commit.
+  Never ship visible changes with an unchanged version.
 
 ## Branch and release rules
 

@@ -6,6 +6,7 @@ on:
     paths:
       - 'desktop/setup/**'
       - 'desktop/src/**'
+      - 'desktop/tools/Update-PiaConfig.*'
       - 'desktop/build/prepare_binaries.ps1'
       - 'desktop/build/ca.rsa.4096.crt'
       - 'desktop/build/watchdog.ps1'
@@ -21,7 +22,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: '10.0.405'
       - name: Prepare third-party binaries
         shell: pwsh
         run: |
@@ -97,6 +98,88 @@ jobs:
             ${{ runner.temp }}/setup/out/Setup.exe
             ${{ runner.temp }}/setup/out/setup-artifact.json
           if-no-files-found: error
+      - name: Build hot update package
+        shell: pwsh
+        env:
+          HOT_UPDATE_COMMIT: ${{ github.sha }}
+          HOT_UPDATE_RUN_ID: ${{ github.run_id }}
+          HOT_UPDATE_RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $work = Join-Path $env:RUNNER_TEMP 'setup'
+          $pub = (Resolve-Path -LiteralPath (Join-Path $work 'publish')).Path
+          $out = Join-Path $work 'out'
+          $setupInfo = Get-Content -LiteralPath (Join-Path $out 'setup-artifact.json') -Raw | ConvertFrom-Json
+          $payloadNames = @('PiaConfig.dll', 'PiaConfig.exe', 'PiaConfig.deps.json', 'PiaConfig.runtimeconfig.json', 'GUIDE.md', 'ca.rsa.4096.crt')
+          $payloadSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+          foreach ($name in $payloadNames) { [void]$payloadSet.Add($name) }
+          $hotDir = Join-Path $out 'hot-update'
+          if (Test-Path -LiteralPath $hotDir) { Remove-Item -LiteralPath $hotDir -Recurse -Force }
+          New-Item -ItemType Directory -Path (Join-Path $hotDir 'files') -Force | Out-Null
+          $files = @()
+          foreach ($f in @(Get-ChildItem -LiteralPath $pub -Recurse -File | Sort-Object FullName)) {
+            $rel = $f.FullName.Substring($pub.Length).TrimStart([char[]]@('\', '/')).Replace('\', '/')
+            $sha = (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            $inPayload = $payloadSet.Contains($rel)
+            if ($inPayload) {
+              $dest = Join-Path (Join-Path $hotDir 'files') ($rel.Replace('/', '\'))
+              $destDir = Split-Path -Parent $dest
+              if ($destDir -and -not (Test-Path -LiteralPath $destDir)) { New-Item -ItemType Directory -Path $destDir -Force | Out-Null }
+              Copy-Item -LiteralPath $f.FullName -Destination $dest -Force
+            }
+            $files += [ordered]@{ path = $rel; size = [int64]$f.Length; sha256 = $sha; in_payload = [bool]$inPayload }
+          }
+          $pdb = @($files | Where-Object { ([string]$_.path).ToLowerInvariant().EndsWith('.pdb') })
+          if ($pdb.Count -gt 0) { throw 'hot update manifest contains debug symbols' }
+          $cred = @($files | Where-Object {
+            $p = ([string]$_.path).ToLowerInvariant()
+            $leaf = $p.Substring($p.LastIndexOf('/') + 1)
+            $p.EndsWith('.conf') -or $leaf -eq 'account.json' -or $leaf -eq 'credentials.dat' -or $leaf -eq 'session.conf' -or $leaf -eq 'token.dat'
+          })
+          if ($cred.Count -gt 0) { throw 'hot update manifest contains credential-like files' }
+          foreach ($requiredPayload in @('PiaConfig.dll', 'PiaConfig.exe')) {
+            if (-not (Test-Path -LiteralPath (Join-Path (Join-Path $hotDir 'files') $requiredPayload))) { throw ('required hot update payload missing: ' + $requiredPayload) }
+          }
+          $manifest = [ordered]@{
+            manifest_version = 1
+            app_version = [string]$setupInfo.version
+            commit_sha = [string]$env:HOT_UPDATE_COMMIT
+            run_id = [string]$env:HOT_UPDATE_RUN_ID
+            run_number = [int]$env:HOT_UPDATE_RUN_NUMBER
+            built_at_utc = (Get-Date).ToUniversalTime().ToString('o')
+            setup_sha256 = [string]$setupInfo.setup_sha256
+            setup_size_bytes = [int64]$setupInfo.setup_size_bytes
+            files = @($files)
+          }
+          [System.IO.File]::WriteAllText((Join-Path $hotDir 'manifest.json'), ($manifest | ConvertTo-Json -Depth 10), (New-Object System.Text.UTF8Encoding($false)))
+          Add-Type -AssemblyName System.IO.Compression
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zipPath = Join-Path $out 'PiaConfig-HotUpdate.zip'
+          if (Test-Path -LiteralPath $zipPath) { Remove-Item -LiteralPath $zipPath -Force }
+          $zip = [System.IO.Compression.ZipFile]::Open($zipPath, [System.IO.Compression.ZipArchiveMode]::Create)
+          try {
+            [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, (Join-Path $hotDir 'manifest.json'), 'manifest.json', [System.IO.Compression.CompressionLevel]::Optimal) | Out-Null
+            foreach ($entry in @($files | Where-Object { $_.in_payload -eq $true })) {
+              $src = Join-Path (Join-Path $hotDir 'files') (([string]$entry.path).Replace('/', '\'))
+              [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $src, ('files/' + [string]$entry.path), [System.IO.Compression.CompressionLevel]::Optimal) | Out-Null
+            }
+          } finally {
+            $zip.Dispose()
+          }
+          $zipInfo = Get-Item -LiteralPath $zipPath
+          $zipSha = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          Write-Host ("hot_update_zip_bytes=" + $zipInfo.Length)
+          Write-Host ("hot_update_zip_sha256=" + $zipSha)
+          Write-Host ("hot_update_payload_files=" + @($files | Where-Object { $_.in_payload -eq $true }).Count)
+          Write-Host ("hot_update_manifest_files=" + $files.Count)
+          if ($zipInfo.Length -ge 2621440) { throw ("hot update zip is too large: " + $zipInfo.Length + " bytes (expected under 2.5 MiB)") }
+      - name: Upload hot update artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PiaConfig-HotUpdate
+          path: ${{ runner.temp }}/setup/out/PiaConfig-HotUpdate.zip
+          if-no-files-found: error
+          retention-days: 7
 
   smoke:
     needs: build
@@ -107,10 +190,20 @@ jobs:
         with:
           name: PiaConfig-Setup
           path: ${{ runner.temp }}/artifact
-      - name: Install/uninstall smoke on clean runner
+      - uses: actions/download-artifact@v4
+        with:
+          name: PiaConfig-HotUpdate
+          path: ${{ runner.temp }}/hot-update
+      - name: Install/uninstall and hot update smoke on clean runner
         shell: pwsh
         run: |
           $art = Join-Path $env:RUNNER_TEMP 'artifact'
+          $hot = Join-Path $env:RUNNER_TEMP 'hot-update'
+          $hotZip = @(Get-ChildItem -LiteralPath $hot -Recurse -File -Filter 'PiaConfig-HotUpdate*.zip' -ErrorAction SilentlyContinue) | Select-Object -First 1
+          if (-not $hotZip) { throw 'PiaConfig-HotUpdate zip was not found in the artifact' }
+          Write-Host ("hot_update_smoke_zip_bytes=" + $hotZip.Length)
+          Write-Host ("hot_update_smoke_zip_sha256=" + (Get-FileHash -LiteralPath $hotZip.FullName -Algorithm SHA256).Hash.ToLowerInvariant())
+          if ($hotZip.Length -ge 2621440) { throw ("PiaConfig-HotUpdate zip is too large: " + $hotZip.Length) }
           $results = Join-Path $env:RUNNER_TEMP 'setup-results\smoke.json'
-          & desktop/setup/installer-test.ps1 -SetupPath (Join-Path $art 'Setup.exe') -BuildInfoPath (Join-Path $art 'setup-artifact.json') -ResultsPath $results
+          & desktop/setup/installer-test.ps1 -SetupPath (Join-Path $art 'Setup.exe') -BuildInfoPath (Join-Path $art 'setup-artifact.json') -ResultsPath $results -HotUpdateZipPath $hotZip.FullName
           if ($LASTEXITCODE -ne 0) { exit 1 }

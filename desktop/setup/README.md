@@ -94,3 +94,28 @@ desktop/setup/build-setup.ps1 -PublishDir C:\work\setup\publish -OutputDir C:\wo
   keeping data, reinstall preserving data, uninstall closing the running tray and deleting data.
 - The interactive uninstall data question is not clicked by the automated tests; the silent
   default (keep) and `/DELETEDATA=1` paths are what CI exercises.
+
+## Hot update
+
+`desktop-setup-build.yml` also uploads a small `PiaConfig-HotUpdate` artifact (7-day retention,
+usually under 2.5 MiB) built from the same publish directory as `Setup.exe`. The zip contains
+`manifest.json` (app version, commit, run id, Setup.exe hash, and the hashes of every publish file)
+and `files/` with only the app files (`PiaConfig.dll`, `PiaConfig.exe`, `PiaConfig.deps.json`,
+`PiaConfig.runtimeconfig.json`, `GUIDE.md`, `ca.rsa.4096.crt` when present).
+
+- Download `PiaConfig-HotUpdate.zip` from the workflow run artifact (or from the pre-release assets).
+- Drag the zip file onto `desktop/tools/Update-PiaConfig.cmd` (or run it and pass the zip path).
+  The cmd self-elevates once with UAC.
+- The updater validates the manifest and payload hashes, checks that every non-payload publish
+  file in the current installation still has the same hash, disconnects the tunnel safely if it is
+  active, stops the tray app, backs up the replaced files under
+  `%ProgramData%\PiaConfig\hot-update-backup\`, copies only changed files, verifies the destination
+  hashes, and restarts `PiaConfig.exe` normally (unless `-NoRestart`). If a copy fails halfway, the
+  backup is restored automatically. `-DryRun` only validates and lists the files that would change;
+  `-Rollback` restores the latest backup. Logs go to
+  `%ProgramData%\PiaConfig\logs\hot-update.log`.
+- Exit codes: 0 applied, 2 already up to date, 3 install structure changed (use `Setup.exe` from
+  the same run), 4 tunnel cleanup incomplete, 5 manifest/hash or other error.
+- Install `Setup.exe` instead when exit code 3 appears (for example after a .NET runtime, native
+  binary or package layout change) or after a fresh install.
+- PowerShell 5.1 compatible; no Git or extra modules are required on the target machine.

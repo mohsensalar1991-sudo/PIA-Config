@@ -1,6 +1,6 @@
 ; PiaConfig Setup (Inno Setup 6). Built by desktop/setup/build-setup.ps1.
 #ifndef AppVersion
-  #define AppVersion "2.1.0"
+  #define AppVersion "2.1.1"
 #endif
 #ifndef PublishDir
   #define PublishDir "publish"

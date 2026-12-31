@@ -4,10 +4,12 @@
 param(
     [Parameter(Mandatory = $true)][string]$SetupPath,
     [Parameter(Mandatory = $true)][string]$BuildInfoPath,
-    [Parameter(Mandatory = $true)][string]$ResultsPath
+    [Parameter(Mandatory = $true)][string]$ResultsPath,
+    [string]$HotUpdateZipPath = ''
 )
 
 $ErrorActionPreference = 'Stop'
+$repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $setupFull = (Resolve-Path -LiteralPath $SetupPath).Path
 $buildInfo = Get-Content -LiteralPath $BuildInfoPath -Raw | ConvertFrom-Json
 $version = [string]$buildInfo.version
@@ -76,6 +78,32 @@ $res = [ordered]@{
         uninstall_only_watchdog_state_ok = $false
         delete_data_removed = $false
         final_clean = $false
+        errors = @()
+    }
+    hot_update = [ordered]@{
+        status = 'not_run'
+        zip_path = ''
+        zip_size_bytes = 0
+        zip_sha256 = ''
+        app_version = ''
+        commit_sha = ''
+        run_id = ''
+        negative_exit_code = -1
+        negative_no_changes = $false
+        dry_run_exit_code = -1
+        dry_run_no_changes = $false
+        rollback_on_copy_error_exit_code = -1
+        rollback_on_copy_error_restored = $false
+        apply_exit_code = -1
+        applied_hashes_match = $false
+        backup_created = $false
+        app_runs_after_update = $false
+        rollback_exit_code = -1
+        rollback_restored = $false
+        reapply_exit_code = -1
+        reapply_hashes_match = $false
+        already_current_exit_code = -1
+        log_written = $false
         errors = @()
     }
     phase02c = $phase02c
@@ -203,6 +231,101 @@ function Get-InstalledFileHashes([string]$dir, $expectedMap) {
         if ($got -ne [string]$expectedMap.$name) { $ok = $false }
     }
     return $ok
+}
+
+function Get-HotUpdateManifest([string]$ZipPath) {
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zip = [System.IO.Compression.ZipFile]::OpenRead($ZipPath)
+    try {
+        $entry = $zip.GetEntry('manifest.json')
+        if ($null -eq $entry) { throw 'manifest.json is missing in hot update zip' }
+        $ms = New-Object System.IO.MemoryStream
+        $stream = $entry.Open()
+        try { $stream.CopyTo($ms) } finally { $stream.Dispose() }
+        return ([System.Text.Encoding]::UTF8.GetString($ms.ToArray()) | ConvertFrom-Json)
+    } finally {
+        $zip.Dispose()
+    }
+}
+
+function New-NegativeHotUpdateZip([string]$SourceZip, [string]$TargetZip, [string]$FileName) {
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    if (Test-Path -LiteralPath $TargetZip) { Remove-Item -LiteralPath $TargetZip -Force }
+    $src = [System.IO.Compression.ZipFile]::OpenRead($SourceZip)
+    try {
+        $dst = [System.IO.Compression.ZipFile]::Open($TargetZip, [System.IO.Compression.ZipArchiveMode]::Create)
+        try {
+            foreach ($entry in $src.Entries) {
+                if ($entry.FullName -eq 'manifest.json') {
+                    $ms = New-Object System.IO.MemoryStream
+                    $inStream = $entry.Open()
+                    try { $inStream.CopyTo($ms) } finally { $inStream.Dispose() }
+                    $manifest = ([System.Text.Encoding]::UTF8.GetString($ms.ToArray()) | ConvertFrom-Json)
+                    $changed = $false
+                    foreach ($f in @($manifest.files)) {
+                        if ([string]$f.path -ieq $FileName) {
+                            $f.sha256 = ('0' * 64)
+                            $changed = $true
+                        }
+                    }
+                    if (-not $changed) { throw ('manifest file not found: ' + $FileName) }
+                    $newText = $manifest | ConvertTo-Json -Depth 10
+                    $newBytes = (New-Object System.Text.UTF8Encoding($false)).GetBytes($newText)
+                    $outEntry = $dst.CreateEntry('manifest.json', [System.IO.Compression.CompressionLevel]::Optimal)
+                    $outStream = $outEntry.Open()
+                    try { $outStream.Write($newBytes, 0, $newBytes.Length) } finally { $outStream.Dispose() }
+                } else {
+                    $outEntry = $dst.CreateEntry([string]$entry.FullName, [System.IO.Compression.CompressionLevel]::Optimal)
+                    $inStream = $entry.Open()
+                    $outStream = $outEntry.Open()
+                    try { $inStream.CopyTo($outStream) } finally { $outStream.Dispose(); $inStream.Dispose() }
+                }
+            }
+        } finally {
+            $dst.Dispose()
+        }
+    } finally {
+        $src.Dispose()
+    }
+}
+
+function Invoke-HotUpdateTool([string[]]$extraArgs) {
+    $tool = Join-Path $repoRoot 'desktop\tools\Update-PiaConfig.ps1'
+    $winPs = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $args = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $tool) + $extraArgs
+    return Invoke-Process $winPs $args 180
+}
+
+function Get-ManifestInstalledHashes([string]$dir, $manifest) {
+    $map = @{}
+    foreach ($f in @($manifest.files)) {
+        $rel = [string]$f.path
+        $p = Join-Path $dir ($rel.Replace('/', '\'))
+        $key = $rel.ToLowerInvariant()
+        if (Test-Path -LiteralPath $p) {
+            $map[$key] = (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant()
+        } else {
+            $map[$key] = '<missing>'
+        }
+    }
+    return $map
+}
+
+function Get-ManifestExpectedHashes($manifest) {
+    $map = @{}
+    foreach ($f in @($manifest.files)) {
+        $map[([string]$f.path).ToLowerInvariant()] = ([string]$f.sha256).ToLowerInvariant()
+    }
+    return $map
+}
+
+function Test-HashMapsEqual($left, $right) {
+    if ($left.Count -ne $right.Count) { return $false }
+    foreach ($key in $left.Keys) {
+        if (-not $right.ContainsKey($key)) { return $false }
+        if ([string]$left[$key] -ne [string]$right[$key]) { return $false }
+    }
+    return $true
 }
 
 function Stop-AllAppProcesses {
@@ -449,6 +572,124 @@ try {
     $res.smoke.tray_startup_ok = $trayAlive
     Assert $trayAlive 'installed tray app exited early'
     Stop-AllAppProcesses
+
+    # ---- hot update package smoke (optional, supplied by CI workflow)
+    if (-not [string]::IsNullOrWhiteSpace($HotUpdateZipPath)) {
+        $hu = $res.smoke.hot_update
+        $hu.status = 'running'
+        try {
+            Assert (Test-Path -LiteralPath $HotUpdateZipPath) 'hot update zip was not found'
+            $hotZipFull = (Resolve-Path -LiteralPath $HotUpdateZipPath).Path
+            $hu.zip_path = $hotZipFull
+            $hu.zip_size_bytes = (Get-Item -LiteralPath $hotZipFull).Length
+            Assert ($hu.zip_size_bytes -lt 2621440) ('hot update zip exceeds 2.5 MiB: ' + $hu.zip_size_bytes)
+            $hu.zip_sha256 = (Get-FileHash -LiteralPath $hotZipFull -Algorithm SHA256).Hash.ToLowerInvariant()
+            Write-Host ('hot_update_zip_bytes=' + $hu.zip_size_bytes)
+            Write-Host ('hot_update_zip_sha256=' + $hu.zip_sha256)
+            $huManifest = Get-HotUpdateManifest $hotZipFull
+            $hu.app_version = [string]$huManifest.app_version
+            $hu.commit_sha = [string]$huManifest.commit_sha
+            $hu.run_id = [string]$huManifest.run_id
+            Assert ($hu.app_version -eq $version) ('hot update manifest version ' + $hu.app_version + ' does not match setup version ' + $version)
+            Assert ([string]$huManifest.setup_sha256 -eq $expectedSetupSha) 'hot update manifest setup hash does not match setup-artifact.json'
+            $payloadEntries = @($huManifest.files | Where-Object { $_.in_payload -eq $true })
+            Assert ($payloadEntries.Count -ge 2) 'hot update manifest has no payload files'
+            $expectedManifestHashes = Get-ManifestExpectedHashes $huManifest
+            $updateLog = Join-Path $dataDir 'logs\hot-update.log'
+
+            # Simulate an older install by modifying two payload files.
+            $perturb = @('GUIDE.md', 'PiaConfig.runtimeconfig.json')
+            foreach ($name in $perturb) {
+                $inPayload = $false
+                foreach ($f in $payloadEntries) { if ([string]$f.path -ieq $name) { $inPayload = $true } }
+                Assert $inPayload ('payload file missing from manifest: ' + $name)
+                $p = Join-Path $installDir $name
+                Assert (Test-Path -LiteralPath $p) ('installed file missing for perturbation: ' + $name)
+                [IO.File]::AppendAllText($p, "`r`n", $utf8)
+            }
+            $perturbedSnapshot = Get-ManifestInstalledHashes $installDir $huManifest
+            Assert (-not (Test-HashMapsEqual $expectedManifestHashes $perturbedSnapshot)) 'perturbation did not change installed files'
+
+            # Negative test: runtime file hash in manifest differs -> exit 3 and no file changes.
+            $negZip = Join-Path (Split-Path -Parent $ResultsPath) 'hot-update-negative.zip'
+            New-NegativeHotUpdateZip -SourceZip $hotZipFull -TargetZip $negZip -FileName 'PiaConfig.dll'
+            $beforeNeg = Get-ManifestInstalledHashes $installDir $huManifest
+            $negRun = Invoke-HotUpdateTool @('-ZipPath', $negZip, '-InstallDir', $installDir, '-NoRestart')
+            $hu.negative_exit_code = $negRun.exit
+            $afterNeg = Get-ManifestInstalledHashes $installDir $huManifest
+            $hu.negative_no_changes = Test-HashMapsEqual $beforeNeg $afterNeg
+            Assert ($negRun.exit -eq 3) ('hot update negative test expected exit 3, got ' + $negRun.exit + ': ' + $negRun.err)
+            Assert $hu.negative_no_changes 'hot update negative test changed installed files'
+
+            # DryRun must report the plan (exit 0 for pending changes) and change nothing.
+            $dryRun = Invoke-HotUpdateTool @('-ZipPath', $hotZipFull, '-InstallDir', $installDir, '-DryRun', '-NoRestart')
+            $hu.dry_run_exit_code = $dryRun.exit
+            $afterDry = Get-ManifestInstalledHashes $installDir $huManifest
+            $hu.dry_run_no_changes = Test-HashMapsEqual $perturbedSnapshot $afterDry
+            Assert ($dryRun.exit -eq 0) ('hot update DryRun expected exit 0, got ' + $dryRun.exit + ': ' + $dryRun.err)
+            Assert $hu.dry_run_no_changes 'hot update DryRun changed installed files'
+
+            # Automatic rollback when a copy fails halfway.
+            $env:PIACONFIG_HOTUPDATE_TEST_FAIL_AFTER_COPIES = '1'
+            try {
+                $failRun = Invoke-HotUpdateTool @('-ZipPath', $hotZipFull, '-InstallDir', $installDir, '-NoRestart')
+            } finally {
+                Remove-Item -Path 'Env:PIACONFIG_HOTUPDATE_TEST_FAIL_AFTER_COPIES' -ErrorAction SilentlyContinue
+            }
+            $hu.rollback_on_copy_error_exit_code = $failRun.exit
+            $afterFail = Get-ManifestInstalledHashes $installDir $huManifest
+            $hu.rollback_on_copy_error_restored = Test-HashMapsEqual $perturbedSnapshot $afterFail
+            Assert ($failRun.exit -ne 0) ('hot update copy failure test expected nonzero exit, got ' + $failRun.exit)
+            Assert $hu.rollback_on_copy_error_restored 'hot update did not restore files after a copy failure'
+
+            # Real apply; the updater restarts the app.
+            $backupRoot = Join-Path $dataDir 'hot-update-backup'
+            $backupsBefore = @(Get-ChildItem -LiteralPath $backupRoot -Directory -ErrorAction SilentlyContinue).Count
+            $applyRun = Invoke-HotUpdateTool @('-ZipPath', $hotZipFull, '-InstallDir', $installDir)
+            $hu.apply_exit_code = $applyRun.exit
+            Assert ($applyRun.exit -eq 0) ('hot update apply expected exit 0, got ' + $applyRun.exit + ': ' + $applyRun.err)
+            $afterApply = Get-ManifestInstalledHashes $installDir $huManifest
+            $hu.applied_hashes_match = Test-HashMapsEqual $expectedManifestHashes $afterApply
+            Assert $hu.applied_hashes_match 'installed files do not match the hot update manifest after apply'
+            $backupsAfter = @(Get-ChildItem -LiteralPath $backupRoot -Directory -ErrorAction SilentlyContinue)
+            $hu.backup_created = ($backupsAfter.Count -gt $backupsBefore)
+            Assert $hu.backup_created 'hot update did not create a backup directory'
+            $hu.log_written = (Test-Path -LiteralPath $updateLog) -and ((Get-Item -LiteralPath $updateLog).Length -gt 0)
+            Assert $hu.log_written 'hot-update.log was not written'
+            $appStarted = Wait-Until { @(Get-Process -Name 'PiaConfig' -ErrorAction SilentlyContinue).Count -gt 0 } 15
+            $appAlive = $false
+            if ($appStarted) {
+                Start-Sleep -Seconds 4
+                $appAlive = @(Get-Process -Name 'PiaConfig' -ErrorAction SilentlyContinue).Count -gt 0
+            }
+            $hu.app_runs_after_update = [bool]($appStarted -and $appAlive)
+            Assert $hu.app_runs_after_update 'PiaConfig did not run after the hot update'
+            Stop-AllAppProcesses
+
+            # Rollback restores the previous backed-up files, then re-apply brings the manifest state back.
+            $rollbackRun = Invoke-HotUpdateTool @('-Rollback', '-InstallDir', $installDir, '-NoRestart')
+            $hu.rollback_exit_code = $rollbackRun.exit
+            Assert ($rollbackRun.exit -eq 0) ('hot update rollback expected exit 0, got ' + $rollbackRun.exit + ': ' + $rollbackRun.err)
+            $afterRollback = Get-ManifestInstalledHashes $installDir $huManifest
+            $hu.rollback_restored = Test-HashMapsEqual $perturbedSnapshot $afterRollback
+            Assert $hu.rollback_restored 'hot update rollback did not restore the previous files'
+            $reapplyRun = Invoke-HotUpdateTool @('-ZipPath', $hotZipFull, '-InstallDir', $installDir, '-NoRestart')
+            $hu.reapply_exit_code = $reapplyRun.exit
+            Assert ($reapplyRun.exit -eq 0) ('hot update re-apply expected exit 0, got ' + $reapplyRun.exit + ': ' + $reapplyRun.err)
+            $afterReapply = Get-ManifestInstalledHashes $installDir $huManifest
+            $hu.reapply_hashes_match = Test-HashMapsEqual $expectedManifestHashes $afterReapply
+            Assert $hu.reapply_hashes_match 'installed files do not match the manifest after hot update re-apply'
+            $alreadyRun = Invoke-HotUpdateTool @('-ZipPath', $hotZipFull, '-InstallDir', $installDir, '-NoRestart')
+            $hu.already_current_exit_code = $alreadyRun.exit
+            Assert ($alreadyRun.exit -eq 2) ('hot update already-current expected exit 2, got ' + $alreadyRun.exit)
+            $hu.status = 'passed'
+            $res.smoke['hot_update_ok'] = $true
+        } catch {
+            $hu.status = 'failed'
+            $hu.errors += $_.Exception.Message
+            throw
+        }
+    }
 
     # ---- upgrade over existing install when only watchdog-state.json remains
     New-Item -ItemType Directory -Path $dataDir -Force | Out-Null
