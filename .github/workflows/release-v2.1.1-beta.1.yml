@@ -79,6 +79,15 @@ jobs:
           print('hot_sha=' + hot_sha)
           print('hot_size=' + str(hot_size))
           PY
+      - name: Debug release permissions
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          gh api "repos/${REPO}/actions/permissions/workflow" || true
+          gh api "repos/${REPO}" --jq '.permissions' || true
+          gh api "repos/${REPO}/tags/protection" || true
       - name: Create v2.1.1-beta.1 pre-release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
