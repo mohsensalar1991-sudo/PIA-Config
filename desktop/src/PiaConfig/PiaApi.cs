@@ -16,10 +16,12 @@ namespace PiaConfig;
 public sealed class PiaStepException : Exception
 {
     public string Code { get; }
+    public bool RateLimited { get; }
 
-    public PiaStepException(string code, string message, Exception? inner = null) : base(message, inner)
+    public PiaStepException(string code, string message, Exception? inner = null, bool rateLimited = false) : base(message, inner)
     {
         Code = code;
+        RateLimited = rateLimited;
     }
 }
 
@@ -115,15 +117,15 @@ public static class PiaApi
 
     private sealed record TokenCandidate(string Label, TokenCandidateKind Kind, string Host, string? Cn = null);
 
-    private sealed record TokenAttempt(string? Token, bool InvalidCredentials, bool Canceled, string Error, Exception? ErrorException)
+    private sealed record TokenAttempt(string? Token, bool InvalidCredentials, bool Canceled, string Error, Exception? ErrorException, bool RateLimited = false)
     {
         public static TokenAttempt Ok(string token) => new(token, false, false, "", null);
         public static TokenAttempt AuthFailed(string error, Exception? ex = null) => new(null, true, false, error, ex);
-        public static TokenAttempt Failed(string error, Exception? ex = null) => new(null, false, false, error, ex);
+        public static TokenAttempt Failed(string error, Exception? ex = null, bool rateLimited = false) => new(null, false, false, error, ex, rateLimited);
         public static TokenAttempt IsCanceled() => new(null, false, true, "", null);
     }
 
-    private sealed record MetaTokenResult(string? Token, bool InvalidCredentials, int Status, string Error);
+    private sealed record MetaTokenResult(string? Token, bool InvalidCredentials, int Status, string Error, bool RateLimited = false);
 
     private static List<TokenCandidate> BuildTokenCandidates()
     {
@@ -176,6 +178,7 @@ public static class PiaApi
     public static async Task<string> GetTokenAsync(string username, string password, CancellationToken ct = default)
     {
         Exception? lastException = null;
+        bool lastRateLimited = false;
         for (int round = 1; round <= 3; round++)
         {
             if (ct.IsCancellationRequested) break;
@@ -186,12 +189,14 @@ public static class PiaApi
                 throw new PiaStepException("PC-2003", "invalid username or password", result.ErrorException);
             }
             lastException = result.ErrorException ?? lastException;
+            lastRateLimited = result.RateLimited;
             if (round < 3)
             {
-                AppLog.Warn("PC-2003", "all token endpoints failed; retrying (" + (round + 1).ToString(CultureInfo.InvariantCulture) + "/3)");
+                AppLog.Warn("PC-2003", "all token endpoints failed" + (result.RateLimited ? " (rate limited)" : "") + "; retrying (" + (round + 1).ToString(CultureInfo.InvariantCulture) + "/3)");
+                int delayMs = result.RateLimited ? 2000 * round : 1000;
                 try
                 {
-                    await Task.Delay(1000, ct).ConfigureAwait(false);
+                    await Task.Delay(delayMs, ct).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException)
                 {
@@ -203,11 +208,17 @@ public static class PiaApi
         {
             throw new PiaStepException("PC-2003", "token request cancelled", lastException);
         }
-        AppLog.Warn("PC-2003", "token request failed on all endpoints after retry");
-        throw new PiaStepException("PC-2003", "token request failed on all endpoints", lastException);
+        AppLog.Warn("PC-2003", lastRateLimited
+            ? "token request failed on all endpoints: rate limited"
+            : "token request failed on all endpoints after retry");
+        throw new PiaStepException(
+            "PC-2003",
+            lastRateLimited ? "token request failed: rate limited on all endpoints" : "token request failed on all endpoints",
+            lastException,
+            rateLimited: lastRateLimited);
     }
 
-    private sealed record TokenRoundResult(string? Token, bool InvalidCredentials, Exception? ErrorException);
+    private sealed record TokenRoundResult(string? Token, bool InvalidCredentials, Exception? ErrorException, bool RateLimited = false);
 
     private static async Task<TokenRoundResult> TokenRoundAsync(string username, string password, CancellationToken ct)
     {
@@ -220,6 +231,8 @@ public static class PiaApi
             pending.Add((candidate, RunTokenCandidateAsync(candidate, username, password, raceCts.Token)));
         }
         Exception? lastException = null;
+        bool anyFailure = false;
+        bool allRateLimited = true;
         while (pending.Count > 0)
         {
             var finished = await Task.WhenAny(pending.Select(p => (Task)p.Task)).ConfigureAwait(false);
@@ -241,10 +254,12 @@ public static class PiaApi
                 AppLog.Warn("PC-2003", "token endpoint rejected credentials via " + candidate.Label);
                 return new TokenRoundResult(null, true, attempt.ErrorException);
             }
+            anyFailure = true;
+            if (!attempt.RateLimited) allRateLimited = false;
             lastException = attempt.ErrorException ?? lastException;
             AppLog.Warn("PC-2003", "token request failed via " + candidate.Label + ": " + attempt.Error);
         }
-        return new TokenRoundResult(null, false, lastException);
+        return new TokenRoundResult(null, false, lastException, anyFailure && allRateLimited);
     }
 
     private static async Task<TokenAttempt> RunTokenCandidateAsync(TokenCandidate candidate, string username, string password, CancellationToken ct)
@@ -292,7 +307,7 @@ public static class PiaApi
                 return token is null ? TokenAttempt.Failed("token missing in response") : TokenAttempt.Ok(token);
             }
             if (status == 401 || status == 403) return TokenAttempt.AuthFailed("HTTP " + status.ToString(CultureInfo.InvariantCulture));
-            if (status == 429) return TokenAttempt.Failed("HTTP 429 (rate limited)");
+            if (status == 429) return TokenAttempt.Failed("HTTP 429 (rate limited)", rateLimited: true);
             return TokenAttempt.Failed("HTTP " + status.ToString(CultureInfo.InvariantCulture));
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -369,6 +384,7 @@ public static class PiaApi
                 var result = await MetaTokenPostAsync(ip, port, cn, username, password, attemptCts.Token).ConfigureAwait(false);
                 if (result.Token is not null) return TokenAttempt.Ok(result.Token);
                 if (result.InvalidCredentials) return TokenAttempt.AuthFailed("HTTP " + result.Status.ToString(CultureInfo.InvariantCulture));
+                if (result.RateLimited) return TokenAttempt.Failed("HTTP 429 (rate limited)", rateLimited: true);
                 errors.Add(":" + port.ToString(CultureInfo.InvariantCulture) + " " + result.Error);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -469,7 +485,7 @@ public static class PiaApi
         {
             return new MetaTokenResult(null, true, status, "HTTP " + status.ToString(CultureInfo.InvariantCulture));
         }
-        if (status == 429) return new MetaTokenResult(null, false, status, "HTTP 429 (rate limited)");
+        if (status == 429) return new MetaTokenResult(null, false, status, "HTTP 429 (rate limited)", true);
         return new MetaTokenResult(null, false, status, "HTTP " + status.ToString(CultureInfo.InvariantCulture));
     }
 

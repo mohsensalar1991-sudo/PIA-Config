@@ -216,6 +216,7 @@
 | `MiniCardLayout.cs` | چیدمان کارت ها | تعریف کارت ها، ترتیب/نمایش و ارتفاع تخمینی | `SettingsStore` |
 | `ServerPanel.cs` | ViewModel/سرویس سرورها | فهرست مجازی/درختی، فیلتر کشور/وضعیت/علاقه مندی/سریع/Stream+/اخیر، مرتب سازی، تست سلامت/سرعت، ویرایش ردیف | `ServerHealth`, `HealthTester`, `SpeedTester`, `PiaApi`, `MainLogic` |
 | `AccountPanel.cs` | صفحه حساب | ورود با رمز یا نشست PIA، وضعیت/تمدید/خروج، پیام های غیرفعال | `CredentialStore`, `PiaSession`, `PiaClientSession`, `TokenStore` |
+| `SessionRenewal.cs` | تمدید خودکار توکن | سیاست آستانه ۱۸ ساعت و backoff 429، منطق مشترک تمدید دستی/پس زمینه و سریال سازی با mutex عملیات | `AccountPanelService`, `TokenStore`, `PiaSession`, `PiaClientSession`, `NamedMutexGuard` |
 | `EventsPanel.cs` | صفحه رویدادها | صفحه بندی/کپی/حذف رویدادهای مهم | `ImportantEvents`, `AppLog` |
 | `SettingsPanel.cs` | صفحه تنظیمات | تب های ظاهر/کارت ها، اتصال، Bypass، عمومی، مصرف، داده، درباره؛ پرچم ها و ذخیره | `SettingsStore`, `UsageStats`, `DataMaintenance`, `UpdateChecker`, `StartupTaskManager` |
 | `ServerColumns.cs` | تعریف ستون ها | عرض/ترتیب مشترک ستون های سرور برای XAML و تست | — |
@@ -241,7 +242,7 @@
 | `DnsProbe.cs` | بررسی DNS | پرس و جوی مستقیم UDP به DNSهای تونل با تلاش و تشخیص خطا | — |
 | `ProbeDiagnostics.cs` | خلاصه probe | متن خلاصه خطاهای probe/DNS برای لاگ | — |
 | `HttpFactory.cs` | HTTP | ساخت HttpClient با ترجیح IPv4 و fallback پراکسی سیستم | — |
-| `PiaApi.cs` | API پیا | serverlist v7، توکن، کلید AWG، بررسی گواهی/CA و cn، کش فهرست | `HttpFactory`, `ServerListCache`, `ca.rsa.4096.crt` |
+| `PiaApi.cs` | API پیا | serverlist v7، توکن (با تشخیص 429/rate limit و backoff)، کلید AWG، بررسی گواهی/CA و cn، کش فهرست | `HttpFactory`, `ServerListCache`, `ca.rsa.4096.crt` |
 | `PiaSession.cs` | نشست و توکن | گرفتن توکن PIA و کش رمزنگاری شده 20 ساعته (TokenStore) | DPAPI |
 | `PiaClientSession.cs` | نشست کلاینت PIA | خواندن `account.json` کلاینت PIA نصب شده | `Program Files\Private Internet Access` |
 | `CredentialStore.cs` | اعتبارنامه | ذخیره/خواندن/پاک کردن نام کاربری و رمز با DPAPI | `Dpapi`, `AppPaths` |

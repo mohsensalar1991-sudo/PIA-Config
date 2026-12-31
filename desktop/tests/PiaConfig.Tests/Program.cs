@@ -96,6 +96,7 @@ internal static class Program
         TestServerPanel();
         TestPanelPages();
         TestSessionRenewal();
+        TestAutoTokenRenewal();
         TestMiniHomeWindow();
         TestMiniHomeWindowBehaviors();
         RunServerListPerformanceBenchmark();
@@ -7349,6 +7350,141 @@ internal static class Program
             {
             }
         }
+    }
+
+    private static void TestAutoTokenRenewal()
+    {
+        var now = new DateTimeOffset(2026, 1, 2, 12, 0, 0, TimeSpan.Zero);
+        Check(TokenRenewalPolicy.NeedsAutoRenew(null, now) &&
+              TokenRenewalPolicy.NeedsAutoRenew(now.AddHours(-18).AddSeconds(-1), now) &&
+              !TokenRenewalPolicy.NeedsAutoRenew(now.AddHours(-18), now) &&
+              !TokenRenewalPolicy.NeedsAutoRenew(now.AddHours(-17), now) &&
+              !TokenRenewalPolicy.NeedsAutoRenew(now.AddHours(1), now) &&
+              TokenRenewalPolicy.AutoRenewAge == TimeSpan.FromHours(18),
+            "TokenRenewalPolicy renews only a missing token or one older than 18 hours");
+
+        Check(TokenRenewalPolicy.NextInterval(false, 5) == TimeSpan.FromHours(1) &&
+              TokenRenewalPolicy.NextInterval(true, 1) == TimeSpan.FromMinutes(5) &&
+              TokenRenewalPolicy.NextInterval(true, 2) == TimeSpan.FromMinutes(10) &&
+              TokenRenewalPolicy.NextInterval(true, 3) == TimeSpan.FromMinutes(20) &&
+              TokenRenewalPolicy.NextInterval(true, 4) == TimeSpan.FromMinutes(40) &&
+              TokenRenewalPolicy.NextInterval(true, 5) == TimeSpan.FromMinutes(60) &&
+              TokenRenewalPolicy.NextInterval(true, 0) == TimeSpan.FromMinutes(5) &&
+              TokenRenewalPolicy.NextInterval(true, 12) == TimeSpan.FromMinutes(60),
+            "TokenRenewalPolicy backs off exponentially on 429 up to 60 minutes");
+
+        var skipped = SessionRenewalService.RenewAsync(
+            null, _ => null, (_, _) => true, _ => true,
+            (_, _) => Task.FromResult("never")).GetAwaiter().GetResult();
+        Check(skipped.Outcome == SessionRenewalOutcome.Skipped,
+            "SessionRenewalService skips renewal without credentials");
+
+        bool fetched = false;
+        var guidance = SessionRenewalService.RenewAsync(
+            new Credentials("user1", ""),
+            _ => null,
+            (_, _) => true, _ => true,
+            (_, _) => { fetched = true; return Task.FromResult("token"); }).GetAwaiter().GetResult();
+        Check(guidance.Outcome == SessionRenewalOutcome.NeedsGuidance &&
+              guidance.Plan == AccountPanelService.AccountRenewalPlan.NoPasswordNoClientSession &&
+              guidance.GuidanceMessage == AccountPanelService.RenewNoPasswordMessage && !fetched,
+            "SessionRenewalService shows account-page guidance when no password and no PIA client session");
+
+        var mismatch = SessionRenewalService.RenewAsync(
+            new Credentials("user1", ""),
+            _ => new PiaClientSession.SessionInfo("other", "client-token"),
+            (_, _) => true, _ => true,
+            (_, _) => Task.FromResult("token")).GetAwaiter().GetResult();
+        Check(mismatch.Outcome == SessionRenewalOutcome.NeedsGuidance &&
+              mismatch.Plan == AccountPanelService.AccountRenewalPlan.ClientSessionMismatch &&
+              mismatch.GuidanceMessage == AccountPanelService.RenewClientMismatchMessage,
+            "SessionRenewalService shows guidance when the PIA client session belongs to another account");
+
+        string savedUser = "", savedToken = "", savedSession = "";
+        bool clientFetch = false;
+        var client = SessionRenewalService.RenewAsync(
+            new Credentials("user1", ""),
+            _ => new PiaClientSession.SessionInfo("User1", "client-token"),
+            (u, t) => { savedUser = u; savedToken = t; return true; },
+            u => { savedSession = u; return true; },
+            (_, _) => { clientFetch = true; return Task.FromResult("token"); }).GetAwaiter().GetResult();
+        Check(client.Outcome == SessionRenewalOutcome.Renewed &&
+              client.Plan == AccountPanelService.AccountRenewalPlan.ClientSession &&
+              savedUser == "User1" && savedToken == "client-token" && savedSession == "User1" && !clientFetch,
+            "SessionRenewalService renews from the matching PIA client session without a network request");
+
+        string fetchUser = "", fetchPass = "";
+        var passwordRenew = SessionRenewalService.RenewAsync(
+            new Credentials("user1", "pass1"),
+            _ => new PiaClientSession.SessionInfo("user1", "client-token"),
+            (_, _) => true, _ => true,
+            (u, p) => { fetchUser = u; fetchPass = p; return Task.FromResult("secret-token-value"); }).GetAwaiter().GetResult();
+        Check(passwordRenew.Outcome == SessionRenewalOutcome.Renewed &&
+              passwordRenew.Plan == AccountPanelService.AccountRenewalPlan.Password &&
+              fetchUser == "user1" && fetchPass == "pass1" &&
+              !passwordRenew.ToString().Contains("secret-token-value"),
+            "SessionRenewalService renews with the stored password and keeps the token out of the result");
+
+        var rateLimited = SessionRenewalService.RenewAsync(
+            new Credentials("user1", "pass1"),
+            _ => null, (_, _) => true, _ => true,
+            (_, _) => Task.FromException<string>(new PiaStepException("PC-2003", "token request failed: rate limited on all endpoints", null, rateLimited: true)))
+            .GetAwaiter().GetResult();
+        var failed = SessionRenewalService.RenewAsync(
+            new Credentials("user1", "pass1"),
+            _ => null, (_, _) => true, _ => true,
+            (_, _) => Task.FromException<string>(new PiaStepException("PC-2003", "token request failed on all endpoints")))
+            .GetAwaiter().GetResult();
+        var genericFailure = SessionRenewalService.RenewAsync(
+            new Credentials("user1", "pass1"),
+            _ => null, (_, _) => true, _ => true,
+            (_, _) => Task.FromException<string>(new InvalidOperationException("boom")))
+            .GetAwaiter().GetResult();
+        Check(rateLimited.Outcome == SessionRenewalOutcome.RateLimited && rateLimited.ErrorCode == "PC-2003" &&
+              failed.Outcome == SessionRenewalOutcome.Failed && failed.ErrorCode == "PC-2003" &&
+              genericFailure.Outcome == SessionRenewalOutcome.Failed && genericFailure.ErrorCode == "PC-8100" &&
+              UserMessages.LoginFailure(new PiaStepException("PC-2003", "token request failed: rate limited on all endpoints", null, rateLimited: true)).Contains("محدود") &&
+              new PiaStepException("PC-2003", "x").RateLimited == false,
+            "SessionRenewalService reports rate-limited, failed and generic failures separately");
+
+        var mutexBusy = SessionRenewalService.RenewCoordinatedAsync(
+            new Credentials("user1", "pass1"),
+            _ => null, (_, _) => true, _ => true,
+            (_, _) => Task.FromResult("token"),
+            waitForGate: false, operationMutexTimeoutMs: 100,
+            acquireOperationMutex: _ => null).GetAwaiter().GetResult();
+        Check(mutexBusy.Outcome == SessionRenewalOutcome.Busy,
+            "SessionRenewalService reports Busy when the operation mutex is held");
+
+        var started = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        async Task<string> SlowFetch(string u, string p)
+        {
+            started.TrySetResult(true);
+            await release.Task.ConfigureAwait(false);
+            return "token";
+        }
+        var first = SessionRenewalService.RenewCoordinatedAsync(
+            new Credentials("user1", "pass1"), _ => null, (_, _) => true, _ => true, SlowFetch,
+            waitForGate: false, operationMutexTimeoutMs: 100,
+            acquireOperationMutex: _ => new MemoryStream());
+        started.Task.GetAwaiter().GetResult();
+        var concurrentAuto = SessionRenewalService.RenewCoordinatedAsync(
+            new Credentials("user1", "pass1"), _ => null, (_, _) => true, _ => true, SlowFetch,
+            waitForGate: false, operationMutexTimeoutMs: 100,
+            acquireOperationMutex: _ => new MemoryStream());
+        var waitingManual = SessionRenewalService.RenewCoordinatedAsync(
+            new Credentials("user1", "pass1"), _ => null, (_, _) => true, _ => true,
+            (_, _) => Task.FromResult("token"),
+            waitForGate: true, operationMutexTimeoutMs: 100,
+            acquireOperationMutex: _ => new MemoryStream());
+        Check(concurrentAuto.GetAwaiter().GetResult().Outcome == SessionRenewalOutcome.Busy &&
+              !waitingManual.IsCompleted,
+            "SessionRenewalService serializes automatic and manual renewals");
+        release.TrySetResult(true);
+        Check(first.GetAwaiter().GetResult().Outcome == SessionRenewalOutcome.Renewed &&
+              waitingManual.GetAwaiter().GetResult().Outcome == SessionRenewalOutcome.Renewed,
+            "SessionRenewalService completes the queued manual renewal after the background renewal");
     }
 
     private static void TestMiniHomeWindow()

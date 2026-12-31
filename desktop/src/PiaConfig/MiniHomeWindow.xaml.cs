@@ -46,6 +46,10 @@ public partial class MiniHomeWindow : Window
     private readonly DispatcherTimer _timer;
     private readonly DispatcherTimer _ipTimer;
     private readonly DispatcherTimer _layoutNoteTimer = new();
+    private readonly DispatcherTimer _autoRenewTimer = new();
+    private bool _autoRenewArmed;
+    private int _autoRenewRateLimitFailures;
+    private bool _windowClosed;
     private ServerHealthStore _healthStore;
     private List<ServerTarget> _allTargets = new();
     private Dictionary<string, string> _displayNames = new(StringComparer.OrdinalIgnoreCase);
@@ -238,6 +242,11 @@ public partial class MiniHomeWindow : Window
                 _settingsPanel.ClearNote();
             }
         };
+        _autoRenewTimer.Tick += async (_, _) =>
+        {
+            _autoRenewTimer.Stop();
+            await RunAutoTokenRenewalAsync();
+        };
 
         Loaded += async (_, _) =>
         {
@@ -246,6 +255,12 @@ public partial class MiniHomeWindow : Window
             StartupTiming.Mark("loadedRefreshView");
             UpdateTimersForVisibility();
             StartupTiming.Mark("loadedTimers");
+            if (_tray is not null && !_autoRenewArmed)
+            {
+                _autoRenewArmed = true;
+                _autoRenewTimer.Interval = TokenRenewalPolicy.InitialDelay;
+                _autoRenewTimer.Start();
+            }
             if (_tray is not null)
             {
                 await RefreshTargetsAsync();
@@ -275,9 +290,11 @@ public partial class MiniHomeWindow : Window
         Closing += OnWindowClosing;
         Closed += (_, _) =>
         {
+            _windowClosed = true;
             _timer.Stop();
             _ipTimer.Stop();
             _layoutNoteTimer.Stop();
+            _autoRenewTimer.Stop();
             CancelActiveTests();
             _viewModel.PropertyChanged -= ViewModel_PropertyChanged;
             _globalHotkey.Pressed -= ToggleConnectionFromHotkey;
@@ -1741,51 +1758,52 @@ public partial class MiniHomeWindow : Window
             SyncAccountPanel(DateTimeOffset.UtcNow);
             return;
         }
-        PiaClientSession.SessionInfo? clientSession = string.IsNullOrEmpty(credentials.Password)
-            ? PiaClientSession.TryRead(null, out _)
-            : null;
-        var plan = AccountPanelService.PlanRenewal(credentials.Username, credentials.Password, clientSession);
-        if (plan == AccountPanelService.AccountRenewalPlan.NoPasswordNoClientSession)
-        {
-            _accountPanel.SetMessage(AccountPanelService.RenewNoPasswordMessage, StatusTone.Accent);
-            return;
-        }
-        if (plan == AccountPanelService.AccountRenewalPlan.ClientSessionMismatch)
-        {
-            _accountPanel.SetMessage(AccountPanelService.RenewClientMismatchMessage, StatusTone.Accent);
-            return;
-        }
         _accountPanel.SetBusy(true);
         _accountPanel.SetMessage(AccountPanelService.RenewBusyMessage, StatusTone.Muted);
         try
         {
-            if (plan == AccountPanelService.AccountRenewalPlan.ClientSession)
+            var result = await SessionRenewalService.RenewCoordinatedAsync(
+                credentials,
+                _ => PiaClientSession.TryRead(null, out _),
+                (user, token) => { TokenStore.Save(user, token); return true; },
+                user => { CredentialStore.SaveSession(user); return true; },
+                (user, pass) => PiaSession.GetTokenAsync(user, pass, forceRefresh: true),
+                waitForGate: true,
+                operationMutexTimeoutMs: SessionRenewalService.ManualMutexTimeoutMs);
+            switch (result.Outcome)
             {
-                if (!AccountPanelService.ApplyClientSessionRenewal(
-                        credentials.Username, clientSession,
-                        (user, token) => TokenStore.Save(user, token),
-                        user => CredentialStore.SaveSession(user)))
-                {
-                    _accountPanel.SetMessage(AccountPanelService.RenewNoPasswordMessage, StatusTone.Accent);
-                    return;
-                }
-                AppLog.Info("PC-2010", "token refreshed from PIA client session");
+                case SessionRenewalOutcome.Renewed:
+                    AppLog.Info("PC-2010", result.Plan == AccountPanelService.AccountRenewalPlan.ClientSession
+                        ? "token refreshed from PIA client session"
+                        : "token refreshed");
+                    _accountPanel.SetMessage(AccountPanelService.RenewSuccessMessage, StatusTone.Success);
+                    break;
+                case SessionRenewalOutcome.NeedsGuidance:
+                    _accountPanel.SetMessage(result.GuidanceMessage, StatusTone.Accent);
+                    break;
+                case SessionRenewalOutcome.Busy:
+                    _accountPanel.SetMessage(AccountPanelService.RenewBusyOtherOperationMessage, StatusTone.Accent);
+                    break;
+                case SessionRenewalOutcome.Skipped:
+                    SyncAccountPanel(DateTimeOffset.UtcNow);
+                    break;
+                default:
+                    if (result.Error is PiaStepException step)
+                    {
+                        AppLog.Error("PC-2003", "session renew failed: " + step.Message + (step.RateLimited ? " (rate limited)" : ""));
+                        _accountPanel.SetMessage(AccountPanelService.RenewFailureMessage + " " + UserMessages.LoginFailure(step), StatusTone.Error);
+                    }
+                    else
+                    {
+                        AppLog.Error("PC-8100", "session renew failed: " + result.ErrorCode);
+                        _accountPanel.SetMessage(AccountPanelService.RenewFailureMessage, StatusTone.Error);
+                    }
+                    break;
             }
-            else
-            {
-                await PiaSession.GetTokenAsync(credentials.Username, credentials.Password, forceRefresh: true);
-                AppLog.Info("PC-2010", "token refreshed");
-            }
-            _accountPanel.SetMessage(AccountPanelService.RenewSuccessMessage, StatusTone.Success);
-        }
-        catch (PiaStepException ex)
-        {
-            AppLog.Error("PC-2003", "session renew failed: " + ex.Message);
-            _accountPanel.SetMessage(AccountPanelService.RenewFailureMessage + " " + UserMessages.LoginFailure(ex), StatusTone.Error);
         }
         catch (Exception ex)
         {
-            AppLog.Error("PC-8100", "session renew failed: " + ex.GetType().Name + ": " + ex.Message);
+            AppLog.Error("PC-8100", "session renew failed: " + ex.GetType().Name);
             _accountPanel.SetMessage(AccountPanelService.RenewFailureMessage, StatusTone.Error);
         }
         finally
@@ -1793,6 +1811,86 @@ public partial class MiniHomeWindow : Window
             _accountPanel.SetBusy(false);
             SyncAccountPanel(DateTimeOffset.UtcNow);
             RefreshView();
+        }
+    }
+
+    /// <summary>
+    /// Silent background renewal: runs after the window is shown and then hourly. It only renews a
+    /// missing or older-than-18h token, backs off on HTTP 429, and shares the renewal logic with
+    /// the manual button. Tokens and passwords are never written to the log.
+    /// </summary>
+    private async Task RunAutoTokenRenewalAsync()
+    {
+        if (_windowClosed) return;
+        TimeSpan next = TokenRenewalPolicy.HourlyInterval;
+        try
+        {
+            string? username = CredentialStore.LoadUsername();
+            if (string.IsNullOrWhiteSpace(username)) return;
+            var now = DateTimeOffset.UtcNow;
+            var obtained = TokenStore.TryGetObtainedAtUtc(username);
+            if (!TokenRenewalPolicy.NeedsAutoRenew(obtained, now)) return;
+            var credentials = CredentialStore.Load();
+            if (credentials is null || string.IsNullOrWhiteSpace(credentials.Username)) return;
+            var result = await SessionRenewalService.RenewCoordinatedAsync(
+                credentials,
+                _ => PiaClientSession.TryRead(null, out _),
+                (user, token) => { TokenStore.Save(user, token); return true; },
+                user => { CredentialStore.SaveSession(user); return true; },
+                (user, pass) => PiaSession.GetTokenAsync(user, pass, forceRefresh: true),
+                waitForGate: false,
+                operationMutexTimeoutMs: SessionRenewalService.AutoMutexTimeoutMs);
+            switch (result.Outcome)
+            {
+                case SessionRenewalOutcome.Renewed:
+                    _autoRenewRateLimitFailures = 0;
+                    AppLog.Info("PC-2010", result.Plan == AccountPanelService.AccountRenewalPlan.ClientSession
+                        ? "auto token renewal succeeded from PIA client session"
+                        : "auto token renewal succeeded");
+                    await Dispatcher.InvokeAsync(() =>
+                    {
+                        if (_windowClosed || _accountPanel.IsBusy) return;
+                        SyncAccountPanel(DateTimeOffset.UtcNow);
+                        RefreshView();
+                    });
+                    break;
+                case SessionRenewalOutcome.NeedsGuidance:
+                    _autoRenewRateLimitFailures = 0;
+                    AppLog.Info("PC-2010", "auto token renewal skipped: no stored password and no usable PIA client session");
+                    await Dispatcher.InvokeAsync(() =>
+                    {
+                        if (_windowClosed || _accountPanel.IsBusy) return;
+                        _accountPanel.SetMessage(result.GuidanceMessage, StatusTone.Accent);
+                    });
+                    break;
+                case SessionRenewalOutcome.RateLimited:
+                    _autoRenewRateLimitFailures = Math.Min(_autoRenewRateLimitFailures + 1, 100);
+                    next = TokenRenewalPolicy.NextInterval(rateLimited: true, _autoRenewRateLimitFailures);
+                    AppLog.Warn("PC-2010", "auto token renewal rate limited (attempt " +
+                                           _autoRenewRateLimitFailures.ToString(CultureInfo.InvariantCulture) +
+                                           "); next retry in " + ((int)next.TotalMinutes).ToString(CultureInfo.InvariantCulture) + " min");
+                    break;
+                case SessionRenewalOutcome.Busy:
+                    next = TokenRenewalPolicy.BusyRetryDelay;
+                    AppLog.Info("PC-2010", "auto token renewal deferred: another operation is in progress");
+                    break;
+                case SessionRenewalOutcome.Failed:
+                    _autoRenewRateLimitFailures = 0;
+                    AppLog.Warn("PC-2010", "auto token renewal failed (" + result.ErrorCode + ")");
+                    break;
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("PC-2010", "auto token renewal failed: " + ex.GetType().Name);
+        }
+        finally
+        {
+            if (!_windowClosed)
+            {
+                _autoRenewTimer.Interval = next;
+                _autoRenewTimer.Start();
+            }
         }
     }
 

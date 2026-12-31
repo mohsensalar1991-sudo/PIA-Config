@@ -59,6 +59,10 @@ public static class UserMessages
         {
             return "ورود ناموفق بود: نام کاربری یا رمز عبور نادرست است.";
         }
+        if (ex.RateLimited)
+        {
+            return "ورود ناموفق بود: سرور ورود PIA موقتا درخواست ها را محدود کرده است. چند دقیقه بعد دوباره تلاش کنید.";
+        }
         if (ex.Message.StartsWith("token request failed", StringComparison.OrdinalIgnoreCase))
         {
             return "ورود ناموفق بود: اتصال به سرورهای ورود PIA برقرار نشد. چند لحظه بعد دوباره تلاش کنید. جزییات در بخش رویدادها ثبت شد.";

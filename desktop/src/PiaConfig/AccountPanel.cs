@@ -23,6 +23,7 @@ public static class AccountPanelService
     public const string RenewNoPasswordMessage = "رمز عبور در برنامه ذخیره نشده و نشست از کلاینت PIA وارد شده است؛ برای بروزرسانی اعتبار، کلاینت رسمی PIA باید روی همین سیستم وارد باشد، وگرنه یک بار با نام کاربری و رمز وارد شوید.";
     public const string RenewClientMismatchMessage = "نشست کلاینت PIA روی این سیستم مربوط به حساب دیگری است و رمز عبور در برنامه ذخیره نشده؛ برای بروزرسانی اعتبار یک بار با نام کاربری و رمز وارد شوید.";
     public const string RenewFailureMessage = "بروزرسانی اعتبار ناموفق بود.";
+    public const string RenewBusyOtherOperationMessage = "عملیات دیگری در حال انجام است؛ چند لحظه بعد دوباره تلاش کنید.";
     public const string RenewButtonText = "بروزرسانی اعتبار";
     public const string RenewButtonToolTip = "بروزرسانی اعتبار نشست PIA";
     public const string SessionExpiredMessage = "اعتبار نشست منقضی شده است.";
