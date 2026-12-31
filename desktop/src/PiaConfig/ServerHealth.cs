@@ -315,6 +315,12 @@ public static class ServerHealthLogic
         return all.ToList();
     }
 
+    /// <summary>All resolvable favorite servers in favorite order (C4 quick favorites health test).</summary>
+    public static List<ServerTarget> SelectFavoriteTargets(IEnumerable<ServerTarget> all, IEnumerable<string>? favorites)
+    {
+        return MainLogic.ResolveHomeFavoriteTargets(all, favorites, int.MaxValue);
+    }
+
     private static ServerHealthRecord? GetRecord(IReadOnlyDictionary<string, ServerHealthRecord> records, string key)
     {
         return records.TryGetValue(key, out var record) ? record : null;

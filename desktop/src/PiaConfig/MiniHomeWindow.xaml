@@ -1294,12 +1294,13 @@
                     </Grid.ColumnDefinitions>
                     <TextBlock Grid.Column="0" Text="علاقه مندی ها · اتصال سریع" Style="{DynamicResource UiCaptionText}"
                                VerticalAlignment="Center"/>
-                    <Button Grid.Column="1" Content="تست پینگ"
+                    <Button x:Name="FavoritesTestButton" Grid.Column="1" Content="تست پینگ"
                             Style="{DynamicResource UiButtonGhost}"
                             Height="22" Padding="6,0" FontSize="10.5"
-                            IsEnabled="False"
-                            ToolTip="به زودی: تست سلامت علاقه مندی ها"
-                            ToolTipService.ShowOnDisabled="True"/>
+                            IsEnabled="{Binding HasFavoriteServers}"
+                            ToolTip="تست سلامت علاقه مندی ها"
+                            ToolTipService.ShowOnDisabled="True"
+                            Click="FavoritesHealthTest_Click"/>
                   </Grid>
                   <ItemsControl x:Name="FavoritesList" ItemsSource="{Binding FavoriteSlots}"
                                 ItemTemplate="{StaticResource FavoriteSlotTemplate}">

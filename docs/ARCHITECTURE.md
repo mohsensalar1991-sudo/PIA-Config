@@ -251,7 +251,7 @@
 | `Dpapi.cs` | رمزنگاری | رمزنگاری/رمزگشایی DPAPI | — |
 | `ConfigBuilder.cs` | کانفیگ AWG | ساخت متن کانفیگ با `Table = off` و پارامترهای سرور | `AwgKeyResponse` |
 | `X25519.cs` | رمزنگاری | تولید جفت کلید X25519 | — |
-| `ServerHealth.cs` | سلامت/سرعت سرور | مدل/ذخیره `server-health.json`، مرتب سازی/فیلتر، وضعیت تست | `AppPaths` |
+| `ServerHealth.cs` | سلامت/سرعت سرور | مدل/ذخیره `server-health.json`، مرتب سازی/فیلتر، وضعیت تست، انتخاب علاقه مندی ها برای تست سریع | `AppPaths`, `MainLogic` |
 | `HealthTester.cs` | تست سلامت | تست همزمان (4) از طریق `wireproxy-awg.exe` SOCKS5، پیشرفت/لغو | `Socks5Http`, `ConfigBuilder`, `PiaApi`, `ServerHealth` |
 | `SpeedTester.cs` | تست سرعت | دانلود/تست سرعت سرور متصل یا چندسروره با پیشرفت/لغو | `WireproxySpeedTester`, `ServerHealth` |
 | `WireproxySpeedTester.cs` | تست سرعت userspace | اجرای wireproxy موقت برای تست بدون قطع اتصال | `ConfigBuilder`, `Socks5Http` |

@@ -2461,6 +2461,19 @@ public partial class MiniHomeWindow : Window
         _serverPanel.SetHealthStatus("در حال لغو تست…");
     }
 
+    private async void FavoritesHealthTest_Click(object sender, RoutedEventArgs e)
+    {
+        if (_healthTesting || _speedTesting) return;
+        var settings = SettingsStore.Load();
+        var targets = ServerHealthLogic.SelectFavoriteTargets(_allTargets, settings.Favorites);
+        if (targets.Count == 0)
+        {
+            AppToast.Show("تست علاقه مندی ها", "سروری در علاقه مندی ها نیست یا در فهرست فعلی پیدا نشد.", ToastTone.Warning, 3000);
+            return;
+        }
+        await RunHealthTestsAsync(targets, "تست علاقه مندی ها");
+    }
+
     private async Task RunHealthTestsAsync(List<ServerTarget> targets, string label)
     {
         if (_healthTesting || _speedTesting || targets.Count == 0) return;

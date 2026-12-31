@@ -7707,11 +7707,16 @@ internal static class Program
                   !window.Topmost,
                 "MiniHomeWindow merges the IP card into the server card and applies default card order");
             var favoritesList = window.FindName("FavoritesList") as System.Windows.Controls.ItemsControl;
+            var favoritesTestButton = window.FindName("FavoritesTestButton") as System.Windows.Controls.Button;
             Check(favoritesList is not null &&
                   ReferenceEquals(favoritesList.ItemsSource, window.ViewModel.FavoriteSlots) &&
                   window.ViewModel.FavoriteSlots.Count == MainLogic.HomeFavoriteSlotCount &&
-                  window.ViewModel.FavoriteSlots.All(s => s.IsEmpty && s.LatencyShortText == "+"),
-                "MiniHomeWindow favorites card binds ten fixed slots with plus placeholders");
+                  window.ViewModel.FavoriteSlots.All(s => s.IsEmpty && s.LatencyShortText == "+") &&
+                  favoritesTestButton is not null &&
+                  favoritesTestButton.Content?.ToString() == "تست پینگ" &&
+                  favoritesTestButton.ToolTip?.ToString() == "تست سلامت علاقه مندی ها" &&
+                  favoritesTestButton.IsEnabled == window.ViewModel.HasFavoriteServers,
+                "MiniHomeWindow favorites card binds ten fixed slots and the enabled favorites health test button");
             var alwaysOnTopCheckBox = window.FindName("SettingsAlwaysOnTopCheckBox") as System.Windows.Controls.CheckBox;
             var cardsList = window.FindName("SettingsCardsList") as System.Windows.Controls.ItemsControl;
             var resetCardsButton = window.FindName("SettingsResetCardsButton") as System.Windows.Controls.Button;
@@ -10525,6 +10530,21 @@ internal static class Program
 
     private static void TestHealthLogic()
     {
+        var favTargetA = MakeServerPanelTarget("us_california", "US California", "US", "10.0.0.1", "Server-1");
+        var favTargetB = MakeServerPanelTarget("nl_amsterdam", "NL Amsterdam", "NL", "10.0.0.3", "Server-3");
+        var favTargetC = MakeServerPanelTarget("tr_so", "TR Istanbul Streaming Optimized", "TR", "10.0.0.5", "Server-5");
+        var favAll = new List<ServerTarget> { favTargetA, favTargetB, favTargetC };
+        var favKeys = new List<string>
+        {
+            MainLogic.FavoriteKey(favTargetC),
+            "missing|Server-X",
+            MainLogic.FavoriteKey(favTargetA),
+            MainLogic.FavoriteKey(favTargetC),
+        };
+        var favSelected = ServerHealthLogic.SelectFavoriteTargets(favAll, favKeys);
+        Check(favSelected.Count == 2 && favSelected[0].Key == favTargetC.Key && favSelected[1].Key == favTargetA.Key &&
+              ServerHealthLogic.SelectFavoriteTargets(favAll, Array.Empty<string>()).Count == 0,
+            "ServerHealthLogic selects all resolvable favorites in order for the favorites health test");
         var now = new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
         var cooldown = TimeSpan.FromMinutes(30);
         var serverA = new ServerEntry("1.1.1.1", "a", 1338);
