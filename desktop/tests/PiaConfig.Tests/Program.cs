@@ -1414,7 +1414,7 @@ internal static class Program
             "TrayLogic tooltip stays within the 63-character tray limit and keeps IP and duration");
         Check(TrayLogic.TrayTooltip(new QuickStatus(), "Server", trayNow) == "PiaConfig" &&
               TrayLogic.FormatTooltipDuration(TimeSpan.FromSeconds(-5)) == "00:00:00" &&
-              TrayLogic.FormatTooltipDuration(TimeSpan.FromHours(100).AddMinutes(5)) == "100:05:00",
+              TrayLogic.FormatTooltipDuration(TimeSpan.FromHours(100).Add(TimeSpan.FromMinutes(5))) == "100:05:00",
             "TrayLogic tray tooltip handles disconnected and long durations");
         Check(TrayLogic.StatusText(disconnected, true).Contains("در حال"), "TrayLogic busy text");
         Check(!TrayLogic.NeedsDisconnectPrompt(disconnected), "TrayLogic no exit prompt when clean");
