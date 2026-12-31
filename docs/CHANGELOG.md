@@ -39,6 +39,11 @@
   `PiaConfig-HotUpdate.zip` با حجم 2,278,990 bytes و SHA-256
   `66579729aed373186126f8900e6ae8f5c4bf8ad2afb637ab10a1691bc3865e8f`؛ تست ویندوز واقعی
   2.1.1 هنوز اجرا نشده است.
+- **انتشار:** Pre-release `v2.1.1-beta.1` (release id `505337977`) روی tag با هدف
+  `5371e88733711dc1998d0ef72cfb3f65d6d97584` (commit مستندات پس از commit ساخت
+  `cdcdf24166c3f6942ecc55a9b5fd53b0b2f81b09`؛ درخت کد برنامه یکسان) با هر دو فایل `Setup.exe`
+  و `PiaConfig-HotUpdate.zip` ساخته شد؛ workflow موقت انتشار (run `52964927002`) پس از موفقیت
+  حذف شد و Releaseهای قبلی (`v2.0.0` و `v2.1.0-beta.1`) تغییر نکردند.
 
 ## 2.1.0 — 2026-12-31 (پیش انتشار `v2.1.0-beta.1`)
 

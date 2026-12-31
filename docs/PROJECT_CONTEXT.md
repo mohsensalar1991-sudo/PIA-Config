@@ -68,8 +68,9 @@ Access (PIA) با حساب کاربری خود کاربر است. برنامه �
   `PiaConfig-HotUpdate` در `desktop-setup-build.yml` (manifest با hash همه فایل های publish،
   بررسی سازگاری ساختار، قطع امن تونل، پشتیبان و برگشت خودکار، DryRun و Rollback، خروجی ها و
   تست های smoke/منفی/DryRun)، ثابت کردن SDK دات نت CI روی `10.0.405`، قاعده bump نسخه در
-  `AGENTS.md` و انتشار pre-release با فایل zip؛ جزئیات در `docs/CHANGELOG.md` و
-  `docs/reports/` ثبت می شود.
+  `AGENTS.md` و Pre-release `v2.1.1-beta.1` (release id `505337977`) با هر دو فایل `Setup.exe`
+  و `PiaConfig-HotUpdate.zip` (tag روی `5371e88` با همان درخت کد commit ساخت `cdcdf24`)؛ جزئیات
+  در `docs/CHANGELOG.md` و `docs/reports/2026-12-31-2.1.1-beta.1.md` ثبت شده است.
 
 ## محدودیت ها
 
