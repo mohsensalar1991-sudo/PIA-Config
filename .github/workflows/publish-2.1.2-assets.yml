@@ -12,16 +12,25 @@ permissions:
   actions: read
 
 jobs:
-  fetch:
-    if: "${{ !contains(github.event.head_commit.added, 'docs/release-2.1.2.trigger') && !contains(github.event.head_commit.modified, 'docs/release-2.1.2.trigger') }}"
+  publish:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Detect trigger
+        id: detect
+        run: |
+          if [ -f docs/release-2.1.2.trigger ]; then
+            echo "has_trigger=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_trigger=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Download UI screenshots artifact
+        if: steps.detect.outputs.has_trigger == 'false'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh run download 53018324962 -n MiniHomeScreenshots -D artifacts/screens -R "$GITHUB_REPOSITORY"
       - name: Download Setup artifacts
+        if: steps.detect.outputs.has_trigger == 'false'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -29,6 +38,7 @@ jobs:
           gh run download 53017553284 -n PiaConfig-Setup -D artifacts/setup -R "$GITHUB_REPOSITORY"
           gh run download 53017553284 -n PiaConfig-HotUpdate -D artifacts/hot -R "$GITHUB_REPOSITORY"
       - name: Collect screenshots and artifact metadata
+        if: steps.detect.outputs.has_trigger == 'false'
         run: |
           set -euo pipefail
           mkdir -p docs/reports/2.1.2-screenshots
@@ -69,19 +79,19 @@ jobs:
           JSON
           cat docs/reports/2.1.2-artifacts.json
       - name: Commit screenshots and metadata
+        if: steps.detect.outputs.has_trigger == 'false'
         run: |
           git config user.name github-actions[bot]
           git config user.email 41898282+github-actions[bot]@users.noreply.github.com
           git add docs/reports/2.1.2-screenshots docs/reports/2.1.2-artifacts.json
-          git commit -m "docs: add 2.1.2 UI screenshots and artifact hashes"
-          git push
-
-  release:
-    if: "${{ contains(github.event.head_commit.added, 'docs/release-2.1.2.trigger') || contains(github.event.head_commit.modified, 'docs/release-2.1.2.trigger') }}"
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
+          if git diff --cached --quiet; then
+            echo "no screenshot changes to commit"
+          else
+            git commit -m "docs: add 2.1.2 UI screenshots and artifact hashes"
+            git push
+          fi
       - name: Download release assets
+        if: steps.detect.outputs.has_trigger == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -92,6 +102,7 @@ jobs:
           cp artifacts/hot/PiaConfig-HotUpdate.zip release-assets/PiaConfig-HotUpdate.zip
           ls -l release-assets
       - name: Create tag and pre-release
+        if: steps.detect.outputs.has_trigger == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
