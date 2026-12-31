@@ -4,6 +4,7 @@ on:
     paths:
       - '.github/workflows/hot-update-debug.yml'
       - 'desktop/setup/installer-test.ps1'
+      - 'desktop/tools/Update-PiaConfig.ps1'
 permissions:
   actions: read
 jobs:
