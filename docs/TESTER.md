@@ -20,6 +20,10 @@
 - **PROGRESS.md:** پیشرفت هر فاز تست در `docs/testing/PROGRESS.md` ثبت می شود (وضعیت هر مورد:
   PASS / FAIL / BLOCKED / NOT RUN با دلیل و شاهد کوتاه). برنامه تست هر موج در
   `docs/testing/PLAN-<موج>.md` است (برای موج 2.1: `docs/testing/PLAN-2.1.md`).
+- **اندازه گیری tooltip tray:** نام UIA آیکون tray متن «PiaConfig » را جلوی متن tooltip اضافه
+  می کند؛ برای سنجش طول واقعی متن برنامه باید این پیشوند را از UIA Name کم کرد. برنامه متن
+  tooltip را در ۶۳ کاراکتر (`TrayLogic.TrayTextMaxLength`) نگه می دارد؛ FAIL طول tooltip در
+  گزارش فاز ۱۱ خطای اندازه گیری بود نه باگ برنامه.
 - **صداقت گزارش:** هر چیزی که واقعا اجرا نشده «NOT RUN» یا «تست نشد» نوشته شود؛ نتیجه کدخوانی
   جای تست واقعی را نمی گیرد.
 

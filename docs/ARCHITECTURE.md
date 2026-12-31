@@ -1,4 +1,4 @@
-# معماری PiaConfig (نسخه 2.1.2)
+# معماری PiaConfig (نسخه 2.2.0)
 
 این سند از خواندن کد، `desktop/README.md`، `AGENTS.md`، `docs/history/phase0/PHASE0.1-DESIGN-FA.md`،
 `docs/history/PHASE0.2C-DESIGN.md` (طرح قدیمی 0.7.0)، `desktop/setup/PiaConfig.iss` و گزارش
@@ -107,12 +107,36 @@
   و توقف مانیتور در صورت شکست.
 - رویداد `NetworkChange` و `PowerModeChanged` (Resume) بررسی مانیتور را حدود 2 ثانیه بعد زمان
   بندی می کنند.
+- رفع `PC-BUG-0023`: وقتی `GetQuickStatus` وضعیت قطع با state متصل نشان می دهد، مانیتور تصمیم
+  را بدون بازبینی نمی گیرد؛ ابتدا mutex عملیات تونل را با مهلت کوتاه می گیرد و وضعیت را دوباره
+  می خواند (`TunnelLogic.DecideMonitorLossAfterRecheck`). اگر عملیات دیگری (مثلا
+  `disconnect` از CLI) در جریان باشد یا بازبینی ممکن نشود، reconnect به تیک بعد موکول می شود؛
+  اگر بعد از عملیات state حذف شده باشد، خاموشی خارجی تشخیص داده می شود و اتصال مجدد رخ نمی دهد.
+  بعد از `TryReclaimLeaseOwnership` هم `_monitorActive` دوباره بررسی می شود تا `PC-8148` مانیتور
+  را در همان تیک نخواباند و ادامه کار با وضعیت کهنه انجام نشود.
 - هر 60 ثانیه تسک watchdog بازبینی/تضمین می شود و heartbeat مالکیت lease دوباره برقرار می شود.
 - خروج tray سه گزینه دارد (قطع کند / قطع نکند / انصراف)؛ در «قطع نکند»، lease با
   `MarkDetachedIntentional("user-exit")` به حالت `DetachedIntentional` می رود و فقط پس از گرفتن
   موفق mutex عملیات تغییر می کند (رفع A18). گزینه «همیشه همین انتخاب را انجام بده» در دیالوگ
   وجود دارد و انتخاب در `settings.json` (`exitChoice`: `ask`/`disconnect`/`keep`) ذخیره و از
   تنظیمات » عمومی قابل بازنشانی است؛ `TrayLogic` مقدارها را نرمال می کند.
+
+## تست سرورها بیرون از تونل (2.2.0)
+
+- در حالت اتصال، تست سلامت و تست سرعت هر سروری که با سرور متصل یکی نیست از مسیر مستقیم بیرون
+  از تونل انجام می شود: `TemporaryRouteManager` پیش از `add-awg-key` یک مسیر موقت `/32` برای IP
+  همان سرور از gateway فیزیکی (default route فیزیکی) با متریک ۱ می سازد و پس از تست، خطا یا لغو
+  آن را آزاد می کند تا بسته های TLS و UDP سرور هدف وارد تونل فعلی نشوند. ref-count برای
+  routeهای مشترک (چند استفاده هم زمان از یک IP) حفظ می شود و هر مسیر ساخته شده در فایل
+  `%ProgramData%\PiaConfig\temporary-routes.json` ثبت می شود تا `CleanupStaleRoutes` در شروع و
+  خروج برنامه مسیرهای جامانده از کرش/بستن ناگهانی را حذف کند. مسیر `/32` از قبل موجود حذف یا
+  بازنویسی نمی شود و فقط مسیرهایی که خود این قابلیت ساخته و ثبت کرده پاک می شوند.
+- اگر gateway فیزیکی پیدا نشود، تست سرور بیرون از تونل با `PC-6011` و پیام واضح متوقف می شود
+  (نه تست از داخل تونل). سرور متصل همچنان از داخل تونل تست می شود: تست سرعت آن با `SpeedTester`
+  روی تونل فعلی و تست سلامت آن با probe مستقیم HTTP از روی تونل فعلی انجام می شود.
+- تست های واحد `TestTemporaryRouteManager` و `TestOutsideTunnelTestRoutes` ساخت/ref-count/فایل،
+  عدم حذف مسیر از قبل موجود، پاکسازی پس از خطا/لغو/کرش و نبود gateway را پوشش می دهند؛ تست
+  ویندوز واقعی در `docs/testing/PLAN-2.2.md` است.
 
 ## watchdog مستقل
 
@@ -157,7 +181,10 @@
 - در شروع برنامه، `RecoveryInspector`/`RecoveryLogic` وضعیت state، lease، سرویس، آداپتور، دستگاه
   PnP جامانده و `session.conf` را می بیند: تونل فعال و سالم حفظ می شود (state/lease خراب
   قرنطینه می شود)؛ اگر تونل فعال نیست ولی باقیمانده وجود دارد پاک سازی با `DisconnectAsync`؛
-  در غیر این صورت کاری انجام نمی شود (`PC-8140` تا `PC-8145`).
+  در غیر این صورت کاری انجام نمی شود (`PC-8140` تا `PC-8145`). علاوه بر این،
+  `TemporaryRouteManager.CleanupStaleRoutes()` در شروع برنامه و خروج تمیز برنامه اجرا می شود تا
+  مسیرهای `/32` موقت ثبت شده در `temporary-routes.json` از تست های قطع شده/کرش کرده حذف شوند
+  (فقط مسیرهایی که خود این قابلیت ساخته و در فایل ثبت کرده است؛ مسیر از قبل موجود حذف نمی شود).
 - فایل های حساس: `credentials.dat` و `token.dat` با DPAPI؛ `session.conf` فقط برای SYSTEM و
   Administrators و پس از قطع حذف؛ کانفیگ های موقت تست سلامت در `health` هم همان ACL را دارند و
   در پایان هر تست و شروع/حذف برنامه پاک می شوند.
@@ -214,7 +241,7 @@
 
 ## جدول کد برنامه (`desktop/src/PiaConfig/`)
 
-ستون نسخه برای همه فایل های برنامه `2.1.2` (همراه برنامه) است و در جدول تکرار نشده است.
+ستون نسخه برای همه فایل های برنامه `2.2.0` (همراه برنامه) است و در جدول تکرار نشده است.
 
 | فایل | چیست | چه می کند | وابسته به |
 |---|---|---|---|
@@ -265,7 +292,7 @@
 | `NativeRoutePlan.cs` | برنامه مسیرها | ساخت برنامه حذف/ایجاد/متریک برای اعمال بومی | `NetworkOps` |
 | `WintunPnpDevice.cs` | دستگاه جامانده | یافتن/حذف دقیق دستگاه `SWD\Wintun` با نام اتصال `PIAConfigTunnel` با `pnputil` | `ServiceManager`, `Ps` |
 | `TunnelAdapterClassifier.cs` | تشخیص آداپتور | تفکیک آداپتور زنده از دستگاه PnP جامانده (ifIndex=0 و Disconnected) | `AdapterInfo` |
-| `TunnelLogic.cs` | منطق مانیتور | حکم سلامت مانیتور، آستانه 3 خطا/12 ثانیه، پذیرش unverified، انتخاب کاندید | `TunnelStats`, `ProbeDiagnostics` |
+| `TunnelLogic.cs` | منطق مانیتور | حکم سلامت مانیتور، آستانه 3 خطا/12 ثانیه، پذیرش unverified، انتخاب کاندید، تصمیم پس از بازبینی قطع/اتصال (`DecideMonitorLossAfterRecheck`) | `TunnelStats`, `ProbeDiagnostics` |
 | `TunnelStats.cs` | آمار تونل | خواندن آمار UAPI (آخرین handshake، rx/tx) | سرویس/آداپتور تونل |
 | `DnsProbe.cs` | بررسی DNS | پرس و جوی مستقیم UDP به DNSهای تونل با تلاش و تشخیص خطا | — |
 | `ProbeDiagnostics.cs` | خلاصه probe | متن خلاصه خطاهای probe/DNS برای لاگ | — |
@@ -278,9 +305,10 @@
 | `ConfigBuilder.cs` | کانفیگ AWG | ساخت متن کانفیگ با `Table = off` و پارامترهای سرور | `AwgKeyResponse` |
 | `X25519.cs` | رمزنگاری | تولید جفت کلید X25519 | — |
 | `ServerHealth.cs` | سلامت/سرعت سرور | مدل/ذخیره `server-health.json`، مرتب سازی/فیلتر، وضعیت تست، انتخاب علاقه مندی ها برای تست سریع | `AppPaths`, `MainLogic` |
-| `HealthTester.cs` | تست سلامت | تست همزمان (4) از طریق `wireproxy-awg.exe` SOCKS5، پیشرفت/لغو | `Socks5Http`, `ConfigBuilder`, `PiaApi`, `ServerHealth` |
+| `HealthTester.cs` | تست سلامت | تست همزمان (4) از طریق `wireproxy-awg.exe` SOCKS5، پیشرفت/لغو؛ در حالت متصل برای سرورهای دیگر route موقت `/32` از gateway فیزیکی پیش از `add-awg-key` می گیرد و سرور متصل را از داخل تونل تست می کند | `Socks5Http`, `ConfigBuilder`, `PiaApi`, `ServerHealth`, `TemporaryRouteManager` |
 | `SpeedTester.cs` | تست سرعت | دانلود/تست سرعت سرور متصل یا چندسروره با پیشرفت/لغو | `WireproxySpeedTester`, `ServerHealth` |
-| `WireproxySpeedTester.cs` | تست سرعت userspace | اجرای wireproxy موقت برای تست بدون قطع اتصال | `ConfigBuilder`, `Socks5Http` |
+| `WireproxySpeedTester.cs` | تست سرعت userspace | اجرای wireproxy موقت برای تست بدون قطع اتصال؛ در حالت متصل برای سرور غیر متصل route موقت `/32` می گیرد و سرور متصل را به `SpeedTester` داخل تونل می سپارد | `ConfigBuilder`, `Socks5Http`, `TemporaryRouteManager` |
+| `TemporaryRouteManager.cs` | مسیر موقت تست | ساخت/آزادسازی routeهای `/32` از gateway فیزیکی با ref-count، ثبت در `%ProgramData%\PiaConfig\temporary-routes.json`، عدم حذف route از قبل موجود، پاکسازی پس از کرش/خروج؛ کد `PC-6011`/`PC-6012` | `NetworkOps`, `NativeNetwork`, `AppPaths` |
 | `Socks5Http.cs` | HTTP از SOCKS5 | درخواست HTTP از طریق پروکسی SOCKS5 | — |
 | `ServerListCache.cs` | کش فهرست | ذخیره/خواندن serverlist v7 و زمان دریافت، عمر تازه 1 ساعت | `AppPaths` |
 | `ServerNaming.cs` | نام سرورها | نام کشور/شهر/شماره، Stream+، شماره پایدار، کلید پایدار علاقه مندی | `MainLogic` |
@@ -293,14 +321,14 @@
 | `UserMessages.cs` | پیام خطا | متن فارسی کدهای `PC-xxxx` | — |
 | `OperationTimer.cs` | زمان سنج | اندازه گیری زمان مراحل عملیات (کدهای `PC-3200`/`PC-4200`) | — |
 | `Ps.cs` | اجرای PowerShell | اجرای اسکریپت/JSON PowerShell با خروجی و کد خطا | `powershell.exe` |
-| `TrayApp.cs` | راه اندازی tray | WPF Application، تک نمونه، رویداد نمایش پنجره، بازیابی شروع، مهاجرت علاقه مندی بعد از نمایش پنجره، لاگ زمان بندی شروع `PC-8300` | `TrayController`, `RecoveryLogic`, `SettingsStore`, `StartupTiming` |
+| `TrayApp.cs` | راه اندازی tray | WPF Application، تک نمونه، رویداد نمایش پنجره، بازیابی شروع، پاکسازی routeهای موقت تست و فایل های موقت سلامت، مهاجرت علاقه مندی بعد از نمایش پنجره، لاگ زمان بندی شروع `PC-8300` | `TrayController`, `RecoveryLogic`, `TemporaryRouteManager`, `SettingsStore`, `StartupTiming` |
 | `StartupTiming.cs` | زمان بندی شروع | ثبت یک بار مراحل شروع برای لاگ `PC-8300` و بررسی CI زمان تا پنجره | — |
-| `TrayController.cs` | کنترل tray | آیکون/منو، مانیتور، اتصال/قطع/لغو/اتصال مجدد، خروج، heartbeat، usage | همه سرویس های مربوط |
+| `TrayController.cs` | کنترل tray | آیکون/منو، مانیتور با بازبینی وضعیت تحت mutex عملیات پیش از اتصال مجدد، اتصال/قطع/لغو/اتصال مجدد، خروج، heartbeat، usage | همه سرویس های مربوط |
 | `TrayMenu.cs` | منوی tray | مدل/سازنده منوی tray و رندر پالت تم | `TrayLogic`, `ServerNaming` |
 | `TrayLogic.cs` | وضعیت tray | متن/رنگ/حالت آیکون، tooltip (سرور، IP، مدت اتصال با سقف ۶۳ کاراکتر)، انتخاب خروج و انتخاب IP آخرین سرور برای اتصال tray | — |
 | `TrayIconFactory.cs` | آیکون tray | ساخت آیکون رنگی بر اساس وضعیت/تم | `Drawing` |
-| `PiaConfig.csproj` | پروژه | تنظیمات build، نسخه 2.1.2، منابع فونت/پرچم/آیکون/CA/GUIDE | .NET 10 WPF |
-| `app.manifest` | manifest | `requireAdministrator`، نسخه 2.1.2.0، supportedOS | — |
+| `PiaConfig.csproj` | پروژه | تنظیمات build، نسخه 2.2.0، منابع فونت/پرچم/آیکون/CA/GUIDE | .NET 10 WPF |
+| `app.manifest` | manifest | `requireAdministrator`، نسخه 2.2.0.0، supportedOS | — |
 | `Themes/ThemeBase.xaml` | منابع استایل | استایل کنترل ها و پنجره WPF | `ThemeColors*` |
 | `Themes/ThemeColorsLight.xaml` | رنگ تم روشن | متغیرهای رنگ تم روشن | — |
 | `Themes/ThemeColorsDark.xaml` | رنگ تم تیره | متغیرهای رنگ تم تیره | — |
@@ -314,7 +342,7 @@
 |---|---|---|---|---|
 | `desktop/tests/PiaConfig.Tests/Program.cs` | تست های آفلاین | تست واحد/رندر/منطق (بیش از 70 تابع تست بدون پکیج NuGet)، تست های اختیاری با متغیر محیطی برای اتصال شبکه بومی/سلامت/سرعت | پروژه برنامه، `PiaConfig.Tests.csproj` | بدون نسخه؛ با برنامه |
 | `desktop/tests/PiaConfig.Tests/PiaConfig.Tests.csproj` | پروژه تست | ارجاع به برنامه و کپی `ca.rsa.4096.crt` | برنامه | — |
-| `desktop/setup/PiaConfig.iss` | اسکریپت Inno Setup | نصب/ارتقا/حذف، پاکسازی تونل/دستگاه Wintun/تسک ها، سوال داده ها | Inno Setup 6.7.1 | پیش فرض 2.1.2 |
+| `desktop/setup/PiaConfig.iss` | اسکریپت Inno Setup | نصب/ارتقا/حذف، پاکسازی تونل/دستگاه Wintun/تسک ها، سوال داده ها | Inno Setup 6.7.1 | پیش فرض 2.2.0 |
 | `desktop/setup/Farsi.isl` | ترجمه فارسی Inno | متن فارسی نصب کننده | Inno Setup | ترجمه غیررسمی |
 | `desktop/setup/build-setup.ps1` | ساخت نصب کننده | بررسی هش/فایل ها، پاکسازی متن فارسی، اجرای ISCC، خروجی `Setup.exe` و `setup-artifact.json` | `prepare_binaries.ps1`, ISCC, `app.ico`, بنرها | — |
 | `desktop/setup/installer-test.ps1` | تست smoke نصب | نصب بی صدا، بررسی فایل/هش/رجیستری/میانبر/نبود راز، diagnose/status/tray، حذف با/بدون داده، سناریوهای D11/D12/D13، مقایسه snapshot | `Setup.exe` artifact | — |
@@ -342,8 +370,8 @@
 | `desktop/testing/phase4/test5.ps1` | تست 5 | تونل جداشده + UDP مسدود، تشخیص watchdog و بازگشت اینترنت | همان | همان |
 | `desktop/testing/phase4/ci-safety-smoke.ps1` | smoke CI | تست چرخه تسک ایمنی و اجرای test1..5 با stub در Windows PowerShell 5.1 | `phase4-common.ps1`, stub | — |
 | `desktop/tools/make-icon.ps1` | ابزار ساخت آیکون | تولید `app.ico` و بنرهای نصب با System.Drawing | PowerShell | build-only |
-| `desktop/tools/Update-PiaConfig.ps1` | به روزرسانی کوچک | اعتبارسنجی manifest/hash، بررسی سازگاری ساختار، قطع امن تونل، پشتیبان/برگشت خودکار، کپی فایل های تغییرکرده، DryRun و Rollback؛ PowerShell 5.1 با BOM | `PiaConfig.exe`, ProgramData | 2.1.2 |
-| `desktop/tools/Update-PiaConfig.cmd` | اجرای به روزرسانی | drag & drop فایل zip و self-elevate با UAC سپس اجرای اسکریپت | `Update-PiaConfig.ps1` | 2.1.2 |
+| `desktop/tools/Update-PiaConfig.ps1` | به روزرسانی کوچک | اعتبارسنجی manifest/hash، بررسی سازگاری ساختار، قطع امن تونل، پشتیبان/برگشت خودکار، کپی فایل های تغییرکرده، DryRun و Rollback؛ PowerShell 5.1 با BOM | `PiaConfig.exe`, ProgramData | 2.2.0 |
+| `desktop/tools/Update-PiaConfig.cmd` | اجرای به روزرسانی | drag & drop فایل zip و self-elevate با UAC سپس اجرای اسکریپت | `Update-PiaConfig.ps1` | 2.2.0 |
 
 ## جدول workflowها (`.github/workflows/`)
 
@@ -359,7 +387,7 @@
 
 | مورد | چیست | نسخه/هش | استفاده | مجوز/منبع |
 |---|---|---|---|---|
-| `PiaConfig.exe` | خروجی برنامه | 2.1.2 (build از `PiaConfig.csproj`) | tray/CLI/سرویس `/service` | کد خود پروژه |
+| `PiaConfig.exe` | خروجی برنامه | 2.2.0 (build از `PiaConfig.csproj`) | tray/CLI/سرویس `/service` | کد خود پروژه |
 | `tunnel.dll` | کتابخانه تونل AmneziaWG | کامیت `e90531d15802cb976773f3b63443bc281f738ca3`، Go 1.25.0، SHA-256 `e1ea685c311bb62f72b2a9a1974fd64925b92fd89f76b0f5759c688ff14cc552` | سرویس تونل با `WireGuardTunnelService` | MIT، amnezia-vpn/amneziawg-windows |
 | `wintun.dll` | درایور/کتابخانه TUN ویندوز | 0.14.1 (amd64)، SHA-256 `e5da8447dc2c320edc0fc52fa01885c103de8c118481f683643cacc3220dafce` | آداپتور تونل | Wintun/WireGuard LLC |
 | `wireproxy-awg.exe` | پروکسی userspace AWG | v1.0.18، کامیت `84f4795ea76f9c3168a61e478d0fe0e5c3238308`، SHA-256 `3e59b2c518cf2402f8d858caf977205dfa9277703eddb266a34395c93674bbec` | تست سلامت/سرعت بدون قطع تونل | ISC |
