@@ -71,6 +71,7 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
     private bool _notificationsEnabled = true;
     private bool _notificationSound;
     private bool _showSnooze = true;
+    private string _exitChoice = TrayLogic.ExitChoiceAsk;
     private List<string> _cardOrder = MiniCardLayout.NormalizeOrder(null);
     private List<string> _hiddenCards = new();
     private IReadOnlyList<SettingsCardRow> _cardRows = Array.Empty<SettingsCardRow>();
@@ -145,6 +146,7 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
         _notificationsEnabled = settings.NotificationsEnabled;
         _notificationSound = settings.NotificationSound;
         _showSnooze = settings.ShowSnooze;
+        _exitChoice = TrayLogic.NormalizeExitChoice(settings.ExitChoice);
         _cardOrder = MiniCardLayout.NormalizeOrder(settings.CardOrder);
         _hiddenCards = MiniCardLayout.NormalizeHidden(settings.HiddenCards);
         RebuildCardRows();
@@ -205,6 +207,31 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
     public bool ShowSnooze => _showSnooze;
     public string ShowSnoozeLabel => "نمایش دکمه توقف موقت";
     public string ShowSnoozeNote => "دکمه «توقف موقت» کنار «به زودی» در صفحه اصلی نمایش داده می شود یا پنهان می ماند.";
+    public string ExitChoiceLabel => "یادآوری انتخاب خروج";
+    public string ExitChoiceNote => TrayLogic.NormalizeExitChoice(_exitChoice) switch
+    {
+        TrayLogic.ExitChoiceDisconnect => "انتخاب ذخیره شده: هنگام خروج، اتصال امن هم قطع می شود.",
+        TrayLogic.ExitChoiceKeep => "انتخاب ذخیره شده: هنگام خروج، اتصال امن قطع نمی شود و تونل باز می ماند.",
+        _ => "هنگام خروج از برنامه پرسیده می شود که اتصال امن هم قطع شود یا نه.",
+    };
+    public string ResetExitChoiceLabel => "بازنشانی انتخاب خروج";
+    public bool CanResetExitChoice => TrayLogic.NormalizeExitChoice(_exitChoice) != TrayLogic.ExitChoiceAsk;
+
+    public void RefreshExitChoice()
+    {
+        string next = TrayLogic.NormalizeExitChoice(SettingsStore.Load().ExitChoice);
+        if (string.Equals(_exitChoice, next, StringComparison.Ordinal)) return;
+        _exitChoice = next;
+        OnPropertyChanged(nameof(ExitChoiceNote));
+        OnPropertyChanged(nameof(CanResetExitChoice));
+    }
+
+    public void ResetExitChoice()
+    {
+        _exitChoice = TrayLogic.ExitChoiceAsk;
+        OnPropertyChanged(nameof(ExitChoiceNote));
+        OnPropertyChanged(nameof(CanResetExitChoice));
+    }
     public string CardsNote => "کارت ها را با دکمه های بالا و پایین مرتب کنید و نمایش هر کارت را روشن یا خاموش کنید. ارتفاع پنجره با کارت های نمایان تنظیم می شود.";
     public string ResetCardsLabel => "بازنشانی ترتیب پیش فرض";
     public IReadOnlyList<SettingsCardRow> CardRows => _cardRows;
@@ -587,6 +614,9 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(NotificationSound));
         _showSnooze = settings.ShowSnooze;
         OnPropertyChanged(nameof(ShowSnooze));
+        _exitChoice = TrayLogic.NormalizeExitChoice(settings.ExitChoice);
+        OnPropertyChanged(nameof(ExitChoiceNote));
+        OnPropertyChanged(nameof(CanResetExitChoice));
         _cardOrder = MiniCardLayout.NormalizeOrder(settings.CardOrder);
         _hiddenCards = MiniCardLayout.NormalizeHidden(settings.HiddenCards);
         RebuildCardRows();

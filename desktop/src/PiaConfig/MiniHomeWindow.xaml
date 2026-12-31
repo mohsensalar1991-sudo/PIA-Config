@@ -2570,6 +2570,16 @@
                                     Click="SettingsApplyHotkey_Click"
                                     ToolTip="ثبت میانبر سراسری اتصال و قطع"/>
                           </WrapPanel>
+                          <Border Height="1" Background="{DynamicResource UiLineBrush}" Margin="0,7,0,6"/>
+                          <TextBlock Text="{Binding ExitChoiceLabel}" Style="{DynamicResource UiBodyText}"/>
+                          <TextBlock Text="{Binding ExitChoiceNote}" Style="{DynamicResource UiCaptionText}"
+                                     TextWrapping="Wrap" Margin="0,2,0,0"/>
+                          <Button x:Name="SettingsResetExitChoiceButton" Style="{StaticResource PanelChipStyle}"
+                                  Content="{Binding ResetExitChoiceLabel}"
+                                  IsEnabled="{Binding CanResetExitChoice}"
+                                  Click="SettingsResetExitChoice_Click"
+                                  ToolTip="پاک کردن انتخاب ذخیره شده برای دیالوگ خروج"
+                                  HorizontalAlignment="Left" Margin="0,5,0,0"/>
                         </StackPanel>
                       </Border>
                       <TextBlock Text="اعلان ها" Style="{StaticResource SettingsSectionTitle}"/>

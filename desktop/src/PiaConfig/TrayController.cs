@@ -737,18 +737,31 @@ public sealed class TrayController : IDisposable
             RefreshStatus();
             if (TrayLogic.NeedsDisconnectPrompt(_status))
             {
-                var answer = AppDialog.ConfirmThree(
-                    null,
-                    "خروج از PiaConfig",
-                    "آیا هنگام خروج، اتصال امن هم قطع شود؟",
-                    "بله: قطع اتصال و خروج",
-                    "خیر: خروج بدون قطع اتصال",
-                    "انصراف",
-                    defaultYes: true);
+                var settings = SettingsStore.Load();
+                bool? answer = TrayLogic.RememberedExitDisconnect(settings.ExitChoice);
                 if (!answer.HasValue)
                 {
-                    restore = true;
-                    return;
+                    bool remember = false;
+                    answer = AppDialog.ConfirmThree(
+                        null,
+                        "خروج از PiaConfig",
+                        "آیا هنگام خروج، اتصال امن هم قطع شود؟",
+                        "بله: قطع اتصال و خروج",
+                        "خیر: خروج بدون قطع اتصال",
+                        "انصراف",
+                        defaultYes: true,
+                        TrayLogic.RememberExitText,
+                        out remember);
+                    if (!answer.HasValue)
+                    {
+                        restore = true;
+                        return;
+                    }
+                    if (remember)
+                    {
+                        settings.ExitChoice = TrayLogic.ExitChoiceSetting(answer.Value, remember: true);
+                        SettingsStore.Save(settings);
+                    }
                 }
                 if (answer.Value)
                 {

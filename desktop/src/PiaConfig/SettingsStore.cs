@@ -58,6 +58,7 @@ public sealed class UiSettings
     public bool CloseToTray { get; set; }
     public bool StartInTray { get; set; }
     public string TrayClickAction { get; set; } = "window";
+    public string ExitChoice { get; set; } = TrayLogic.ExitChoiceAsk;
     public bool NotificationsEnabled { get; set; } = true;
     public bool NotificationSound { get; set; }
     public string WindowSize { get; set; } = "standard";
@@ -211,6 +212,7 @@ public static class SettingsStore
         settings.SpeedTestSizeBytes = SpeedTester.NormalizePresetBytes(settings.SpeedTestSizeBytes);
         settings.ThemeMode = UiTheme.NormalizeThemeMode(settings.ThemeMode);
         settings.TrayClickAction = NormalizeTrayClickAction(settings.TrayClickAction);
+        settings.ExitChoice = TrayLogic.NormalizeExitChoice(settings.ExitChoice);
         settings.WindowSize = NormalizeWindowSize(settings.WindowSize);
         settings.CardOrder = MiniCardLayout.NormalizeOrder(settings.CardOrder);
         settings.HiddenCards = MiniCardLayout.NormalizeHidden(settings.HiddenCards);

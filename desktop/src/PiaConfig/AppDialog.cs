@@ -16,17 +16,17 @@ public static class AppDialog
 
     public static void Info(Window? owner, string title, string message)
     {
-        Show(owner, title, message, Tone.Info, new[] { new ButtonSpec("باشه", "PrimaryButton", 0, true) }, 0);
+        Show(owner, title, message, Tone.Info, new[] { new ButtonSpec("باشه", "PrimaryButton", 0, true) }, 0, null, out _);
     }
 
     public static void Warning(Window? owner, string title, string message)
     {
-        Show(owner, title, message, Tone.Warning, new[] { new ButtonSpec("باشه", "PrimaryButton", 0, true) }, 0);
+        Show(owner, title, message, Tone.Warning, new[] { new ButtonSpec("باشه", "PrimaryButton", 0, true) }, 0, null, out _);
     }
 
     public static void Error(Window? owner, string title, string message)
     {
-        Show(owner, title, message, Tone.Error, new[] { new ButtonSpec("باشه", "PrimaryButton", 0, true) }, 0);
+        Show(owner, title, message, Tone.Error, new[] { new ButtonSpec("باشه", "PrimaryButton", 0, true) }, 0, null, out _);
     }
 
     public static bool Confirm(Window? owner, string title, string message, bool defaultYes = true, string? yesText = null, string? noText = null, bool danger = false)
@@ -42,11 +42,19 @@ public static class AppDialog
                 new ButtonSpec(yesText ?? "بله", danger ? "DangerButton" : "SecondaryButton", 0, false),
                 new ButtonSpec(noText ?? "خیر", "PrimaryButton", 1, true),
             };
-        return Show(owner, title, message, Tone.Question, specs, 1) == 0;
+        return Show(owner, title, message, Tone.Question, specs, 1, null, out _) == 0;
     }
 
     /// <summary>Returns true for the primary (yes) button, false for the second button, null for cancel/close.</summary>
     public static bool? ConfirmThree(Window? owner, string title, string message, string yesText, string noText, string cancelText, bool defaultYes = true)
+    {
+        return ConfirmThree(owner, title, message, yesText, noText, cancelText, defaultYes, null, out _);
+    }
+
+    /// <summary>Three-button question with an optional "always do this" checkbox.</summary>
+    public static bool? ConfirmThree(
+        Window? owner, string title, string message, string yesText, string noText, string cancelText,
+        bool defaultYes, string? rememberText, out bool rememberChecked)
     {
         var specs = new[]
         {
@@ -54,7 +62,7 @@ public static class AppDialog
             new ButtonSpec(noText, "SecondaryButton", 1, false),
             new ButtonSpec(cancelText, "SecondaryButton", 2, false),
         };
-        int result = Show(owner, title, message, Tone.Question, specs, 2);
+        int result = Show(owner, title, message, Tone.Question, specs, 2, rememberText, out rememberChecked);
         return result == 0 ? true : (result == 1 ? false : (bool?)null);
     }
 
@@ -610,8 +618,9 @@ public static class AppDialog
         return window;
     }
 
-    private static int Show(Window? owner, string title, string message, Tone tone, IReadOnlyList<ButtonSpec> buttons, int cancelResult)
+    private static int Show(Window? owner, string title, string message, Tone tone, IReadOnlyList<ButtonSpec> buttons, int cancelResult, string? rememberText, out bool rememberChecked)
     {
+        rememberChecked = false;
         int chosen = cancelResult;
         var settings = SettingsStore.Load();
         var theme = UiTheme.LoadThemeResources(UiTheme.ResolveThemeMode(settings.ThemeMode));
@@ -789,10 +798,24 @@ public static class AppDialog
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             MaxHeight = 380,
         };
+        CheckBox? rememberBox = null;
+        if (!string.IsNullOrWhiteSpace(rememberText))
+        {
+            rememberBox = new CheckBox
+            {
+                Content = rememberText,
+                Foreground = textBrush,
+                Margin = new Thickness(0, 12, 0, 0),
+                IsChecked = false,
+            };
+        }
+        var bodyContent = new StackPanel();
+        bodyContent.Children.Add(messageScroll);
+        if (rememberBox is not null) bodyContent.Children.Add(rememberBox);
         var bodyBorder = new Border
         {
             Padding = new Thickness(16, 14, 16, 12),
-            Child = messageScroll,
+            Child = bodyContent,
         };
         Grid.SetRow(bodyBorder, 1);
         root.Children.Add(bodyBorder);
@@ -840,6 +863,7 @@ public static class AppDialog
             }
         };
         window.ShowDialog();
+        rememberChecked = rememberBox?.IsChecked == true;
         return chosen;
     }
 

@@ -110,7 +110,9 @@
 - هر 60 ثانیه تسک watchdog بازبینی/تضمین می شود و heartbeat مالکیت lease دوباره برقرار می شود.
 - خروج tray سه گزینه دارد (قطع کند / قطع نکند / انصراف)؛ در «قطع نکند»، lease با
   `MarkDetachedIntentional("user-exit")` به حالت `DetachedIntentional` می رود و فقط پس از گرفتن
-  موفق mutex عملیات تغییر می کند (رفع A18).
+  موفق mutex عملیات تغییر می کند (رفع A18). گزینه «همیشه همین انتخاب را انجام بده» در دیالوگ
+  وجود دارد و انتخاب در `settings.json` (`exitChoice`: `ask`/`disconnect`/`keep`) ذخیره و از
+  تنظیمات » عمومی قابل بازنشانی است؛ `TrayLogic` مقدارها را نرمال می کند.
 
 ## watchdog مستقل
 
@@ -196,7 +198,7 @@
 | `ConnectionManager.cs` | هسته اتصال/قطع/وضعیت/تشخیص | جریان اتصال، بررسی و پذیرش، قطع و بازیابی، اتصال مجدد و probeهای عمومی | `PiaApi`, `PiaSession`, `ServiceManager`, `NetworkOps`, `NativeNetwork`, `StateStore`, `TunnelLease`, `WatchdogTaskManager`, `WintunPnpDevice`, `TunnelLogic`, `TunnelStats`, `HttpFactory`, `OperationTimer` |
 | `AppPaths.cs` | مسیرها و ACL | مسیرهای `%ProgramData%\PiaConfig`، محدود کردن ACL با `icacls`، خواندن نسخه برنامه | فایل سیستم، `icacls.exe` |
 | `AppLog.cs` | لاگ برنامه | نوشتن لاگ چرخشی با کد `PC-xxxx` در `logs\pia-config.log` | `AppPaths` |
-| `AppDialog.cs` | دیالوگ تم دار | جایگزین `MessageBox` سیستمی و انتخابگر علاقه مندی | `UiTheme`, `MessageCenter` |
+| `AppDialog.cs` | دیالوگ تم دار | جایگزین `MessageBox` سیستمی، انتخابگر علاقه مندی و دیالوگ سه گزینه ای با چک باکس «همیشه همین انتخاب» | `UiTheme`, `MessageCenter` |
 | `AppToast.cs` | اعلان toast | نمایش اعلان درون برنامه با رنگ/آیکون تم | `UiTheme`, `MessageCenter` |
 | `UiTheme.cs` | تم | اعمال تم روشن/تیره و منابع رنگ | `Themes/*.xaml` |
 | `MessageCenter.cs` | مرکز پیام | نگه داشتن آخرین پیام های برنامه برای نمایش | `AppToast`, `AppDialog` |

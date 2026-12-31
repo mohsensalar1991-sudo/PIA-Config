@@ -1414,6 +1414,34 @@ internal static class Program
               ImportantEvents.ParseLine("2026-01-02T03:04:06Z [WARN] [PC-8127] retry failed") != null &&
               ImportantEvents.ParseLine("2026-01-02T03:04:07Z [INFO] [PC-8128] retry succeeded") != null,
             "ImportantEvents surfaces cleanup retry scheduled, failed and succeeded events");
+
+        Check(TrayLogic.NormalizeExitChoice(null) == TrayLogic.ExitChoiceAsk &&
+              TrayLogic.NormalizeExitChoice("disconnect") == TrayLogic.ExitChoiceDisconnect &&
+              TrayLogic.NormalizeExitChoice(" KEEP ") == TrayLogic.ExitChoiceKeep &&
+              TrayLogic.NormalizeExitChoice("bogus") == TrayLogic.ExitChoiceAsk &&
+              TrayLogic.RememberedExitDisconnect(TrayLogic.ExitChoiceDisconnect) == true &&
+              TrayLogic.RememberedExitDisconnect(TrayLogic.ExitChoiceKeep) == false &&
+              TrayLogic.RememberedExitDisconnect(TrayLogic.ExitChoiceAsk) is null &&
+              TrayLogic.ExitChoiceSetting(true, remember: true) == TrayLogic.ExitChoiceDisconnect &&
+              TrayLogic.ExitChoiceSetting(false, remember: true) == TrayLogic.ExitChoiceKeep &&
+              TrayLogic.ExitChoiceSetting(true, remember: false) == TrayLogic.ExitChoiceAsk &&
+              TrayLogic.RememberExitText.Contains("همیشه"),
+            "TrayLogic normalizes and applies the remembered exit choice");
+        string exitSettingsPath = Path.Combine(Path.GetTempPath(), "PiaConfigExitChoice-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            var exitSettings = new UiSettings { ExitChoice = TrayLogic.ExitChoiceKeep };
+            SettingsStore.Save(exitSettings, exitSettingsPath);
+            Check(SettingsStore.Load(exitSettingsPath).ExitChoice == TrayLogic.ExitChoiceKeep,
+                "SettingsStore round trips the remembered exit choice");
+            File.WriteAllText(exitSettingsPath, "{\"exitChoice\":\"invalid\"}", new UTF8Encoding(false));
+            Check(SettingsStore.Load(exitSettingsPath).ExitChoice == TrayLogic.ExitChoiceAsk,
+                "SettingsStore sanitizes an invalid exit choice back to ask");
+        }
+        finally
+        {
+            try { File.Delete(exitSettingsPath); } catch { }
+        }
     }
 
     private static void TestTunnelMonitorLogic()
@@ -7650,8 +7678,12 @@ internal static class Program
             var alwaysOnTopCheckBox = window.FindName("SettingsAlwaysOnTopCheckBox") as System.Windows.Controls.CheckBox;
             var cardsList = window.FindName("SettingsCardsList") as System.Windows.Controls.ItemsControl;
             var resetCardsButton = window.FindName("SettingsResetCardsButton") as System.Windows.Controls.Button;
+            var resetExitChoiceButton = window.FindName("SettingsResetExitChoiceButton") as System.Windows.Controls.Button;
             Check(alwaysOnTopCheckBox is not null && cardsList is not null && resetCardsButton is not null &&
-                  resetCardsButton.Content?.ToString() == window.SettingsPanel.ResetCardsLabel,
+                  resetCardsButton.Content?.ToString() == window.SettingsPanel.ResetCardsLabel &&
+                  resetExitChoiceButton is not null &&
+                  resetExitChoiceButton.Content?.ToString() == window.SettingsPanel.ResetExitChoiceLabel &&
+                  window.SettingsPanel.ExitChoiceLabel.Contains("خروج"),
                 "MiniHomeWindow settings appearance controls exist for cards and always-on-top");
             window.SettingsPanel.SetAlwaysOnTop(true);
             window.UpdateLayout();

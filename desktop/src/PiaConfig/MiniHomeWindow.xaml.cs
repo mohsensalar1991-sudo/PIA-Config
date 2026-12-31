@@ -1944,6 +1944,7 @@ public partial class MiniHomeWindow : Window
         ClearLayoutHint();
         _settingsPanel.SelectTab(tab);
         if (tab == SettingsPageTab.Usage) _settingsPanel.RefreshUsage(DateTimeOffset.UtcNow);
+        if (tab == SettingsPageTab.General) _settingsPanel.RefreshExitChoice();
     }
 
     private void SettingsUsageRange_Click(object sender, RoutedEventArgs e)
@@ -2042,6 +2043,16 @@ public partial class MiniHomeWindow : Window
         _settingsPanel.ApplyHotkey(SettingsHotkeyBox.Text);
         SettingsHotkeyBox.Text = _settingsPanel.Hotkey;
     }
+
+    private void SettingsResetExitChoice_Click(object sender, RoutedEventArgs e)
+    {
+        var settings = SettingsStore.Load();
+        settings.ExitChoice = TrayLogic.ExitChoiceAsk;
+        SettingsStore.Save(settings);
+        _settingsPanel.ResetExitChoice();
+        _settingsPanel.SetNote("انتخاب خروج بازنشانی شد؛ دفعه بعد دوباره پرسیده می شود.", StatusTone.Muted);
+    }
+
 
     private void SettingsCardMoveUp_Click(object sender, RoutedEventArgs e)
     {

@@ -46,6 +46,34 @@ public static class TrayLogic
     public const int CleanupRetryBaseDelayMs = 5000;
     public const int CleanupRetryMaxDelayMs = 30000;
 
+    public const string ExitChoiceAsk = "ask";
+    public const string ExitChoiceDisconnect = "disconnect";
+    public const string ExitChoiceKeep = "keep";
+    public const string RememberExitText = "همیشه همین انتخاب را انجام بده";
+
+    public static string NormalizeExitChoice(string? value)
+    {
+        var normalized = (value ?? "").Trim().ToLowerInvariant();
+        return normalized is ExitChoiceDisconnect or ExitChoiceKeep ? normalized : ExitChoiceAsk;
+    }
+
+    /// <summary>True to disconnect on exit, false to keep the tunnel, null to ask the user.</summary>
+    public static bool? RememberedExitDisconnect(string? exitChoice)
+    {
+        return NormalizeExitChoice(exitChoice) switch
+        {
+            ExitChoiceDisconnect => true,
+            ExitChoiceKeep => false,
+            _ => null,
+        };
+    }
+
+    public static string ExitChoiceSetting(bool disconnect, bool remember)
+    {
+        if (!remember) return ExitChoiceAsk;
+        return disconnect ? ExitChoiceDisconnect : ExitChoiceKeep;
+    }
+
     /// <summary>Short capped backoff between automatic cleanup retries after a failed reconnect.</summary>
     public static int CleanupRetryDelayMs(int attempt)
     {
