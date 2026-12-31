@@ -30,7 +30,7 @@ jobs:
           Write-Host ("ZIP=" + $hotZip.FullName)
           $inst = Join-Path $env:RUNNER_TEMP 'dummyinstall'
           New-Item -ItemType Directory -Path $inst -Force | Out-Null
-          $winPs = 'C:\Program Files\WindowsPowerShell\v1.0\powershell.exe'
+          $winPs = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
           $log = Join-Path $env:ProgramData 'PiaConfig\logs\hot-update.log'
           & $winPs -NoProfile -ExecutionPolicy Bypass -File desktop/tools/Update-PiaConfig.ps1 -ZipPath $hotZip.FullName -InstallDir $inst -DryRun
           Write-Host ("original_exit=" + $LASTEXITCODE)
