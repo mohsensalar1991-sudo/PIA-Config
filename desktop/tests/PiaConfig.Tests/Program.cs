@@ -1378,6 +1378,43 @@ internal static class Program
             "TrayLogic connected label shows display name next to connected");
         Check(!TrayLogic.StatusText(connected, false, "Turkey - Istanbul 1").Contains("147.90.21.111"),
             "TrayLogic connected text omits exit IP");
+        var trayNow = new DateTimeOffset(2026, 1, 2, 12, 0, 0, TimeSpan.Zero);
+        var trayConnected = new QuickStatus
+        {
+            Connected = true,
+            Region = "nl_amsterdam",
+            ServerIp = "147.90.21.29",
+            ServerCn = "Server-11338-4a",
+            StartedAtUtc = trayNow.AddHours(-1).AddMinutes(-2).AddSeconds(-3),
+        };
+        string tooltip = TrayLogic.TrayTooltip(trayConnected, "Netherlands - Amsterdam 1", trayNow);
+        Check(tooltip.Contains("PiaConfig") && tooltip.Contains("متصل") &&
+              tooltip.Contains("Netherlands - Amsterdam 1") && tooltip.Contains("147.90.21.29") &&
+              tooltip.Contains("01:02:03") && tooltip.Length <= TrayLogic.TrayTextMaxLength,
+            "TrayLogic connected tooltip shows server, IP and connection duration");
+        string tooltipNoStart = TrayLogic.TrayTooltip(new QuickStatus
+        {
+            Connected = true,
+            ServerIp = "147.90.21.29",
+            ServerCn = "Server-1",
+        }, null, trayNow);
+        Check(tooltipNoStart.Contains("Server-1") && tooltipNoStart.Contains("147.90.21.29") &&
+              !tooltipNoStart.Contains("00:00:00"),
+            "TrayLogic connected tooltip omits duration when the start time is unknown");
+        string longTooltip = TrayLogic.TrayTooltip(new QuickStatus
+        {
+            Connected = true,
+            ServerIp = "147.90.21.29",
+            ServerCn = "Server-1",
+            StartedAtUtc = trayNow.AddHours(-25),
+        }, "United States - Los Angeles - Streaming Optimized - Long Server Name", trayNow);
+        Check(longTooltip.Length <= TrayLogic.TrayTextMaxLength &&
+              longTooltip.Contains("147.90.21.29") && longTooltip.Contains("25:00:00"),
+            "TrayLogic tooltip stays within the 63-character tray limit and keeps IP and duration");
+        Check(TrayLogic.TrayTooltip(new QuickStatus(), "Server", trayNow) == "PiaConfig" &&
+              TrayLogic.FormatTooltipDuration(TimeSpan.FromSeconds(-5)) == "00:00:00" &&
+              TrayLogic.FormatTooltipDuration(TimeSpan.FromHours(100).AddMinutes(5)) == "100:05:00",
+            "TrayLogic tray tooltip handles disconnected and long durations");
         Check(TrayLogic.StatusText(disconnected, true).Contains("در حال"), "TrayLogic busy text");
         Check(!TrayLogic.NeedsDisconnectPrompt(disconnected), "TrayLogic no exit prompt when clean");
         Check(TrayLogic.NeedsDisconnectPrompt(connected), "TrayLogic exit prompt when connected");

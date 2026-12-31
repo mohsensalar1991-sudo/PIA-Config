@@ -271,7 +271,7 @@
 | `StartupTiming.cs` | زمان بندی شروع | ثبت یک بار مراحل شروع برای لاگ `PC-8300` و بررسی CI زمان تا پنجره | — |
 | `TrayController.cs` | کنترل tray | آیکون/منو، مانیتور، اتصال/قطع/لغو/اتصال مجدد، خروج، heartbeat، usage | همه سرویس های مربوط |
 | `TrayMenu.cs` | منوی tray | مدل/سازنده منوی tray و رندر پالت تم | `TrayLogic`, `ServerNaming` |
-| `TrayLogic.cs` | وضعیت tray | متن/رنگ/حالت آیکون و tooltip | — |
+| `TrayLogic.cs` | وضعیت tray | متن/رنگ/حالت آیکون، tooltip (سرور، IP، مدت اتصال با سقف ۶۳ کاراکتر) و انتخاب خروج | — |
 | `TrayIconFactory.cs` | آیکون tray | ساخت آیکون رنگی بر اساس وضعیت/تم | `Drawing` |
 | `PiaConfig.csproj` | پروژه | تنظیمات build، نسخه 2.0.0، منابع فونت/پرچم/آیکون/CA/GUIDE | .NET 10 WPF |
 | `app.manifest` | manifest | `requireAdministrator`، نسخه 2.0.0.0، supportedOS | — |

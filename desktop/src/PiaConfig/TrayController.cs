@@ -232,10 +232,10 @@ public sealed class TrayController : IDisposable
         }
         string text;
         if (_busy) text = _busyText;
-        else if (_status.Connected) text = TrayLogic.ConnectedLabel(_status, StatusDisplayName(_status));
+        else if (_status.Connected) text = TrayLogic.TrayTooltip(_status, StatusDisplayName(_status), DateTimeOffset.UtcNow);
         else text = "PiaConfig";
         if (string.IsNullOrWhiteSpace(text)) text = "PiaConfig";
-        if (text.Length > 63) text = text.Substring(0, 63);
+        if (text.Length > TrayLogic.TrayTextMaxLength) text = text.Substring(0, TrayLogic.TrayTextMaxLength);
         _notifyIcon.Text = text;
     }
 

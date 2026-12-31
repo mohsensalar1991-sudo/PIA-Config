@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace PiaConfig;
 
 public enum TrayVisualState { Ready, Connected, Disconnected, Connecting, Busy, Error }
@@ -25,6 +27,46 @@ public static class TrayLogic
     {
         var server = !string.IsNullOrWhiteSpace(displayName) ? displayName.Trim() : ConnectedServerName(status);
         return server.Length > 0 ? "متصل - " + Ltr(server) : "متصل";
+    }
+
+    public const int TrayTextMaxLength = 63;
+
+    /// <summary>
+    /// Tray icon tooltip for a connected tunnel: server, server IP and connection duration.
+    /// WinForms limits NotifyIcon.Text to 63 characters, so a long server name is shortened first.
+    /// </summary>
+    public static string TrayTooltip(QuickStatus status, string? displayName, DateTimeOffset nowUtc)
+    {
+        if (status is null || !status.Connected) return "PiaConfig";
+        string server = !string.IsNullOrWhiteSpace(displayName) ? displayName.Trim() : ConnectedServerName(status);
+        string ip = !string.IsNullOrWhiteSpace(status.ServerIp)
+            ? status.ServerIp.Trim()
+            : (!string.IsNullOrWhiteSpace(status.ExitIp) ? status.ExitIp.Trim() : "");
+        string duration = status.StartedAtUtc.HasValue
+            ? FormatTooltipDuration(nowUtc - status.StartedAtUtc.Value)
+            : "";
+        string prefix = "PiaConfig · متصل";
+        string suffix = (ip.Length > 0 ? " · " + ip : "") + (duration.Length > 0 ? " · " + duration : "");
+        string full = server.Length > 0 ? prefix + " · " + server + suffix : prefix + suffix;
+        if (full.Length <= TrayTextMaxLength) return full;
+        int available = TrayTextMaxLength - prefix.Length - suffix.Length - 4;
+        if (server.Length > 0 && available >= 2)
+        {
+            string shortened = server.Substring(0, Math.Min(server.Length, available)) + "…";
+            string candidate = prefix + " · " + shortened + suffix;
+            if (candidate.Length <= TrayTextMaxLength) return candidate;
+        }
+        string fallback = prefix + suffix;
+        return fallback.Length <= TrayTextMaxLength ? fallback : fallback.Substring(0, TrayTextMaxLength);
+    }
+
+    public static string FormatTooltipDuration(TimeSpan elapsed)
+    {
+        if (elapsed < TimeSpan.Zero) elapsed = TimeSpan.Zero;
+        long hours = (long)Math.Floor(elapsed.TotalHours);
+        return hours.ToString("00", CultureInfo.InvariantCulture) + ":" +
+               elapsed.Minutes.ToString("00", CultureInfo.InvariantCulture) + ":" +
+               elapsed.Seconds.ToString("00", CultureInfo.InvariantCulture);
     }
 
     public static string StatusText(QuickStatus status, bool busy, string? displayName = null)
