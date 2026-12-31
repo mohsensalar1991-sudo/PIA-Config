@@ -1,4 +1,4 @@
-# PiaConfig hot update script. PowerShell 5.1 compatible; no external modules, no Git.
+﻿# PiaConfig hot update script. PowerShell 5.1 compatible; no external modules, no Git.
 # Applies the small PiaConfig-HotUpdate.zip next to an installed PiaConfig build.
 [CmdletBinding()]
 param(
