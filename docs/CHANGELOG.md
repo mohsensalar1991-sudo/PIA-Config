@@ -3,6 +3,37 @@
 تاریخچه تغییرات برنامه دسکتاپ از نسخه `2.0.0`. تاریخچه برنامه قدیمی Python/PowerShell در
 `CHANGELOG.md` ریشه (شاخه `main`) است.
 
+## 2.1.1 — 2026-12-31 (به روزرسانی کوچک / Hot Update)
+
+### قابلیت ها و بهبودها
+- **بسته به روزرسانی کوچک (`PiaConfig-HotUpdate`):** در `desktop-setup-build.yml` از همان پوشه
+  publish ساخت `Setup.exe`، فایل `PiaConfig-HotUpdate.zip` ساخته و به عنوان artifact با نگهداری ۷
+  روز آپلود می شود. zip شامل `manifest.json` (نسخه، commit، run id/number، زمان ساخت، SHA-256 و
+  اندازه `Setup.exe`، فهرست کامل فایل های publish با `path/size/sha256/in_payload`) و `files/`
+  با فقط فایل های برنامه است؛ بدون `.pdb` و فایل credential-like. artifact
+  `PiaConfig-Setup` و `setup-artifact.json` بدون تغییر ماندند.
+- **اسکریپت `Update-PiaConfig.ps1` و `Update-PiaConfig.cmd`:** سازگار با PowerShell 5.1 (UTF-8 با
+  BOM)، drag & drop و self-elevate با UAC. اعتبارسنجی manifest و SHA-256 همه فایل های payload،
+  بررسی سازگاری ساختار نصب (فایل های غیر payload باید hash یکسان داشته باشند وگرنه exit 3 با
+  پیام «Setup.exe همین run را نصب کن»)، قطع امن تونل با `PiaConfig.exe disconnect` و بررسی
+  پاکسازی مطابق `StopTunnelAndApp` (وگرنه exit 4 بدون تغییر فایل)، توقف tray app، پشتیبان در
+  `%ProgramData%\PiaConfig\hot-update-backup\<version>-<timestamp>\` با نگهداری ۳ نسخه، کپی فقط
+  فایل های تغییرکرده با تأیید hash مقصد، برگشت خودکار از پشتیبان در خطای وسط کپی، اجرای مجدد
+  عادی `PiaConfig.exe` (برنامه requireAdministrator است)، `-DryRun`، `-Rollback`، `-InstallDir`
+  و `-NoRestart`. خروجی فارسی، لاگ انگلیسی در `%ProgramData%\PiaConfig\logs\hot-update.log` و
+  exit codeهای 0/2/3/4/5. نام سرویس/آداپتور و تسک ها از کد خوانده شد
+  (`PIAConfigTunnel`، `PIAConfigTunnelWatchdog`، `PiaConfigStartup`) و تسک ها تغییر نمی کنند.
+- **تست های CI:** در smoke بعد از نصب `Setup.exe` تست منفی manifest با hash متفاوت فایل runtime
+  (exit 3 و بدون تغییر فایل)، DryRun، برگشت خودکار در خطای کپی، اعمال واقعی با بررسی همه hashها
+  و اجرای برنامه، Rollback، اعمال مجدد، exit 2 برای نسخه به روز و سپس uninstall سالم اجرا می
+  شود؛ حجم zip کمتر از ۲٫۵ مگابایت بررسی می شود.
+- **نسخه گذاری:** نسخه به `2.1.1` ارتقا یافت (`PiaConfig.csproj`، `app.manifest`،
+  `PiaConfig.iss` و تست ها) و قاعده «هر تغییر قابل مشاهده، bump نسخه» در `AGENTS.md` ثبت شد.
+- **CI پایدار:** نسخه SDK دات نت در `desktop-setup-build.yml` روی `10.0.405` ثابت شد تا فایل های
+  پایه publish بی دلیل عوض نشوند.
+- **مستندات:** بخش Hot update در `desktop/setup/README.md`، `docs/ARCHITECTURE.md`،
+  `docs/BUGS.md` و `docs/PROJECT_CONTEXT.md` به روز شد؛ گزارش تحویل در `docs/reports/` ثبت شد.
+
 ## 2.1.0 — 2026-12-31 (پیش انتشار `v2.1.0-beta.1`)
 
 ### قابلیت ها و بهبودها

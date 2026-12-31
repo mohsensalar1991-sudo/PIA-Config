@@ -103,7 +103,8 @@ usually under 2.5 MiB) built from the same publish directory as `Setup.exe`. The
 and `files/` with only the app files (`PiaConfig.dll`, `PiaConfig.exe`, `PiaConfig.deps.json`,
 `PiaConfig.runtimeconfig.json`, `GUIDE.md`, `ca.rsa.4096.crt` when present).
 
-- Download `PiaConfig-HotUpdate.zip` from the workflow run artifact (or from the pre-release assets).
+- Download `PiaConfig-HotUpdate.zip` from the workflow run artifact (or from the pre-release assets;
+  each pre-release attaches both `Setup.exe` and the hot-update zip).
 - Drag the zip file onto `desktop/tools/Update-PiaConfig.cmd` (or run it and pass the zip path).
   The cmd self-elevates once with UAC.
 - The updater validates the manifest and payload hashes, checks that every non-payload publish

@@ -13,9 +13,10 @@ Access (PIA) با حساب کاربری خود کاربر است. برنامه �
 
 ## نسخه
 
-- نسخه فعلی: `2.1.0` (منبع: `desktop/src/PiaConfig/PiaConfig.csproj`،
+- نسخه فعلی: `2.1.1` (منبع: `desktop/src/PiaConfig/PiaConfig.csproj`،
   `desktop/src/PiaConfig/app.manifest` و مقدار پیش فرض `desktop/setup/PiaConfig.iss`)؛ پیش انتشار
-  `v2.1.0-beta.1` روی کامیت `b3fd5a6` ساخته شد و نسخه پایدار منتشر شده `2.0.0` است.
+  `v2.1.0-beta.1` روی کامیت `b3fd5a6` و به روزرسانی کوچک 2.1.1 در `dev/desktop-app`؛ نسخه پایدار
+  منتشر شده `2.0.0` است.
 - نسخه در رابط از `AppPaths.Version` خوانده می شود و در کد UI ثابت نوشته نمی شود.
 
 ## شاخه ها و مرجع های محافظت شده
@@ -63,6 +64,12 @@ Access (PIA) با حساب کاربری خود کاربر است. برنامه �
   ۱۸ ساعت و backoff 429، یادآوری انتخاب خروج، مدت اتصال در tooltip، تست سلامت علاقه مندی ها،
   مقایسه چندسرور و لینک واقعی صفحه حساب PIA؛ جزئیات در `docs/CHANGELOG.md` و برنامه تست در
   `docs/testing/PLAN-2.1.md`. تست ویندوز واقعی این نسخه هنوز اجرا نشده است.
+- تغییرات `2.1.1`: بسته و اسکریپت به روزرسانی کوچک (Hot Update) در `desktop/tools/` و artifact
+  `PiaConfig-HotUpdate` در `desktop-setup-build.yml` (manifest با hash همه فایل های publish،
+  بررسی سازگاری ساختار، قطع امن تونل، پشتیبان و برگشت خودکار، DryRun و Rollback، خروجی ها و
+  تست های smoke/منفی/DryRun)، ثابت کردن SDK دات نت CI روی `10.0.405`، قاعده bump نسخه در
+  `AGENTS.md` و انتشار pre-release با فایل zip؛ جزئیات در `docs/CHANGELOG.md` و
+  `docs/reports/` ثبت می شود.
 
 ## محدودیت ها
 
