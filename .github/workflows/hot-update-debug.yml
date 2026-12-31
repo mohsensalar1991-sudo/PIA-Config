@@ -3,6 +3,7 @@ on:
   push:
     paths:
       - '.github/workflows/hot-update-debug.yml'
+      - 'desktop/setup/installer-test.ps1'
 permissions:
   actions: read
 jobs:
@@ -22,53 +23,11 @@ jobs:
           path: ${{ runner.temp }}/artifact
           run-id: 52959695962
           github-token: ${{ secrets.GITHUB_TOKEN }}
-      - name: Inspect
+      - name: Run installer smoke
         shell: pwsh
         run: |
-          $ErrorActionPreference = 'Stop'
-          $hotZip = @(Get-ChildItem -LiteralPath (Join-Path $env:RUNNER_TEMP 'hot-update') -Recurse -File -Filter 'PiaConfig-HotUpdate*.zip') | Select-Object -First 1
-          Write-Host ("ZIP=" + $hotZip.FullName)
-          $inst = Join-Path $env:RUNNER_TEMP 'dummyinstall'
-          New-Item -ItemType Directory -Path $inst -Force | Out-Null
-          $winPs = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-          $log = Join-Path $env:ProgramData 'PiaConfig\logs\hot-update.log'
-          & $winPs -NoProfile -ExecutionPolicy Bypass -File desktop/tools/Update-PiaConfig.ps1 -ZipPath $hotZip.FullName -InstallDir $inst -DryRun
-          Write-Host ("original_exit=" + $LASTEXITCODE)
-          if (Test-Path -LiteralPath $log) { Write-Host '--- log after original ---'; Get-Content -LiteralPath $log -Tail 40 }
-          Add-Type -AssemblyName System.IO.Compression.FileSystem
-          $neg = Join-Path $env:RUNNER_TEMP 'neg.zip'
-          $src = [System.IO.Compression.ZipFile]::OpenRead($hotZip.FullName)
-          $manifestEntry = $src.GetEntry('manifest.json')
-          $stream = $manifestEntry.Open()
-          $reader = New-Object System.IO.StreamReader($stream)
-          $txt = $reader.ReadToEnd()
-          $reader.Dispose()
-          $stream.Dispose()
-          $m = $txt | ConvertFrom-Json
-          $nf = $null
-          foreach ($f in @($m.files)) { if (([bool]$f.in_payload) -eq $false -and ([string]$f.path).ToLowerInvariant().EndsWith('.dll')) { $nf = [string]$f.path; break } }
-          Write-Host ("negative_file=" + $nf)
-          $dst = [System.IO.Compression.ZipFile]::Open($neg, [System.IO.Compression.ZipArchiveMode]::Create)
-          foreach ($e in $src.Entries) {
-            if ($e.FullName -eq 'manifest.json') {
-              foreach ($f in @($m.files)) { if ([string]$f.path -ieq $nf) { $f.sha256 = ('0' * 64) } }
-              $newText = $m | ConvertTo-Json -Depth 10
-              $out = $dst.CreateEntry('manifest.json', [System.IO.Compression.CompressionLevel]::Optimal)
-              $os = $out.Open()
-              $bytes = (New-Object System.Text.UTF8Encoding($false)).GetBytes($newText)
-              $os.Write($bytes, 0, $bytes.Length)
-              $os.Dispose()
-            } else {
-              $out = $dst.CreateEntry([string]$e.FullName, [System.IO.Compression.CompressionLevel]::Optimal)
-              $ins = $e.Open()
-              $os = $out.Open()
-              $ins.CopyTo($os)
-              $os.Dispose()
-              $ins.Dispose()
-            }
-          }
-          $dst.Dispose()
-          $src.Dispose()
-          & $winPs -NoProfile -ExecutionPolicy Bypass -File desktop/tools/Update-PiaConfig.ps1 -ZipPath $neg -InstallDir $inst -DryRun
-          Write-Host ("negative_exit=" + $LASTEXITCODE)
-          if (Test-Path -LiteralPath $log) { Write-Host '--- log after negative ---'; Get-Content -LiteralPath $log -Tail 60 }
+          $hotZip = @(Get-ChildItem -LiteralPath (Join-Path $env:RUNNER_TEMP 'hot-update') -Recurse -File -Filter 'PiaConfig-HotUpdate*.zip' -ErrorAction SilentlyContinue) | Select-Object -First 1
+          if (-not $hotZip) { throw 'PiaConfig-HotUpdate zip was not found in the artifact' }
+          $results = Join-Path $env:RUNNER_TEMP 'setup-results\smoke.json'
+          & desktop/setup/installer-test.ps1 -SetupPath (Join-Path $env:RUNNER_TEMP 'artifact\Setup.exe') -BuildInfoPath (Join-Path $env:RUNNER_TEMP 'artifact\setup-artifact.json') -ResultsPath $results -HotUpdateZipPath $hotZip.FullName
+          if ($LASTEXITCODE -ne 0) { exit 1 }

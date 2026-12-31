@@ -296,6 +296,16 @@ function Invoke-HotUpdateTool([string[]]$extraArgs) {
     return Invoke-Process $winPs $args 180
 }
 
+function Format-HotUpdateRun($run, [string]$logPath) {
+    $tail = ''
+    try {
+        if (Test-Path -LiteralPath $logPath) {
+            $tail = @(Get-Content -LiteralPath $logPath -Tail 12 -ErrorAction SilentlyContinue) -join ' | '
+        }
+    } catch { }
+    return ('exit=' + $run.exit + ' out=' + $run.out + ' err=' + $run.err + ' log=' + $tail)
+}
+
 function Get-ManifestInstalledHashes([string]$dir, $manifest) {
     $map = @{}
     foreach ($f in @($manifest.files)) {
@@ -626,7 +636,7 @@ try {
             $hu.negative_exit_code = $negRun.exit
             $afterNeg = Get-ManifestInstalledHashes $installDir $huManifest
             $hu.negative_no_changes = Test-HashMapsEqual $beforeNeg $afterNeg
-            Assert ($negRun.exit -eq 3) ('hot update negative test expected exit 3, got ' + $negRun.exit + ': ' + $negRun.err)
+            Assert ($negRun.exit -eq 3) ('hot update negative test expected exit 3, got ' + (Format-HotUpdateRun $negRun $updateLog))
             Assert $hu.negative_no_changes 'hot update negative test changed installed files'
 
             # DryRun must report the plan (exit 0 for pending changes) and change nothing.
@@ -634,7 +644,7 @@ try {
             $hu.dry_run_exit_code = $dryRun.exit
             $afterDry = Get-ManifestInstalledHashes $installDir $huManifest
             $hu.dry_run_no_changes = Test-HashMapsEqual $perturbedSnapshot $afterDry
-            Assert ($dryRun.exit -eq 0) ('hot update DryRun expected exit 0, got ' + $dryRun.exit + ': ' + $dryRun.err)
+            Assert ($dryRun.exit -eq 0) ('hot update DryRun expected exit 0, got ' + (Format-HotUpdateRun $dryRun $updateLog))
             Assert $hu.dry_run_no_changes 'hot update DryRun changed installed files'
 
             # Automatic rollback when a copy fails halfway.
@@ -655,7 +665,7 @@ try {
             $backupsBefore = @(Get-ChildItem -LiteralPath $backupRoot -Directory -ErrorAction SilentlyContinue).Count
             $applyRun = Invoke-HotUpdateTool @('-ZipPath', $hotZipFull, '-InstallDir', $installDir)
             $hu.apply_exit_code = $applyRun.exit
-            Assert ($applyRun.exit -eq 0) ('hot update apply expected exit 0, got ' + $applyRun.exit + ': ' + $applyRun.err)
+            Assert ($applyRun.exit -eq 0) ('hot update apply expected exit 0, got ' + (Format-HotUpdateRun $applyRun $updateLog))
             $afterApply = Get-ManifestInstalledHashes $installDir $huManifest
             $hu.applied_hashes_match = Test-HashMapsEqual $expectedManifestHashes $afterApply
             Assert $hu.applied_hashes_match 'installed files do not match the hot update manifest after apply'
@@ -677,23 +687,30 @@ try {
             # Rollback restores the previous backed-up files, then re-apply brings the manifest state back.
             $rollbackRun = Invoke-HotUpdateTool @('-Rollback', '-InstallDir', $installDir, '-NoRestart')
             $hu.rollback_exit_code = $rollbackRun.exit
-            Assert ($rollbackRun.exit -eq 0) ('hot update rollback expected exit 0, got ' + $rollbackRun.exit + ': ' + $rollbackRun.err)
+            Assert ($rollbackRun.exit -eq 0) ('hot update rollback expected exit 0, got ' + (Format-HotUpdateRun $rollbackRun $updateLog))
             $afterRollback = Get-ManifestInstalledHashes $installDir $huManifest
             $hu.rollback_restored = Test-HashMapsEqual $perturbedSnapshot $afterRollback
             Assert $hu.rollback_restored 'hot update rollback did not restore the previous files'
             $reapplyRun = Invoke-HotUpdateTool @('-ZipPath', $hotZipFull, '-InstallDir', $installDir, '-NoRestart')
             $hu.reapply_exit_code = $reapplyRun.exit
-            Assert ($reapplyRun.exit -eq 0) ('hot update re-apply expected exit 0, got ' + $reapplyRun.exit + ': ' + $reapplyRun.err)
+            Assert ($reapplyRun.exit -eq 0) ('hot update re-apply expected exit 0, got ' + (Format-HotUpdateRun $reapplyRun $updateLog))
             $afterReapply = Get-ManifestInstalledHashes $installDir $huManifest
             $hu.reapply_hashes_match = Test-HashMapsEqual $expectedManifestHashes $afterReapply
             Assert $hu.reapply_hashes_match 'installed files do not match the manifest after hot update re-apply'
             $alreadyRun = Invoke-HotUpdateTool @('-ZipPath', $hotZipFull, '-InstallDir', $installDir, '-NoRestart')
             $hu.already_current_exit_code = $alreadyRun.exit
-            Assert ($alreadyRun.exit -eq 2) ('hot update already-current expected exit 2, got ' + $alreadyRun.exit)
+            Assert ($alreadyRun.exit -eq 2) ('hot update already-current expected exit 2, got ' + (Format-HotUpdateRun $alreadyRun $updateLog))
             $hu.status = 'passed'
         } catch {
             $hu.status = 'failed'
             $hu.errors += $_.Exception.Message
+            try {
+                $hl = Join-Path $dataDir 'logs\hot-update.log'
+                if (Test-Path -LiteralPath $hl) {
+                    Write-Host '--- hot-update.log tail ---'
+                    Get-Content -LiteralPath $hl -Tail 80 -ErrorAction SilentlyContinue
+                }
+            } catch { }
             throw
         }
     }
