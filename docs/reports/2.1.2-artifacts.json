@@ -1,0 +1,14 @@
+{
+  "setup_size": 56959861,
+  "setup_sha256": "6c1093842ce0876ef92baa645beb1133ade9068e500dd547dc28014437f00e23",
+  "hot_size": 2287091,
+  "hot_sha256": "90b77d4c1fc995e6d9b282f4c6a4962e34f5339b23ec1222ecb5a88b8eb545ae",
+  "screenshots_run_id": 53018324962,
+  "setup_run_id": 53017553284,
+  "setup_run_number": 174,
+  "app_source_commit": "b1ae34fe79c6e3421fe0316cfc65d253586699f9",
+  "screenshots_commit": "f17a62100f7ce90095803674c12a9208299eca09",
+  "screenshots_artifact_id": 18352371864,
+  "setup_artifact_id": 18352345709,
+  "hot_artifact_id": 18350634328
+}
