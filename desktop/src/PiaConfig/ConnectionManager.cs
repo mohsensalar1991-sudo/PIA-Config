@@ -730,6 +730,11 @@ public sealed class ConnectionManager
                 // very first handshake packets never loop back through tunnel routes added by tunnel.dll.
                 NetworkOps.EnsureEndpointRoute(key.ServerIp, state.EndpointIfIndex, state.EndpointNextHop);
                 AppLog.Info("PC-3005", $"endpoint route via physical gateway ifIndex={state.EndpointIfIndex}");
+                var upstream = NetworkOps.ActiveUpstreamTunnel(baseline.Adapters, baseline.DefaultRoute);
+                if (upstream is not null)
+                {
+                    AppLog.Info("PC-1021", $"via upstream VPN adapter={upstream.Name} ifIndex={upstream.IfIndex}");
+                }
             }
             catch (Exception ex)
             {

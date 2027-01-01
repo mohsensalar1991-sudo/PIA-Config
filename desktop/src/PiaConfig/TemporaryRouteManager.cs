@@ -58,8 +58,8 @@ public sealed class TemporaryRouteManager
 {
     public const string GatewayMissingCode = "PC-6011";
     public const string RouteSetupFailedCode = "PC-6012";
-    public const string GatewayMissingMessage = "دروازه شبکه فیزیکی پیدا نشد؛ تست سرورها بیرون از تونل انجام نشد.";
-    public const string RouteSetupFailedMessage = "ساخت یا ثبت مسیر موقت برای تست سرور بیرون از تونل ممکن نشد.";
+    public const string GatewayMissingMessage = "دروازه مسیر پیش فرض سیستم پیدا نشد؛ تست سرورها از مسیر پیش فرض سیستم انجام نشد.";
+    public const string RouteSetupFailedMessage = "ساخت یا ثبت مسیر موقت برای تست سرور از مسیر پیش فرض سیستم ممکن نشد.";
 
     public static string DefaultRouteFile => Path.Combine(AppPaths.DataDir, "temporary-routes.json");
 

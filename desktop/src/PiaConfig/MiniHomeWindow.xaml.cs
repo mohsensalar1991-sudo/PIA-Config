@@ -2906,7 +2906,7 @@ public partial class MiniHomeWindow : Window
         {
             string approx = SpeedTester.FormatSizeMb(bytes * targets.Count);
             string transportText = status.Connected
-                ? "تست سرور متصل از داخل تونل و تست سرورهای دیگر از مسیر مستقیم بیرون از تونل انجام می شود؛ اتصال فعلی قطع نمی شود."
+                ? "تست سرور متصل از داخل تونل و تست سرورهای دیگر از مسیر پیش فرض سیستم انجام می شود؛ اتصال فعلی قطع نمی شود."
                 : "تست از طریق wireproxy-awg انجام می شود و اتصال فعلی قطع نمی شود.";
             bool go = AppDialog.Confirm(
                 this,

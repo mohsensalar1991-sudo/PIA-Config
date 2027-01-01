@@ -301,6 +301,20 @@ public static class NetworkOps
         return result;
     }
 
+    /// <summary>
+    /// Returns the active non-PiaConfig tunnel adapter that currently carries the IPv4 default route,
+    /// or null when the default route is not on another VPN/TUN adapter.
+    /// </summary>
+    public static AdapterInfo? ActiveUpstreamTunnel(IEnumerable<AdapterInfo>? adapters, PhysicalDefaultRoute? defaultRoute)
+    {
+        if (adapters is null || defaultRoute is null || defaultRoute.IfIndex <= 0) return null;
+        foreach (var tunnel in OtherTunnels(adapters.Where(a => a is not null)))
+        {
+            if (tunnel.IfIndex == defaultRoute.IfIndex) return tunnel;
+        }
+        return null;
+    }
+
     public static bool HasTunnelRouteResidue(SystemState now, PiaState state)
     {
         if (HasIpv6BlockResidue(now)) return true;

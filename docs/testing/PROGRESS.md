@@ -42,3 +42,16 @@
 | 3 | اتصال خودکار هنگام اجرا و بازگردانی اتصال قبلی با ۳ تلاش | NOT RUN | تست های واحد تصمیم/تلاش دوباره در CI |
 | 4 | بروزرسانی/تست خودکار زمان بندی شده و mutex تست پس زمینه | NOT RUN | تست های واحد زمان بندی/AutomationState در CI |
 | 5 | رگرسیون، ابزار `Update-PiaConfig.cmd` و Hot Update 2.2.0→2.3.0 | NOT RUN | تست CI ابزار (`test-update-cmd.ps1`) و smoke نصب/HotUpdate |
+
+## موج 2.3.1 — نسخه 2.3.1 / v2.3.1-beta.1
+
+برنامهٔ تست: `docs/testing/PLAN-2.3.1.md` — وضعیت: **در انتظار تست ویندوز واقعی** (تست های واحد CI اضافه شده اند).
+
+| # | مورد | وضعیت | شاهد |
+|---|---|---|---|
+| 0 | تشخیص VPN بالادست (`PC-1021`)، متن `PC-3006` و برچسب ها | NOT RUN | تست واحد `TestUpstreamTunnelDetection` و بررسی `ImportantEvents`/`UserMessages` در CI |
+| 1 | قطع/وصل VPN بالادست در میانه اتصال | NOT RUN | فقط کدخوانی؛ تحلیل تغییر ifIndex/مسیر در گزارش تحویل |
+| 2 | Sleep/Resume و تغییر Wi-Fi با VPN بالادست | NOT RUN | — |
+| 3 | پاکسازی مسیرها و منابع پس از قطع اتصال | NOT RUN | — |
+| 4 | دانلود طولانی از داخل VPN بالادست | NOT RUN | — |
+| 5 | رگرسیون، ابزار `Update-PiaConfig.cmd` و Hot Update 2.3.0→2.3.1 | NOT RUN | تست CI ابزار و smoke نصب/HotUpdate |

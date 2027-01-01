@@ -220,7 +220,7 @@ public static class MainWindowService
         else if (singleConnected)
         {
             readiness = "آماده برای تست سرعت " + MainLogic.Ltr(displayName(targets[0])) + " از سرور " +
-                        MainLogic.Ltr(targets[0].Server.Ip) + " از داخل تونل فعلی";
+                        MainLogic.Ltr(targets[0].Server.Ip) + " از داخل تونل PiaConfig";
             canRun = true;
         }
         else if (!loggedIn)

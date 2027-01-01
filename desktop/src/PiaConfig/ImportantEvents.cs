@@ -13,7 +13,7 @@ public static class ImportantEvents
 {
     private static readonly HashSet<string> InfoCodes = new(StringComparer.OrdinalIgnoreCase)
     {
-        "PC-1000", "PC-1010", "PC-2003", "PC-2010", "PC-3100", "PC-4000", "PC-8122", "PC-8128", "PC-8141",
+        "PC-1000", "PC-1010", "PC-1021", "PC-2003", "PC-2010", "PC-3100", "PC-4000", "PC-8122", "PC-8128", "PC-8141",
         "PC-4100", "PC-4101", "PC-4104", "PC-4105", "PC-4131", "PC-4141", "PC-4144",
     };
 
@@ -182,6 +182,11 @@ public static class ImportantEvents
                 var server = ServerLabel(region);
                 return server.Length > 0 ? "درخواست اتصال به سرور " + server : "درخواست اتصال به سرور";
             }
+            case "PC-1021":
+            {
+                var upstream = UpstreamAdapterName(message);
+                return upstream.Length > 0 ? "اتصال از داخل VPN دیگر (" + Ltr(upstream) + ")" : "اتصال از داخل VPN دیگر";
+            }
             case "PC-2010":
                 return "توکن ورود PIA دریافت شد";
             case "PC-2003":
@@ -312,6 +317,18 @@ public static class ImportantEvents
         int start = idx + name.Length + 1;
         int end = start;
         while (end < message.Length && !char.IsWhiteSpace(message[end]) && message[end] != ';' && message[end] != ',') end++;
+        return message.Substring(start, end - start).Trim();
+    }
+
+    private static string UpstreamAdapterName(string message)
+    {
+        const string startMarker = "adapter=";
+        const string endMarker = " ifIndex=";
+        int start = message.IndexOf(startMarker, StringComparison.OrdinalIgnoreCase);
+        if (start < 0) return "";
+        start += startMarker.Length;
+        int end = message.IndexOf(endMarker, start, StringComparison.OrdinalIgnoreCase);
+        if (end < 0) end = message.Length;
         return message.Substring(start, end - start).Trim();
     }
 

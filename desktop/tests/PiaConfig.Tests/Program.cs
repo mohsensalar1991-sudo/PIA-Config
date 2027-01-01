@@ -50,6 +50,7 @@ internal static class Program
         TestLeftoverWintunAdapter();
         TestConnectReadiness();
         TestHomeLogic();
+        TestUpstreamTunnelDetection();
         TestSettingsStore();
         TestAutomationLogic();
         TestAutomationStateStore();
@@ -392,8 +393,20 @@ internal static class Program
               ImportantEvents.Ltr("Turkey - Istanbul 1") + " - " + ImportantEvents.Ltr("Stream+"),
             "ImportantEvents isolates Stream+ in server names with proper LTR direction");
 
+        var upstreamEvents = ImportantEvents.SelectImportant(new[]
+        {
+            "2027-01-01T10:00:00.000Z [INFO] [PC-1021] via upstream VPN adapter=Hiddify TUN 2 ifIndex=27",
+        }, 10);
+        Check(upstreamEvents.Count == 1 && upstreamEvents[0].Code == "PC-1021" &&
+              upstreamEvents[0].Text.Contains("VPN دیگر") && upstreamEvents[0].Text.Contains("Hiddify TUN 2") &&
+              !upstreamEvents[0].Text.Contains("ifIndex"),
+            "ImportantEvents describes the upstream VPN adapter event");
+
         // user messages
         Check(UserMessages.PersianError("ERROR PC-3006: tunnel verification timed out").Contains("تایید اتصال"), "UserMessages maps PC-3006");
+        Check(UserMessages.PersianError("ERROR PC-3006: tunnel verification timed out") ==
+              "تایید اتصال تونل ناموفق بود و پاسخی از تونل دریافت نشد. اگر VPN دیگری روشن است، مطمئن شوید در حالت TUN وصل است و دوباره تلاش کنید.",
+            "UserMessages PC-3006 suggests enabling an upstream TUN VPN");
         Check(UserMessages.PersianError("ERROR PC-4001: previous leftovers").Contains("پاکسازی"), "UserMessages maps PC-4001");
         Check(UserMessages.PersianError("WARNING PC-4020: not fully disconnected").Contains("قطع اتصال"), "UserMessages maps PC-4020");
         Check(UserMessages.LoginFailure(new PiaStepException("PC-2003", "invalid username or password")).Contains("نام کاربری"), "LoginFailure maps invalid credentials");
@@ -4629,7 +4642,7 @@ internal static class Program
         Check(!speedUiEmpty.TestEnabled && speedUiEmpty.StatusText.Contains("سرور را انتخاب کنید"),
             "MainWindowService speed UI empty selection");
         var speedUiConnected = MainWindowService.BuildSpeedUiState(new List<ServerTarget> { targetA }, connectedStatus, true, false, false, 20_000_000, "", t => "US California");
-        Check(speedUiConnected.TestEnabled && speedUiConnected.StatusText.Contains("از داخل تونل فعلی"),
+        Check(speedUiConnected.TestEnabled && speedUiConnected.StatusText.Contains("از داخل تونل PiaConfig"),
             "MainWindowService speed UI single connected server runs without wireproxy");
         var speedUiWireproxy = MainWindowService.BuildSpeedUiState(new List<ServerTarget> { targetA }, ready, true, false, false, 20_000_000, "", t => "US California");
         Check(!speedUiWireproxy.TestEnabled && speedUiWireproxy.StatusText.Contains("wireproxy-awg.exe"),
@@ -7835,6 +7848,41 @@ internal static class Program
         encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
         using var stream = File.Create(path);
         encoder.Save(stream);
+    }
+
+    private static void TestUpstreamTunnelDetection()
+    {
+        static AdapterInfo A(string name, int ifIndex, string status = "Up", string description = "TUN") =>
+            new() { Name = name, Description = description, IfIndex = ifIndex, Status = status };
+        var ethernet = A("Ethernet", 5, description: "Intel Ethernet");
+        var tun0 = A("tun0", 27, description: "TAP-Windows Adapter V9");
+        var pia = A(ServiceManager.TunnelName, 15);
+        var hiddify = A("Hiddify", 20);
+        var singBox = A("sing-box", 21);
+        var downTun = A("tun1", 30, status: "Disconnected");
+
+        var defaultEthernet = new PhysicalDefaultRoute { IfIndex = 5, NextHop = "192.168.1.1" };
+        var defaultTun0 = new PhysicalDefaultRoute { IfIndex = 27, NextHop = "0.0.0.0" };
+        var defaultPia = new PhysicalDefaultRoute { IfIndex = 15, NextHop = "0.0.0.0" };
+        var defaultSingBox = new PhysicalDefaultRoute { IfIndex = 21, NextHop = "0.0.0.0" };
+        var defaultDown = new PhysicalDefaultRoute { IfIndex = 30, NextHop = "0.0.0.0" };
+
+        Check(NetworkOps.ActiveUpstreamTunnel(new[] { ethernet, tun0, pia }, defaultEthernet) is null,
+            "ActiveUpstreamTunnel is null when the default route is on Ethernet");
+        var viaTun = NetworkOps.ActiveUpstreamTunnel(new[] { ethernet, tun0, pia }, defaultTun0);
+        Check(viaTun is not null && ReferenceEquals(viaTun, tun0) && viaTun.IfIndex == 27,
+            "ActiveUpstreamTunnel returns the non-PIA tun0 adapter carrying the default route");
+        Check(NetworkOps.ActiveUpstreamTunnel(new[] { ethernet, tun0, pia }, defaultPia) is null,
+            "ActiveUpstreamTunnel is null when the default route is on PiaConfigTunnel");
+        var multiple = NetworkOps.ActiveUpstreamTunnel(new[] { ethernet, hiddify, singBox, pia }, defaultSingBox);
+        Check(multiple is not null && ReferenceEquals(multiple, singBox) && multiple.IfIndex == 21,
+            "ActiveUpstreamTunnel picks the active TUN carrying the default route among several");
+        Check(NetworkOps.ActiveUpstreamTunnel(new[] { ethernet, tun0, downTun }, defaultDown) is null,
+            "ActiveUpstreamTunnel ignores a non-Up adapter");
+        Check(NetworkOps.ActiveUpstreamTunnel(new[] { ethernet, tun0 }, null) is null &&
+              NetworkOps.ActiveUpstreamTunnel(null, defaultTun0) is null &&
+              NetworkOps.ActiveUpstreamTunnel(Array.Empty<AdapterInfo>(), defaultTun0) is null,
+            "ActiveUpstreamTunnel handles missing adapters or default route");
     }
 
     private static void TestSessionRenewal()
@@ -11363,6 +11411,11 @@ internal static class Program
                   UserMessages.PersianError(TemporaryRouteManager.GatewayMissingCode) == TemporaryRouteManager.GatewayMissingMessage &&
                   MainWindowService.DescribeSpeedError("PC-6011: missing gateway") == TemporaryRouteManager.GatewayMissingMessage,
                 "temporary route manager reports a clear Persian error and creates nothing when the physical gateway is missing");
+            Check(TemporaryRouteManager.GatewayMissingMessage.Contains("پیش فرض سیستم") &&
+                  !TemporaryRouteManager.GatewayMissingMessage.Contains("بیرون از تونل") &&
+                  TemporaryRouteManager.RouteSetupFailedMessage.Contains("پیش فرض سیستم") &&
+                  !TemporaryRouteManager.RouteSetupFailedMessage.Contains("بیرون از تونل"),
+                "temporary route messages refer to the system default route instead of outside the tunnel");
 
             var failFake = new FakeTestRoutes { FailCreate = true };
             var failManager = new TemporaryRouteManager(routeFile, failFake.Capture, failFake.Create, failFake.Delete);

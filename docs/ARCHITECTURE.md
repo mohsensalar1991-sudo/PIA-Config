@@ -195,6 +195,25 @@
   شده اند؛ متن های UI جدید بدون نیم فاصله/حروف عربی هستند و شمارنده/زمان ها با `MainLogic.Ltr`
   جدا می شوند.
 
+## تشخیص VPN بالادست و متن های تونل (2.3.1)
+
+- `NetworkOps.ActiveUpstreamTunnel(adapters, defaultRoute)` آداپتور TUN فعال غیر از
+  `PiaConfigTunnel` را که مسیر پیش فرض IPv4 روی آن است برمی گرداند؛ تشخیص روی همان
+  `baseline.DefaultRoute` و `baseline.Adapters` گرفته شده هنگام اتصال است تا با مسیر endpoint
+  (`PC-3005`) هم مبنا باشد. `OtherTunnels` بدون تغییر استفاده می شود.
+- در `ConnectionManager` بلافاصله پس از `PC-3005`، اگر VPN بالادست فعال باشد کد `PC-1021` با متن
+  `via upstream VPN adapter=<name> ifIndex=<n>` ثبت می شود و در صفحه رویدادها با متن
+  «اتصال از داخل VPN دیگر (<name>)» نمایش داده می شود (`ImportantEvents`). بدون VPN بالادست
+  هیچ خط یا تغییر رفتاری نیست.
+- متن `PC-3006` در `UserMessages` راهنمای VPN بالادست TUN را اضافه می کند؛ منطق تشخیص/تلاش دوباره
+  تغییر نکرده است.
+- برچسب های تست سرور (`MiniHomeWindow`، `TemporaryRouteManager`، `MainWindowService`) به
+  «از مسیر پیش فرض سیستم» / «از داخل تونل PiaConfig» اصلاح شدند تا با VPN بالادست ادعای نادرست
+  «بیرون از تونل» نداشته باشند؛ رفتار تست سرور عوض نشده است.
+- تست واحد `TestUpstreamTunnelDetection` و بررسی های `ImportantEvents`/`UserMessages` اضافه شدند؛
+  تست ویندوز واقعی در `docs/testing/PLAN-2.3.1.md` است. تحلیل تغییر ifIndex/مسیر در حین اتصال
+  (فقط گزارش، بدون تغییر کد) در `docs/reports/2027-01-01-2.3.1-beta.1.md` آمده است.
+
 ## watchdog مستقل
 
 منبع: `WatchdogRunner.cs`، `WatchdogLogic.cs`، `WatchdogLiveness.cs`، `WatchdogTaskManager.cs`،
@@ -357,7 +376,7 @@
 | `WatchdogRunner.cs` | یک تیک watchdog | mutexها، بررسی وضعیت، تصمیم، قرنطینه، پاکسازی، حذف تسک | `WatchdogLogic`, `WatchdogLiveness`, `ConnectionManager`, `WatchdogTaskManager`, `ServiceManager`, `NetworkOps` |
 | `WatchdogTaskManager.cs` | تسک watchdog | ساخت/اعتبارسنجی/حذف تسک SYSTEM با COM و XML | Task Scheduler COM |
 | `ServiceManager.cs` | سرویس تونل | نصب/حذف/پرس و جو و انتظار سرویس `PIAConfigTunnel` (SCM و PowerShell) | `sc.exe`, PowerShell |
-| `NetworkOps.cs` | عملیات شبکه | snapshot مسیرها/DNS/آداپتورها/IPv6، اعمال/حذف مسیرها و DNS، تشخیص VPN دیگر | `NativeNetwork`, `Ps` (PowerShell fallback) |
+| `NetworkOps.cs` | عملیات شبکه | snapshot مسیرها/DNS/آداپتورها/IPv6، اعمال/حذف مسیرها و DNS، تشخیص VPN دیگر و `ActiveUpstreamTunnel` (آداپتور TUN روی مسیر پیش فرض) | `NativeNetwork`, `Ps` (PowerShell fallback) |
 | `NativeNetwork.cs` | شبکه بومی | خواندن/اعمال آداپتور، مسیر، DNS و متریک با API ویندوز و گزارش خطا | iphlpapi/NetworkInterface |
 | `NativeRoutePlan.cs` | برنامه مسیرها | ساخت برنامه حذف/ایجاد/متریک برای اعمال بومی | `NetworkOps` |
 | `WintunPnpDevice.cs` | دستگاه جامانده | یافتن/حذف دقیق دستگاه `SWD\Wintun` با نام اتصال `PIAConfigTunnel` با `pnputil`؛ لاگ تشخیصی `PC-4024` از همه دستگاه های Wintun (نام، InstanceId و مالکیت PiaConfig) بدون تغییر شرایط حذف | `ServiceManager`, `Ps` |
@@ -387,8 +406,8 @@
 | `UpdateChecker.cs` | بررسی بروزرسانی | بررسی نسخه جدید از endpoint عددی مخزن و مقایسه نسخه | `HttpFactory` |
 | `UsageStats.cs` | آمار مصرف | ثبت/ذخیره آمار روزانه/هفتگی/ماهانه و بازنشانی | `AppPaths` |
 | `DataMaintenance.cs` | داده ها | پشتیبان/بازگردانی/بازنشانی تنظیمات و داده (با حفظ اعتبارنامه) و گزارش تشخیصی JSON | `SettingsStore`, `AppPaths` |
-| `ImportantEvents.cs` | رویدادهای مهم | تشخیص خطوط مهم لاگ برای نمایش در صفحه رویدادها | `AppLog` |
-| `UserMessages.cs` | پیام خطا | متن فارسی کدهای `PC-xxxx` | — |
+| `ImportantEvents.cs` | رویدادهای مهم | تشخیص خطوط مهم لاگ برای نمایش در صفحه رویدادها (شامل `PC-1021` VPN بالادست) | `AppLog` |
+| `UserMessages.cs` | پیام خطا | متن فارسی کدهای `PC-xxxx` (شامل راهنمای VPN بالادست TUN در `PC-3006`) | — |
 | `OperationTimer.cs` | زمان سنج | اندازه گیری زمان مراحل عملیات (کدهای `PC-3200`/`PC-4200`) | — |
 | `Ps.cs` | اجرای PowerShell | اجرای اسکریپت/JSON PowerShell با خروجی و کد خطا | `powershell.exe` |
 | `TrayApp.cs` | راه اندازی tray | WPF Application، تک نمونه، رویداد نمایش پنجره، بازیابی شروع با `StartupRecoveryOutcome` برای اتصال خودکار، پاکسازی routeهای موقت تست و فایل های موقت سلامت، مهاجرت علاقه مندی بعد از نمایش پنجره، لاگ زمان بندی شروع `PC-8300` | `TrayController`, `RecoveryLogic`, `TemporaryRouteManager`, `SettingsStore`, `StartupTiming`, `AutomationLogic` |
