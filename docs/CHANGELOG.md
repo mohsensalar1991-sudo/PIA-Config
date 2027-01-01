@@ -3,7 +3,7 @@
 تاریخچه تغییرات برنامه دسکتاپ از نسخه `2.0.0`. تاریخچه برنامه قدیمی Python/PowerShell در
 `CHANGELOG.md` ریشه (شاخه `main`) است.
 
-## 2.3.0 — در حال توسعه
+## 2.3.0 — 2027-01-01 (پیش انتشار `v2.3.0-beta.1`)
 
 ### قابلیت ها و بهبودها
 - **توقف موقت (Snooze / A9):** پرچم `snooze` (پیش فرض خاموش) و چک باکس آن در تنظیمات » اتصال؛
@@ -37,6 +37,16 @@
   (round-trip، پاکسازی، فایل خراب)، تست های SettingsStore/SettingsPanel/ViewModel/Window برای
   پرچم ها و کنترل های جدید و تست `BuildDiagnosticLine` Wintun؛ برنامه تست ویندوز واقعی
   `docs/testing/PLAN-2.3.md` (شامل بررسی دستگاه های Wintun قبل/بعد).
+- **CI، artifact و انتشار:** `CI` روی `176dead` (run `53139580360`، #322)، `Desktop build`
+  (run `53139580330`، #207) و `Desktop setup build` (run `53139580385`، #178) همه سبز شدند؛
+  `Setup.exe` 57,019,921 بایت با SHA-256
+  `be20404493ba295323a207d1e37f6e99653eda927b2f932cfabdd85a52bcdcd4` و
+  `PiaConfig-HotUpdate.zip` 2,364,080 بایت با SHA-256
+  `f509680e3f34869bb3916c35ce48cc2fbc81bcc0228a693ca9bae9d84d84b585`؛ Pre-release
+  `v2.3.0-beta.1` (release id `506493438`) روی tag با هدف
+  `cb427cdc02be971a833a86031948867605dc8e4f` از artifactهای Desktop setup build #178 ساخته شد؛
+  workflow موقت انتشار (run `53143936161`) پس از موفقیت حذف شد؛ گزارش کامل تست شده/تست نشده در
+  `docs/reports/2027-01-01-2.3.0-beta.1.md` است و Releaseهای قبلی تغییر نکردند.
 
 ### ابزار و تشخیص
 - **ابزار `Update-PiaConfig.cmd`:** بررسی ادمین با `WindowsPrincipal` (به جای `net session`)،

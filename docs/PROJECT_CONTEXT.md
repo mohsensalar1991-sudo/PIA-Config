@@ -15,8 +15,8 @@ Access (PIA) با حساب کاربری خود کاربر است. برنامه �
 
 - نسخه فعلی: `2.3.0` (منبع: `desktop/src/PiaConfig/PiaConfig.csproj`،
   `desktop/src/PiaConfig/app.manifest` و مقدار پیش فرض `desktop/setup/PiaConfig.iss`)؛ پیش انتشار
-  `v2.2.0-beta.1` (release id `506140642`) و Pre-release قبلی `v2.1.2-beta.1` (release id
-  `505724920`) منتشر شده اند؛ نسخه پایدار منتشر شده `2.0.0` است.
+  `v2.3.0-beta.1` (release id `506493438`) و Pre-release قبلی `v2.2.0-beta.1` (release id
+  `506140642`) منتشر شده اند؛ نسخه پایدار منتشر شده `2.0.0` است.
 - نسخه در رابط از `AppPaths.Version` خوانده می شود و در کد UI ثابت نوشته نمی شود.
 
 ## شاخه ها و مرجع های محافظت شده
@@ -109,8 +109,13 @@ Access (PIA) با حساب کاربری خود کاربر است. برنامه �
   بروزرسانی و تست خودکار زمان بندی شده فهرست/علاقه مندی ها با mutex تست پس زمینه؛ پرچم های
   `snooze`/`autoConnectOnLaunch`/`scheduledRefresh` پیش فرض خاموش و قابل روشن/خاموش در تنظیمات؛
   ابزار `Update-PiaConfig.cmd` با ارتقای امن/پیام لغو UAC/خروج 6 و برچسب نسخه قبلی از فایل نصب
-  شده و لاگ تشخیصی Wintun `PC-4024`؛ برنامه تست `docs/testing/PLAN-2.3.md`. تست ویندوز واقعی
-  این نسخه هنوز اجرا نشده است.
+  شده و لاگ تشخیصی Wintun `PC-4024`؛ برنامه تست `docs/testing/PLAN-2.3.md`. CI روی `176dead`
+  (CI #322، Desktop build #207، Desktop setup build #178) سبز شد؛ `Setup.exe` (SHA-256
+  `be20404493ba295323a207d1e37f6e99653eda927b2f932cfabdd85a52bcdcd4`) و
+  `PiaConfig-HotUpdate.zip` (SHA-256
+  `f509680e3f34869bb3916c35ce48cc2fbc81bcc0228a693ca9bae9d84d84b585`) ساخته و Pre-release
+  `v2.3.0-beta.1` (release id `506493438`، tag روی `cb427cd`) منتشر شد؛ تست ویندوز واقعی این
+  نسخه هنوز اجرا نشده است.
 
 ## محدودیت ها
 
