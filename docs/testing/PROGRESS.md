@@ -30,28 +30,29 @@
 | 4 | به‌روزرسانی از 2.1.1 با Hot Update | PASS | `Update-PiaConfig.ps1 -ZipPath` (admin) exit=0 ۴s؛ جایگزینی deps/dll/exe؛ ver 2.2.0/هش‌ها مطابق manifest؛ `hot-update-state=2.2.0/00ea7089`؛ بکاپ جدید؛ داده‌ها با همان هش؛ اتصال/قطع پس از آپدیت سالم؛ حذف/نصب مجدد موفق. مشاهده جزئی: برچسب «نسخه قبلی» از hot-state قبلی (2.2.0) نمایش داده شد. |
 | — | مشاهدات باز | — | (۱) `PC-1020`/TUN دیگر tun0؛ (۲) یک PnP وینتان (`SWD\Wintun`) پس از kill در میانهٔ «در حال قطع اتصال…» باقی ماند (`wintunPnp=1`) و با restart/قطع/حذف/نصب پاک نشد؛ (۳) پنل سرورها برای انتخاب ردیف با UIA قابل اتوماسیون نبود. |
 
+
 ## موج 2.3 — نسخه 2.3.0 / v2.3.0-beta.1
 
-برنامهٔ تست: `docs/testing/PLAN-2.3.md` — وضعیت: **در انتظار تست ویندوز واقعی؛ Pre-release `v2.3.0-beta.1` منتشر شد** (تست های واحد CI اضافه شده اند).
+برنامهٔ تست: `docs/testing/PLAN-2.3.md` — وضعیت: **تست ویندوز واقعی انجام شد روی بیلد نصب‌شدهٔ 2.3.1 (v2.3.1-beta.1)** (۲۰۲۷-۰۱-۰۱؛ گزارش: `desktop/testing/reports/فاز13-2027-01-01.md`). دستگاه کاربر به‌جای 2.3.0 نسخهٔ 2.3.1 داشت.
 
 | # | مورد | وضعیت | شاهد |
 |---|---|---|---|
-| 0 | بررسی دستگاه های Wintun قبل/بعد و لاگ `PC-4024` | NOT RUN | فقط تست واحد `BuildDiagnosticLine` در CI؛ شرایط حذف عوض نشده |
-| 1 | تنظیمات سه قابلیت (پیش فرض خاموش، فعال/ذخیره) | NOT RUN | تست های واحد SettingsStore/SettingsPanel/Window در CI |
-| 2 | توقف موقت (Snooze) ۵/۳۰/۱۲۰، پایان خودکار، ادامه دستی، خروج/ریاستارت/خواب | NOT RUN | تست های واحد AutomationLogic/AutomationState/ViewModel/tray در CI |
-| 3 | اتصال خودکار هنگام اجرا و بازگردانی اتصال قبلی با ۳ تلاش | NOT RUN | تست های واحد تصمیم/تلاش دوباره در CI |
-| 4 | بروزرسانی/تست خودکار زمان بندی شده و mutex تست پس زمینه | NOT RUN | تست های واحد زمان بندی/AutomationState در CI |
-| 5 | رگرسیون، ابزار `Update-PiaConfig.cmd` و Hot Update 2.2.0→2.3.0 | NOT RUN | تست CI ابزار (`test-update-cmd.ps1`) و smoke نصب/HotUpdate |
+| 0 | بررسی دستگاه های Wintun قبل/بعد و لاگ `PC-4024` | PASS | خط پایه فقط `tun0` (belongs=false)؛ `PC-4024 startup-inspect/disconnect count=1 name=tun0 belongs=false`؛ در kill متصل `count=2` (tun0+PIAConfigTunnel) و `PC-4022 removed leftover … exit=0`+verify؛ پایان فقط `tun0` |
+| 1 | تنظیمات سه قابلیت | PASS (نکته: پیش‌فرض خاموش روی نصب ارتقایافته قابل تأیید نبود چون کاربر snooze/sched را روشن کرده بود) | سه CheckBox موجود/فعال؛ کلیک واقعی: scheduledRefresh off → settings=false + دکمه‌های بازه غیرفعال + automation پاک؛ on → true و زمان‌ها؛ auto on/off و snooze off/on فوراً؛ hours 12/6 ذخیره و بعد از restart حفظ؛ بازگشت 6/24 |
+| 2 | توقف موقت (Snooze) | PASS بخشی / NOT RUN بخشی | picker (5/30/120/انصراف)؛ انصراف بدون قطع؛ 5 دقیقه: `PC-4000 fully=true`+`PC-4100`، UI «توقف موقت/04:51/ادامه اتصال»، tray «PiaConfig · توقف موقت · اتصال خودکار پس از 04:53»، automation-state کامل؛ بدون reconnect در طول؛ پایان: `PC-4101/4131/3100` در ~328.7s → متصل OwnedActive، watchdog=1. ادامه دستی 30 دقیقه → «ادامه اتصال» → موفق. restart وسط snooze: `PC-4104` + UI 29:45؛ پس از پایان در حالت خاموش (ویرایش until): `PC-4105/4101` → متصل. NOT RUN: Sleep/Resume، خطای شروع/پایان (PC-4103/4134)، خاموش‌کردن پرچم وسط snooze |
+| 3 | اتصال خودکار هنگام اجرا و بازگردانی اتصال قبلی | PASS بخشی / NOT RUN بخشی | خاموش: `PC-4132 launch auto-connect disabled`؛ روشن: `PC-4130 source=last`→`PC-4135 1/3`→`PC-3100`→`PC-4131` در 26.1s؛ قطع دستی بعدش: 17s بدون reconnect؛ kill متصل+ریاستارت: `PC-8140/4022/8141`+`PC-4130 source=previous`→ reconnect 28.6s؛ شکست با region نامعتبر: تلاش‌ها 1/3 fail retry 5000، 2/3 fail retry 10000، 3/3 → `PC-4134`، UI «اتصال خودکار ناموفق بود»، svc/adapter/lease پاک. NOT RUN: Windows restart، Sleep/Resume، لغو حین اتصال (PC-4133)، خروج حین تلاش، نبود ورود/سرور (PC-4136) |
+| 4 | بروزرسانی/تست خودکار زمان بندی شده و mutex | PASS بخشی / NOT RUN بخشی | list due: `PC-4140/4141 regions=215 next=+6h` + serverlist تغییر؛ health due: `PC-4143 targets=4`/`PC-4144 healthy=4 failed=0 next=+24h` + server-health تغییر + temp نبود؛ بدون علاقه‌مندی: `PC-4146 skipped`+next؛ پرچم خاموش: `PC-4147 disabled`+next/hours صفر. NOT RUN: تداخل تست دستی، خطای شبکه، تست خودکار در حالت متصل (عدم قطع تونل) |
+| 5 | رگرسیون، ابزار `Update-PiaConfig.cmd` و Hot Update 2.2.0→2.3.0 | PARTIAL | اتصال/قطع CLI سالم (`PC-3100`/`PC-4000 fully=true`)، `PC-1021/PC-3005` با upstream tun0؛ Hot Update 2.2.0→2.3.0 با اصلاح محلی cmd موفق (PASS)؛ Hot Update 2.3.0→2.3.1 قبلاً با ابزار جدید روی همین دستگاه موفق (لاگ/state/بکاپ)؛ NOT RUN: تست کامل ابزار commit 27b2f3c (drag-drop مسیر دارای `'`/فاصله، لغو UAC exit 6، صبر آداپتور)، uninstall/نصب مجدد 2.3.1، diagnose 2.3.1 |
 
 ## موج 2.3.1 — نسخه 2.3.1 / v2.3.1-beta.1
 
-برنامهٔ تست: `docs/testing/PLAN-2.3.1.md` — وضعیت: **در انتظار تست ویندوز واقعی؛ Pre-release `v2.3.1-beta.1` منتشر شد** (تست های واحد CI اضافه شده اند).
+برنامهٔ تست: `docs/testing/PLAN-2.3.1.md` — وضعیت: **PARTIAL (روی نصب واقعی 2.3.1)**؛ گزارش: `desktop/testing/reports/فاز13-2027-01-01.md`.
 
 | # | مورد | وضعیت | شاهد |
 |---|---|---|---|
-| 0 | تشخیص VPN بالادست (`PC-1021`)، متن `PC-3006` و برچسب ها | NOT RUN | تست واحد `TestUpstreamTunnelDetection` و بررسی `ImportantEvents`/`UserMessages` در CI |
-| 1 | قطع/وصل VPN بالادست در میانه اتصال | NOT RUN | فقط کدخوانی؛ تحلیل تغییر ifIndex/مسیر در گزارش تحویل |
-| 2 | Sleep/Resume و تغییر Wi-Fi با VPN بالادست | NOT RUN | — |
-| 3 | پاکسازی مسیرها و منابع پس از قطع اتصال | NOT RUN | — |
-| 4 | دانلود طولانی از داخل VPN بالادست | NOT RUN | — |
-| 5 | رگرسیون، ابزار `Update-PiaConfig.cmd` و Hot Update 2.3.0→2.3.1 | NOT RUN | تست CI ابزار و smoke نصب/HotUpdate |
+| 0 | تشخیص VPN بالادست (`PC-1021`)، متن `PC-3006` و برچسب ها | PASS بخشی | `PC-1021 via upstream VPN adapter=tun0 ifIndex=49` و `PC-3005 … ifIndex=49` در اتصال‌های واقعی؛ `PC-1024/PC-4024` طبق §0؛ برچسب‌های UI و متن `PC-3006` NOT VERIFIED |
+| 1 | قطع/وصل VPN بالادست در میانه اتصال | NOT RUN | دست‌زدن به VPN بالادست مجاز نیست؛ نیاز به اقدام مالک/محیط دیگر |
+| 2 | Sleep/Resume و تغییر Wi-Fi با VPN بالادست | NOT RUN | نیاز به Sleep/تغییر شبکه دستی |
+| 3 | پاکسازی مسیرها و منابع پس از قطع اتصال | PASS (در سناریوهای تست‌شده) | پس از قطع/ریاستارت/پایان snooze: `state/lease/session/temporary-routes` ناموجود، سرویس/آداپتور پاک، tun0 دست‌نخورده |
+| 4 | دانلود طولانی از داخل VPN بالادست | NOT RUN | نیاز به دانلود طولانی دستی/اجازه |
+| 5 | رگرسیون، ابزار `Update-PiaConfig.cmd` و Hot Update 2.3.0→2.3.1 | PARTIAL | اعمال 2.3.0→2.3.1 در 15:10:54Z موفق (`hot update applied: version=2.3.1 commit=27b2f3c`، state/بکاپ)؛ تست کامل ابزار 27b2f3c (drag-drop `'`+فاصله، لغو UAC exit 6، صبر آداپتور) و uninstall/نصب مجدد: NOT RUN |
