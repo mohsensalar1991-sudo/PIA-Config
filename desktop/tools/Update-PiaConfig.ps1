@@ -578,17 +578,21 @@ function Invoke-Main {
     $installedExe = Join-Path $InstallDir 'PiaConfig.exe'
     $prevState = Read-AppliedState
     $hadPrevState = ($null -ne $prevState)
+    # The previous-version label always describes the installed executable. hot-update-state.json
+    # can belong to an older apply (for example after installing Setup.exe over it), so it is only
+    # used for the previous commit, never for the version label.
     $prevVersion = ''
     $prevCommit = 'unknown'
     if ($hadPrevState) {
-        if (Test-HasProperty $prevState 'app_version') { $prevVersion = [string]$prevState.app_version }
         if (Test-HasProperty $prevState 'commit_sha') { $prevCommit = [string]$prevState.commit_sha }
     }
-    if ([string]::IsNullOrWhiteSpace($prevVersion) -and (Test-Path -LiteralPath $installedExe)) {
+    if (Test-Path -LiteralPath $installedExe) {
         try {
             $vi = (Get-Item -LiteralPath $installedExe).VersionInfo
-            if ($vi.FileVersion) { $prevVersion = [string]$vi.FileVersion }
-            elseif ($vi.ProductVersion) { $prevVersion = [string]$vi.ProductVersion }
+            $productVersion = ([string]$vi.ProductVersion).Trim()
+            $fileVersion = ([string]$vi.FileVersion).Trim()
+            if (-not [string]::IsNullOrWhiteSpace($productVersion)) { $prevVersion = $productVersion }
+            elseif (-not [string]::IsNullOrWhiteSpace($fileVersion)) { $prevVersion = $fileVersion }
         } catch { }
     }
     if ([string]::IsNullOrWhiteSpace($prevVersion)) { $prevVersion = 'نامشخص' }

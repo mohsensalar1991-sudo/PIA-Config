@@ -90,6 +90,7 @@ $res = [ordered]@{
         run_id = ''
         negative_exit_code = -1
         negative_no_changes = $false
+        previous_version_label_ok = $false
         dry_run_exit_code = -1
         dry_run_no_changes = $false
         rollback_on_copy_error_exit_code = -1
@@ -640,12 +641,23 @@ try {
             Assert $hu.negative_no_changes 'hot update negative test changed installed files'
 
             # DryRun must report the plan (exit 0 for pending changes) and change nothing.
+            # A stale hot-update-state.json must not leak into the previous-version label: the
+            # label comes from the installed PiaConfig.exe version resource.
+            $hotStatePath = Join-Path $dataDir 'hot-update-state.json'
+            $staleState = [ordered]@{
+                app_version = '9.9.9'
+                commit_sha = 'stalecommit'
+                applied_at_utc = '2020-01-01T00:00:00Z'
+            }
+            [IO.File]::WriteAllText($hotStatePath, ($staleState | ConvertTo-Json -Depth 4), $utf8)
             $dryRun = Invoke-HotUpdateTool @('-ZipPath', $hotZipFull, '-InstallDir', $installDir, '-DryRun', '-NoRestart')
             $hu.dry_run_exit_code = $dryRun.exit
             $afterDry = Get-ManifestInstalledHashes $installDir $huManifest
             $hu.dry_run_no_changes = Test-HashMapsEqual $perturbedSnapshot $afterDry
+            $hu.previous_version_label_ok = $dryRun.out.Contains($version) -and (-not $dryRun.out.Contains('9.9.9'))
             Assert ($dryRun.exit -eq 0) ('hot update DryRun expected exit 0, got ' + (Format-HotUpdateRun $dryRun $updateLog))
             Assert $hu.dry_run_no_changes 'hot update DryRun changed installed files'
+            Assert $hu.previous_version_label_ok ('hot update previous-version label did not use the installed exe version: ' + (Format-HotUpdateRun $dryRun $updateLog))
 
             # Automatic rollback when a copy fails halfway.
             $env:PIACONFIG_HOTUPDATE_TEST_FAIL_AFTER_COPIES = '1'

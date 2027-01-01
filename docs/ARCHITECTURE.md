@@ -228,7 +228,9 @@
   `WindowsPrincipal` بررسی می شود (نه `net session`)؛ در حالت غیرادمین، `Update-PiaConfig.ps1
   -Elevate -CmdPath <cmd> -ZipPath <zip>` با `Start-Process -Verb RunAs` و quoting امن (فاصله و
   `'` در مسیرها حفظ می شود) اجرا می شود؛ در لغو UAC یا خطای ارتقا، پنجره اصلی با پیام واضح باز
-  می ماند و خروج 6 برمی گردد (بدون تغییر فایل ها). اعتبارسنجی manifest و hashها،
+  می ماند و خروج 6 برمی گردد (بدون تغییر فایل ها). برچسب «نسخه قبلی» همیشه از منبع نسخه
+  `PiaConfig.exe` نصب شده خوانده می شود (نه از `hot-update-state.json` قدیمی؛ state فقط برای
+  commit قبلی استفاده می شود). اعتبارسنجی manifest و hashها،
   بررسی سازگاری (همه فایل های غیر payload باید hash یکسان با نصب فعلی داشته باشند وگرنه exit 3
   «Setup.exe همین run را نصب کن»)، قطع امن تونل با `PiaConfig.exe disconnect` و بررسی پاکسازی
   مطابق StopTunnelAndApp (در نبود پاکسازی، exit 4 بدون تغییر فایل ها)، توقف tray app، پشتیبان در
@@ -244,7 +246,8 @@
   ادمین/ارتقا/خطای ارتقا، حفظ مسیرهای دارای فاصله و `'` و ماندن پنجره در خطا را با stub و
   `Update-PiaConfig.ps1 -Elevate` واقعی بررسی می کند.
 - smoke در `desktop-setup-build.yml` بسته را روی همان نصب Setup.exe آزمایش می کند: تست منفی
-  (hash متفاوت فایل runtime → exit 3 بدون تغییر فایل)، DryRun، برگشت خودکار در خطای کپی، اعمال
+  (hash متفاوت فایل runtime → exit 3 بدون تغییر فایل)، DryRun (با `hot-update-state.json` کهنه و
+  بررسی اینکه برچسب نسخه قبلی از فایل نصب شده می آید)، برگشت خودکار در خطای کپی، اعمال
   واقعی با بررسی hashها و اجرای برنامه، Rollback و اعمال مجدد، و سپس مسیرهای قبلی uninstall.
 
 ## جدول کد برنامه (`desktop/src/PiaConfig/`)

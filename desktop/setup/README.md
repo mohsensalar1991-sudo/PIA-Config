@@ -121,6 +121,8 @@ and `files/` with only the app files (`PiaConfig.dll`, `PiaConfig.exe`, `PiaConf
 - Exit codes: 0 applied, 2 already up to date, 3 install structure changed (use `Setup.exe` from
   the same run), 4 tunnel cleanup incomplete, 5 manifest/hash or other error, 6 UAC elevation
   cancelled or failed.
+- The "previous version" shown by the updater is always read from the installed `PiaConfig.exe`
+  version resource, never from an older `hot-update-state.json`.
 - Install `Setup.exe` instead when exit code 3 appears (for example after a .NET runtime, native
   binary or package layout change) or after a fresh install.
 - PowerShell 5.1 compatible; no Git or extra modules are required on the target machine.

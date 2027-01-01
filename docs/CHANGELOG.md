@@ -11,6 +11,10 @@
   UAC یا خطای ارتقا پنجره با پیام واضح باز می ماند و خروج 6 برمی گردد. تست CI با
   `desktop/tools/test-update-cmd.ps1` (Windows PowerShell 5.1) اضافه شد؛ خروجی 6 در
   `desktop/setup/README.md` و `docs/ARCHITECTURE.md` ثبت شد.
+- **برچسب «نسخه قبلی» ابزار به روزرسانی:** همیشه از VersionInfo فایل `PiaConfig.exe` نصب شده
+  خوانده می شود (اول ProductVersion سپس FileVersion) و `hot-update-state.json` قدیمی دیگر برچسب
+  را تعیین نمی کند؛ state فقط برای commit قبلی استفاده می شود. smoke نصب در CI یک state کهنه
+  می نویسد و بررسی می کند برچسب DryRun نسخه فایل نصب شده را نشان می دهد.
 
 ## 2.2.0 — 2026-12-31 (پیش انتشار `v2.2.0-beta.1`)
 
