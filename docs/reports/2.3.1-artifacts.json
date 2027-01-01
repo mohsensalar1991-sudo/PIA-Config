@@ -1,0 +1,17 @@
+{
+  "setup_size": 57024143,
+  "setup_sha256": "54542e3acbfe03cc045ad468e9aa2cf37e4568f07f070c3d5e2a203a2775ed1b",
+  "hot_size": 2364539,
+  "hot_sha256": "3ebd2534d6dc786bab099abf6b8e4d33c6a77ed4cd9cc2ae8d723473913962dc",
+  "desktop_build_run_id": 53154800034,
+  "desktop_build_run_number": 208,
+  "setup_run_id": 53154800054,
+  "setup_run_number": 179,
+  "ci_run_id": 53154800107,
+  "ci_run_number": 326,
+  "app_source_commit": "27b2f3cf8cc80f28ef694dbe07d03336cc1b029e",
+  "setup_artifact_id": 18406799998,
+  "hot_artifact_id": 18408345589,
+  "setup_artifact_digest": "sha256:cfb2ea6b4b9ff146a32012f4a1b019f3bec8f9e3ba37d1a4369f0d5c51f8c834",
+  "hot_artifact_digest": "sha256:543b942ebb23430cc630cd505b7aab984fe005e5e85fa62a809125d35a0afc67"
+}
