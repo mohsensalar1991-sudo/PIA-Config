@@ -3,7 +3,7 @@
 تاریخچه تغییرات برنامه دسکتاپ از نسخه `2.0.0`. تاریخچه برنامه قدیمی Python/PowerShell در
 `CHANGELOG.md` ریشه (شاخه `main`) است.
 
-## 2.3.1 — 2027-01-01 (پیش انتشار `v2.3.1-beta.1` در حال آماده سازی)
+## 2.3.1 — 2027-01-01 (پیش انتشار `v2.3.1-beta.1` در حال انتشار)
 
 ### قابلیت ها و بهبودها
 - **VPN بالادست (عبور از تونل دیگر):** `NetworkOps.ActiveUpstreamTunnel` آداپتور TUN فعال غیر از
@@ -32,6 +32,14 @@
   اگر پس از خروج 0 آداپتور/منابع هنوز دیده شوند تا ۱۰ بار هر ۵۰۰ms صبر می کند (رفع رقابت حذف
   ناهم زمان آداپتور). تست CI `test-update-cmd.ps1` سناریوهای zip پیش فرض و mock فراخوانی مستقیم
   `powershell.exe` با `RunAs` را پوشش می دهد. گزارش باگ: `docs/reports/2027-01-01-hot-update-cmd-elevation-bug.md`.
+- **CI، artifact و انتشار:** `CI` روی `27b2f3c` (run `53154800107`، #326)، `Desktop build`
+  (run `53154800034`، #208) و `Desktop setup build` (run `53154800054`، #179) همه سبز شدند؛
+  `Setup.exe` 57,024,143 بایت با SHA-256
+  `54542e3acbfe03cc045ad468e9aa2cf37e4568f07f070c3d5e2a203a2775ed1b` و
+  `PiaConfig-HotUpdate.zip` 2,364,539 بایت با SHA-256
+  `3ebd2534d6dc786bab099abf6b8e4d33c6a77ed4cd9cc2ae8d723473913962dc`؛ Pre-release
+  `v2.3.1-beta.1` از artifactهای Desktop setup build #179 ساخته می شود؛ گزارش کامل تست
+  شده/تست نشده در `docs/reports/2027-01-01-2.3.1-beta.1.md` است.
 
 ## 2.3.0 — 2027-01-01 (پیش انتشار `v2.3.0-beta.1`)
 
