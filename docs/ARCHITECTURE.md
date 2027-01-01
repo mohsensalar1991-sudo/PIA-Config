@@ -224,7 +224,11 @@
   (`PiaConfig.dll`، `PiaConfig.exe`، `PiaConfig.deps.json`، `PiaConfig.runtimeconfig.json`،
   `GUIDE.md`، `ca.rsa.4096.crt` در صورت وجود) است؛ بدون `.pdb` و فایل credential-like.
 - `desktop/tools/Update-PiaConfig.ps1` (سازگار با PowerShell 5.1، UTF-8 با BOM) و
-  `Update-PiaConfig.cmd` (drag & drop، self-elevate با UAC): اعتبارسنجی manifest و hashها،
+  `Update-PiaConfig.cmd` (drag & drop، self-elevate با UAC): عضویت Administrator با
+  `WindowsPrincipal` بررسی می شود (نه `net session`)؛ در حالت غیرادمین، `Update-PiaConfig.ps1
+  -Elevate -CmdPath <cmd> -ZipPath <zip>` با `Start-Process -Verb RunAs` و quoting امن (فاصله و
+  `'` در مسیرها حفظ می شود) اجرا می شود؛ در لغو UAC یا خطای ارتقا، پنجره اصلی با پیام واضح باز
+  می ماند و خروج 6 برمی گردد (بدون تغییر فایل ها). اعتبارسنجی manifest و hashها،
   بررسی سازگاری (همه فایل های غیر payload باید hash یکسان با نصب فعلی داشته باشند وگرنه exit 3
   «Setup.exe همین run را نصب کن»)، قطع امن تونل با `PiaConfig.exe disconnect` و بررسی پاکسازی
   مطابق StopTunnelAndApp (در نبود پاکسازی، exit 4 بدون تغییر فایل ها)، توقف tray app، پشتیبان در
@@ -234,7 +238,11 @@
   تغییرات است؛ `-Rollback` آخرین پشتیبان را برمی گرداند. نام سرویس/آداپتور و تسک ها از کد است
   (`PIAConfigTunnel`، `PIAConfigTunnelWatchdog`، `PiaConfigStartup`) و تسک ها تغییر نمی کنند.
 - خروجی ها: 0 اعمال شد، 2 از قبل به روز، 3 نیاز به Setup.exe، 4 پاکسازی تونل ناقص، 5 خطای
-  manifest/hash یا خطای دیگر. لاگ انگلیسی در `%ProgramData%\PiaConfig\logs\hot-update.log`.
+  manifest/hash یا خطای دیگر، 6 لغو/خطای ارتقای UAC. لاگ انگلیسی در
+  `%ProgramData%\PiaConfig\logs\hot-update.log`.
+- تست CI ابزار: `desktop/tools/test-update-cmd.ps1` در `ci.yml` (Windows PowerShell 5.1) شاخه های
+  ادمین/ارتقا/خطای ارتقا، حفظ مسیرهای دارای فاصله و `'` و ماندن پنجره در خطا را با stub و
+  `Update-PiaConfig.ps1 -Elevate` واقعی بررسی می کند.
 - smoke در `desktop-setup-build.yml` بسته را روی همان نصب Setup.exe آزمایش می کند: تست منفی
   (hash متفاوت فایل runtime → exit 3 بدون تغییر فایل)، DryRun، برگشت خودکار در خطای کپی، اعمال
   واقعی با بررسی hashها و اجرای برنامه، Rollback و اعمال مجدد، و سپس مسیرهای قبلی uninstall.
@@ -371,7 +379,8 @@
 | `desktop/testing/phase4/ci-safety-smoke.ps1` | smoke CI | تست چرخه تسک ایمنی و اجرای test1..5 با stub در Windows PowerShell 5.1 | `phase4-common.ps1`, stub | — |
 | `desktop/tools/make-icon.ps1` | ابزار ساخت آیکون | تولید `app.ico` و بنرهای نصب با System.Drawing | PowerShell | build-only |
 | `desktop/tools/Update-PiaConfig.ps1` | به روزرسانی کوچک | اعتبارسنجی manifest/hash، بررسی سازگاری ساختار، قطع امن تونل، پشتیبان/برگشت خودکار، کپی فایل های تغییرکرده، DryRun و Rollback؛ PowerShell 5.1 با BOM | `PiaConfig.exe`, ProgramData | 2.2.0 |
-| `desktop/tools/Update-PiaConfig.cmd` | اجرای به روزرسانی | drag & drop فایل zip و self-elevate با UAC سپس اجرای اسکریپت | `Update-PiaConfig.ps1` | 2.2.0 |
+| `desktop/tools/Update-PiaConfig.cmd` | اجرای به روزرسانی | drag & drop، بررسی ادمین با WindowsPrincipal، self-elevate با UAC از طریق `-Elevate`، حفظ پنجره با پیام در لغو/خطای ارتقا | `Update-PiaConfig.ps1` | 2.3.0 |
+| `desktop/tools/test-update-cmd.ps1` | تست ابزار به روزرسانی | smoke تست شاخه های cmd/ارتقا و مسیرهای دارای فاصله و `'` در Windows PowerShell 5.1 | `Update-PiaConfig.cmd`, `Update-PiaConfig.ps1` | 2.3.0 |
 
 ## جدول workflowها (`.github/workflows/`)
 

@@ -106,7 +106,10 @@ and `files/` with only the app files (`PiaConfig.dll`, `PiaConfig.exe`, `PiaConf
 - Download `PiaConfig-HotUpdate.zip` from the workflow run artifact (or from the pre-release assets;
   each pre-release attaches both `Setup.exe` and the hot-update zip).
 - Drag the zip file onto `desktop/tools/Update-PiaConfig.cmd` (or run it and pass the zip path).
-  The cmd self-elevates once with UAC.
+  The cmd checks Administrator membership through the Windows principal, self-elevates once with
+  UAC through `Update-PiaConfig.ps1 -Elevate`, and passes paths with spaces or apostrophes intact.
+  If UAC is declined or elevation fails, the original window stays open with a clear message and
+  exit code 6; the update is not applied.
 - The updater validates the manifest and payload hashes, checks that every non-payload publish
   file in the current installation still has the same hash, disconnects the tunnel safely if it is
   active, stops the tray app, backs up the replaced files under
@@ -116,7 +119,8 @@ and `files/` with only the app files (`PiaConfig.dll`, `PiaConfig.exe`, `PiaConf
   `-Rollback` restores the latest backup. Logs go to
   `%ProgramData%\PiaConfig\logs\hot-update.log`.
 - Exit codes: 0 applied, 2 already up to date, 3 install structure changed (use `Setup.exe` from
-  the same run), 4 tunnel cleanup incomplete, 5 manifest/hash or other error.
+  the same run), 4 tunnel cleanup incomplete, 5 manifest/hash or other error, 6 UAC elevation
+  cancelled or failed.
 - Install `Setup.exe` instead when exit code 3 appears (for example after a .NET runtime, native
   binary or package layout change) or after a fresh install.
 - PowerShell 5.1 compatible; no Git or extra modules are required on the target machine.

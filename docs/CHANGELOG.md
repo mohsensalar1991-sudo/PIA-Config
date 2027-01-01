@@ -3,6 +3,15 @@
 تاریخچه تغییرات برنامه دسکتاپ از نسخه `2.0.0`. تاریخچه برنامه قدیمی Python/PowerShell در
 `CHANGELOG.md` ریشه (شاخه `main`) است.
 
+## 2.3.0 — در حال توسعه
+
+### ابزار و تشخیص
+- **ابزار `Update-PiaConfig.cmd`:** بررسی ادمین با `WindowsPrincipal` (به جای `net session`)،
+  ارتقای امن از طریق `Update-PiaConfig.ps1 -Elevate` با quoting مسیرهای دارای فاصله و `'`؛ در لغو
+  UAC یا خطای ارتقا پنجره با پیام واضح باز می ماند و خروج 6 برمی گردد. تست CI با
+  `desktop/tools/test-update-cmd.ps1` (Windows PowerShell 5.1) اضافه شد؛ خروجی 6 در
+  `desktop/setup/README.md` و `docs/ARCHITECTURE.md` ثبت شد.
+
 ## 2.2.0 — 2026-12-31 (پیش انتشار `v2.2.0-beta.1`)
 
 ### قابلیت ها و بهبودها

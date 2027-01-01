@@ -2,20 +2,31 @@
 setlocal DisableDelayedExpansion
 set "SCRIPT=%~dp0Update-PiaConfig.ps1"
 set "ZIPARG=%~1"
-net session >nul 2>&1
-if errorlevel 1 (
-  echo Administrator access is required. Requesting elevation...
-  if defined ZIPARG (
-    powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "Start-Process -FilePath '%~f0' -ArgumentList '\"%~1\"' -Verb RunAs"
-  ) else (
-    powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "Start-Process -FilePath '%~f0' -Verb RunAs"
-  )
-  exit /b 0
+if not exist "%SCRIPT%" (
+  echo Update-PiaConfig.ps1 was not found next to this file.
+  echo.
+  pause
+  exit /b 5
 )
+powershell -NoProfile -ExecutionPolicy Bypass -Command "if (([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { exit 0 } else { exit 1 }" >nul 2>&1
+if errorlevel 1 goto :elevate
+goto :run
+:elevate
+echo Administrator access is required. Requesting elevation...
+powershell -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT%" -Elevate -CmdPath "%~f0" -ZipPath "%ZIPARG%"
+set "ELEVATE_RC=%ERRORLEVEL%"
+if "%ELEVATE_RC%"=="0" exit /b 0
+echo.
+echo Elevation was cancelled or failed ^(error %ELEVATE_RC%^).
+echo The update was not applied. Run this file as Administrator to try again.
+echo.
+pause
+exit /b %ELEVATE_RC%
+:run
 if defined ZIPARG (
-  powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT%" -ZipPath "%ZIPARG%"
+  powershell -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT%" -ZipPath "%ZIPARG%"
 ) else (
-  powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT%"
+  powershell -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT%"
 )
 set "RC=%ERRORLEVEL%"
 echo.

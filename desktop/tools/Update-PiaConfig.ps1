@@ -7,7 +7,9 @@ param(
     [switch]$DryRun,
     [switch]$NoRestart,
     [string]$InstallDir = '',
-    [switch]$Rollback
+    [switch]$Rollback,
+    [switch]$Elevate,
+    [string]$CmdPath = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -17,6 +19,7 @@ $script:ExitAlreadyCurrent = 2
 $script:ExitNeedSetup = 3
 $script:ExitTunnelIncomplete = 4
 $script:ExitError = 5
+$script:ExitElevationFailed = 6
 
 # Names taken from the application code (not from documentation):
 # ServiceManager.TunnelName, NetworkOps/tunnel adapter name, WatchdogTaskManager.TaskName,
@@ -535,7 +538,40 @@ function Invoke-Rollback {
     return $script:ExitApplied
 }
 
+function Quote-ProcessArgument {
+    param([string]$Value)
+    if ([string]::IsNullOrEmpty($Value)) { return '""' }
+    if ($Value -notmatch '[\s"]') { return $Value }
+    return '"' + $Value.Replace('"', '\"') + '"'
+}
+
+function Invoke-ElevationRequest {
+    param([string]$CmdPath, [string]$ZipPath)
+    try {
+        if ([string]::IsNullOrWhiteSpace($CmdPath)) { throw 'cmd path is missing' }
+        if (-not (Test-Path -LiteralPath $CmdPath)) { throw ('cmd file not found: ' + $CmdPath) }
+        if (-not [string]::IsNullOrWhiteSpace($ZipPath)) {
+            $argument = Quote-ProcessArgument $ZipPath
+            Start-Process -FilePath $CmdPath -ArgumentList $argument -Verb RunAs -ErrorAction Stop | Out-Null
+        } else {
+            Start-Process -FilePath $CmdPath -Verb RunAs -ErrorAction Stop | Out-Null
+        }
+        Write-Log ('elevation requested: cmd=' + $CmdPath)
+        return $script:ExitApplied
+    } catch {
+        $detail = $_.Exception.Message
+        Write-Log ('elevation failed: ' + $detail) 'ERROR'
+        Write-Host 'درخواست دسترسی Administrator لغو یا ناموفق بود؛ به روزرسانی انجام نشد.' -ForegroundColor Red
+        Write-Host ('جزئیات: ' + $detail)
+        Write-Host ('اجرای دوباره با دسترسی Administrator یا تایید UAC لازم است.')
+        return $script:ExitElevationFailed
+    }
+}
+
 function Invoke-Main {
+    if ($Elevate) {
+        return (Invoke-ElevationRequest -CmdPath $CmdPath -ZipPath $ZipPath)
+    }
     if (-not (Test-IsAdmin) -and -not $DryRun) {
         Fail $script:ExitError 'برای تغییر فایل ها دسترسی Administrator لازم است؛ Update-PiaConfig.cmd را اجرا کنید.' 'script is not running as Administrator'
     }
