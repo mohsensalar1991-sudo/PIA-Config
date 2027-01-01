@@ -43,7 +43,11 @@ function Start-CmdProcess([string]$dir, [string]$zipPath, [string]$adminRc, [str
     $cmdPath = Join-Path $dir 'Update-PiaConfig.cmd'
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = $env:ComSpec
-    $psi.Arguments = '/d /s /c ""' + $cmdPath + '" "' + $zipPath + '""'
+    if ([string]::IsNullOrEmpty($zipPath)) {
+        $psi.Arguments = '/d /s /c ""' + $cmdPath + '""'
+    } else {
+        $psi.Arguments = '/d /s /c ""' + $cmdPath + '" "' + $zipPath + '""'
+    }
     $psi.WorkingDirectory = $dir
     $psi.UseShellExecute = $false
     $psi.RedirectStandardInput = $true
@@ -153,6 +157,64 @@ try {
         '-Elevate', '-CmdPath', $missingCmd, '-ZipPath', $missingZip)
     Assert ($helper.ExitCode -eq 6) 'Update-PiaConfig.ps1 -Elevate returns exit 6 when elevation cannot start' ('exit=' + $helper.ExitCode + ' err=' + $helper.StdErr)
     Assert ($helper.StdOut.Contains('Administrator')) 'Update-PiaConfig.ps1 -Elevate prints the elevation failure message' $helper.StdOut
+
+    # 5) Without an argument, the cmd uses PiaConfig-HotUpdate.zip next to it when present.
+    $defaultDir = New-StubDir "default zip's dir"
+    $defaultZip = Join-Path $defaultDir 'PiaConfig-HotUpdate.zip'
+    [IO.File]::WriteAllText($defaultZip, 'zip', (New-Object System.Text.UTF8Encoding($false)))
+    $run = Start-CmdProcess $defaultDir '' '0' '0' '7'
+    $result = Complete-Process $run "`r`n"
+    $calls = @(Get-Content -LiteralPath (Join-Path $defaultDir 'powershell-calls.log') -ErrorAction SilentlyContinue)
+    $defaultCall = [string]($calls | Where-Object { $_ -like '*-ZipPath*' } | Select-Object -First 1)
+    Assert ($result.ExitCode -eq 7 -and $defaultCall.Contains('-ZipPath') -and $defaultCall.Contains($defaultZip)) `
+        'cmd uses PiaConfig-HotUpdate.zip next to it when no zip argument is given' ('exit=' + $result.ExitCode + ' call=' + $defaultCall)
+
+    # 6) Elevation launches powershell.exe directly (not the .cmd) with -File and -ZipPath
+    #    quoted, so paths containing spaces and apostrophes survive the UAC launch.
+    $mockDir = Join-Path $root "elev tool's dir"
+    New-Item -ItemType Directory -Path $mockDir -Force | Out-Null
+    $mockScript = Join-Path $mockDir 'Update-PiaConfig.ps1'
+    $mockCmd = Join-Path $mockDir 'Update-PiaConfig.cmd'
+    Copy-Item -LiteralPath $psSource -Destination $mockScript -Force
+    Copy-Item -LiteralPath $cmdSource -Destination $mockCmd -Force
+    $mockZip = Join-Path $mockDir "update zip's file.zip"
+    [IO.File]::WriteAllText($mockZip, 'zip', (New-Object System.Text.UTF8Encoding($false)))
+    $captureFile = Join-Path $root 'elevation-capture.json'
+    $mockData = Join-Path $root 'mock programdata'
+    New-Item -ItemType Directory -Path $mockData -Force | Out-Null
+    $wrapper = Join-Path $root 'mock-elevate.ps1'
+    $wrapperText = @'
+param([string]$TargetScript, [string]$TargetCmd, [string]$TargetZip, [string]$CaptureFile, [string]$DataDir)
+$env:ProgramData = $DataDir
+function Start-Process {
+    [CmdletBinding()]
+    param(
+        [string]$FilePath,
+        [string]$ArgumentList = '',
+        [string]$Verb = '',
+        [string]$WorkingDirectory = ''
+    )
+    $obj = [ordered]@{ FilePath = $FilePath; Verb = $Verb; ArgumentList = $ArgumentList; WorkingDirectory = $WorkingDirectory }
+    [IO.File]::WriteAllText($CaptureFile, ($obj | ConvertTo-Json -Depth 4), (New-Object System.Text.UTF8Encoding($false)))
+}
+& $TargetScript -Elevate -CmdPath $TargetCmd -ZipPath $TargetZip
+exit $LASTEXITCODE
+'@
+    [IO.File]::WriteAllText($wrapper, $wrapperText.Replace("`r`n", "`n").Replace("`n", "`r`n"), (New-Object System.Text.UTF8Encoding($false)))
+    $elevateMock = Invoke-RealPowerShellFile @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $wrapper,
+        '-TargetScript', $mockScript, '-TargetCmd', $mockCmd, '-TargetZip', $mockZip,
+        '-CaptureFile', $captureFile, '-DataDir', $mockData)
+    Assert ($elevateMock.ExitCode -eq 0) 'elevation helper returns 0 after requesting elevation' ('exit=' + $elevateMock.ExitCode + ' err=' + $elevateMock.StdErr + ' out=' + $elevateMock.StdOut)
+    Assert (Test-Path -LiteralPath $captureFile) 'elevation helper calls Start-Process' $elevateMock.StdErr
+    $captured = Get-Content -LiteralPath $captureFile -Raw | ConvertFrom-Json
+    $elevateArgs = [string]$captured.ArgumentList
+    Assert ($captured.Verb -eq 'RunAs' -and ([string]$captured.FilePath).ToLowerInvariant().EndsWith('powershell.exe')) `
+        'elevation launches powershell.exe with RunAs' ('file=' + $captured.FilePath + ' verb=' + $captured.Verb)
+    Assert ($elevateArgs.Contains('-NoExit') -and $elevateArgs.Contains('-NoProfile') -and
+            $elevateArgs.Contains('-ExecutionPolicy Bypass') -and
+            $elevateArgs.Contains(('-File "' + $mockScript + '"')) -and
+            $elevateArgs.Contains(('-ZipPath "' + $mockZip + '"'))) `
+        'elevation passes -File and -ZipPath with quoted paths containing spaces and apostrophe' $elevateArgs
 
     Write-Host 'ALL UPDATE CMD TESTS PASSED'
     exit 0

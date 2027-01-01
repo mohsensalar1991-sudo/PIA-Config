@@ -24,6 +24,15 @@
   قاعده تست میدانی در `docs/TEAM.md`، راهنمای کاربر در `docs/USER-GUIDE-FA.md` و برنامه تست
   ویندوز واقعی در `docs/testing/PLAN-2.3.1.md` ثبت شدند.
 
+### ابزار و تشخیص
+- **رفع ارتقای UAC ابزار به روزرسانی:** `Update-PiaConfig.ps1 -Elevate` اکنون `powershell.exe`
+  را مستقیما (نه `.cmd`) با `-NoExit -NoProfile -ExecutionPolicy Bypass -File <ps1> -ZipPath <zip>`
+  اجرا می کند تا مسیر zip دارای فاصله در UAC بریده نشود؛ پنجره خطا باز می ماند. `Update-PiaConfig.cmd`
+  در نبود آرگومان از `PiaConfig-HotUpdate.zip` کنار خودش استفاده می کند. `Stop-TunnelIfNeeded`
+  اگر پس از خروج 0 آداپتور/منابع هنوز دیده شوند تا ۱۰ بار هر ۵۰۰ms صبر می کند (رفع رقابت حذف
+  ناهم زمان آداپتور). تست CI `test-update-cmd.ps1` سناریوهای zip پیش فرض و mock فراخوانی مستقیم
+  `powershell.exe` با `RunAs` را پوشش می دهد. گزارش باگ: `docs/reports/2027-01-01-hot-update-cmd-elevation-bug.md`.
+
 ## 2.3.0 — 2027-01-01 (پیش انتشار `v2.3.0-beta.1`)
 
 ### قابلیت ها و بهبودها

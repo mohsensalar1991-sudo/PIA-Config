@@ -2,6 +2,7 @@
 setlocal DisableDelayedExpansion
 set "SCRIPT=%~dp0Update-PiaConfig.ps1"
 set "ZIPARG=%~1"
+if not defined ZIPARG if exist "%~dp0PiaConfig-HotUpdate.zip" set "ZIPARG=%~dp0PiaConfig-HotUpdate.zip"
 if not exist "%SCRIPT%" (
   echo Update-PiaConfig.ps1 was not found next to this file.
   echo.

@@ -105,14 +105,18 @@ and `files/` with only the app files (`PiaConfig.dll`, `PiaConfig.exe`, `PiaConf
 
 - Download `PiaConfig-HotUpdate.zip` from the workflow run artifact (or from the pre-release assets;
   each pre-release attaches both `Setup.exe` and the hot-update zip).
-- Drag the zip file onto `desktop/tools/Update-PiaConfig.cmd` (or run it and pass the zip path).
-  The cmd checks Administrator membership through the Windows principal, self-elevates once with
-  UAC through `Update-PiaConfig.ps1 -Elevate`, and passes paths with spaces or apostrophes intact.
-  If UAC is declined or elevation fails, the original window stays open with a clear message and
-  exit code 6; the update is not applied.
+- Drag the zip file onto `desktop/tools/Update-PiaConfig.cmd` (or run it and pass the zip path, or
+  put `PiaConfig-HotUpdate.zip` next to the cmd and run it without arguments). The cmd checks
+  Administrator membership through the Windows principal and self-elevates once with UAC by
+  launching `powershell.exe` directly (not the `.cmd`) with
+  `-NoExit -NoProfile -ExecutionPolicy Bypass -File <Update-PiaConfig.ps1> -ZipPath <zip>`, so
+  paths with spaces or apostrophes reach the script intact; the elevated window stays open on
+  errors. If UAC is declined or elevation fails, the original window stays open with a clear
+  message and exit code 6; the update is not applied.
 - The updater validates the manifest and payload hashes, checks that every non-payload publish
   file in the current installation still has the same hash, disconnects the tunnel safely if it is
-  active, stops the tray app, backs up the replaced files under
+  active (waiting briefly up to about 5 seconds if the adapter removal finishes after `disconnect`
+  exits), stops the tray app, backs up the replaced files under
   `%ProgramData%\PiaConfig\hot-update-backup\`, copies only changed files, verifies the destination
   hashes, and restarts `PiaConfig.exe` normally (unless `-NoRestart`). If a copy fails halfway, the
   backup is restored automatically. `-DryRun` only validates and lists the files that would change;

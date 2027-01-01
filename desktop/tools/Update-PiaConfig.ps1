@@ -219,8 +219,20 @@ function Stop-TunnelIfNeeded {
         Fail $script:ExitTunnelIncomplete 'پاک سازی تونل کامل انجام نشد؛ فایل ها و داده ها دست نخورده باقی ماندند.' 'cannot disconnect because PiaConfig.exe is missing' ('resources=' + ($resources -join ','))
     }
     $code = Invoke-ProcessHidden $ExePath 'disconnect' 120
-    Start-Sleep -Milliseconds 500
     $left = @(Get-TunnelResources)
+    if ($code -eq 0 -and $left.Count -gt 0) {
+        # Adapter removal can finish slightly after disconnect exits; wait briefly before failing.
+        for ($i = 0; $i -lt 10 -and $left.Count -gt 0; $i++) {
+            Start-Sleep -Milliseconds 500
+            $left = @(Get-TunnelResources)
+        }
+        if ($left.Count -eq 0) {
+            Write-Log ('tunnel adapter removal completed after retry wait: attempts=' + ($i + 1))
+        }
+    } elseif ($code -ne 0) {
+        Start-Sleep -Milliseconds 500
+        $left = @(Get-TunnelResources)
+    }
     if ($code -ne 0 -or $left.Count -gt 0) {
         Fail $script:ExitTunnelIncomplete 'پاک سازی تونل کامل انجام نشد؛ فایل ها و داده ها دست نخورده باقی ماندند.' ('tunnel cleanup incomplete: disconnect exit=' + $code + ' remaining=' + ($left -join ',') + '; recovery files and data preserved')
     }
@@ -550,13 +562,24 @@ function Invoke-ElevationRequest {
     try {
         if ([string]::IsNullOrWhiteSpace($CmdPath)) { throw 'cmd path is missing' }
         if (-not (Test-Path -LiteralPath $CmdPath)) { throw ('cmd file not found: ' + $CmdPath) }
-        if (-not [string]::IsNullOrWhiteSpace($ZipPath)) {
-            $argument = Quote-ProcessArgument $ZipPath
-            Start-Process -FilePath $CmdPath -ArgumentList $argument -Verb RunAs -ErrorAction Stop | Out-Null
-        } else {
-            Start-Process -FilePath $CmdPath -Verb RunAs -ErrorAction Stop | Out-Null
+        $scriptPath = Join-Path (Split-Path -Parent $CmdPath) 'Update-PiaConfig.ps1'
+        if (-not (Test-Path -LiteralPath $scriptPath)) {
+            if (-not [string]::IsNullOrWhiteSpace($PSCommandPath) -and (Test-Path -LiteralPath $PSCommandPath)) {
+                $scriptPath = $PSCommandPath
+            } else {
+                throw ('update script not found next to cmd: ' + $CmdPath)
+            }
         }
-        Write-Log ('elevation requested: cmd=' + $CmdPath)
+        $psExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+        if (-not (Test-Path -LiteralPath $psExe)) { $psExe = 'powershell.exe' }
+        # Elevate PowerShell directly and pass -File with explicit arguments: elevating a .cmd
+        # breaks batch arguments containing spaces (the elevated batch sees a truncated %1).
+        $arguments = '-NoExit -NoProfile -ExecutionPolicy Bypass -File ' + (Quote-ProcessArgument $scriptPath)
+        if (-not [string]::IsNullOrWhiteSpace($ZipPath)) {
+            $arguments += ' -ZipPath ' + (Quote-ProcessArgument $ZipPath)
+        }
+        Start-Process -FilePath $psExe -Verb RunAs -ArgumentList $arguments -ErrorAction Stop | Out-Null
+        Write-Log ('elevation requested: powershell=' + $psExe + ' script=' + $scriptPath)
         return $script:ExitApplied
     } catch {
         $detail = $_.Exception.Message
