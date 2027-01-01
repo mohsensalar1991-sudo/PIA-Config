@@ -7216,7 +7216,7 @@ internal static class Program
             automationSettingsChanged: () => automationCallbacks++);
         Check(!automationVm.AutoConnectOnLaunch && !automationVm.SnoozeFeature && !automationVm.ScheduledRefresh &&
               automationVm.ScheduledListRefreshHours == AutomationLogic.DefaultScheduledListRefreshHours &&
-              automationVm.ScheduledHealthTestHours == AutomationLogic.DefaultScheduledHealthTestHours &&
+              automationVm.ScheduledHealthTestHours == AutomationLogic.DefaultScheduledHealthHours &&
               automationVm.IsScheduledList6 && automationVm.IsScheduledHealth6 &&
               !automationVm.IsScheduledList12 && !automationVm.IsScheduledHealth1,
             "SettingsPanelViewModel automation toggles default off with default schedule intervals");
