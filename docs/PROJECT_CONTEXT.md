@@ -15,8 +15,8 @@ Access (PIA) با حساب کاربری خود کاربر است. برنامه �
 
 - نسخه فعلی: `2.2.0` (منبع: `desktop/src/PiaConfig/PiaConfig.csproj`،
   `desktop/src/PiaConfig/app.manifest` و مقدار پیش فرض `desktop/setup/PiaConfig.iss`)؛ پیش انتشار
-  `v2.1.2-beta.1` (release id `505724920`) منتشر شده و نسخه 2.2.0 در `dev/desktop-app`؛ نسخه
-  پایدار منتشر شده `2.0.0` است.
+  `v2.2.0-beta.1` (release id `506140642`) و Pre-release قبلی `v2.1.2-beta.1` (release id
+  `505724920`) منتشر شده اند؛ نسخه پایدار منتشر شده `2.0.0` است.
 - نسخه در رابط از `AppPaths.Version` خوانده می شود و در کد UI ثابت نوشته نمی شود.
 
 ## شاخه ها و مرجع های محافظت شده
@@ -96,7 +96,9 @@ Access (PIA) با حساب کاربری خود کاربر است. برنامه �
   `6c1ca9758ecc553e666cee4cd5e62a57b7ef5a2b7ca9d1e41df8d27dc94f08d1`) و
   `PiaConfig-HotUpdate.zip` (SHA-256
   `e03052d97c99fba782fcbaa259aa94e0ac8ae49593f788c429467d5f3c442e7c`) ساخته و Pre-release
-  `v2.2.0-beta.1` منتشر شد؛ تست ویندوز واقعی این نسخه هنوز اجرا نشده است.
+  `v2.2.0-beta.1` (release id `506140642`، tag روی `d6853d1`) منتشر شد؛ گزارش با جزئیات در
+  `docs/reports/2026-12-31-2.2.0-beta.1.md` ثبت شده است؛ تست ویندوز واقعی این نسخه هنوز اجرا
+  نشده است.
 
 ## محدودیت ها
 

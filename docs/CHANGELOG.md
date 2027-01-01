@@ -30,8 +30,10 @@
   `6c1ca9758ecc553e666cee4cd5e62a57b7ef5a2b7ca9d1e41df8d27dc94f08d1` و
   `PiaConfig-HotUpdate.zip` 2,311,851 بایت با SHA-256
   `e03052d97c99fba782fcbaa259aa94e0ac8ae49593f788c429467d5f3c442e7c`؛ Pre-release
-  `v2.2.0-beta.1` از artifactهای Desktop setup build #175 ساخته شد؛ گزارش کامل تست شده/تست
-  نشده در `docs/reports/2026-12-31-2.2.0-beta.1.md` است و Releaseهای قبلی تغییر نکردند.
+  `v2.2.0-beta.1` (release id `506140642`) روی tag با هدف
+  `d6853d12761a6bd451d58f0df9a2c028b5af1e73` از artifactهای Desktop setup build #175 ساخته شد؛
+  workflow موقت انتشار (run `53091227275`) پس از موفقیت حذف شد؛ گزارش کامل تست شده/تست نشده در
+  `docs/reports/2026-12-31-2.2.0-beta.1.md` است و Releaseهای قبلی تغییر نکردند.
 
 ## 2.1.2 — 2026-12-31 (پیش انتشار `v2.1.2-beta.1`)
 
