@@ -39,6 +39,75 @@ public static class WintunPnpDevice
         return result;
     }
 
+    /// <summary>All SWD\Wintun devices (PiaConfig and any other VPN's Wintun device), for diagnostics only.</summary>
+    public static List<WintunDeviceRecord> FindAllDevices()
+    {
+        var result = new List<WintunDeviceRecord>();
+        try
+        {
+            using var root = Registry.LocalMachine.OpenSubKey(WintunEnumRoot);
+            if (root is null) return result;
+            foreach (var instanceName in root.GetSubKeyNames())
+            {
+                if (string.IsNullOrWhiteSpace(instanceName)) continue;
+                string connectionName = ReadConnectionName(instanceName);
+                result.Add(new WintunDeviceRecord(WintunInstancePrefix + instanceName, connectionName));
+            }
+        }
+        catch
+        {
+        }
+        result.Sort((a, b) => string.Compare(a.InstanceId, b.InstanceId, StringComparison.OrdinalIgnoreCase));
+        return result;
+    }
+
+    /// <summary>
+    /// Diagnostic-only description of every Wintun device: name, InstanceId and whether the exact
+    /// PiaConfig matcher owns it. It never removes or changes anything.
+    /// </summary>
+    public static string BuildDiagnosticLine(IEnumerable<WintunDeviceRecord>? records, bool serviceExists, string reason = "")
+    {
+        var list = records?.Where(r => r is not null).ToList() ?? new List<WintunDeviceRecord>();
+        var parts = new List<string>
+        {
+            "wintun diagnostic",
+            "reason=" + (string.IsNullOrWhiteSpace(reason) ? "unknown" : reason.Trim().Replace(' ', '_')),
+            "service_exists=" + (serviceExists ? "true" : "false"),
+            "count=" + list.Count
+        };
+        for (int i = 0; i < list.Count; i++)
+        {
+            var device = list[i];
+            string name = (device.ConnectionName ?? "").Trim();
+            if (name.Length == 0) name = "<none>";
+            name = name.Replace('"', '\'');
+            string instance = (device.InstanceId ?? "").Trim();
+            if (instance.Length == 0) instance = "<none>";
+            parts.Add($"device={i} name=\"{name}\" instance={instance} belongs_to_pia_config={(IsExactTunnelDevice(device) ? "true" : "false")}");
+        }
+        return string.Join(" ", parts);
+    }
+
+    public static void LogWintunDiagnostics(string reason)
+    {
+        try
+        {
+            bool serviceExists = ServiceManager.Exists();
+            var devices = FindAllDevices();
+            AppLog.Info("PC-4024", BuildDiagnosticLine(devices, serviceExists, reason));
+        }
+        catch (Exception ex)
+        {
+            try
+            {
+                AppLog.Warn("PC-4023", "wintun diagnostic failed: " + ex.GetType().Name + ": " + ex.Message);
+            }
+            catch
+            {
+            }
+        }
+    }
+
     private static string ReadConnectionName(string instanceName)
     {
         var candidates = new List<string>();
@@ -112,6 +181,7 @@ public static class WintunPnpDevice
     {
         try
         {
+            LogWintunDiagnostics(reason);
             bool serviceExists = ServiceManager.Exists();
             var devices = FindExactTunnelDevices();
             if (!ShouldRemoveLeftover(serviceExists, devices.Count)) return false;

@@ -537,6 +537,27 @@ internal static class Program
         Check(WintunPnpDevice.ShouldRemoveLeftover(false, 1) && !WintunPnpDevice.ShouldRemoveLeftover(true, 1) &&
               !WintunPnpDevice.ShouldRemoveLeftover(false, 0),
             "Wintun cleanup runs only when the service is absent and a device exists");
+        string wintunDiagnostic = WintunPnpDevice.BuildDiagnosticLine(new[]
+        {
+            new WintunDeviceRecord(@"SWD\Wintun\{111}", "PIAConfigTunnel"),
+            new WintunDeviceRecord(@"SWD\Wintun\{333}", "tun0"),
+            new WintunDeviceRecord(@"SWD\Wintun\{666}", ""),
+            new WintunDeviceRecord(@"USB\VID_1234&PID_5678\1", "PIAConfigTunnel"),
+        }, serviceExists: false, reason: "startup-inspect");
+        Check(wintunDiagnostic.Contains("reason=startup-inspect") &&
+              wintunDiagnostic.Contains("service_exists=false") &&
+              wintunDiagnostic.Contains("count=4") &&
+              wintunDiagnostic.Contains("name=\"PIAConfigTunnel\"") &&
+              wintunDiagnostic.Contains("instance=SWD\\Wintun\\{111}") &&
+              wintunDiagnostic.Contains("belongs_to_pia_config=true") &&
+              wintunDiagnostic.Contains("name=\"tun0\"") &&
+              wintunDiagnostic.Contains("instance=SWD\\Wintun\\{333}") &&
+              wintunDiagnostic.Contains("belongs_to_pia_config=false") &&
+              wintunDiagnostic.Contains("name=\"<none>\"") &&
+              wintunDiagnostic.Contains("instance=USB\\VID_1234&PID_5678\\1 belongs_to_pia_config=false") &&
+              WintunPnpDevice.BuildDiagnosticLine(Array.Empty<WintunDeviceRecord>(), serviceExists: true, reason: "x") ==
+              "wintun diagnostic reason=x service_exists=true count=0",
+            "Wintun diagnostic lists every device name and InstanceId with PiaConfig ownership without changing removal conditions");
 
         var ghostPlan = RecoveryLogic.DecideStartupRecovery(new RecoveryInspection
         {

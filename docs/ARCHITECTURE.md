@@ -74,7 +74,9 @@
   `PC-8144`/`PC-8202`).
 - توقف و حذف فقط سرویس `PIAConfigTunnel` (انتظار برای توقف/حذف)، حذف دستگاه PnP جامانده دقیق
   `SWD\Wintun` با نام اتصال `PIAConfigTunnel` وقتی سرویس وجود ندارد (`WintunPnpDevice.cs`،
-  `PC-4022`/`PC-4023`).
+  `PC-4022`/`PC-4023`). علاوه بر آن `PC-4024` در بازرسی شروع و مسیرهای پاکسازی همه دستگاه های
+  `SWD\Wintun` را با نام، InstanceId و مالکیت PiaConfig لاگ می کند (فقط تشخیصی؛ شرط حذف عوض نشده
+  و دستگاه VPN دیگر حذف نمی شود).
 - حذف مسیر endpoint `/32` فقط با metadata معتبر lease و تطابق دقیق tuple
   `endpointIp/32 | nextHop | ifIndex`؛ حذف مسیرهای `/1` و مسیرهای مسدودکننده IPv6 فقط روی
   ifIndex فعلی آداپتور `PIAConfigTunnel`؛ حذف `session.conf`.
@@ -301,7 +303,7 @@
 | `NetworkOps.cs` | عملیات شبکه | snapshot مسیرها/DNS/آداپتورها/IPv6، اعمال/حذف مسیرها و DNS، تشخیص VPN دیگر | `NativeNetwork`, `Ps` (PowerShell fallback) |
 | `NativeNetwork.cs` | شبکه بومی | خواندن/اعمال آداپتور، مسیر، DNS و متریک با API ویندوز و گزارش خطا | iphlpapi/NetworkInterface |
 | `NativeRoutePlan.cs` | برنامه مسیرها | ساخت برنامه حذف/ایجاد/متریک برای اعمال بومی | `NetworkOps` |
-| `WintunPnpDevice.cs` | دستگاه جامانده | یافتن/حذف دقیق دستگاه `SWD\Wintun` با نام اتصال `PIAConfigTunnel` با `pnputil` | `ServiceManager`, `Ps` |
+| `WintunPnpDevice.cs` | دستگاه جامانده | یافتن/حذف دقیق دستگاه `SWD\Wintun` با نام اتصال `PIAConfigTunnel` با `pnputil`؛ لاگ تشخیصی `PC-4024` از همه دستگاه های Wintun (نام، InstanceId و مالکیت PiaConfig) بدون تغییر شرایط حذف | `ServiceManager`, `Ps` |
 | `TunnelAdapterClassifier.cs` | تشخیص آداپتور | تفکیک آداپتور زنده از دستگاه PnP جامانده (ifIndex=0 و Disconnected) | `AdapterInfo` |
 | `TunnelLogic.cs` | منطق مانیتور | حکم سلامت مانیتور، آستانه 3 خطا/12 ثانیه، پذیرش unverified، انتخاب کاندید، تصمیم پس از بازبینی قطع/اتصال (`DecideMonitorLossAfterRecheck`) | `TunnelStats`, `ProbeDiagnostics` |
 | `TunnelStats.cs` | آمار تونل | خواندن آمار UAPI (آخرین handshake، rx/tx) | سرویس/آداپتور تونل |

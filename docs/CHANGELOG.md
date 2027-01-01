@@ -15,6 +15,10 @@
   خوانده می شود (اول ProductVersion سپس FileVersion) و `hot-update-state.json` قدیمی دیگر برچسب
   را تعیین نمی کند؛ state فقط برای commit قبلی استفاده می شود. smoke نصب در CI یک state کهنه
   می نویسد و بررسی می کند برچسب DryRun نسخه فایل نصب شده را نشان می دهد.
+- **لاگ تشخیصی دستگاه های Wintun:** `WintunPnpDevice.LogWintunDiagnostics` (کد `PC-4024`) در
+  بازرسی شروع و مسیرهای پاکسازی همه دستگاه های `SWD\Wintun` را با نام اتصال، InstanceId و
+  `belongs_to_pia_config` ثبت می کند. هیچ شرایط حذف یا دست زدن به دستگاهی تغییر نکرد؛ تست واحد
+  `BuildDiagnosticLine` اضافه شد.
 
 ## 2.2.0 — 2026-12-31 (پیش انتشار `v2.2.0-beta.1`)
 

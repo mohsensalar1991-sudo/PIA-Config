@@ -113,6 +113,7 @@ public static class RecoveryInspector
             captureOk = false;
         }
         var adapter = NetworkOps.TunnelAdapter(now);
+        WintunPnpDevice.LogWintunDiagnostics("startup-inspect");
         bool pnpLeftover = !serviceExists && WintunPnpDevice.HasExactTunnelDevice();
         var health = read.Status switch
         {
