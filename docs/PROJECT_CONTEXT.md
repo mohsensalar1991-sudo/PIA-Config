@@ -15,8 +15,8 @@ Access (PIA) با حساب کاربری خود کاربر است. برنامه �
 
 - نسخه فعلی: `2.3.1` (منبع: `desktop/src/PiaConfig/PiaConfig.csproj`،
   `desktop/src/PiaConfig/app.manifest` و مقدار پیش فرض `desktop/setup/PiaConfig.iss`)؛ پیش انتشار
-  `v2.3.1-beta.1` در حال آماده‌سازی است و پیش انتشار قبلی `v2.3.0-beta.1` (release id
-  `506493438`) منتشر شده است؛ نسخه پایدار منتشر شده `2.0.0` است.
+  `v2.3.1-beta.1` (release id `506586235`، منتشرشده در `2027-01-01T15:03:33Z`) و پیش انتشار
+  قبلی `v2.3.0-beta.1` (release id `506493438`) منتشر شده اند؛ نسخه پایدار منتشر شده `2.0.0` است.
 - نسخه در رابط از `AppPaths.Version` خوانده می شود و در کد UI ثابت نوشته نمی شود.
 
 ## شاخه ها و مرجع های محافظت شده
@@ -123,7 +123,13 @@ Access (PIA) با حساب کاربری خود کاربر است. برنامه �
   پیش فرض سیستم» و «از داخل تونل PiaConfig»؛ رفع ارتقای UAC ابزار به روزرسانی (اجرای مستقیم
   `powershell.exe` با `-NoExit -File` به جای ارتقای `.cmd`)، صبر کوتاه برای حذف آداپتور پس از
   `disconnect` و zip پیش فرض کنار cmd؛ هسته اتصال/مسیرها/DNS/تنظیمات بدون تغییر؛ مستندات تست
-  میدانی در `docs/field-tests/upstream-tunnel.md` و برنامه تست `docs/testing/PLAN-2.3.1.md`.
+  میدانی در `docs/field-tests/upstream-tunnel.md` و برنامه تست `docs/testing/PLAN-2.3.1.md`. CI
+  روی `27b2f3c` (CI #326، Desktop build #208، Desktop setup build #179) سبز شد؛ `Setup.exe`
+  (SHA-256 `54542e3acbfe03cc045ad468e9aa2cf37e4568f07f070c3d5e2a203a2775ed1b`) و
+  `PiaConfig-HotUpdate.zip` (SHA-256
+  `3ebd2534d6dc786bab099abf6b8e4d33c6a77ed4cd9cc2ae8d723473913962dc`) ساخته و Pre-release
+  `v2.3.1-beta.1` (release id `506586235`، tag روی `7c36ba3`) منتشر شد؛ تست ویندوز واقعی این
+  نسخه هنوز اجرا نشده است.
 
 ## محدودیت ها
 

@@ -3,7 +3,7 @@
 تاریخچه تغییرات برنامه دسکتاپ از نسخه `2.0.0`. تاریخچه برنامه قدیمی Python/PowerShell در
 `CHANGELOG.md` ریشه (شاخه `main`) است.
 
-## 2.3.1 — 2027-01-01 (پیش انتشار `v2.3.1-beta.1` در حال انتشار)
+## 2.3.1 — 2027-01-01 (پیش انتشار `v2.3.1-beta.1`)
 
 ### قابلیت ها و بهبودها
 - **VPN بالادست (عبور از تونل دیگر):** `NetworkOps.ActiveUpstreamTunnel` آداپتور TUN فعال غیر از
@@ -38,8 +38,10 @@
   `54542e3acbfe03cc045ad468e9aa2cf37e4568f07f070c3d5e2a203a2775ed1b` و
   `PiaConfig-HotUpdate.zip` 2,364,539 بایت با SHA-256
   `3ebd2534d6dc786bab099abf6b8e4d33c6a77ed4cd9cc2ae8d723473913962dc`؛ Pre-release
-  `v2.3.1-beta.1` از artifactهای Desktop setup build #179 ساخته می شود؛ گزارش کامل تست
-  شده/تست نشده در `docs/reports/2027-01-01-2.3.1-beta.1.md` است.
+  `v2.3.1-beta.1` (release id `506586235`) روی tag با هدف
+  `7c36ba3ede8ac70fc77e53bff3b6a91a94852912` از artifactهای Desktop setup build #179 ساخته شد؛
+  workflow موقت انتشار (run `53155810517`) پس از موفقیت حذف شد؛ گزارش کامل تست شده/تست نشده در
+  `docs/reports/2027-01-01-2.3.1-beta.1.md` است و Releaseهای قبلی تغییر نکردند.
 
 ## 2.3.0 — 2027-01-01 (پیش انتشار `v2.3.0-beta.1`)
 
