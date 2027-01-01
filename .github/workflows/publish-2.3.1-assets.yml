@@ -1,0 +1,107 @@
+name: Publish 2.3.1 assets
+
+on:
+  push:
+    branches: [dev/desktop-app]
+    paths:
+      - '.github/workflows/publish-2.3.1-assets.yml'
+      - 'docs/release-2.3.1.trigger'
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Detect trigger
+        id: detect
+        run: |
+          if [ -f docs/release-2.3.1.trigger ]; then
+            echo "has_trigger=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_trigger=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Download Setup artifacts
+        if: steps.detect.outputs.has_trigger == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p artifacts/setup artifacts/hot
+          gh run download 53154800054 -n PiaConfig-Setup -D artifacts/setup -R "$GITHUB_REPOSITORY"
+          gh run download 53154800054 -n PiaConfig-HotUpdate -D artifacts/hot -R "$GITHUB_REPOSITORY"
+      - name: Collect artifact metadata
+        if: steps.detect.outputs.has_trigger == 'false'
+        run: |
+          set -euo pipefail
+          SETUP_SIZE=$(stat -c%s artifacts/setup/Setup.exe)
+          SETUP_SHA=$(sha256sum artifacts/setup/Setup.exe | cut -d' ' -f1)
+          HOT_SIZE=$(stat -c%s artifacts/hot/PiaConfig-HotUpdate.zip)
+          HOT_SHA=$(sha256sum artifacts/hot/PiaConfig-HotUpdate.zip | cut -d' ' -f1)
+          cat > docs/reports/2.3.1-artifacts.json <<JSON
+          {
+            "setup_size": $SETUP_SIZE,
+            "setup_sha256": "$SETUP_SHA",
+            "hot_size": $HOT_SIZE,
+            "hot_sha256": "$HOT_SHA",
+            "desktop_build_run_id": 53154800034,
+            "desktop_build_run_number": 208,
+            "setup_run_id": 53154800054,
+            "setup_run_number": 179,
+            "ci_run_id": 53154800107,
+            "ci_run_number": 326,
+            "app_source_commit": "27b2f3cf8cc80f28ef694dbe07d03336cc1b029e",
+            "setup_artifact_id": 18406799998,
+            "hot_artifact_id": 18408345589,
+            "setup_artifact_digest": "sha256:cfb2ea6b4b9ff146a32012f4a1b019f3bec8f9e3ba37d1a4369f0d5c51f8c834",
+            "hot_artifact_digest": "sha256:543b942ebb23430cc630cd505b7aab984fe005e5e85fa62a809125d35a0afc67"
+          }
+          JSON
+          cat docs/reports/2.3.1-artifacts.json
+      - name: Commit artifact metadata
+        if: steps.detect.outputs.has_trigger == 'false'
+        run: |
+          git config user.name github-actions[bot]
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add docs/reports/2.3.1-artifacts.json
+          if git diff --cached --quiet; then
+            echo "no artifact metadata changes to commit"
+          else
+            git commit -m "docs: record 2.3.1 build artifact hashes"
+            git push
+          fi
+      - name: Download release assets
+        if: steps.detect.outputs.has_trigger == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p artifacts/setup artifacts/hot release-assets
+          gh run download 53154800054 -n PiaConfig-Setup -D artifacts/setup -R "$GITHUB_REPOSITORY"
+          gh run download 53154800054 -n PiaConfig-HotUpdate -D artifacts/hot -R "$GITHUB_REPOSITORY"
+          cp artifacts/setup/Setup.exe release-assets/Setup.exe
+          cp artifacts/hot/PiaConfig-HotUpdate.zip release-assets/PiaConfig-HotUpdate.zip
+          ls -l release-assets
+      - name: Create tag and pre-release
+        if: steps.detect.outputs.has_trigger == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          SETUP_SIZE=$(stat -c%s release-assets/Setup.exe)
+          SETUP_SHA=$(sha256sum release-assets/Setup.exe | cut -d' ' -f1)
+          HOT_SIZE=$(stat -c%s release-assets/PiaConfig-HotUpdate.zip)
+          HOT_SHA=$(sha256sum release-assets/PiaConfig-HotUpdate.zip | cut -d' ' -f1)
+          cat > release-notes.md <<EOF
+          PiaConfig 2.3.1 (pre-release v2.3.1-beta.1)
+
+          Detects and logs the active upstream VPN/TUN adapter that carries the default route (PC-1021, shown in the events panel), adds the upstream TUN hint to the PC-3006 message, and updates server-test labels to refer to the system default route / PiaConfig tunnel. Connection core, route selection, DNS and settings are unchanged; without an upstream TUN the behavior is the same as before. Also fixes Update-PiaConfig.cmd elevation by launching powershell.exe directly with -NoExit -File (paths with spaces survive UAC), waits briefly for asynchronous adapter cleanup after disconnect, and uses PiaConfig-HotUpdate.zip next to the cmd when no argument is given. Documentation records the upstream tunnel field-test findings, the field-test rule, the user guide note, and the 2.3.1 test plan.
+
+          Assets are built from Desktop setup build #179 (run 53154800054, source commit 27b2f3cf8cc80f28ef694dbe07d03336cc1b029e) with Desktop build #208 (run 53154800034) and CI #326 (run 53154800107) green.
+          Setup.exe (${SETUP_SIZE} bytes) SHA-256: ${SETUP_SHA}
+          PiaConfig-HotUpdate.zip (${HOT_SIZE} bytes) SHA-256: ${HOT_SHA}
+
+          Requirements: Windows 10/11 x64, administrator rights, user's own PIA account. No kill-switch; IPv4 only; Setup.exe and PiaConfig.exe are not code-signed.
+          Real-Windows test plan (not yet run): docs/testing/PLAN-2.3.1.md. Report: docs/reports/2027-01-01-2.3.1-beta.1.md.
+          EOF
+          gh release create v2.3.1-beta.1 release-assets/Setup.exe release-assets/PiaConfig-HotUpdate.zip --target "$GITHUB_SHA" --title "PiaConfig v2.3.1-beta.1" --prerelease --notes-file release-notes.md
