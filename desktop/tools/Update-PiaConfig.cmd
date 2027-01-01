@@ -8,12 +8,12 @@ if not exist "%SCRIPT%" (
   pause
   exit /b 5
 )
-powershell -NoProfile -ExecutionPolicy Bypass -Command "if (([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { exit 0 } else { exit 1 }" >nul 2>&1
+call powershell -NoProfile -ExecutionPolicy Bypass -Command "if (([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { exit 0 } else { exit 1 }" >nul 2>&1
 if errorlevel 1 goto :elevate
 goto :run
 :elevate
 echo Administrator access is required. Requesting elevation...
-powershell -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT%" -Elevate -CmdPath "%~f0" -ZipPath "%ZIPARG%"
+call powershell -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT%" -Elevate -CmdPath "%~f0" -ZipPath "%ZIPARG%"
 set "ELEVATE_RC=%ERRORLEVEL%"
 if "%ELEVATE_RC%"=="0" exit /b 0
 echo.
@@ -24,9 +24,9 @@ pause
 exit /b %ELEVATE_RC%
 :run
 if defined ZIPARG (
-  powershell -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT%" -ZipPath "%ZIPARG%"
+  call powershell -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT%" -ZipPath "%ZIPARG%"
 ) else (
-  powershell -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT%"
+  call powershell -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT%"
 )
 set "RC=%ERRORLEVEL%"
 echo.

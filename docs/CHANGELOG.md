@@ -43,7 +43,8 @@
   ارتقای امن از طریق `Update-PiaConfig.ps1 -Elevate` با quoting مسیرهای دارای فاصله و `'`؛ در لغو
   UAC یا خطای ارتقا پنجره با پیام واضح باز می ماند و خروج 6 برمی گردد. تست CI با
   `desktop/tools/test-update-cmd.ps1` (Windows PowerShell 5.1) اضافه شد؛ خروجی 6 در
-  `desktop/setup/README.md` و `docs/ARCHITECTURE.md` ثبت شد.
+  `desktop/setup/README.md` و `docs/ARCHITECTURE.md` ثبت شد. فراخوانی PowerShell با `call` انجام
+  می شود تا خروجی و ادامه اجرای cmd درست باشد.
 - **برچسب «نسخه قبلی» ابزار به روزرسانی:** همیشه از VersionInfo فایل `PiaConfig.exe` نصب شده
   خوانده می شود (اول ProductVersion سپس FileVersion) و `hot-update-state.json` قدیمی دیگر برچسب
   را تعیین نمی کند؛ state فقط برای commit قبلی استفاده می شود. smoke نصب در CI یک state کهنه

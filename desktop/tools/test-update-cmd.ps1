@@ -53,6 +53,7 @@ function Start-CmdProcess([string]$dir, [string]$zipPath, [string]$adminRc, [str
     $psi.EnvironmentVariables['STUB_ADMIN_RC'] = $adminRc
     $psi.EnvironmentVariables['STUB_ELEVATE_RC'] = $elevateRc
     $psi.EnvironmentVariables['STUB_RUN_RC'] = $runRc
+    $psi.EnvironmentVariables['PATH'] = $dir + ';' + $env:PATH
     $p = [System.Diagnostics.Process]::Start($psi)
     $outTask = $p.StandardOutput.ReadToEndAsync()
     $errTask = $p.StandardError.ReadToEndAsync()
