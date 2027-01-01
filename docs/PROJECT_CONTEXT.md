@@ -13,7 +13,7 @@ Access (PIA) با حساب کاربری خود کاربر است. برنامه �
 
 ## نسخه
 
-- نسخه فعلی: `2.2.0` (منبع: `desktop/src/PiaConfig/PiaConfig.csproj`،
+- نسخه فعلی: `2.3.0` (منبع: `desktop/src/PiaConfig/PiaConfig.csproj`،
   `desktop/src/PiaConfig/app.manifest` و مقدار پیش فرض `desktop/setup/PiaConfig.iss`)؛ پیش انتشار
   `v2.2.0-beta.1` (release id `506140642`) و Pre-release قبلی `v2.1.2-beta.1` (release id
   `505724920`) منتشر شده اند؛ نسخه پایدار منتشر شده `2.0.0` است.
