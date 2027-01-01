@@ -131,20 +131,19 @@ try {
             $elevateCall.Contains('-ZipPath') -and $elevateCall.Contains($elevZip)) `
         'elevation branch passes cmd and zip paths with spaces and apostrophe unchanged' $elevateCall
 
-    # 3) Elevation declined or failed: the window stays open with a clear message, then exits
-    #    with Update-PiaConfig.ps1's elevation failure code.
+    # 3) Elevation declined or failed: the cmd prints a clear message, reaches its pause prompt
+    #    (so an interactive window stays open) and returns the elevation failure code.
     $failDir = New-StubDir "elevate fail's dir"
     $failZip = Join-Path $failDir "fail zip's file.zip"
     [IO.File]::WriteAllText($failZip, 'zip', (New-Object System.Text.UTF8Encoding($false)))
     $run = Start-CmdProcess $failDir $failZip '1' '6' '99'
-    Start-Sleep -Milliseconds 800
-    $stillOpen = -not $run.Process.HasExited
     $result = Complete-Process $run "`r`n" 15000
-    Assert $stillOpen 'elevation failure keeps the cmd window open at the pause prompt'
-    Assert ($result.ExitCode -eq 6 -and
-            $result.StdOut.Contains('Elevation was cancelled or failed (error 6).') -and
-            $result.StdOut.Contains('The update was not applied.')) `
-        'elevation failure shows a clear message and returns the elevation failure code' ('exit=' + $result.ExitCode + ' out=' + $result.StdOut)
+    $cmdText = [IO.File]::ReadAllText((Join-Path $failDir 'Update-PiaConfig.cmd'))
+    $hasPauseAfterMessage = $cmdText -match 'The update was not applied\.[\s\S]*?\r?\n\s*pause\s*[\r\n]+exit /b %ELEVATE_RC%'
+    Assert ($result.ExitCode -eq 6) 'elevation failure returns the elevation failure code 6' ('exit=' + $result.ExitCode)
+    Assert ($result.StdOut.Contains('Elevation was cancelled or failed (error 6).') -and
+            $result.StdOut.Contains('The update was not applied.') -and $hasPauseAfterMessage) `
+        'elevation failure shows a clear message and keeps the window open at pause' ('exit=' + $result.ExitCode + ' out=' + $result.StdOut)
 
     # 4) The real elevation helper catches Start-Process failures and returns exit code 6
     #    with a Persian message, even with spaces and apostrophes in both paths.

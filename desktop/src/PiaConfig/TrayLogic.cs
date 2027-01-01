@@ -76,7 +76,7 @@ public static class TrayLogic
     public static string SnoozeTooltip(DateTimeOffset snoozeUntilUtc, DateTimeOffset nowUtc)
     {
         string remaining = AutomationLogic.FormatCountdown(snoozeUntilUtc - nowUtc);
-        string suffix = " · اتصال خودکار پس از " + Ltr(remaining);
+        string suffix = " · اتصال خودکار پس از " + MainLogic.Ltr(remaining);
         string full = "PiaConfig · توقف موقت" + suffix;
         if (full.Length <= TrayTextMaxLength) return full;
         string compact = "توقف موقت" + suffix;
@@ -86,7 +86,7 @@ public static class TrayLogic
     public static string SnoozeMenuLabel(DateTimeOffset snoozeUntilUtc, DateTimeOffset nowUtc)
     {
         return "توقف موقت — اتصال خودکار پس از " +
-               Ltr(AutomationLogic.FormatCountdown(snoozeUntilUtc - nowUtc)) + " دیگر";
+               MainLogic.Ltr(AutomationLogic.FormatCountdown(snoozeUntilUtc - nowUtc)) + " دیگر";
     }
 
     public static string StatusText(QuickStatus status, bool busy, string? displayName = null)

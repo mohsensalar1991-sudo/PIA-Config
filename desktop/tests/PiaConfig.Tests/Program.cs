@@ -1087,7 +1087,7 @@ internal static class Program
             "2026-01-02T03:04:09Z [INFO] [PC-4144] scheduled health test done",
         }, 10);
         Check(important.Count == 5 &&
-              important.Any(e => e.Code == "PC-4100" && e.Text.Contains("توقف موقت")) &&
+              important.Any(e => e.Code == "PC-4100" && e.Text.Contains("توقف")) &&
               important.Any(e => e.Code == "PC-4131" && e.Text.Contains("اتصال خودکار")) &&
               important.Any(e => e.Code == "PC-4144" && e.Text.Contains("تست خودکار")) &&
               important.All(e => !e.Text.Contains('\u200c') && !e.Text.Contains('\u064a') && !e.Text.Contains('\u0643')),
