@@ -24,9 +24,14 @@
   `docs/testing/PROGRESS.md` پذیرفته شد و نکته اندازه گیری tooltip (پیشوند نام UIA) در
   `docs/TESTER.md` ثبت شد؛ `docs/testing/PLAN-2.2.md`، `docs/ARCHITECTURE.md`، `docs/BUGS.md` و
   `docs/PROJECT_CONTEXT.md` به روز شدند.
-- **CI، artifact و انتشار:** پس از سبز شدن CI و ساخت `Setup.exe` و `PiaConfig-HotUpdate.zip`،
-  Pre-release `v2.2.0-beta.1` با هر دو فایل و گزارش کامل در
-  `docs/reports/2026-12-31-2.2.0-beta.1.md` ثبت می شود.
+- **CI، artifact و انتشار:** `CI` روی `00ea708` (run `53031709570`، #313)، `Desktop build`
+  (run `53031709495`، #204) و `Desktop setup build` (run `53031709516`، #175) همه سبز شدند؛
+  `Setup.exe` 56,986,393 بایت با SHA-256
+  `6c1ca9758ecc553e666cee4cd5e62a57b7ef5a2b7ca9d1e41df8d27dc94f08d1` و
+  `PiaConfig-HotUpdate.zip` 2,311,851 بایت با SHA-256
+  `e03052d97c99fba782fcbaa259aa94e0ac8ae49593f788c429467d5f3c442e7c`؛ Pre-release
+  `v2.2.0-beta.1` از artifactهای Desktop setup build #175 ساخته شد؛ گزارش کامل تست شده/تست
+  نشده در `docs/reports/2026-12-31-2.2.0-beta.1.md` است و Releaseهای قبلی تغییر نکردند.
 
 ## 2.1.2 — 2026-12-31 (پیش انتشار `v2.1.2-beta.1`)
 

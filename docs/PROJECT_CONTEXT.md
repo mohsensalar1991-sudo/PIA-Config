@@ -91,8 +91,12 @@ Access (PIA) با حساب کاربری خود کاربر است. برنامه �
   `temporary-routes.json`، عدم حذف مسیر از قبل موجود، پاکسازی پس از خطا/لغو/کرش و شروع/خروج
   برنامه، پیام `PC-6011` در نبود gateway) و تست سرور متصل از داخل تونل؛ رفع `PC-BUG-0023` با
   بازبینی وضعیت تحت mutex عملیات قبل از اتصال مجدد و بررسی مجدد `_monitorActive` بعد از
-  `PC-8148`؛ برنامه تست ویندوز واقعی `docs/testing/PLAN-2.2.md`. تست ویندوز واقعی این نسخه هنوز
-  اجرا نشده است.
+  `PC-8148`؛ برنامه تست ویندوز واقعی `docs/testing/PLAN-2.2.md`. CI روی `00ea708` (CI #313،
+  Desktop build #204، Desktop setup build #175) سبز شد؛ `Setup.exe` (SHA-256
+  `6c1ca9758ecc553e666cee4cd5e62a57b7ef5a2b7ca9d1e41df8d27dc94f08d1`) و
+  `PiaConfig-HotUpdate.zip` (SHA-256
+  `e03052d97c99fba782fcbaa259aa94e0ac8ae49593f788c429467d5f3c442e7c`) ساخته و Pre-release
+  `v2.2.0-beta.1` منتشر شد؛ تست ویندوز واقعی این نسخه هنوز اجرا نشده است.
 
 ## محدودیت ها
 
