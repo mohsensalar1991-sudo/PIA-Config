@@ -5,7 +5,7 @@ namespace PiaConfig;
 
 public enum TrayMenuEntryKind { Separator, Action, Label, Favorite }
 
-public enum TrayMenuAction { None, Connect, Disconnect, ChangeServer, Exit }
+public enum TrayMenuAction { None, Connect, Disconnect, ChangeServer, Exit, ResumeSnooze }
 
 public sealed record TrayMenuEntry(
     TrayMenuEntryKind Kind,
@@ -31,6 +31,7 @@ public static class TrayMenuBuilder
     public const string NoFavoritesText = "بدون علاقه مندی";
     public const string ExitText = "خروج از برنامه";
     public const string DisconnectText = "قطع اتصال";
+    public const string ResumeSnoozeText = "ادامه اتصال";
     public const string ChooseServerText = "انتخاب سرور و اتصال…";
 
     public static IReadOnlyList<TrayMenuEntry> Build(
@@ -38,14 +39,25 @@ public static class TrayMenuBuilder
         bool busy,
         bool canCancelConnect,
         UiSettings settings,
-        Func<string, ServerNaming.ResolvedServerFavorite>? resolveFavorite = null)
+        Func<string, ServerNaming.ResolvedServerFavorite>? resolveFavorite = null,
+        DateTimeOffset? snoozeUntilUtc = null,
+        DateTimeOffset? nowUtc = null)
     {
         var entries = new List<TrayMenuEntry>();
         var safeStatus = status ?? new QuickStatus();
         settings ??= new UiSettings();
         resolveFavorite ??= ServerNaming.ResolveFavoriteInfo;
+        var now = nowUtc ?? DateTimeOffset.UtcNow;
+        bool snoozed = AutomationLogic.IsSnoozeActive(snoozeUntilUtc, now);
 
-        if (safeStatus.Connected)
+        if (snoozed)
+        {
+            entries.Add(new TrayMenuEntry(TrayMenuEntryKind.Label,
+                TrayLogic.SnoozeMenuLabel(snoozeUntilUtc!.Value, now), false, "muted"));
+            entries.Add(new TrayMenuEntry(TrayMenuEntryKind.Action, ResumeSnoozeText, !busy,
+                Action: TrayMenuAction.ResumeSnooze));
+        }
+        else if (safeStatus.Connected)
         {
             bool disconnectEnabled = (busy && canCancelConnect) || (!busy && TrayLogic.NeedsDisconnectPrompt(safeStatus));
             entries.Add(new TrayMenuEntry(TrayMenuEntryKind.Action, DisconnectText, disconnectEnabled,

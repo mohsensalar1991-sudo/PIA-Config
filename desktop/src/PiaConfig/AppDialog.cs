@@ -66,6 +66,22 @@ public static class AppDialog
         return result == 0 ? true : (result == 1 ? false : (bool?)null);
     }
 
+    /// <summary>Snooze duration picker: returns 5, 30 or 120 minutes, or null when cancelled.</summary>
+    public static int? PickSnoozeMinutes(Window? owner)
+    {
+        var specs = new[]
+        {
+            new ButtonSpec(MainLogic.Ltr("5") + " دقیقه", "PrimaryButton", 5, true),
+            new ButtonSpec(MainLogic.Ltr("30") + " دقیقه", "SecondaryButton", 30, false),
+            new ButtonSpec(MainLogic.Ltr("120") + " دقیقه", "SecondaryButton", 120, false),
+            new ButtonSpec("انصراف", "SecondaryButton", -1, false),
+        };
+        int result = Show(owner, "توقف موقت",
+            "اتصال امن قطع می شود و بعد از مدت انتخاب شده به همین سرور خودکار وصل می شود.",
+            Tone.Question, specs, -1, null, out _);
+        return result > 0 ? result : null;
+    }
+
     /// <summary>B7 comparison dialog: tested servers side by side with connect-best or default-test actions.</summary>
     public static ServerComparisonAction ShowServerComparison(Window? owner, IReadOnlyList<ServerComparisonRow>? rows)
     {

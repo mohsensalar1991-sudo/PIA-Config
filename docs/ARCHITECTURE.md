@@ -140,6 +140,61 @@
   عدم حذف مسیر از قبل موجود، پاکسازی پس از خطا/لغو/کرش و نبود gateway را پوشش می دهند؛ تست
   ویندوز واقعی در `docs/testing/PLAN-2.2.md` است.
 
+## توقف موقت، اتصال خودکار و بروزرسانی زمان بندی شده (2.3.0)
+
+- پرچم های `snooze`، `autoConnectOnLaunch` و `scheduledRefresh` در `FeatureFlags` پیش فرض خاموش
+  هستند و در `Settings » Connection` به صورت چک باکس فعال/خاموش می شوند (دیگر ردیف «نیازمند هسته»
+  یا «به زودی» نیستند). بازه های بروزرسانی فهرست (`scheduledListRefreshHours` با مقادیر 6/12/24)
+  و تست سلامت علاقه مندی ها (`scheduledHealthTestHours` با مقادیر 1/6/24) در `settings.json`
+  ذخیره و در `SettingsStore.Sanitize` نرمال می شوند. `AutomationLogic` تصمیم های خالص (انتخاب
+  اتصال شروع، تاخیر تلاش دوباره، مدت ها و شمارش معکوس Snooze و زمان بندی) را نگه می دارد و
+  `AutomationStateStore` فایل `%ProgramData%\PiaConfig\automation-state.json` (بدون راز، نوشتن
+  اتمی و ACL محدود) را برای پایان Snooze/منطقه/سرور و زمان های بعدی زمان بندی نگه می دارد.
+- **Snooze (A9):** با پرچم روشن و اتصال فعال، دکمه «توقف موقت» در Home انتخابگر 5/30/120 دقیقه
+  (`AppDialog.PickSnoozeMinutes`) را باز می کند. `TrayController.StartSnoozeAsync` ابتدا قصد
+  Snooze (زمان پایان، منطقه/سرور) را در state ذخیره و سپس با مسیر عادی
+  `DisconnectWithUiAsync(automatedSnooze: true)` اتصال را تمیز قطع می کند؛ اگر قطع کامل نشد
+  state پاک و پیام خطا نمایش داده می شود. Home حالت `Snoozed` با متن «توقف موقت»، شمارش معکوس
+  و دکمه «ادامه اتصال» (Power/میانبر هم ادامه می دهد) نشان می دهد؛ tooltip tray و منوی tray
+  وضعیت و زمان باقی مانده و گزینه «ادامه اتصال» را دارند (`TrayLogic.SnoozeTooltip/SnoozeMenuLabel`،
+  `TrayMenuAction.ResumeSnooze`). در پایان زمان (یا پس از Sleep/ریاستارت/خروج و بازگشایی اگر
+  زمان گذشته باشد) `ResumeSnoozeAsync` اتصال به همان منطقه/سرور را با تلاش دوباره انجام می دهد؛
+  اگر هنوز زمان باقی است state بازیابی و شمارش ادامه می یابد. اتصال دستی/خروجی/کلیک Power در
+  طول Snooze آن را لغو می کند (`PC-4102`/`PC-4106`)؛ خطای ادامه یا ناموفق بودن تلاش ها با
+  پنجره باز و پیام واضح اطلاع داده می شود (`PC-4103`/`PC-4134`).
+- **اتصال خودکار هنگام اجرا و بازگردانی اتصال قبلی (A6/HD2):** `TrayApp.RunStartupRecoveryAsync`
+  پیش از پاکسازی، `StartupRecoveryOutcome` را از `RecoveryInspector.Inspect` می سازد (سرویس/آداپتور
+  فعال، state متصل یا lease معتبر = اتصال قبلی فعال، همراه منطقه/سرور state). پس از پایان
+  بازیابی، `TrayController.RunLaunchAutomation` تنظیمات و state را می خواند و با
+  `AutomationLogic.DecideLaunchAutoConnect` تصمیم می گیرد: خاموش/از قبل متصل/بدون ورود/بدون
+  سرور/اتصال. اتصال قبلی فعال بر آخرین سرور ذخیره شده اولویت دارد؛ در غیر این صورت آخرین سرور
+  (`LastRegion/LastServer*`) استفاده می شود. اتصال از همان `ConnectWithUiAsync(silent: true,
+  automated: true)` عبور می کند و lease/hb/watchdog را مثل اتصال معمولی می سازد؛ هسته اتصال،
+  lease و watchdog تغییر نکرده اند. تا 3 تلاش با تاخیر 5/10/20 ثانیه انجام می شود
+  (`PC-4135`)؛ لغو کاربر (`code 2`) تلاش ها را متوقف می کند (`PC-4133`)؛ موفقیت `PC-4130`/`PC-4131`
+  و پیام موفقیت؛ شکست نهایی یا نبود ورود/سرور با باز شدن پنجره و پیام واضح
+  (`ShowAutoConnectNotice`, `PC-4134`/`PC-4136`) تا کاربر بی خبر نماند. خروج یا اقدام دستی
+  کاربر تلاش ها را لغو می کند (`CancelPendingLaunchAutomation`). Sleep/Resume با زمان واقعی
+  ادامه می یابد و در ریاستارت/کرش، پاکسازی شروع طبق رفتار قبلی اول انجام می شود.
+- **بروزرسانی و تست خودکار زمان بندی شده (HD7):** `OnAutomationTickAsync` در تیک 4 ثانیه ای
+  مانیتور (حتی وقتی تونل قطع است) اجرا می شود. `EnsureScheduledRefreshState` زمان بعدی فهرست و
+  تست سلامت را در state ذخیره می کند (`PC-4147`) و با تغییر پرچم/بازه در تنظیمات
+  (`TrayController.OnAutomationSettingsChanged`) یا خاموش شدن پرچم آن را به روز/پاک می کند.
+  در سررسید: فهرست با `PiaApi.GetServerListAsync()` در پس زمینه تازه می شود
+  (`PC-4140`/`PC-4141`/`PC-4142` و رویداد `ScheduledListRefreshed` برای به روزرسانی پنجره در
+  صورت وجود)؛ تست سلامت فقط روی سرورهای علاقه مندی با `HealthTester` اجرا و نتیجه در
+  `server-health.json` ذخیره و رویداد `HealthResultsChanged` برای پنجره ارسال می شود
+  (`PC-4143`/`PC-4144`/`PC-4145`). هیچ گاه دو تست هم زمان اجرا نمی شود: تست های دستی پنجره و
+  تست خودکار از `Global\PiaConfigBackgroundTestMutex` استفاده می کنند؛ اگر در دسترس نبود تست
+  خودکار رد و 5 دقیقه بعد دوباره زمان بندی می شود (`PC-4146`) و تست دستی پیام «تست خودکار پس
+  زمینه در حال اجراست» می گیرد. در نبود علاقه مندی/ورود، تست با `PC-4146` رد می شود؛ خطاهای
+  شبکه در لاگ ثبت و 15 دقیقه بعد دوباره تلاش می شود؛ تونل فعال حین اجرای زمان بندی شده قطع
+  نمی شود (تست سرور دیگر از مسیر موقت `/32` استفاده می کند که پس از تست آزاد می شود).
+- **رویدادها و متن ها:** کدهای `PC-4100`/`PC-4101`/`PC-4103`..`PC-4105`، `PC-4131`/`PC-4134`/
+  `PC-4136`، `PC-4141`/`PC-4142`/`PC-4144`/`PC-4145` در `ImportantEvents` با متن فارسی ثبت
+  شده اند؛ متن های UI جدید بدون نیم فاصله/حروف عربی هستند و شمارنده/زمان ها با `MainLogic.Ltr`
+  جدا می شوند.
+
 ## watchdog مستقل
 
 منبع: `WatchdogRunner.cs`، `WatchdogLogic.cs`، `WatchdogLiveness.cs`، `WatchdogTaskManager.cs`،
@@ -263,7 +318,7 @@
 | `ConnectionManager.cs` | هسته اتصال/قطع/وضعیت/تشخیص | جریان اتصال، بررسی و پذیرش، قطع و بازیابی، اتصال مجدد و probeهای عمومی | `PiaApi`, `PiaSession`, `ServiceManager`, `NetworkOps`, `NativeNetwork`, `StateStore`, `TunnelLease`, `WatchdogTaskManager`, `WintunPnpDevice`, `TunnelLogic`, `TunnelStats`, `HttpFactory`, `OperationTimer` |
 | `AppPaths.cs` | مسیرها و ACL | مسیرهای `%ProgramData%\PiaConfig`، محدود کردن ACL با `icacls`، خواندن نسخه برنامه | فایل سیستم، `icacls.exe` |
 | `AppLog.cs` | لاگ برنامه | نوشتن لاگ چرخشی با کد `PC-xxxx` در `logs\pia-config.log` | `AppPaths` |
-| `AppDialog.cs` | دیالوگ تم دار | جایگزین `MessageBox` سیستمی، انتخابگر علاقه مندی، مقایسه سرورها و دیالوگ سه گزینه ای با چک باکس «همیشه همین انتخاب» | `UiTheme`, `MessageCenter`, `ServerComparison` |
+| `AppDialog.cs` | دیالوگ تم دار | جایگزین `MessageBox` سیستمی، انتخابگر علاقه مندی، مقایسه سرورها، انتخابگر مدت Snooze (5/30/120) و دیالوگ سه گزینه ای با چک باکس «همیشه همین انتخاب» | `UiTheme`, `MessageCenter`, `ServerComparison` |
 | `AppToast.cs` | اعلان toast | نمایش اعلان درون برنامه با رنگ/آیکون تم | `UiTheme`, `MessageCenter` |
 | `UiTheme.cs` | تم | اعمال تم روشن/تیره و منابع رنگ | `Themes/*.xaml` |
 | `MessageCenter.cs` | مرکز پیام | نگه داشتن آخرین پیام های برنامه برای نمایش | `AppToast`, `AppDialog` |
@@ -284,16 +339,18 @@
 | `ServerPanel.cs` | ViewModel/سرویس سرورها | فهرست مجازی/درختی، فیلتر کشور/وضعیت/علاقه مندی/سریع/Stream+/اخیر، مرتب سازی، انتخاب چندتایی و کیبورد (Ctrl/Shift/Home/End/Page/Space/Esc/Ctrl+A)، تست سلامت پیش فرض/همه/فیلترشده و تست سرعت، ویرایش ردیف | `ServerHealth`, `HealthTester`, `SpeedTester`, `PiaApi`, `MainLogic` |
 | `AccountPanel.cs` | صفحه حساب | ورود با رمز یا نشست PIA، وضعیت/تمدید/خروج، پیام ها و پیوند صفحه رسمی حساب PIA | `CredentialStore`, `PiaSession`, `PiaClientSession`, `TokenStore` |
 | `SessionRenewal.cs` | تمدید خودکار توکن | سیاست آستانه ۱۸ ساعت و backoff 429، منطق مشترک تمدید دستی/پس زمینه و سریال سازی با mutex عملیات | `AccountPanelService`, `TokenStore`, `PiaSession`, `PiaClientSession`, `NamedMutexGuard` |
+| `AutomationLogic.cs` | منطق موج 2.3 | تصمیم اتصال خودکار شروع/بازگردانی، تاخیر تلاش دوباره (5/10/20s، سقف 3 تلاش)، انتخاب مدت Snooze و شمارش معکوس، نرمال سازی و زمان بندی بازه های فهرست/تست سلامت | — |
+| `AutomationState.cs` | state خودکارسازی | خواندن/نوشتن اتمی `automation-state.json` (Snooze تا/منطقه/سرور و زمان های بعدی/بازه ها)، پاکسازی مقادیر نامعتبر، بدون راز | `AppPaths` |
 | `ServerComparison.cs` | مقایسه سرورها | ساخت ردیف های مقایسه تست ها (مرتب بر اساس تاخیر، ناموفق ها آخر، سقف ۸) و انتخاب بهترین سرور | `ServerHealth`, `MainLogic`, `ServerNaming` |
 | `EventsPanel.cs` | صفحه رویدادها | فهرست مجازی تک صفحه ای (بدون صفحه بندی) با جدیدترین رویداد اول، کپی/حذف رویدادهای مهم و به روزرسانی بدون بازسازی در صورت تغییر نکردن داده | `ImportantEvents`, `AppLog` |
-| `SettingsPanel.cs` | صفحه تنظیمات | تب های ظاهر/کارت ها، اتصال، Bypass، عمومی، مصرف، داده، درباره؛ پرچم ها و ذخیره | `SettingsStore`, `UsageStats`, `DataMaintenance`, `UpdateChecker`, `StartupTaskManager` |
+| `SettingsPanel.cs` | صفحه تنظیمات | تب های ظاهر/کارت ها، اتصال (چک باکس های اتصال خودکار، توقف موقت، بروزرسانی زمان بندی شده و بازه ها)، Bypass، عمومی، مصرف، داده، درباره؛ پرچم ها و ذخیره | `SettingsStore`, `UsageStats`, `DataMaintenance`, `UpdateChecker`, `StartupTaskManager` |
 | `ServerColumns.cs` | تعریف ستون ها | عرض/ترتیب مشترک ستون های سرور برای XAML و تست | — |
-| `SettingsStore.cs` | settings.json | خواندن/نوشتن/پاکسازی تنظیمات، `FeatureFlags`، مهاجرت علاقه مندی با backup | `MainLogic`, `ServerListCache` |
+| `SettingsStore.cs` | settings.json | خواندن/نوشتن/پاکسازی تنظیمات، `FeatureFlags`، بازه های زمان بندی (`scheduledListRefreshHours`/`scheduledHealthTestHours`)، مهاجرت علاقه مندی با backup | `MainLogic`, `ServerListCache`, `AutomationLogic` |
 | `StateStore.cs` | state.json | خواندن/نوشتن اتمی، تشخیص خراب/نامعتبر، قرنطینه | `StateValidation`, `AppPaths` |
 | `StateValidation.cs` | اعتبارسنجی state | قواعد معنایی `STATE-SCHEMA.md` | — |
 | `TunnelLease.cs` | lease و watchdog state | مدل/اعتبارسنجی/ذخیره اتمی lease با mutex و قرنطینه، هویت پردازش، `WatchdogStateStore` | `NamedMutexGuard`, `AppPaths` |
 | `LeaseHeartbeat.cs` | heartbeat | به روزرسانی دوره ای heartbeat پردازش (10s) و مانیتور (حداکثر 5s) | `TunnelLease` |
-| `NamedMutexGuard.cs` | mutex سراسری | گرفتن/رهاسازی mutex با مهلت و گزارش خطا | — |
+| `NamedMutexGuard.cs` | mutex سراسری | گرفتن/رهاسازی mutex با مهلت و گزارش خطا؛ شامل `Global\PiaConfigBackgroundTestMutex` برای سریال سازی تست های خودکار/دستی | — |
 | `RecoveryLogic.cs` | بازیابی شروع | تصمیم حفظ/پاکسازی بر اساس state/lease/سرویس/آداپتور/Wintun | `StateStore`, `TunnelLease`, `ServiceManager`, `NetworkOps`, `WintunPnpDevice` |
 | `WatchdogLogic.cs` | تصمیم watchdog | مالک زنده/کهنه/بی پاسخ، سلامت ساختاری، جدول تصمیم دو تیک | `TunnelLease`, `ProcessIdentity` |
 | `WatchdogLiveness.cs` | liveness جداشده | تصمیم مرگ سرور تونل جداشده با 3 تیک، rx ثابت و هندشیک تازه | `TunnelStats`, `WatchdogState` |
@@ -334,11 +391,12 @@
 | `UserMessages.cs` | پیام خطا | متن فارسی کدهای `PC-xxxx` | — |
 | `OperationTimer.cs` | زمان سنج | اندازه گیری زمان مراحل عملیات (کدهای `PC-3200`/`PC-4200`) | — |
 | `Ps.cs` | اجرای PowerShell | اجرای اسکریپت/JSON PowerShell با خروجی و کد خطا | `powershell.exe` |
-| `TrayApp.cs` | راه اندازی tray | WPF Application، تک نمونه، رویداد نمایش پنجره، بازیابی شروع، پاکسازی routeهای موقت تست و فایل های موقت سلامت، مهاجرت علاقه مندی بعد از نمایش پنجره، لاگ زمان بندی شروع `PC-8300` | `TrayController`, `RecoveryLogic`, `TemporaryRouteManager`, `SettingsStore`, `StartupTiming` |
+| `TrayApp.cs` | راه اندازی tray | WPF Application، تک نمونه، رویداد نمایش پنجره، بازیابی شروع با `StartupRecoveryOutcome` برای اتصال خودکار، پاکسازی routeهای موقت تست و فایل های موقت سلامت، مهاجرت علاقه مندی بعد از نمایش پنجره، لاگ زمان بندی شروع `PC-8300` | `TrayController`, `RecoveryLogic`, `TemporaryRouteManager`, `SettingsStore`, `StartupTiming`, `AutomationLogic` |
 | `StartupTiming.cs` | زمان بندی شروع | ثبت یک بار مراحل شروع برای لاگ `PC-8300` و بررسی CI زمان تا پنجره | — |
-| `TrayController.cs` | کنترل tray | آیکون/منو، مانیتور با بازبینی وضعیت تحت mutex عملیات پیش از اتصال مجدد، اتصال/قطع/لغو/اتصال مجدد، خروج، heartbeat، usage | همه سرویس های مربوط |
-| `TrayMenu.cs` | منوی tray | مدل/سازنده منوی tray و رندر پالت تم | `TrayLogic`, `ServerNaming` |
-| `TrayLogic.cs` | وضعیت tray | متن/رنگ/حالت آیکون، tooltip (سرور، IP، مدت اتصال با سقف ۶۳ کاراکتر)، انتخاب خروج و انتخاب IP آخرین سرور برای اتصال tray | — |
+| `TrayController.cs` | کنترل tray | آیکون/منو، مانیتور با بازبینی وضعیت تحت mutex عملیات پیش از اتصال مجدد، اتصال/قطع/لغو/اتصال مجدد، خروج، heartbeat، usage؛ منوی tray شامل وضعیت/ادامه Snooze | همه سرویس های مربوط |
+| `TrayController.Automation.cs` | خودکارسازی موج 2.3 | Snooze (شروع/لغو/ادامه/بازیابی پس از خروج)، اتصال خودکار شروع با تلاش دوباره و پیام خطا، زمان بند بروزرسانی فهرست و تست سلامت علاقه مندی ها با mutex تست پس زمینه، رویدادهای به روزرسانی پنجره | `AutomationLogic`, `AutomationState`, `TrayController`, `HealthTester`, `PiaApi`, `CredentialStore` |
+| `TrayMenu.cs` | منوی tray | مدل/سازنده منوی tray و رندر پالت تم؛ ردیف وضعیت Snooze و اقدام «ادامه اتصال» | `TrayLogic`, `ServerNaming`, `AutomationLogic` |
+| `TrayLogic.cs` | وضعیت tray | متن/رنگ/حالت آیکون، tooltip (سرور، IP، مدت اتصال یا Snooze با سقف ۶۳ کاراکتر)، برچسب منوی Snooze، انتخاب خروج و انتخاب IP آخرین سرور برای اتصال tray | — |
 | `TrayIconFactory.cs` | آیکون tray | ساخت آیکون رنگی بر اساس وضعیت/تم | `Drawing` |
 | `PiaConfig.csproj` | پروژه | تنظیمات build، نسخه 2.3.0، منابع فونت/پرچم/آیکون/CA/GUIDE | .NET 10 WPF |
 | `app.manifest` | manifest | `requireAdministrator`، نسخه 2.3.0.0، supportedOS | — |
@@ -391,7 +449,7 @@
 
 | فایل | چیست | ماشه و کار | وابستگی |
 |---|---|---|---|
-| `ci.yml` | CI عمومی | push به `main`/`dev/**` و PR: بررسی syntax پایتون در `desktop`، syntax همه `.ps1`، dry-run تست های phase4 و safety-restore، smoke تسک ایمنی، بررسی فایل های لازم، بررسی نبود فایل های حساس/راز | windows-latest, Python 3.12 |
+| `ci.yml` | CI عمومی | push به `main`/`dev/**` و PR: بررسی syntax پایتون در `desktop`، syntax همه `.ps1`، smoke `desktop/tools/test-update-cmd.ps1` در Windows PowerShell 5.1، dry-run تست های phase4 و safety-restore، smoke تسک ایمنی، بررسی فایل های لازم، بررسی نبود فایل های حساس/راز | windows-latest, Python 3.12 |
 | `desktop-build.yml` | build برنامه | push به `dev/desktop-app` با تغییر src/tests/workflow: build، تست واحد، اتصال شبکه بومی واقعی، اسکرین شات های Mini Home و طراحی HTML، آپلود `MiniHomeScreenshots`، smoke آیکون tray 5 ثانیه | windows-latest, .NET 10, Edge/Chrome |
 | `desktop-setup-build.yml` | ساخت و smoke نصب | ساخت باینری ها از `desktop/build`، publish self-contained با ReadyToRun (SDK ثابت `10.0.405`)، build `Setup.exe`، ساخت zip و artifact `PiaConfig-HotUpdate`، اسکن Defender، آپلود `PiaConfig-Setup`، smoke نصب/حذف و به روزرسانی کوچک روی runner تمیز | windows-latest, .NET 10, Inno Setup, `installer-test.ps1`, `Update-PiaConfig.ps1` |
 | `phase0-verify.yml` | تایید بازیابی | ماشه تغییر فایل های `desktop/build` یا dispatch: build برنامه و اجرای `desktop/build/verify-phase0.ps1` بدون رمز، گزارش در `desktop/build/results` و commit | windows-latest, .NET 10, Python 3.12 |

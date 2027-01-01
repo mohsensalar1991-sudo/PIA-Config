@@ -52,7 +52,12 @@ public static class TrayApp
                 try { SettingsStore.MigrateFavoritesFromCache(); }
                 catch (Exception ex) { AppLog.Warn("PC-8316", "favorite migration failed: " + ex.GetType().Name); }
             }), System.Windows.Threading.DispatcherPriority.Background);
-            _ = Task.Run(() => RunStartupRecoveryAsync());
+            _ = Task.Run(async () =>
+            {
+                var recovery = await RunStartupRecoveryAsync();
+                try { controller?.RunLaunchAutomation(recovery); }
+                catch (Exception ex) { AppLog.Warn("PC-4134", "launch automation dispatch failed: " + ex.GetType().Name); }
+            });
             // Refresh the server list cache in the background on app start; never blocks the UI.
             _ = Task.Run(async () =>
             {
@@ -140,13 +145,14 @@ public static class TrayApp
     /// up; corrupted state files are quarantined instead. Also removes leftover health-test
     /// temporary configs (they contain generated private keys).
     /// </summary>
-    private static async Task RunStartupRecoveryAsync()
+    private static async Task<StartupRecoveryOutcome> RunStartupRecoveryAsync()
     {
         try
         {
             HealthTester.CleanupStaleTempFiles();
             TemporaryRouteManager.CleanupStaleRoutes();
             var inspection = RecoveryInspector.Inspect();
+            var outcome = BuildStartupOutcome(inspection);
             var plan = RecoveryLogic.DecideStartupRecovery(inspection);
             if (plan.QuarantineCorruptState && !plan.RunDisconnectCleanup)
             {
@@ -165,9 +171,9 @@ public static class TrayApp
                 {
                     AppLog.Info("PC-8145", $"startup recovery: active tunnel preserved (state={inspection.StateHealth} lease={inspection.LeaseHealth} captureOk={inspection.CaptureOk})");
                 }
-                return;
+                return outcome;
             }
-            if (!plan.RunDisconnectCleanup) return;
+            if (!plan.RunDisconnectCleanup) return outcome;
             AppLog.Warn("PC-8140", $"startup recovery: cleaning leftover tunnel state (state={inspection.StateHealth} service={inspection.ServiceExists} running={inspection.ServiceRunning} adapter={inspection.TunnelAdapterExists})");
             var errors = new List<string>();
             var cm = new ConnectionManager(_ => { }, errors.Add);
@@ -180,10 +186,28 @@ public static class TrayApp
             {
                 AppLog.Error("PC-8142", "startup recovery: disconnect left remnants: " + string.Join(" | ", errors));
             }
+            return outcome;
         }
         catch (Exception ex)
         {
             AppLog.Warn("PC-8143", "startup recovery failed: " + ex.GetType().Name + ": " + ex.Message);
+            return StartupRecoveryOutcome.Empty;
         }
+    }
+
+    private static StartupRecoveryOutcome BuildStartupOutcome(RecoveryInspection inspection)
+    {
+        if (inspection is null) return StartupRecoveryOutcome.Empty;
+        bool stateConnected = inspection.StateHealth == StateFileHealth.Valid &&
+                              inspection.State is not null &&
+                              string.Equals(inspection.State.Status, "connected", StringComparison.OrdinalIgnoreCase);
+        bool leaseActive = inspection.LeaseHealth == LeaseFileStatus.Valid;
+        bool previousActive = stateConnected || leaseActive || inspection.ServiceRunning || inspection.TunnelAdapterExists;
+        if (!previousActive) return StartupRecoveryOutcome.Empty;
+        return new StartupRecoveryOutcome(
+            true,
+            inspection.State?.Region ?? "",
+            inspection.State?.ServerIp ?? "",
+            inspection.State?.ServerCn ?? "");
     }
 }

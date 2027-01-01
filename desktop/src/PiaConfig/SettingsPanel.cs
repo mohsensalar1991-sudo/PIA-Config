@@ -54,6 +54,7 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
     private readonly Action<bool>? _notificationsChanged;
     private readonly Action<bool>? _notificationSoundChanged;
     private readonly Action<bool>? _showSnoozeChanged;
+    private readonly Action? _automationSettingsChanged;
     private readonly MiniRelayCommand _themeAutoCommand;
     private readonly MiniRelayCommand _themeLightCommand;
     private readonly MiniRelayCommand _themeDarkCommand;
@@ -71,6 +72,11 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
     private bool _notificationsEnabled = true;
     private bool _notificationSound;
     private bool _showSnooze = true;
+    private bool _autoConnectOnLaunch;
+    private bool _snoozeFeature;
+    private bool _scheduledRefresh;
+    private int _scheduledListRefreshHours = AutomationLogic.DefaultScheduledListRefreshHours;
+    private int _scheduledHealthTestHours = AutomationLogic.DefaultScheduledHealthHours;
     private string _exitChoice = TrayLogic.ExitChoiceAsk;
     private List<string> _cardOrder = MiniCardLayout.NormalizeOrder(null);
     private List<string> _hiddenCards = new();
@@ -117,7 +123,8 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
         Action<string>? trayClickChanged = null,
         Action<bool>? notificationsChanged = null,
         Action<bool>? notificationSoundChanged = null,
-        Action<bool>? showSnoozeChanged = null)
+        Action<bool>? showSnoozeChanged = null,
+        Action? automationSettingsChanged = null)
     {
         _themeChanged = themeChanged;
         _speedSizeChanged = speedSizeChanged;
@@ -133,6 +140,7 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
         _notificationsChanged = notificationsChanged;
         _notificationSoundChanged = notificationSoundChanged;
         _showSnoozeChanged = showSnoozeChanged;
+        _automationSettingsChanged = automationSettingsChanged;
         var settings = initialSettings ?? new UiSettings();
         _themeMode = UiTheme.NormalizeThemeMode(settings.ThemeMode);
         _speedDownloadBytes = SpeedTester.NormalizePresetBytes(settings.SpeedTestSizeBytes);
@@ -146,6 +154,11 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
         _notificationsEnabled = settings.NotificationsEnabled;
         _notificationSound = settings.NotificationSound;
         _showSnooze = settings.ShowSnooze;
+        _autoConnectOnLaunch = settings.FeatureFlags?.AutoConnectOnLaunch ?? false;
+        _snoozeFeature = settings.FeatureFlags?.Snooze ?? false;
+        _scheduledRefresh = settings.FeatureFlags?.ScheduledRefresh ?? false;
+        _scheduledListRefreshHours = AutomationLogic.NormalizeScheduledListRefreshHours(settings.ScheduledListRefreshHours);
+        _scheduledHealthTestHours = AutomationLogic.NormalizeScheduledHealthHours(settings.ScheduledHealthTestHours);
         _exitChoice = TrayLogic.NormalizeExitChoice(settings.ExitChoice);
         _cardOrder = MiniCardLayout.NormalizeOrder(settings.CardOrder);
         _hiddenCards = MiniCardLayout.NormalizeHidden(settings.HiddenCards);
@@ -181,6 +194,8 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
     public IReadOnlyList<SettingsFeatureRow> DataFeatureRows { get; }
     public IReadOnlyList<SettingsFeatureRow> AllFeatureRows => _allFeatureRows;
 
+    public static readonly string[] AutomationFlagKeys = { "autoConnectOnLaunch", "snooze", "scheduledRefresh" };
+
     public SettingsPageTab ActiveTab => _activeTab;
     public bool IsAppearanceTab => _activeTab == SettingsPageTab.Appearance;
     public bool IsConnectionTab => _activeTab == SettingsPageTab.Connection;
@@ -206,7 +221,32 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
     public string WindowSizeNote => "اندازه پنجره ثابت است و در همه بخش ها یکسان می ماند؛ در صفحه کوچک تر محتوا اسکرول می شود.";
     public bool ShowSnooze => _showSnooze;
     public string ShowSnoozeLabel => "نمایش دکمه توقف موقت";
-    public string ShowSnoozeNote => "دکمه «توقف موقت» کنار «به زودی» در صفحه اصلی نمایش داده می شود یا پنهان می ماند.";
+    public string ShowSnoozeNote => "دکمه «توقف موقت» در صفحه اصلی نمایش داده می شود یا پنهان می ماند.";
+    public bool AutoConnectOnLaunch => _autoConnectOnLaunch;
+    public string AutoConnectOnLaunchLabel => "اتصال خودکار هنگام اجرای برنامه";
+    public string AutoConnectOnLaunchNote => "در شروع برنامه به آخرین سرور ذخیره شده وصل می شود؛ اگر اتصال قبلی فعال بوده باشد همان اتصال بازیابی می شود و در خطا تا " + MainLogic.Ltr("3") + " بار با فاصله بیشتر تلاش می شود.";
+    public bool SnoozeFeature => _snoozeFeature;
+    public string SnoozeFeatureLabel => "توقف موقت اتصال";
+    public string SnoozeFeatureNote => "دکمه توقف موقت در صفحه اصلی فعال می شود؛ مدت " + MainLogic.Ltr("5") + "، " + MainLogic.Ltr("30") + " یا " + MainLogic.Ltr("120") + " دقیقه قابل انتخاب است و اتصال پس از آن خودکار وصل می شود.";
+    public bool ScheduledRefresh => _scheduledRefresh;
+    public string ScheduledRefreshLabel => "بروزرسانی و تست خودکار";
+    public string ScheduledRefreshNote => "فهرست سرورها و تست سلامت علاقه مندی ها در پس زمینه و با فاصله انتخاب شده اجرا می شوند؛ تست ها با تست دستی تداخل نمی کنند.";
+    public int ScheduledListRefreshHours => _scheduledListRefreshHours;
+    public int ScheduledHealthTestHours => _scheduledHealthTestHours;
+    public string ScheduledListRefreshLabel => "فاصله بروزرسانی فهرست سرورها";
+    public string ScheduledHealthTestLabel => "فاصله تست سلامت علاقه مندی ها";
+    public string ScheduledList6Label => "هر " + MainLogic.Ltr("6") + " ساعت";
+    public string ScheduledList12Label => "هر " + MainLogic.Ltr("12") + " ساعت";
+    public string ScheduledList24Label => "روزانه";
+    public string ScheduledHealth1Label => "هر " + MainLogic.Ltr("1") + " ساعت";
+    public string ScheduledHealth6Label => "هر " + MainLogic.Ltr("6") + " ساعت";
+    public string ScheduledHealth24Label => "روزانه";
+    public bool IsScheduledList6 => _scheduledListRefreshHours == 6;
+    public bool IsScheduledList12 => _scheduledListRefreshHours == 12;
+    public bool IsScheduledList24 => _scheduledListRefreshHours == 24;
+    public bool IsScheduledHealth1 => _scheduledHealthTestHours == 1;
+    public bool IsScheduledHealth6 => _scheduledHealthTestHours == 6;
+    public bool IsScheduledHealth24 => _scheduledHealthTestHours == 24;
     public string ExitChoiceLabel => "یادآوری انتخاب خروج";
     public string ExitChoiceNote => TrayLogic.NormalizeExitChoice(_exitChoice) switch
     {
@@ -467,6 +507,54 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
         _showSnoozeChanged?.Invoke(value);
     }
 
+    public void SetAutoConnectOnLaunch(bool value)
+    {
+        if (_autoConnectOnLaunch == value) return;
+        _autoConnectOnLaunch = value;
+        OnPropertyChanged(nameof(AutoConnectOnLaunch));
+        _automationSettingsChanged?.Invoke();
+    }
+
+    public void SetSnoozeFeature(bool value)
+    {
+        if (_snoozeFeature == value) return;
+        _snoozeFeature = value;
+        OnPropertyChanged(nameof(SnoozeFeature));
+        _automationSettingsChanged?.Invoke();
+    }
+
+    public void SetScheduledRefresh(bool value)
+    {
+        if (_scheduledRefresh == value) return;
+        _scheduledRefresh = value;
+        OnPropertyChanged(nameof(ScheduledRefresh));
+        _automationSettingsChanged?.Invoke();
+    }
+
+    public void SetScheduledListRefreshHours(int hours)
+    {
+        int normalized = AutomationLogic.NormalizeScheduledListRefreshHours(hours);
+        if (_scheduledListRefreshHours == normalized) return;
+        _scheduledListRefreshHours = normalized;
+        OnPropertyChanged(nameof(ScheduledListRefreshHours));
+        OnPropertyChanged(nameof(IsScheduledList6));
+        OnPropertyChanged(nameof(IsScheduledList12));
+        OnPropertyChanged(nameof(IsScheduledList24));
+        _automationSettingsChanged?.Invoke();
+    }
+
+    public void SetScheduledHealthTestHours(int hours)
+    {
+        int normalized = AutomationLogic.NormalizeScheduledHealthHours(hours);
+        if (_scheduledHealthTestHours == normalized) return;
+        _scheduledHealthTestHours = normalized;
+        OnPropertyChanged(nameof(ScheduledHealthTestHours));
+        OnPropertyChanged(nameof(IsScheduledHealth1));
+        OnPropertyChanged(nameof(IsScheduledHealth6));
+        OnPropertyChanged(nameof(IsScheduledHealth24));
+        _automationSettingsChanged?.Invoke();
+    }
+
     public void SetStartWithWindows(bool value)
     {
         if (_startWithWindows == value) return;
@@ -614,6 +702,22 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(NotificationSound));
         _showSnooze = settings.ShowSnooze;
         OnPropertyChanged(nameof(ShowSnooze));
+        _autoConnectOnLaunch = settings.FeatureFlags?.AutoConnectOnLaunch ?? false;
+        OnPropertyChanged(nameof(AutoConnectOnLaunch));
+        _snoozeFeature = settings.FeatureFlags?.Snooze ?? false;
+        OnPropertyChanged(nameof(SnoozeFeature));
+        _scheduledRefresh = settings.FeatureFlags?.ScheduledRefresh ?? false;
+        OnPropertyChanged(nameof(ScheduledRefresh));
+        _scheduledListRefreshHours = AutomationLogic.NormalizeScheduledListRefreshHours(settings.ScheduledListRefreshHours);
+        OnPropertyChanged(nameof(ScheduledListRefreshHours));
+        OnPropertyChanged(nameof(IsScheduledList6));
+        OnPropertyChanged(nameof(IsScheduledList12));
+        OnPropertyChanged(nameof(IsScheduledList24));
+        _scheduledHealthTestHours = AutomationLogic.NormalizeScheduledHealthHours(settings.ScheduledHealthTestHours);
+        OnPropertyChanged(nameof(ScheduledHealthTestHours));
+        OnPropertyChanged(nameof(IsScheduledHealth1));
+        OnPropertyChanged(nameof(IsScheduledHealth6));
+        OnPropertyChanged(nameof(IsScheduledHealth24));
         _exitChoice = TrayLogic.NormalizeExitChoice(settings.ExitChoice);
         OnPropertyChanged(nameof(ExitChoiceNote));
         OnPropertyChanged(nameof(CanResetExitChoice));
@@ -740,6 +844,12 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
         settings.NotificationsEnabled = _notificationsEnabled;
         settings.NotificationSound = _notificationSound;
         settings.ShowSnooze = _showSnooze;
+        settings.FeatureFlags ??= new FeatureFlags();
+        settings.FeatureFlags.AutoConnectOnLaunch = _autoConnectOnLaunch;
+        settings.FeatureFlags.Snooze = _snoozeFeature;
+        settings.FeatureFlags.ScheduledRefresh = _scheduledRefresh;
+        settings.ScheduledListRefreshHours = _scheduledListRefreshHours;
+        settings.ScheduledHealthTestHours = _scheduledHealthTestHours;
         settings.Hotkey = _hotkey;
         settings.CardOrder = _cardOrder.ToList();
         settings.HiddenCards = _hiddenCards.ToList();
@@ -756,11 +866,6 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
     {
         return new[]
         {
-            Row("اتصال خودکار هنگام اجرای برنامه",
-                "اجرای خودکار در Task Scheduler و اتصال در شروع برنامه",
-                "نیازمند هسته",
-                "نیازمند هسته: اتصال خودکار هنگام اجرای برنامه هنوز پیاده سازی نشده است.",
-                "autoConnectOnLaunch"),
             Row("شبکه های مورداعتماد",
                 "قطع اتصال خودکار روی شبکه ناشناس",
                 "نیازمند هسته",
@@ -778,11 +883,6 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
     {
         return new[]
         {
-            Row("بروزرسانی و تست خودکار",
-                "بروزرسانی فهرست و تست سلامت در پس زمینه",
-                "به زودی",
-                "به زودی: زمان بندی بروزرسانی فهرست و تست خودکار در نسخه بعد اضافه می شود.",
-                "scheduledRefresh"),
             Row("تست آپلود",
                 "اندازه گیری سرعت آپلود در تست سرعت",
                 "نیازمند هسته",
@@ -798,11 +898,6 @@ public sealed class SettingsPanelViewModel : INotifyPropertyChanged
                 "نیازمند هسته",
                 "نیازمند هسته: دست دادن و نوسان جدا از تاخیر هنوز اندازه گیری نمی شود.",
                 "latencyDetails"),
-            Row("توقف موقت",
-                "قطع موقت اتصال و وصل خودکار بعد از مدت مشخص",
-                "نیازمند هسته",
-                "نیازمند هسته: توقف موقت اتصال هنوز پیاده سازی نشده است.",
-                "snooze"),
         };
     }
 

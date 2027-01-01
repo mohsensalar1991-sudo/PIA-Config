@@ -15,6 +15,7 @@ public enum MiniConnectionState
     Reconnecting,
     Error,
     IncompleteCleanup,
+    Snoozed,
 }
 
 public sealed record MiniQuickTarget(
@@ -46,7 +47,9 @@ public sealed record MiniHomeUpdate(
     MiniQuickTarget QuickTarget,
     string ConnectedDisplayName,
     DateTimeOffset NowUtc,
-    bool SessionExpired = false);
+    bool SessionExpired = false,
+    DateTimeOffset? SnoozeUntilUtc = null,
+    bool SnoozeFeatureEnabled = false);
 
 /// <summary>
 /// Picks the quick-connect target for Mini Home: the last connected server when it is still in
@@ -338,6 +341,7 @@ public sealed class MiniHomeViewModel : INotifyPropertyChanged
     private string _uploadSpeedText = "—";
     private string _speedSummaryText = MainLogic.Ltr("↓ 0.00 · ↑ 0.00 MB/s");
     private bool _snoozeVisible = true;
+    private bool _snoozeFeatureEnabled;
     private IReadOnlyList<double> _trafficSamples = new double[MiniHomeCardsService.TrafficSampleCount];
     private bool _ipv6Blocked;
     private bool _dnsFromTunnel;
@@ -416,8 +420,12 @@ public sealed class MiniHomeViewModel : INotifyPropertyChanged
 
     public bool ShowSnooze => _showSnooze && _snoozeVisible;
 
-    public bool SnoozeEnabled => false;
-    public string SnoozeToolTip => "به زودی";
+    public bool SnoozeEnabled => _state == MiniConnectionState.Connected && _snoozeFeatureEnabled;
+    public string SnoozeToolTip => !_snoozeFeatureEnabled
+        ? "برای فعال شدن توقف موقت، آن را در تنظیمات » اتصال روشن کنید."
+        : (_state == MiniConnectionState.Connected
+            ? "توقف موقت اتصال و وصل خودکار پس از مدت انتخاب شده"
+            : "برای توقف موقت باید متصل باشید.");
 
     public bool PowerEnabled
     {
@@ -752,6 +760,12 @@ public sealed class MiniHomeViewModel : INotifyPropertyChanged
         else if (update.LastConnectCode != 0 && update.LastConnectCode != 2 && !string.IsNullOrWhiteSpace(update.LastError))
             state = MiniConnectionState.Error;
         else state = MiniConnectionState.Disconnected;
+        DateTimeOffset? snoozeUntil = update.SnoozeUntilUtc;
+        bool snoozeActive = AutomationLogic.IsSnoozeActive(snoozeUntil, update.NowUtc);
+        if (state == MiniConnectionState.Disconnected && snoozeActive && snoozeUntil.HasValue)
+        {
+            state = MiniConnectionState.Snoozed;
+        }
 
         StatusTone tone = state switch
         {
@@ -838,6 +852,19 @@ public sealed class MiniHomeViewModel : INotifyPropertyChanged
                 showPrimary = false;
                 powerEnabled = false;
                 powerToolTip = "در حال اتصال مجدد…";
+                break;
+
+            case MiniConnectionState.Snoozed:
+                statusText = "توقف موقت";
+                serverText = quick.Available ? MainLogic.Ltr(quick.DisplayName) : "";
+                hintText = "اتصال خودکار پس از " +
+                           MainLogic.Ltr(AutomationLogic.FormatCountdown(snoozeUntil!.Value - update.NowUtc)) +
+                           " دیگر";
+                primaryText = "ادامه اتصال";
+                primaryEnabled = true;
+                primaryToolTip = "اتصال دوباره به سرور قبل از پایان توقف موقت";
+                powerEnabled = true;
+                powerToolTip = "ادامه اتصال";
                 break;
 
             case MiniConnectionState.Error:
@@ -941,6 +968,9 @@ public sealed class MiniHomeViewModel : INotifyPropertyChanged
             _showSnooze = showSnooze;
             OnPropertyChanged(nameof(ShowSnooze));
         }
+        _snoozeFeatureEnabled = update.SnoozeFeatureEnabled;
+        OnPropertyChanged(nameof(SnoozeEnabled));
+        OnPropertyChanged(nameof(SnoozeToolTip));
         PowerEnabled = powerEnabled;
         PowerToolTip = powerToolTip;
         IsSpinning = spinning;
@@ -965,6 +995,7 @@ public sealed class MiniHomeViewModel : INotifyPropertyChanged
                 break;
             case MiniConnectionState.Disconnected:
             case MiniConnectionState.Error:
+            case MiniConnectionState.Snoozed:
                 Invoke(_connect);
                 break;
         }
@@ -976,6 +1007,7 @@ public sealed class MiniHomeViewModel : INotifyPropertyChanged
         {
             case MiniConnectionState.Disconnected:
             case MiniConnectionState.Error:
+            case MiniConnectionState.Snoozed:
                 Invoke(_connect);
                 break;
             case MiniConnectionState.NotLoggedIn:

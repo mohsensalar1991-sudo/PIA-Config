@@ -14,11 +14,13 @@ public static class ImportantEvents
     private static readonly HashSet<string> InfoCodes = new(StringComparer.OrdinalIgnoreCase)
     {
         "PC-1000", "PC-1010", "PC-2003", "PC-2010", "PC-3100", "PC-4000", "PC-8122", "PC-8128", "PC-8141",
+        "PC-4100", "PC-4101", "PC-4104", "PC-4105", "PC-4131", "PC-4141", "PC-4144",
     };
 
     private static readonly HashSet<string> WarnCodes = new(StringComparer.OrdinalIgnoreCase)
     {
         "PC-2002", "PC-3006", "PC-3101", "PC-3102", "PC-3103", "PC-3104", "PC-8115", "PC-8120", "PC-8124", "PC-8126", "PC-8127", "PC-8140", "PC-8142", "PC-8242",
+        "PC-4103", "PC-4134", "PC-4136", "PC-4142", "PC-4145",
     };
 
     public static List<ImportantEvent> LoadRecent(string? path = null, int max = 120)
@@ -230,6 +232,30 @@ public static class ImportantEvents
                 return "تلاش خودکار پاک سازی ناقص ناموفق بود؛ تلاش بعدی ادامه دارد";
             case "PC-8128":
                 return "پاک سازی ناقص با تلاش خودکار کامل شد";
+            case "PC-4100":
+                return "اتصال به طور موقت متوقف شد";
+            case "PC-4101":
+                return "اتصال بعد از توقف موقت برقرار شد";
+            case "PC-4103":
+                return "اتصال دوباره بعد از توقف موقت ناموفق بود";
+            case "PC-4104":
+                return "توقف موقت پس از اجرای برنامه بازیابی شد";
+            case "PC-4105":
+                return "زمان توقف موقت گذشته بود؛ اتصال دوباره شروع شد";
+            case "PC-4131":
+                return "اتصال خودکار هنگام اجرا برقرار شد";
+            case "PC-4134":
+                return "اتصال خودکار هنگام اجرا ناموفق بود";
+            case "PC-4136":
+                return "اتصال خودکار هنگام اجرا انجام نشد";
+            case "PC-4141":
+                return "بروزرسانی خودکار فهرست سرورها انجام شد";
+            case "PC-4142":
+                return "بروزرسانی خودکار فهرست سرورها ناموفق بود";
+            case "PC-4144":
+                return "تست خودکار سلامت علاقه مندی ها انجام شد";
+            case "PC-4145":
+                return "تست خودکار سلامت علاقه مندی ها ناموفق بود";
             case "PC-8140":
                 return "در شروع برنامه باقیمانده اتصال قبلی پیدا شد و پاکسازی شروع شد";
             case "PC-8141":

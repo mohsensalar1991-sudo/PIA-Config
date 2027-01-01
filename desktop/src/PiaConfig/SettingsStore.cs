@@ -75,6 +75,8 @@ public sealed class UiSettings
     public bool ShowLogTab { get; set; }
     public long SpeedTestSizeBytes { get; set; } = SpeedTester.DefaultDownloadBytes;
     public string ThemeMode { get; set; } = "auto";
+    public int ScheduledListRefreshHours { get; set; } = AutomationLogic.DefaultScheduledListRefreshHours;
+    public int ScheduledHealthTestHours { get; set; } = AutomationLogic.DefaultScheduledHealthHours;
     public FeatureFlags FeatureFlags { get; set; } = new();
 }
 
@@ -210,6 +212,8 @@ public static class SettingsStore
         }
 
         settings.SpeedTestSizeBytes = SpeedTester.NormalizePresetBytes(settings.SpeedTestSizeBytes);
+        settings.ScheduledListRefreshHours = AutomationLogic.NormalizeScheduledListRefreshHours(settings.ScheduledListRefreshHours);
+        settings.ScheduledHealthTestHours = AutomationLogic.NormalizeScheduledHealthHours(settings.ScheduledHealthTestHours);
         settings.ThemeMode = UiTheme.NormalizeThemeMode(settings.ThemeMode);
         settings.TrayClickAction = NormalizeTrayClickAction(settings.TrayClickAction);
         settings.ExitChoice = TrayLogic.NormalizeExitChoice(settings.ExitChoice);

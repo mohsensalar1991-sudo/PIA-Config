@@ -14,6 +14,7 @@ public sealed class NamedMutexGuard : IDisposable
     public const string OperationMutexName = @"Global\PiaConfigTunnelOperationMutex";
     public const string WatchdogMutexName = @"Global\PiaConfigTunnelWatchdogMutex";
     public const string LeaseMutexName = @"Global\PiaConfigLeaseMutex";
+    public const string BackgroundTestMutexName = @"Global\PiaConfigBackgroundTestMutex";
 
     private const string MutexSddl = "D:(A;;GA;;;SY)(A;;GA;;;BA)";
     private const uint MutexAllAccess = 0x001F0001;

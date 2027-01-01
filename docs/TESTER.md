@@ -19,7 +19,7 @@
   (`C:\Users\...`)، نام کاربری یا توکن در گزارش نیاورید. مسیرهای تست را نسبی یا عمومی بنویسید.
 - **PROGRESS.md:** پیشرفت هر فاز تست در `docs/testing/PROGRESS.md` ثبت می شود (وضعیت هر مورد:
   PASS / FAIL / BLOCKED / NOT RUN با دلیل و شاهد کوتاه). برنامه تست هر موج در
-  `docs/testing/PLAN-<موج>.md` است (برای موج 2.1: `docs/testing/PLAN-2.1.md`).
+  `docs/testing/PLAN-<موج>.md` است (برای موج 2.3: `docs/testing/PLAN-2.3.md`).
 - **اندازه گیری tooltip tray:** نام UIA آیکون tray متن «PiaConfig » را جلوی متن tooltip اضافه
   می کند؛ برای سنجش طول واقعی متن برنامه باید این پیشوند را از UIA Name کم کرد. برنامه متن
   tooltip را در ۶۳ کاراکتر (`TrayLogic.TrayTextMaxLength`) نگه می دارد؛ FAIL طول tooltip در

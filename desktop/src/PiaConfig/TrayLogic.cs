@@ -72,6 +72,23 @@ public static class TrayLogic
                elapsed.Seconds.ToString("00", CultureInfo.InvariantCulture);
     }
 
+    /// <summary>Tray tooltip while Snooze is active; capped to the WinForms 63-character limit.</summary>
+    public static string SnoozeTooltip(DateTimeOffset snoozeUntilUtc, DateTimeOffset nowUtc)
+    {
+        string remaining = AutomationLogic.FormatCountdown(snoozeUntilUtc - nowUtc);
+        string suffix = " · اتصال خودکار پس از " + Ltr(remaining);
+        string full = "PiaConfig · توقف موقت" + suffix;
+        if (full.Length <= TrayTextMaxLength) return full;
+        string compact = "توقف موقت" + suffix;
+        return compact.Length <= TrayTextMaxLength ? compact : compact.Substring(0, TrayTextMaxLength);
+    }
+
+    public static string SnoozeMenuLabel(DateTimeOffset snoozeUntilUtc, DateTimeOffset nowUtc)
+    {
+        return "توقف موقت — اتصال خودکار پس از " +
+               Ltr(AutomationLogic.FormatCountdown(snoozeUntilUtc - nowUtc)) + " دیگر";
+    }
+
     public static string StatusText(QuickStatus status, bool busy, string? displayName = null)
     {
         if (busy) return "در حال انجام عملیات…";

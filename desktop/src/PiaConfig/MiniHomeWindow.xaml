@@ -1026,11 +1026,10 @@
                   <Button x:Name="SnoozeButton" Content="توقف موقت"
                           Style="{DynamicResource UiChip}"
                           IsEnabled="{Binding SnoozeEnabled}"
+                          Click="SnoozeButton_Click"
                           ToolTip="{Binding SnoozeToolTip}"
-                          ToolTipService.ShowOnDisabled="True"/>
-                  <TextBlock Text="به زودی" FontFamily="{DynamicResource UiFontFamily}"
-                             FontSize="10" Foreground="{DynamicResource UiMutedBrush}"
-                             VerticalAlignment="Center" Margin="4,0,0,0"/>
+                          ToolTipService.ShowOnDisabled="True"
+                          AutomationProperties.Name="توقف موقت"/>
                 </StackPanel>
               </StackPanel>
             </StackPanel>
@@ -2521,12 +2520,75 @@
 
                     <StackPanel Visibility="{Binding IsConnectionTab, Converter={StaticResource BoolToVis}}">
                       <TextBlock Text="اتصال خودکار" Style="{StaticResource SettingsSectionTitle}"/>
-                      <Border Style="{DynamicResource UiCardFlat}" Padding="6">
+                      <Border Style="{DynamicResource UiCardFlat}" Padding="10">
+                        <StackPanel>
+                          <CheckBox x:Name="SettingsAutoConnectCheckBox"
+                                    Content="{Binding AutoConnectOnLaunchLabel}"
+                                    IsChecked="{Binding AutoConnectOnLaunch, Mode=OneWay}"
+                                    Click="SettingsAutoConnect_Click"/>
+                          <TextBlock Text="{Binding AutoConnectOnLaunchNote}" Style="{DynamicResource UiCaptionText}"
+                                     TextWrapping="Wrap" Margin="0,3,0,0"/>
+                        </StackPanel>
+                      </Border>
+                      <Border Style="{DynamicResource UiCardFlat}" Padding="6" Margin="0,6,0,0">
                         <ItemsControl ItemsSource="{Binding ConnectionAutoRows}"
                                       ItemTemplate="{StaticResource FeatureRowTemplate}"/>
                       </Border>
+                      <TextBlock Text="توقف موقت" Style="{StaticResource SettingsSectionTitle}"/>
+                      <Border Style="{DynamicResource UiCardFlat}" Padding="10">
+                        <StackPanel>
+                          <CheckBox x:Name="SettingsSnoozeFeatureCheckBox"
+                                    Content="{Binding SnoozeFeatureLabel}"
+                                    IsChecked="{Binding SnoozeFeature, Mode=OneWay}"
+                                    Click="SettingsSnoozeFeature_Click"/>
+                          <TextBlock Text="{Binding SnoozeFeatureNote}" Style="{DynamicResource UiCaptionText}"
+                                     TextWrapping="Wrap" Margin="0,3,0,0"/>
+                        </StackPanel>
+                      </Border>
                       <TextBlock Text="بروزرسانی و تست ها" Style="{StaticResource SettingsSectionTitle}"/>
-                      <Border Style="{DynamicResource UiCardFlat}" Padding="6">
+                      <Border Style="{DynamicResource UiCardFlat}" Padding="10">
+                        <StackPanel>
+                          <CheckBox x:Name="SettingsScheduledRefreshCheckBox"
+                                    Content="{Binding ScheduledRefreshLabel}"
+                                    IsChecked="{Binding ScheduledRefresh, Mode=OneWay}"
+                                    Click="SettingsScheduledRefresh_Click"/>
+                          <TextBlock Text="{Binding ScheduledRefreshNote}" Style="{DynamicResource UiCaptionText}"
+                                     TextWrapping="Wrap" Margin="0,3,0,0"/>
+                          <Border Height="1" Background="{DynamicResource UiLineBrush}" Margin="0,7,0,6"/>
+                          <TextBlock Text="{Binding ScheduledListRefreshLabel}" Style="{DynamicResource UiBodyText}"/>
+                          <WrapPanel Margin="0,5,0,0">
+                            <Button x:Name="SettingsScheduledList6Button" Style="{StaticResource PanelChipStyle}"
+                                    Tag="{Binding IsScheduledList6}" Content="{Binding ScheduledList6Label}"
+                                    CommandParameter="6" Click="SettingsScheduledListHours_Click"
+                                    IsEnabled="{Binding ScheduledRefresh}" Margin="0,0,5,4"/>
+                            <Button x:Name="SettingsScheduledList12Button" Style="{StaticResource PanelChipStyle}"
+                                    Tag="{Binding IsScheduledList12}" Content="{Binding ScheduledList12Label}"
+                                    CommandParameter="12" Click="SettingsScheduledListHours_Click"
+                                    IsEnabled="{Binding ScheduledRefresh}" Margin="0,0,5,4"/>
+                            <Button x:Name="SettingsScheduledList24Button" Style="{StaticResource PanelChipStyle}"
+                                    Tag="{Binding IsScheduledList24}" Content="{Binding ScheduledList24Label}"
+                                    CommandParameter="24" Click="SettingsScheduledListHours_Click"
+                                    IsEnabled="{Binding ScheduledRefresh}" Margin="0,0,5,4"/>
+                          </WrapPanel>
+                          <Border Height="1" Background="{DynamicResource UiLineBrush}" Margin="0,7,0,6"/>
+                          <TextBlock Text="{Binding ScheduledHealthTestLabel}" Style="{DynamicResource UiBodyText}"/>
+                          <WrapPanel Margin="0,5,0,0">
+                            <Button x:Name="SettingsScheduledHealth1Button" Style="{StaticResource PanelChipStyle}"
+                                    Tag="{Binding IsScheduledHealth1}" Content="{Binding ScheduledHealth1Label}"
+                                    CommandParameter="1" Click="SettingsScheduledHealthHours_Click"
+                                    IsEnabled="{Binding ScheduledRefresh}" Margin="0,0,5,4"/>
+                            <Button x:Name="SettingsScheduledHealth6Button" Style="{StaticResource PanelChipStyle}"
+                                    Tag="{Binding IsScheduledHealth6}" Content="{Binding ScheduledHealth6Label}"
+                                    CommandParameter="6" Click="SettingsScheduledHealthHours_Click"
+                                    IsEnabled="{Binding ScheduledRefresh}" Margin="0,0,5,4"/>
+                            <Button x:Name="SettingsScheduledHealth24Button" Style="{StaticResource PanelChipStyle}"
+                                    Tag="{Binding IsScheduledHealth24}" Content="{Binding ScheduledHealth24Label}"
+                                    CommandParameter="24" Click="SettingsScheduledHealthHours_Click"
+                                    IsEnabled="{Binding ScheduledRefresh}" Margin="0,0,5,4"/>
+                          </WrapPanel>
+                        </StackPanel>
+                      </Border>
+                      <Border Style="{DynamicResource UiCardFlat}" Padding="6" Margin="0,6,0,0">
                         <ItemsControl ItemsSource="{Binding ConnectionTestRows}"
                                       ItemTemplate="{StaticResource FeatureRowTemplate}"/>
                       </Border>

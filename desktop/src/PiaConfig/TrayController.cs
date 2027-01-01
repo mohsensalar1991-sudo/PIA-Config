@@ -22,10 +22,11 @@ public sealed record TrayUiSnapshot(
     string ConnectingTargetName,
     bool UserDisconnected,
     string ConnectingTargetRegion = "",
-    string ConnectingTargetIp = "");
+    string ConnectingTargetIp = "",
+    DateTimeOffset? SnoozeUntilUtc = null);
 
 /// <summary>WPF tray icon with a quick menu, wired to the Phase 1 connect/disconnect core.</summary>
-public sealed class TrayController : IDisposable
+public sealed partial class TrayController : IDisposable
 {
     [DllImport("user32.dll")]
     private static extern bool SetForegroundWindow(IntPtr hWnd);
@@ -136,6 +137,7 @@ public sealed class TrayController : IDisposable
         {
             AppLog.Warn("PC-8106", "tunnel monitor event subscription failed: " + ex.GetType().Name);
         }
+        LoadAutomationStateFromDisk();
         RefreshStatus();
         _timer.Start();
     }
@@ -233,6 +235,8 @@ public sealed class TrayController : IDisposable
         string text;
         if (_busy) text = _busyText;
         else if (_status.Connected) text = TrayLogic.TrayTooltip(_status, StatusDisplayName(_status), DateTimeOffset.UtcNow);
+        else if (AutomationLogic.IsSnoozeActive(_snoozeUntilUtc, DateTimeOffset.UtcNow))
+            text = TrayLogic.SnoozeTooltip(_snoozeUntilUtc!.Value, DateTimeOffset.UtcNow);
         else text = "PiaConfig";
         if (string.IsNullOrWhiteSpace(text)) text = "PiaConfig";
         if (text.Length > TrayLogic.TrayTextMaxLength) text = text.Substring(0, TrayLogic.TrayTextMaxLength);
@@ -274,7 +278,8 @@ public sealed class TrayController : IDisposable
         _menu.Renderer = new TrayMenuRenderer(palette);
         _menu.BackColor = ToDrawingColor(palette.Window);
         _menu.ForeColor = ToDrawingColor(palette.Text);
-        var entries = TrayMenuBuilder.Build(_status, _busy, _busyConnecting && _connectCts is not null, settings);
+        var entries = TrayMenuBuilder.Build(_status, _busy, _busyConnecting && _connectCts is not null, settings,
+            snoozeUntilUtc: _snoozeUntilUtc);
         foreach (var entry in entries)
         {
             switch (entry.Kind)
@@ -331,6 +336,9 @@ public sealed class TrayController : IDisposable
                         }
                         case TrayMenuAction.Disconnect:
                             item.Click += async (_, _) => await DisconnectWithUiAsync();
+                            break;
+                        case TrayMenuAction.ResumeSnooze:
+                            item.Click += async (_, _) => await ResumeSnoozeAsync();
                             break;
                         case TrayMenuAction.ChangeServer:
                             item.Click += (_, _) => OpenChooseServer();
@@ -535,7 +543,8 @@ public sealed class TrayController : IDisposable
             _busyTargetName,
             _userDisconnected,
             _busyTargetRegion,
-            _busyTargetIp);
+            _busyTargetIp,
+            _snoozeUntilUtc);
     }
 
     public void ShowMainWindow()
@@ -549,14 +558,22 @@ public sealed class TrayController : IDisposable
         OpenMainWindow();
     }
 
-    public async Task<int> ConnectWithUiAsync(string region, string? preferredServerIp = null)
+    public async Task<int> ConnectWithUiAsync(string region, string? preferredServerIp = null, bool silent = false, bool automated = false)
     {
         if (_busy || string.IsNullOrWhiteSpace(region)) return 1;
+        if (!automated)
+        {
+            CancelPendingLaunchAutomation();
+            ClearSnoozeState("manual-connect");
+        }
         if (CredentialStore.Load() is null)
         {
-            ShowMessage("ورود لازم است",
-                "هنوز وارد نشده اید. ابتدا در پنجره اصلی وارد شوید (نام کاربری و رمز یا ورود با نشست PIA).",
-                false);
+            if (!silent)
+            {
+                ShowMessage("ورود لازم است",
+                    "هنوز وارد نشده اید. ابتدا در پنجره اصلی وارد شوید (نام کاربری و رمز یا ورود با نشست PIA).",
+                    false);
+            }
             return 1;
         }
         _monitorActive = false;
@@ -603,22 +620,29 @@ public sealed class TrayController : IDisposable
             EndBusy();
             if (code == 0)
             {
-                var display = StatusDisplayName(_status);
-                if (display.Length == 0) display = ServerNaming.ResolveCountryName(region);
-                ShowToast("اتصال برقرار شد", display, ToastTone.Success, 4000);
+                ClearSnoozeState("connected");
+                if (!silent)
+                {
+                    var display = StatusDisplayName(_status);
+                    if (display.Length == 0) display = ServerNaming.ResolveCountryName(region);
+                    ShowToast("اتصال برقرار شد", display, ToastTone.Success, 4000);
+                }
             }
             else if (code == 2)
             {
-                ShowToast("اطلاع", "اتصال لغو شد.", ToastTone.Info, 3000);
+                if (!silent) ShowToast("اطلاع", "اتصال لغو شد.", ToastTone.Info, 3000);
             }
             else
             {
-                var msg = _lastConnectError.Length > 0
-                    ? _lastConnectError
-                    : UserMessages.PersianError(TrayLogic.BestError(output, errors, ""));
-                ShowMessage("اتصال ناموفق بود",
-                    msg + "\n\nاگر چیزی از اتصال باقی مانده باشد با «قطع اتصال» پاک می شود.\nجزییات در پنجره برنامه، بخش رویدادها ثبت شد.",
-                    true);
+                if (!silent)
+                {
+                    var msg = _lastConnectError.Length > 0
+                        ? _lastConnectError
+                        : UserMessages.PersianError(TrayLogic.BestError(output, errors, ""));
+                    ShowMessage("اتصال ناموفق بود",
+                        msg + "\n\nاگر چیزی از اتصال باقی مانده باشد با «قطع اتصال» پاک می شود.\nجزییات در پنجره برنامه، بخش رویدادها ثبت شد.",
+                        true);
+                }
             }
             return code;
         }
@@ -627,7 +651,7 @@ public sealed class TrayController : IDisposable
             _lastConnectCode = 2;
             _lastConnectError = "";
             EndBusy();
-            ShowToast("اطلاع", "اتصال لغو شد.", ToastTone.Info, 3000);
+            if (!silent) ShowToast("اطلاع", "اتصال لغو شد.", ToastTone.Info, 3000);
             return 2;
         }
         catch (Exception ex)
@@ -636,7 +660,7 @@ public sealed class TrayController : IDisposable
             _lastConnectError = ex.Message;
             EndBusy();
             AppLog.Error("PC-8010", "tray connect failed: " + ex.GetType().Name + ": " + ex.Message);
-            ShowMessage("خطا", ex.Message, true);
+            if (!silent) ShowMessage("خطا", ex.Message, true);
             return 1;
         }
         finally
@@ -659,12 +683,17 @@ public sealed class TrayController : IDisposable
         return _lastConnectCode;
     }
 
-    public async Task<int> DisconnectWithUiAsync()
+    public async Task<int> DisconnectWithUiAsync(bool showCompletionToast = true, bool automatedSnooze = false)
     {
         if (_busy)
         {
             if (_busyConnecting && _connectCts is not null) return await CancelConnectingAsync();
             return 1;
+        }
+        if (!automatedSnooze)
+        {
+            CancelPendingLaunchAutomation();
+            ClearSnoozeState("manual-disconnect");
         }
         _monitorActive = false;
         _cleanupRetryPending = false;
@@ -708,7 +737,10 @@ public sealed class TrayController : IDisposable
             }
             else
             {
-                ShowToast("اتصال قطع شد", "تنظیمات اینترنت به حالت عادی برگشت.", ToastTone.Info, 3500);
+                if (showCompletionToast)
+                {
+                    ShowToast("اتصال قطع شد", "تنظیمات اینترنت به حالت عادی برگشت.", ToastTone.Info, 3500);
+                }
             }
             return code;
         }
@@ -727,6 +759,7 @@ public sealed class TrayController : IDisposable
     {
         if (_exiting) return;
         _exiting = true;
+        CancelPendingLaunchAutomation();
         bool restore = false;
         bool wasMonitor = _monitorActive;
         try
@@ -1023,6 +1056,8 @@ public sealed class TrayController : IDisposable
     {
         if (_exiting) return;
         await RefreshStatusAsync();
+        if (_disposed || _exiting) return;
+        await OnAutomationTickAsync();
         if (_disposed || _exiting || _busy || _reconnecting) return;
         if (_cleanupRetryPending)
         {
@@ -1495,6 +1530,7 @@ public sealed class TrayController : IDisposable
         if (_disposed) return;
         _disposed = true;
         _monitorActive = false;
+        CancelPendingLaunchAutomation();
         StopLeaseHeartbeat();
         UsageStatsTracker.Default.Flush();
         try { SystemEvents.PowerModeChanged -= SystemEvents_PowerModeChanged; } catch { }

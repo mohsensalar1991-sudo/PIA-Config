@@ -197,7 +197,8 @@ public partial class MiniHomeWindow : Window
             trayClickChanged: _ => PersistUiSettings(),
             notificationsChanged: _ => PersistUiSettings(),
             notificationSoundChanged: _ => PersistUiSettings(),
-            showSnoozeChanged: value => { _viewModel.SetSnoozeVisible(value); PersistUiSettings(); });
+            showSnoozeChanged: value => { _viewModel.SetSnoozeVisible(value); PersistUiSettings(); },
+            automationSettingsChanged: OnAutomationSettingsChanged);
         AccountContent.DataContext = _accountPanel;
         EventsContent.DataContext = _eventsPanel;
         SettingsContent.DataContext = _settingsPanel;
@@ -212,6 +213,11 @@ public partial class MiniHomeWindow : Window
             cardsExpanded: settings.NewUiCardsExpanded);
         _viewModel.SetServerCardVisible(MiniCardLayout.IsVisible("server", settings.HiddenCards));
         DataContext = _viewModel;
+        if (_tray is not null)
+        {
+            _tray.HealthResultsChanged += OnTrayHealthResultsChanged;
+            _tray.ScheduledListRefreshed += OnTrayScheduledListRefreshed;
+        }
         _viewModel.PropertyChanged += ViewModel_PropertyChanged;
         _cardsAnimatedOpen = _viewModel.ShowCards;
         _panelAnimatedOpen = _viewModel.PanelOpen;
@@ -298,6 +304,11 @@ public partial class MiniHomeWindow : Window
             _layoutNoteTimer.Stop();
             _autoRenewTimer.Stop();
             CancelActiveTests();
+            if (_tray is not null)
+            {
+                _tray.HealthResultsChanged -= OnTrayHealthResultsChanged;
+                _tray.ScheduledListRefreshed -= OnTrayScheduledListRefreshed;
+            }
             _viewModel.PropertyChanged -= ViewModel_PropertyChanged;
             _globalHotkey.Pressed -= ToggleConnectionFromHotkey;
             _globalHotkey.Dispose();
@@ -589,6 +600,47 @@ public partial class MiniHomeWindow : Window
         ApplyLayout(initial: false, null, null);
     }
 
+    private void OnAutomationSettingsChanged()
+    {
+        PersistUiSettings();
+        _tray?.OnAutomationSettingsChanged();
+        RefreshView();
+    }
+
+    private void OnTrayHealthResultsChanged()
+    {
+        if (_windowClosed) return;
+        try
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (_windowClosed) return;
+                _healthStore = ServerHealthStore.Load();
+                _serverPanel.UpdateHealth(_healthStore.Records, DateTimeOffset.UtcNow);
+                RefreshView();
+            }));
+        }
+        catch
+        {
+        }
+    }
+
+    private void OnTrayScheduledListRefreshed()
+    {
+        if (_windowClosed) return;
+        try
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (_windowClosed) return;
+                _ = RefreshTargetsAsync();
+            }));
+        }
+        catch
+        {
+        }
+    }
+
     private void OnWindowSourceInitialized(object? sender, EventArgs e)
     {
         StartupTiming.Mark("sourceInit");
@@ -690,6 +742,7 @@ public partial class MiniHomeWindow : Window
                 break;
             case MiniConnectionState.Disconnected:
             case MiniConnectionState.Error:
+            case MiniConnectionState.Snoozed:
                 _ = ConnectQuickAsync();
                 break;
             case MiniConnectionState.NotLoggedIn:
@@ -825,7 +878,9 @@ public partial class MiniHomeWindow : Window
             quick,
             ResolveConnectedName(snapshot.Status),
             now,
-            sessionExpired);
+            sessionExpired,
+            snapshot.SnoozeUntilUtc,
+            settings.FeatureFlags?.Snooze == true);
         _viewModel.Update(update);
         UpdateWindowIcon(_viewModel.State);
         UpdateSpinner(_viewModel.IsSpinning);
@@ -1247,6 +1302,22 @@ public partial class MiniHomeWindow : Window
     private async Task ConnectQuickAsync()
     {
         if (_tray is null) return;
+        if (_tray.HasActiveSnooze)
+        {
+            try
+            {
+                await _tray.ResumeSnoozeAsync();
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("PC-8303", "snooze resume from mini home failed: " + ex.GetType().Name);
+            }
+            finally
+            {
+                RefreshView();
+            }
+            return;
+        }
         _cancelRequested = false;
         RefreshView();
         var settings = SettingsStore.Load();
@@ -1317,6 +1388,29 @@ public partial class MiniHomeWindow : Window
         catch (Exception ex)
         {
             AppLog.Warn("PC-8305", "mini home disconnect failed: " + ex.GetType().Name);
+        }
+        finally
+        {
+            RefreshView();
+        }
+    }
+
+    private async void SnoozeButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_tray is null) return;
+        var snapshot = _tray.GetUiSnapshot();
+        if (snapshot.Busy || snapshot.Reconnecting || !snapshot.Status.Connected) return;
+        var settings = SettingsStore.Load();
+        if (settings.FeatureFlags?.Snooze != true) return;
+        int? minutes = AppDialog.PickSnoozeMinutes(this);
+        if (!minutes.HasValue) return;
+        try
+        {
+            await _tray.StartSnoozeAsync(minutes.Value);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("PC-4103", "snooze start failed: " + ex.GetType().Name + ": " + ex.Message);
         }
         finally
         {
@@ -2219,6 +2313,38 @@ public partial class MiniHomeWindow : Window
         _settingsPanel.SetShowSnooze(box.IsChecked == true);
     }
 
+    private void SettingsAutoConnect_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not CheckBox box) return;
+        _settingsPanel.SetAutoConnectOnLaunch(box.IsChecked == true);
+    }
+
+    private void SettingsSnoozeFeature_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not CheckBox box) return;
+        _settingsPanel.SetSnoozeFeature(box.IsChecked == true);
+    }
+
+    private void SettingsScheduledRefresh_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not CheckBox box) return;
+        _settingsPanel.SetScheduledRefresh(box.IsChecked == true);
+    }
+
+    private void SettingsScheduledListHours_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button button) return;
+        if (!int.TryParse(button.CommandParameter?.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int hours)) return;
+        _settingsPanel.SetScheduledListRefreshHours(hours);
+    }
+
+    private void SettingsScheduledHealthHours_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button button) return;
+        if (!int.TryParse(button.CommandParameter?.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int hours)) return;
+        _settingsPanel.SetScheduledHealthTestHours(hours);
+    }
+
     private void SettingsApplyHotkey_Click(object sender, RoutedEventArgs e)
     {
         if (SettingsHotkeyBox is null) return;
@@ -2680,6 +2806,12 @@ public partial class MiniHomeWindow : Window
     private async Task RunHealthTestsAsync(List<ServerTarget> targets, string label)
     {
         if (_healthTesting || _speedTesting || targets.Count == 0) return;
+        using var testGuard = NamedMutexGuard.TryAcquire(NamedMutexGuard.BackgroundTestMutexName, 0, out _, out _);
+        if (testGuard is null)
+        {
+            _serverPanel.SetHealthStatus("تست خودکار پس زمینه در حال اجراست؛ کمی بعد دوباره تلاش کنید.");
+            return;
+        }
         _healthTesting = true;
         var cts = new CancellationTokenSource();
         _healthCts = cts;
@@ -2789,6 +2921,12 @@ public partial class MiniHomeWindow : Window
                 yesText: "شروع تست",
                 noText: "انصراف");
             if (!go) return;
+        }
+        using var testGuard = NamedMutexGuard.TryAcquire(NamedMutexGuard.BackgroundTestMutexName, 0, out _, out _);
+        if (testGuard is null)
+        {
+            _serverPanel.SetSpeedStatus("تست خودکار پس زمینه در حال اجراست؛ کمی بعد دوباره تلاش کنید.");
+            return;
         }
         _speedTesting = true;
         var cts = new CancellationTokenSource();

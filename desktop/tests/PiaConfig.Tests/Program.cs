@@ -51,6 +51,8 @@ internal static class Program
         TestConnectReadiness();
         TestHomeLogic();
         TestSettingsStore();
+        TestAutomationLogic();
+        TestAutomationStateStore();
         TestWindowPlacement();
         TestTrayLogic();
         TestServerNaming();
@@ -755,7 +757,9 @@ internal static class Program
                   !defaults.StartWithWindows &&
                   !defaults.CloseToTray && !defaults.StartInTray && defaults.TrayClickAction == "window" &&
                   defaults.NotificationsEnabled && !defaults.NotificationSound &&
-                  defaults.WindowSize == "standard" && defaults.ShowSnooze,
+                  defaults.WindowSize == "standard" && defaults.ShowSnooze &&
+                  defaults.ScheduledListRefreshHours == AutomationLogic.DefaultScheduledListRefreshHours &&
+                  defaults.ScheduledHealthTestHours == AutomationLogic.DefaultScheduledHealthHours,
                 "SettingsStore defaults for missing file");
             Check(defaults.ColumnWidths.Count == 7 && defaults.ColumnOrder.SequenceEqual(new[] { 0, 1, 2, 3, 4, 5, 6 }) &&
                   defaults.SortMode == "Default" && defaults.SpeedTestSizeBytes == SpeedTester.DefaultDownloadBytes &&
@@ -873,6 +877,8 @@ internal static class Program
                 NotificationSound = true,
                 WindowSize = "large",
                 ShowSnooze = false,
+                ScheduledListRefreshHours = 12,
+                ScheduledHealthTestHours = 1,
             };
             SettingsStore.Save(custom, path);
             var restored = SettingsStore.Load(path);
@@ -889,8 +895,13 @@ internal static class Program
                 "SettingsStore round trips hotkey, taskbar progress and start with Windows");
             Check(restored.CloseToTray && restored.StartInTray && restored.TrayClickAction == "toggle" &&
                   !restored.NotificationsEnabled && restored.NotificationSound && restored.WindowSize == "large" &&
-                  !restored.ShowSnooze,
-                "SettingsStore round trips tray behavior and notification settings");
+                  !restored.ShowSnooze && restored.ScheduledListRefreshHours == 12 &&
+                  restored.ScheduledHealthTestHours == 1,
+                "SettingsStore round trips tray behavior, notification and scheduled refresh settings");
+            var badScheduleHours = new UiSettings { ScheduledListRefreshHours = 7, ScheduledHealthTestHours = 9 };
+            SettingsStore.Sanitize(badScheduleHours);
+            Check(badScheduleHours.ScheduledListRefreshHours == 6 && badScheduleHours.ScheduledHealthTestHours == 6,
+                "SettingsStore sanitizes invalid scheduled refresh intervals to defaults");
             Check(restored.ColumnWidths.SequenceEqual(custom.ColumnWidths) &&
                   restored.ColumnOrder.SequenceEqual(custom.ColumnOrder), "SettingsStore round trips columns");
             Check(restored.SortMode == "Latency" && restored.SortDescending && restored.SearchText == "istanbul" &&
@@ -974,6 +985,171 @@ internal static class Program
                   badHotkey.Hotkey == HotkeyLogic.DefaultText &&
                   emptyHotkey.Hotkey == "",
                 "SettingsStore normalizes, defaults and disables invalid hotkeys");
+        }
+        finally
+        {
+            try { Directory.Delete(dir, true); } catch { }
+        }
+    }
+
+    private static void TestAutomationLogic()
+    {
+        Check(AutomationLogic.SnoozeMinutesOptions.SequenceEqual(new[] { 5, 30, 120 }) &&
+              AutomationLogic.NormalizeSnoozeMinutes(5) == 5 &&
+              AutomationLogic.NormalizeSnoozeMinutes(30) == 30 &&
+              AutomationLogic.NormalizeSnoozeMinutes(120) == 120 &&
+              AutomationLogic.NormalizeSnoozeMinutes(7) == 5 &&
+              AutomationLogic.NormalizeSnoozeMinutes(-1) == 5,
+            "AutomationLogic snooze durations accept only 5, 30 and 120 minutes");
+        var now = new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero);
+        Check(!AutomationLogic.IsSnoozeActive(null, now) &&
+              !AutomationLogic.IsSnoozeActive(now, now) &&
+              AutomationLogic.IsSnoozeActive(now.AddMinutes(5), now) &&
+              !AutomationLogic.IsSnoozeActive(now.AddMinutes(-1), now),
+            "AutomationLogic snooze active only before the deadline");
+        Check(AutomationLogic.FormatCountdown(TimeSpan.FromMinutes(5)) == "05:00" &&
+              AutomationLogic.FormatCountdown(TimeSpan.FromMinutes(30).Add(TimeSpan.FromSeconds(9))) == "30:09" &&
+              AutomationLogic.FormatCountdown(TimeSpan.FromMinutes(120)) == "02:00:00" &&
+              AutomationLogic.FormatCountdown(TimeSpan.FromSeconds(-5)) == "00:00",
+            "AutomationLogic formats snooze countdowns without leaking negative time");
+
+        var disabled = AutomationLogic.DecideLaunchAutoConnect(false, false, true, "tr", "1.1.1.1", "S", "de", "2.2.2.2", "P", true);
+        var already = AutomationLogic.DecideLaunchAutoConnect(true, true, true, "tr", "1.1.1.1", "S", "de", "2.2.2.2", "P", true);
+        var noCreds = AutomationLogic.DecideLaunchAutoConnect(true, false, false, "tr", "1.1.1.1", "S", "", "", "", false);
+        var noTarget = AutomationLogic.DecideLaunchAutoConnect(true, false, true, "", "", "", "", "", "", false);
+        Check(disabled.Decision == AutoConnectDecision.Disabled &&
+              already.Decision == AutoConnectDecision.AlreadyConnected &&
+              noCreds.Decision == AutoConnectDecision.NoCredentials && noCreds.RegionId == "tr" &&
+              noTarget.Decision == AutoConnectDecision.NoTarget,
+            "AutomationLogic launch auto-connect decisions cover disabled, already connected, no credentials and no target");
+        var previous = AutomationLogic.DecideLaunchAutoConnect(true, false, true, "tr", "1.1.1.1", "Last", "de_berlin", "2.2.2.2", "Prev", true);
+        Check(previous.Decision == AutoConnectDecision.Connect && previous.Source == "previous" &&
+              previous.RegionId == "de_berlin" && previous.ServerIp == "2.2.2.2" && previous.ServerCn == "Prev",
+            "AutomationLogic launch auto-connect restores the previous active connection before the last saved server");
+        var last = AutomationLogic.DecideLaunchAutoConnect(true, false, true, "tr", "1.1.1.1", "Last", "de_berlin", "2.2.2.2", "Prev", false);
+        Check(last.Decision == AutoConnectDecision.Connect && last.Source == "last" &&
+              last.RegionId == "tr" && last.ServerIp == "1.1.1.1" && last.ServerCn == "Last",
+            "AutomationLogic launch auto-connect uses the last saved server when no previous connection was active");
+        Check(AutomationLogic.AutoConnectMaxAttempts == 3 &&
+              AutomationLogic.AutoConnectRetryDelayMs(1) == 5000 &&
+              AutomationLogic.AutoConnectRetryDelayMs(2) == 10000 &&
+              AutomationLogic.AutoConnectRetryDelayMs(3) == 20000 &&
+              AutomationLogic.AutoConnectRetryDelayMs(4) == 30000 &&
+              AutomationLogic.AutoConnectRetryDelayMs(9) == 30000 &&
+              AutomationLogic.AutoConnectRetryDelayMs(0) == 5000,
+            "AutomationLogic auto-connect retries use capped exponential delays");
+
+        Check(AutomationLogic.ScheduledListRefreshHourOptions.SequenceEqual(new[] { 6, 12, 24 }) &&
+              AutomationLogic.ScheduledHealthHourOptions.SequenceEqual(new[] { 1, 6, 24 }) &&
+              AutomationLogic.NormalizeScheduledListRefreshHours(6) == 6 &&
+              AutomationLogic.NormalizeScheduledListRefreshHours(12) == 12 &&
+              AutomationLogic.NormalizeScheduledListRefreshHours(24) == 24 &&
+              AutomationLogic.NormalizeScheduledListRefreshHours(7) == 6 &&
+              AutomationLogic.NormalizeScheduledHealthHours(1) == 1 &&
+              AutomationLogic.NormalizeScheduledHealthHours(6) == 6 &&
+              AutomationLogic.NormalizeScheduledHealthHours(24) == 24 &&
+              AutomationLogic.NormalizeScheduledHealthHours(12) == 6,
+            "AutomationLogic scheduled refresh intervals accept only the UI presets");
+        Check(AutomationLogic.NextScheduledRun(now, 12) == now.AddHours(12) &&
+              AutomationLogic.NextScheduledRun(now, 0) == now.AddHours(1) &&
+              AutomationLogic.NextScheduledRetry(now, 15) == now.AddMinutes(15) &&
+              AutomationLogic.IsScheduledTaskDue(now, now) &&
+              AutomationLogic.IsScheduledTaskDue(now.AddMinutes(-1), now) &&
+              !AutomationLogic.IsScheduledTaskDue(now.AddMinutes(1), now) &&
+              !AutomationLogic.IsScheduledTaskDue(null, now),
+            "AutomationLogic scheduled tasks compute next run, retry and due checks");
+
+        string snoozeTooltip = TrayLogic.SnoozeTooltip(now.AddMinutes(5), now);
+        string snoozeMenuLabel = TrayLogic.SnoozeMenuLabel(now.AddMinutes(5), now);
+        var snoozeMenu = TrayMenuBuilder.Build(new QuickStatus(), busy: false, canCancelConnect: false,
+            new UiSettings(), snoozeUntilUtc: now.AddMinutes(5), nowUtc: now);
+        var busySnoozeMenu = TrayMenuBuilder.Build(new QuickStatus(), busy: true, canCancelConnect: false,
+            new UiSettings(), snoozeUntilUtc: now.AddMinutes(5), nowUtc: now);
+        bool noIsolates = !snoozeMenu.Any(e => e.Text.Any(c => c == '\u2066' || c == '\u2067' || c == '\u2068' || c == '\u2069'));
+        Check(snoozeTooltip.Contains("توقف موقت") && snoozeTooltip.Contains("05:00") &&
+              snoozeTooltip.Length <= TrayLogic.TrayTextMaxLength &&
+              snoozeMenuLabel.Contains("توقف موقت") && snoozeMenuLabel.Contains("05:00") &&
+              snoozeMenu.Count >= 2 &&
+              snoozeMenu[0].Kind == TrayMenuEntryKind.Label && !snoozeMenu[0].Enabled &&
+              snoozeMenu[0].Text.Contains("05:00") &&
+              snoozeMenu[1].Action == TrayMenuAction.ResumeSnooze &&
+              snoozeMenu[1].Text == TrayMenuBuilder.ResumeSnoozeText && snoozeMenu[1].Enabled &&
+              busySnoozeMenu.First(e => e.Action == TrayMenuAction.ResumeSnooze).Enabled == false &&
+              noIsolates,
+            "TrayLogic and TrayMenuBuilder show snooze countdown and a resume action in tray status and menu");
+
+        var important = ImportantEvents.SelectImportant(new[]
+        {
+            "2026-01-02T03:04:05Z [INFO] [PC-4100] snooze started",
+            "2026-01-02T03:04:06Z [INFO] [PC-4101] snooze resumed",
+            "2026-01-02T03:04:07Z [INFO] [PC-4131] auto connect succeeded",
+            "2026-01-02T03:04:08Z [WARN] [PC-4134] auto connect failed",
+            "2026-01-02T03:04:09Z [INFO] [PC-4144] scheduled health test done",
+        }, 10);
+        Check(important.Count == 5 &&
+              important.Any(e => e.Code == "PC-4100" && e.Text.Contains("توقف موقت")) &&
+              important.Any(e => e.Code == "PC-4131" && e.Text.Contains("اتصال خودکار")) &&
+              important.Any(e => e.Code == "PC-4144" && e.Text.Contains("تست خودکار")) &&
+              important.All(e => !e.Text.Contains('\u200c') && !e.Text.Contains('\u064a') && !e.Text.Contains('\u0643')),
+            "ImportantEvents describes snooze, auto-connect and scheduled refresh outcomes in Persian");
+    }
+
+    private static void TestAutomationStateStore()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "PiaConfigAutomation-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, "automation-state.json");
+        try
+        {
+            var missing = AutomationStateStore.Load(path);
+            Check(missing.Version == 1 && !missing.HasSnooze && missing.SnoozeUntilUtc is null &&
+                  missing.NextScheduledListRefreshUtc is null && missing.ScheduledListRefreshHours == 0,
+                "AutomationStateStore missing file returns clean defaults");
+            var now = new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero);
+            var state = new AutomationState
+            {
+                SnoozeUntilUtc = now.AddMinutes(30),
+                SnoozeStartedAtUtc = now,
+                SnoozeRegion = "tr",
+                SnoozeServerIp = "1.1.1.1",
+                SnoozeServerCn = "Server-A",
+                NextScheduledListRefreshUtc = now.AddHours(12),
+                NextScheduledHealthTestUtc = now.AddHours(6),
+                ScheduledListRefreshHours = 12,
+                ScheduledHealthTestHours = 6,
+            };
+            AutomationStateStore.Save(state, path);
+            var loaded = AutomationStateStore.Load(path);
+            Check(loaded.HasSnooze && loaded.SnoozeUntilUtc == now.AddMinutes(30) &&
+                  loaded.SnoozeStartedAtUtc == now && loaded.SnoozeRegion == "tr" &&
+                  loaded.SnoozeServerIp == "1.1.1.1" && loaded.SnoozeServerCn == "Server-A" &&
+                  loaded.NextScheduledListRefreshUtc == now.AddHours(12) &&
+                  loaded.NextScheduledHealthTestUtc == now.AddHours(6) &&
+                  loaded.ScheduledListRefreshHours == 12 && loaded.ScheduledHealthTestHours == 6,
+                "AutomationStateStore round trips snooze and schedule fields");
+            var cleaned = AutomationStateStore.Sanitize(new AutomationState
+            {
+                SnoozeUntilUtc = now.AddMinutes(5),
+                SnoozeRegion = "  ",
+                SnoozeServerIp = " 1.1.1.1 ",
+                ScheduledListRefreshHours = 7,
+                ScheduledHealthTestHours = 9,
+            });
+            Check(!cleaned.HasSnooze && cleaned.SnoozeUntilUtc is null && cleaned.SnoozeStartedAtUtc is null &&
+                  cleaned.SnoozeRegion == "" && cleaned.SnoozeServerIp == "" &&
+                  cleaned.ScheduledListRefreshHours == 6 && cleaned.ScheduledHealthTestHours == 6,
+                "AutomationStateStore sanitizes incomplete snooze state and invalid schedule hours");
+            var validHours = AutomationStateStore.Sanitize(new AutomationState
+            {
+                ScheduledListRefreshHours = 24,
+                ScheduledHealthTestHours = 1,
+            });
+            Check(validHours.ScheduledListRefreshHours == 24 && validHours.ScheduledHealthTestHours == 1,
+                "AutomationStateStore keeps valid schedule interval presets");
+            File.WriteAllText(path, "{broken", new UTF8Encoding(false));
+            var corrupt = AutomationStateStore.Load(path);
+            Check(corrupt.Version == 1 && !corrupt.HasSnooze && corrupt.NextScheduledListRefreshUtc is null,
+                "AutomationStateStore corrupt file falls back to defaults");
         }
         finally
         {
@@ -4956,7 +5132,9 @@ internal static class Program
         MiniQuickTarget? quickTarget = null,
         string connectedDisplayName = "",
         DateTimeOffset? nowUtc = null,
-        bool sessionExpired = false)
+        bool sessionExpired = false,
+        DateTimeOffset? snoozeUntilUtc = null,
+        bool snoozeFeatureEnabled = false)
     {
         return new MiniHomeUpdate(
             status ?? new QuickStatus(),
@@ -4973,7 +5151,9 @@ internal static class Program
             quickTarget ?? MiniTestQuickTarget(),
             connectedDisplayName,
             nowUtc ?? new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero),
-            sessionExpired);
+            sessionExpired,
+            snoozeUntilUtc,
+            snoozeFeatureEnabled);
     }
 
     private static void TestMiniHomeViewModel()
@@ -5149,13 +5329,33 @@ internal static class Program
         };
         vm.Update(MiniTestUpdate(status: connected, connectedDisplayName: "United States - Los Angeles 1", nowUtc: now));
         Collect();
-        Check(vm.State == MiniConnectionState.Connected && vm.Tone == StatusTone.Success && vm.StatusText == "متصل" &&
+                Check(vm.State == MiniConnectionState.Connected && vm.Tone == StatusTone.Success && vm.StatusText == "متصل" &&
               vm.ServerText == MainLogic.Ltr("United States - Los Angeles 1") && vm.ShowTimer &&
               vm.TimerText == MainLogic.Ltr("01:02:03") && vm.ShowSnooze && !vm.SnoozeEnabled &&
-              vm.SnoozeToolTip == "به زودی" && !vm.ShowPrimaryAction && vm.PowerEnabled && !vm.IsSpinning,
-            "MiniHomeViewModel connected state server name, timer and disabled snooze");
+              vm.SnoozeToolTip.Contains("تنظیمات") && !vm.ShowPrimaryAction && vm.PowerEnabled && !vm.IsSpinning,
+            "MiniHomeViewModel connected state server name, timer and flag-gated snooze");
+        vm.Update(MiniTestUpdate(status: connected, connectedDisplayName: "United States - Los Angeles 1",
+            nowUtc: now, snoozeFeatureEnabled: true));
+        Check(vm.SnoozeEnabled && vm.SnoozeToolTip.Contains("توقف موقت"),
+            "MiniHomeViewModel enables snooze when the snooze flag is on and connected");
         vm.PowerCommand.Execute(null);
         Check(disconnects == 1, "MiniHomeViewModel power command disconnects when connected");
+        var snoozeUntil = now.AddMinutes(30);
+        int connectsBeforeSnooze = connects;
+        vm.Update(MiniTestUpdate(status: new QuickStatus(), nowUtc: now, snoozeUntilUtc: snoozeUntil,
+            snoozeFeatureEnabled: true));
+        Check(vm.State == MiniConnectionState.Snoozed && vm.Tone == StatusTone.Muted &&
+              vm.StatusText == "توقف موقت" && vm.HintText.Contains("30:00") &&
+              vm.PrimaryActionText == "ادامه اتصال" && vm.PrimaryActionEnabled &&
+              vm.PowerEnabled && vm.PowerToolTip == "ادامه اتصال" && !vm.ShowSnooze &&
+              !vm.SnoozeEnabled && vm.ShowPrimaryAction,
+            "MiniHomeViewModel snoozed state shows countdown and resume actions");
+        vm.PrimaryActionCommand.Execute(null);
+        Check(connects == connectsBeforeSnooze + 1, "MiniHomeViewModel snoozed primary action resumes the connection");
+        vm.Update(MiniTestUpdate(status: new QuickStatus(), nowUtc: now, snoozeUntilUtc: now.AddMinutes(-1),
+            snoozeFeatureEnabled: true));
+        Check(vm.State == MiniConnectionState.Disconnected && vm.StatusText == "قطع",
+            "MiniHomeViewModel expired snooze falls back to disconnected when no resume is pending");
         vm.Update(MiniTestUpdate(status: connected, connectedDisplayName: "United States - Los Angeles 1", nowUtc: now.AddSeconds(1)));
         Check(vm.TimerText == MainLogic.Ltr("01:02:04"), "MiniHomeViewModel connection timer advances");
         var connectedNoStart = new QuickStatus { Connected = true, Region = "us_california", ServerIp = "147.90.21.29", ServerCn = "Server-1" };
@@ -5179,7 +5379,7 @@ internal static class Program
               vm.PrimaryActionToolTip.Contains("PC-3006"),
             "MiniHomeViewModel error state with retry");
         vm.PrimaryActionCommand.Execute(null);
-        Check(connects == 3, "MiniHomeViewModel retry action connects again");
+        Check(connects == 4, "MiniHomeViewModel retry action connects again");
         vm.Update(MiniTestUpdate(lastConnectCode: 1, lastError: "failed",
             quickTarget: new MiniQuickTarget(false, "", "", "", "سرور قبلی موجود نیست.", "none")));
         Check(vm.State == MiniConnectionState.Error && !vm.PrimaryActionEnabled && !vm.PowerEnabled &&
@@ -6988,10 +7188,12 @@ internal static class Program
         var exposedFlags = settingsVm.AllFeatureRows
             .Where(r => r.FlagKey.Length > 0)
             .Select(r => r.FlagKey)
+            .Concat(SettingsPanelViewModel.AutomationFlagKeys)
             .Distinct(StringComparer.Ordinal)
             .ToList();
-        Check(expectedFlags.All(exposedFlags.Contains) && exposedFlags.Count == expectedFlags.Length,
-            "SettingsPanelViewModel exposes all 22 feature flags as disabled rows");
+        Check(expectedFlags.All(exposedFlags.Contains) && exposedFlags.Count == expectedFlags.Length &&
+              settingsVm.AllFeatureRows.Count(r => r.FlagKey is "autoConnectOnLaunch" or "snooze" or "scheduledRefresh") == 0,
+            "SettingsPanelViewModel exposes all 22 feature flags as 19 placeholder rows and 3 automation toggles");
         Check(settingsVm.AllFeatureRows.All(r => !string.IsNullOrWhiteSpace(r.Title) &&
                                                  !string.IsNullOrWhiteSpace(r.Badge) &&
                                                  !string.IsNullOrWhiteSpace(r.ToolTip)) &&
@@ -7009,6 +7211,48 @@ internal static class Program
             "SettingsPanelViewModel feature click shows the unavailable message");
         settingsVm.ClearNote();
         Check(!settingsVm.HasNote, "SettingsPanelViewModel clears the note");
+        int automationCallbacks = 0;
+        var automationVm = new SettingsPanelViewModel(new UiSettings(),
+            automationSettingsChanged: () => automationCallbacks++);
+        Check(!automationVm.AutoConnectOnLaunch && !automationVm.SnoozeFeature && !automationVm.ScheduledRefresh &&
+              automationVm.ScheduledListRefreshHours == AutomationLogic.DefaultScheduledListRefreshHours &&
+              automationVm.ScheduledHealthTestHours == AutomationLogic.DefaultScheduledHealthTestHours &&
+              automationVm.IsScheduledList6 && automationVm.IsScheduledHealth6 &&
+              !automationVm.IsScheduledList12 && !automationVm.IsScheduledHealth1,
+            "SettingsPanelViewModel automation toggles default off with default schedule intervals");
+        automationVm.SetAutoConnectOnLaunch(true);
+        automationVm.SetSnoozeFeature(true);
+        automationVm.SetScheduledRefresh(true);
+        automationVm.SetScheduledListRefreshHours(24);
+        automationVm.SetScheduledHealthTestHours(1);
+        automationVm.SetScheduledListRefreshHours(7);
+        Check(automationCallbacks == 6 && automationVm.AutoConnectOnLaunch && automationVm.SnoozeFeature &&
+              automationVm.ScheduledRefresh && automationVm.IsScheduledList6 && automationVm.IsScheduledHealth1 &&
+              automationVm.ScheduledListRefreshHours == 6 && automationVm.ScheduledHealthTestHours == 1,
+            "SettingsPanelViewModel toggles automation flags, updates intervals and notifies once per change");
+        var automationSaved = new UiSettings();
+        automationVm.SaveTo(automationSaved);
+        Check(automationSaved.FeatureFlags.AutoConnectOnLaunch && automationSaved.FeatureFlags.Snooze &&
+              automationSaved.FeatureFlags.ScheduledRefresh &&
+              automationSaved.ScheduledListRefreshHours == 6 && automationSaved.ScheduledHealthTestHours == 1,
+            "SettingsPanelViewModel saves automation flags and schedule intervals");
+        var automationReloaded = new SettingsPanelViewModel(automationSaved);
+        Check(automationReloaded.AutoConnectOnLaunch && automationReloaded.SnoozeFeature &&
+              automationReloaded.ScheduledRefresh && automationReloaded.IsScheduledList6 &&
+              automationReloaded.IsScheduledHealth1,
+            "SettingsPanelViewModel restores automation flags and schedule intervals");
+        var automationTexts = new List<string>
+        {
+            automationVm.AutoConnectOnLaunchLabel, automationVm.AutoConnectOnLaunchNote,
+            automationVm.SnoozeFeatureLabel, automationVm.SnoozeFeatureNote,
+            automationVm.ScheduledRefreshLabel, automationVm.ScheduledRefreshNote,
+            automationVm.ScheduledListRefreshLabel, automationVm.ScheduledHealthTestLabel,
+            automationVm.ScheduledList6Label, automationVm.ScheduledList12Label, automationVm.ScheduledList24Label,
+            automationVm.ScheduledHealth1Label, automationVm.ScheduledHealth6Label, automationVm.ScheduledHealth24Label,
+        };
+        Check(automationTexts.All(t => t.Length > 0 && !t.Contains('\u200c') &&
+                                       !t.Contains('\u064a') && !t.Contains('\u0643')),
+            "Automation settings texts contain no ZWNJ or Arabic letter forms");
         settingsVm.SetThemeMode("dark");
         var saved = new UiSettings();
         settingsVm.SaveTo(saved);
@@ -8006,8 +8250,9 @@ internal static class Program
                   cards.ToolTip?.ToString() == "نمایش کارت ها",
                 "MiniHomeWindow cards arrow is enabled and toggles cards");
             var snooze = window.FindName("SnoozeButton") as System.Windows.Controls.Button;
-            Check(snooze is not null && !snooze.IsEnabled && snooze.ToolTip?.ToString() == "به زودی",
-                "MiniHomeWindow snooze button is disabled with coming soon tooltip");
+            Check(snooze is not null && !snooze.IsEnabled &&
+                  snooze.ToolTip?.ToString() == "برای فعال شدن توقف موقت، آن را در تنظیمات » اتصال روشن کنید.",
+                "MiniHomeWindow snooze button is disabled with a settings hint when the snooze flag is off");
             var version = window.FindName("VersionText") as System.Windows.Controls.TextBlock;
             Check(version is not null && version.Text == "نسخه " + MainLogic.Ltr(AppPaths.Version) &&
                   version.HorizontalAlignment == System.Windows.HorizontalAlignment.Left,
@@ -8584,6 +8829,15 @@ internal static class Program
             var notificationsBox = window.FindName("SettingsNotificationsCheckBox") as System.Windows.Controls.CheckBox;
             var soundBox = window.FindName("SettingsNotificationSoundCheckBox") as System.Windows.Controls.CheckBox;
             var snoozeBox = window.FindName("SettingsShowSnoozeCheckBox") as System.Windows.Controls.CheckBox;
+            var autoConnectBox = window.FindName("SettingsAutoConnectCheckBox") as System.Windows.Controls.CheckBox;
+            var snoozeFeatureBox = window.FindName("SettingsSnoozeFeatureCheckBox") as System.Windows.Controls.CheckBox;
+            var scheduledRefreshBox = window.FindName("SettingsScheduledRefreshCheckBox") as System.Windows.Controls.CheckBox;
+            var scheduledList6Button = window.FindName("SettingsScheduledList6Button") as System.Windows.Controls.Button;
+            var scheduledList12Button = window.FindName("SettingsScheduledList12Button") as System.Windows.Controls.Button;
+            var scheduledList24Button = window.FindName("SettingsScheduledList24Button") as System.Windows.Controls.Button;
+            var scheduledHealth1Button = window.FindName("SettingsScheduledHealth1Button") as System.Windows.Controls.Button;
+            var scheduledHealth6Button = window.FindName("SettingsScheduledHealth6Button") as System.Windows.Controls.Button;
+            var scheduledHealth24Button = window.FindName("SettingsScheduledHealth24Button") as System.Windows.Controls.Button;
             var trayClickWindowButton = window.FindName("SettingsTrayClickWindowButton") as System.Windows.Controls.Button;
             var trayClickToggleButton = window.FindName("SettingsTrayClickToggleButton") as System.Windows.Controls.Button;
             Check(diagnosticButton is not null && backupButton is not null && restoreButton is not null &&
@@ -8593,10 +8847,17 @@ internal static class Program
                   startWithWindowsBox is not null && taskbarProgressBox is not null &&
                   closeToTrayBox is not null && startInTrayBox is not null &&
                   notificationsBox is not null && soundBox is not null && snoozeBox is not null &&
+                  autoConnectBox is not null && snoozeFeatureBox is not null && scheduledRefreshBox is not null &&
+                  autoConnectBox.ToolTip is null && snoozeFeatureBox.ToolTip is null &&
+                  scheduledRefreshBox.ToolTip is null &&
+                  scheduledList6Button is not null && scheduledList12Button is not null &&
+                  scheduledList24Button is not null && scheduledHealth1Button is not null &&
+                  scheduledHealth6Button is not null && scheduledHealth24Button is not null &&
                   new[]
                   {
                       alwaysOnTopCheckBox, startWithWindowsBox, startInTrayBox, closeToTrayBox,
                       taskbarProgressBox, notificationsBox, soundBox, snoozeBox,
+                      autoConnectBox, snoozeFeatureBox, scheduledRefreshBox,
                   }.All(c => c is not null && c.ToolTip is null) &&
                   trayClickWindowButton is not null && trayClickToggleButton is not null &&
                   trayClickWindowButton.CommandParameter is null &&
@@ -8607,6 +8868,16 @@ internal static class Program
                   applyHotkeyButton is not null && checkUpdateButton is not null &&
                   window.TaskbarItemInfo is not null,
                 "MiniHomeWindow exposes usage, backup, diagnostic and window integration controls without window size presets");
+            window.SettingsPanel.SetScheduledRefresh(true);
+            window.UpdateLayout();
+            Check(scheduledList6Button is not null && scheduledList6Button.IsEnabled &&
+                  scheduledList12Button is not null && scheduledList12Button.IsEnabled &&
+                  scheduledList24Button is not null && scheduledList24Button.IsEnabled &&
+                  scheduledHealth1Button is not null && scheduledHealth1Button.IsEnabled &&
+                  scheduledHealth6Button is not null && scheduledHealth6Button.IsEnabled &&
+                  scheduledHealth24Button is not null && scheduledHealth24Button.IsEnabled,
+                "MiniHomeWindow enables scheduled refresh interval controls only when scheduled refresh is on");
+            window.SettingsPanel.SetScheduledRefresh(false);
             Check(!window.SettingsPanel.ApplyHotkey("bad") &&
                   window.SettingsPanel.Hotkey == HotkeyLogic.DefaultText &&
                   window.SettingsPanel.NoteTone == StatusTone.Error,
